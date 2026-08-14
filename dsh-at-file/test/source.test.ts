@@ -46,8 +46,27 @@ describe("createFileSource", () => {
       insert: {
         source: "file",
         ref: "src/a.ts",
-        label: "src/a.ts",
+        label: "a.ts",
         clipboardText: "@src/a.ts",
+      },
+    });
+  });
+
+  it("labels the chip with the basename but keeps the full ref", () => {
+    const source = createFileSource({ sessions: sessionsWith("C:\proj") as never });
+    const outcome = source.onPick({
+      candidate: { name: "docs/plans/2026-08-14-dsh-at-file.md" },
+      session: { sessionId: SESSION_ID },
+      position: "inline",
+      via: "enter",
+      span: { start: 0, end: 3, draftRev: 1 },
+    });
+    expect(outcome).toEqual({
+      insert: {
+        source: "file",
+        ref: "docs/plans/2026-08-14-dsh-at-file.md",
+        label: "2026-08-14-dsh-at-file.md",
+        clipboardText: "@docs/plans/2026-08-14-dsh-at-file.md",
       },
     });
   });

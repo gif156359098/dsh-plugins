@@ -25,12 +25,16 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
       }
     },
     onPick({ candidate }) {
+      const ref = candidate.name;
+      // chip 显示文件名（官方单元格宽度有限，长路径会被截断）；完整相对路径
+      // 通过 ref 参与发送序列化、clipboardText 进剪贴板、官方 title 悬停可见。
+      const label = ref.split("/").pop() ?? ref;
       return {
         insert: {
           source: "file",
-          ref: candidate.name,
-          label: candidate.name,
-          clipboardText: `@${candidate.name}`,
+          ref,
+          label,
+          clipboardText: "@" + ref,
         },
       };
     },
