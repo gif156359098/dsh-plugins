@@ -93,13 +93,7 @@ export function navStep(
   if (s.cursor === null) {
     if (dir === 'down') return { state: s, draft: null }
     if (freshEntries.length === 0) return { state: s, draft: null }
-    if (changed) {
-      // 会话变更后 ↑：按新列表从最旧条目重新激活（与测试规格一致）。
-      return {
-        state: { entries: freshEntries, cursor: 0, liveDraft: draft },
-        draft: freshEntries[0],
-      }
-    }
+    // 会话变更后 ↑ 与普通激活一致：落在最新条目（freshEntries 末尾）。
     return {
       state: { entries: freshEntries, cursor: freshEntries.length - 1, liveDraft: draft },
       draft: freshEntries[freshEntries.length - 1],

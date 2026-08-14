@@ -104,7 +104,8 @@ describe('navStep', () => {
   })
   it('resets when entries changed since activation (a send happened)', () => {
     const a = navStep(IDLE, 'up', 'typing', entries)
-    const fresh = ['zero', ...entries]
+    // 发送后新消息在列表末尾（=最新），旧列表整体前移
+    const fresh = [...entries, 'zero']
     const r = navStep(a.state, 'down', a.draft!, fresh)
     expect(r.state).toEqual(IDLE)       // 旧 entries 弃用 → 按新 entries 从未激活处理
     expect(r.draft).toBeNull()          // down 未激活 → 放行
