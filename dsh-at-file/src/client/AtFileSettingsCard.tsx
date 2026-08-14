@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 
@@ -15,7 +15,9 @@ const textarea: CSSProperties = { minHeight: 120, fontFamily: "monospace", fontS
 const button: CSSProperties = { background: "var(--dsw-alias-bg-module-platform)", height: 36, font: "inherit", color: "var(--dsw-alias-label-primary)", cursor: "pointer", border: "none", borderRadius: 18, padding: "0 14px", fontSize: 14, lineHeight: 22 };
 
 export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
-  const snapshot = scope.getSnapshot();
+  // subscribe to the settings snapshot: the namespace may still be 'loading'
+  // when the card mounts, and a one-shot read would render null forever.
+  const snapshot = useSyncExternalStore(scope.subscribe, scope.getSnapshot);
   const ready = snapshot.status === "ready" && snapshot.value !== undefined;
   const value = (snapshot.value ?? {}) as { enabled?: boolean; exclude?: string[] };
   const [enabled, setEnabled] = useState<boolean>(value.enabled ?? true);
