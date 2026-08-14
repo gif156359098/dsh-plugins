@@ -1,4 +1,53 @@
-export const inject: string[] = []
-export function apply(): void {
-  /* Task 5 */
+import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+// 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
+// ctx.settingsScope ← dsh-client-ui-settings；SlotMap['settings.plugin.item'] ←
+// dsh-client-ui-settings-plugins；ctx.locale ← dsh-client-locale。
+// import type 在构建时被 esbuild 完全擦除，不会引入运行时依赖。
+import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
+// SlotMap['settings.plugin.item'] 声明方（slot 契约由声明方包提供；同 dsh-at-file 模式）。
+import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
+import { StatusPatcher, type StatusConfig } from './patcher.js'
+import { resolvePhrases } from './phrases.js'
+import { StatusCard } from './StatusCard.js'
+import { NS, en, zh } from './locales.js'
+
+export const inject = ['slots', 'locale', 'settingsScope']
+
+export function apply(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-turn-status: dictionaries')
+  const t = ctx.locale.bind(NS) as (key: string) => string
+  const scope = ctx.settingsScope.bind({ namespace: 'turn-status' })
+
+  // Resolved config for the patcher: settings ready → resolved section;
+  // not ready (loading/unavailable) → schema defaults (spec §4.3).
+  let config: StatusConfig = { enabled: true, phrases: resolvePhrases([], ctx.locale.getSnapshot().active) }
+  const refresh = (): void => {
+    const snap = scope.getSnapshot()
+    const value = snap.value as { enabled?: boolean; phrases?: string[] } | undefined
+    if (snap.status !== 'ready' || value === undefined) return // keep defaults (spec §4.3)
+    config = {
+      enabled: value.enabled !== false,
+      phrases: resolvePhrases(value.phrases ?? [], ctx.locale.getSnapshot().active),
+    }
+  }
+  refresh()
+  ctx.effect(() => scope.subscribe(refresh), 'dsh-turn-status: settings sync')
+  ctx.effect(() => ctx.locale.subscribe(refresh), 'dsh-turn-status: locale sync')
+
+  ctx.effect(() => {
+    if (typeof document === 'undefined') return () => {}
+    const patcher = new StatusPatcher(document, () => config)
+    patcher.start()
+    return () => patcher.dispose()
+  }, 'dsh-turn-status: status patcher')
+
+  ctx.slots.inject('settings.plugin.item', () => ctx.slots.register({
+    name: 'settings.plugin.item',
+    id: 'dsh-turn-status',
+    order: 30,
+    locale: NS,
+    label: () => t('card.title'),
+    inject: () => ({ scope, t }),
+  }, StatusCard))
 }
