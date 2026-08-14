@@ -1,0 +1,79 @@
+import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { writeFileSync, readFileSync, renameSync, unlinkSync, readdirSync, existsSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+
+// NOTE: the sandbox forbids child processes that communicate over stdio pipes,
+// so the esbuild JS API (which runs a binary service over pipes) cannot be used
+// here. The build therefore shells out to the esbuild CLI binary with
+// stdio: "inherit", which the sandbox permits; outputs are written to disk and
+// then wrapped. Override the binary path with ESBUILD_BINARY_PATH if needed.
+
+// Locate the platform-specific esbuild binary package (an optional dependency
+// of esbuild). Resolving through require keeps working across nodeLinker
+// layouts (hoisted workspace root or the package's own node_modules).
+const require = createRequire(import.meta.url)
+function resolveEsbuildBinary() {
+  const pkgName = `@esbuild/${process.platform}-${process.arch}`
+  const rel = process.platform === 'win32' ? 'esbuild.exe' : join('bin', 'esbuild')
+  try {
+    return join(dirname(require.resolve(pkgName + '/package.json')), rel)
+  } catch (err) {
+    // pnpm isolated layout (default nodeLinker): transitive optional deps are
+    // not symlinked at the package's top-level node_modules — only inside
+    // node_modules/.pnpm. Fall back to scanning that directory.
+    const pnpmRoot = join(ROOT, 'node_modules', '.pnpm')
+    const prefix = pkgName.replace('/', '+') + '@'
+    const want = pkg.devDependencies?.esbuild
+    let candidates = []
+    try {
+      candidates = readdirSync(pnpmRoot).filter((name) => name.startsWith(prefix))
+    } catch { /* pnpmRoot missing: fall through to the error below */ }
+    const pick = want ? candidates.find((name) => name === prefix + want) : undefined
+    const found = pick ?? [...candidates].sort().reverse()[0]
+    if (found !== undefined) {
+      const dir = join(pnpmRoot, found, 'node_modules', pkgName)
+      if (existsSync(join(dir, rel))) return join(dir, rel)
+    }
+    throw new Error(`Cannot locate the esbuild binary package "${pkgName}". Set ESBUILD_BINARY_PATH to the esbuild CLI binary. (${err.message})`)
+  }
+}
+const ESBUILD = process.env.ESBUILD_BINARY_PATH || resolveEsbuildBinary()
+const EXTERNAL = ['@deepseek-ai/*', 'react', 'react/*', 'react-dom', 'react-dom/*']
+
+function runEsbuild(args) {
+  const res = spawnSync(ESBUILD, args, { stdio: 'inherit' })
+  if (res.error) throw res.error
+  if (res.status !== 0) process.exit(res.status ?? 1)
+}
+
+// host half: node ESM
+runEsbuild([
+  join(ROOT, 'src/index.ts'),
+  '--bundle', '--platform=node', '--format=esm', '--target=node20',
+  ...EXTERNAL.flatMap((e) => ['--external:' + e]),
+  '--sourcemap', '--outfile=' + join(ROOT, 'lib/index.js'), '--log-level=info',
+])
+
+// client half: CJS bundle wrapped into the module-loader format
+const raw = join(ROOT, 'lib/client.raw.js')
+runEsbuild([
+  join(ROOT, 'src/client/index.ts'),
+  '--bundle', '--platform=browser', '--format=cjs',
+  // automatic JSX runtime: emitted JSX imports react/jsx-runtime (external,
+  // resolved by the loader's static table) instead of a bare React global.
+  '--jsx=automatic',
+  ...EXTERNAL.flatMap((e) => ['--external:' + e]),
+  '--sourcemap', '--outfile=' + raw, '--log-level=error',
+])
+const code = readFileSync(raw, 'utf8')
+const map = readFileSync(raw + '.map', 'utf8')
+unlinkSync(raw)
+renameSync(raw + '.map', join(ROOT, 'lib/client.js.map'))
+const wrapped = "window.__ModuleLoader__.load({\n\tid: " + JSON.stringify(pkg.name) + ",\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;\n" + code + "\n\t\treturn module.exports;\n\t}\n});\n";
+writeFileSync(join(ROOT, 'lib/client.js'), wrapped + '//# sourceMappingURL=client.js.map\n')
+console.log("built lib/index.js + lib/client.js")
