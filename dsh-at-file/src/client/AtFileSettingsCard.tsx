@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 
@@ -18,11 +18,24 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
   // subscribe to the settings snapshot: the namespace may still be 'loading'
   // when the card mounts, and a one-shot read would render null forever.
   const snapshot = useSyncExternalStore(scope.subscribe, scope.getSnapshot);
-  const ready = snapshot.status === "ready" && snapshot.value !== undefined;
+  const ready = snapshot.status === "ready";
   const value = (snapshot.value ?? {}) as { enabled?: boolean; exclude?: string[] };
   const [enabled, setEnabled] = useState<boolean>(value.enabled ?? true);
   const [excludeText, setExcludeText] = useState<string>((value.exclude ?? []).join("\n"));
   const [status, setStatus] = useState<string>("");
+
+  // Re-seed staged state once on the loading -> ready transition: the useState
+  // initializers ran against the first render's snapshot, which may have been
+  // empty while 'loading' — without this the card would show (and later save)
+  // defaults instead of the stored values.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (ready && !seeded.current) {
+      seeded.current = true;
+      setEnabled(value.enabled ?? true);
+      setExcludeText((value.exclude ?? []).join("\n"));
+    }
+  }, [ready, value]);
 
   const save = async () => {
     setStatus(t("card.saving"));
