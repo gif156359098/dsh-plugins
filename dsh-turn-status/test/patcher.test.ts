@@ -104,6 +104,16 @@ describe('StatusPatcher', () => {
     patcher.dispose()
   })
 
+  it('短语列表为空 → 不修补', async () => {
+    const flow = setup()
+    const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: [] }))
+    patcher.start()
+    flow.append(makeStatus())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('Deep diving...')
+    patcher.dispose()
+  })
+
   it('dispose 后不再修补', async () => {
     const flow = setup()
     const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中'] }))

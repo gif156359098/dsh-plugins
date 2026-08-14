@@ -18,6 +18,10 @@ describe('resolvePhrases', () => {
     expect(resolvePhrases([], 'fr-FR')[0]).toBe('Deep sleeping…')
   })
 
+  it('zh 判定大小写不敏感（ZH-CN）', () => {
+    expect(resolvePhrases([], 'ZH-CN')[0]).toBe('深度睡眠中')
+  })
+
   it('全部为空白字符串的配置按空处理', () => {
     expect(resolvePhrases(['  ', '\n'], 'zh-CN')).toHaveLength(12)
   })
@@ -26,6 +30,16 @@ describe('resolvePhrases', () => {
 describe('pickPhrase', () => {
   it('空列表返回空串与 -1', () => {
     expect(pickPhrase([], 0)).toEqual({ phrase: '', index: -1 })
+  })
+
+  it('越界 lastIndex 无害（随机索引不可能与之相等）', () => {
+    const list = ['a', 'b', 'c']
+    for (let i = 0; i < 50; i++) {
+      const pick = pickPhrase(list, 99)
+      expect(pick.index).toBeGreaterThanOrEqual(0)
+      expect(pick.index).toBeLessThan(3)
+      expect(pick.phrase).toBe(list[pick.index])
+    }
   })
 
   it('单条列表恒返回该条', () => {
@@ -48,6 +62,10 @@ describe('pickPhrase', () => {
 describe('parsePhrases', () => {
   it('按行拆分、trim、丢弃空行', () => {
     expect(parsePhrases(' 深度睡眠中 \n\n摸鱼中\r\n 划水中 ')).toEqual(['深度睡眠中', '摸鱼中', '划水中'])
+  })
+
+  it('裸 \r 不作为分隔符（brief 规定行为）', () => {
+    expect(parsePhrases('a\rb')).toEqual(['a\rb'])
   })
 
   it('全空文本返回空数组', () => {

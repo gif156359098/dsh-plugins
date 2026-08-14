@@ -96,10 +96,15 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
     setPhrasesText: (value) => { snapshot = { ...snapshot, phrasesText: value, status: '' }; publish() },
     save: async () => {
       if (snapshot.status === 'saving') return
+      // Capture the full write set before the first await: inputs stay enabled
+      // during 'saving', so lazy reads across awaits would mix generations
+      // (old enabled + new phrases) if the user edits mid-save.
+      const enabled = snapshot.enabled
+      const phrases = parsePhrases(snapshot.phrasesText)
       snapshot = { ...snapshot, status: 'saving' }; publish()
       try {
-        await scope.set('enabled', snapshot.enabled)
-        await scope.set('phrases', parsePhrases(snapshot.phrasesText))
+        await scope.set('enabled', enabled)
+        await scope.set('phrases', phrases)
         snapshot = { ...snapshot, status: 'saved' }; publish()
       } catch {
         snapshot = { ...snapshot, status: 'error' }; publish()
