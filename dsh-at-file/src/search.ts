@@ -1,6 +1,7 @@
 // src/search.ts
-import { opendir, stat } from 'node:fs/promises'
+import { opendir } from 'node:fs/promises'
 import { join, posix, relative, resolve, sep, isAbsolute } from 'node:path'
+import type { Dir, Dirent } from 'node:fs'
 
 export interface FileEntry {
   rel: string;
@@ -54,7 +55,7 @@ export async function searchFiles(
   options: { exclude: readonly string[]; maxEntries?: number; maxResults?: number },
 ): Promise<FileEntry[]> {
   const rootAbs = resolve(root);
-  const q = query.trim();
+  const q = query.trim().toLowerCase();
   const entries: FileEntry[] = [];
   let budget = options.maxEntries ?? 20000;
   const maxResults = options.maxResults ?? 50;
@@ -62,38 +63,30 @@ export async function searchFiles(
 
   async function walk(dir: string): Promise<void> {
     if (budget <= 0 || (q === "" && entries.length >= maxResults)) return;
-    let handle;
+    let handle: Dir | undefined;
     try {
       handle = await opendir(dir);
     } catch {
       return; // 单目录失败降级为跳过
     }
-    const names: string[] = [];
+    const dirents: Dirent[] = [];
     try {
-      for await (const dirent of handle) names.push(dirent.name);
+      for await (const dirent of handle) dirents.push(dirent);
     } catch {
       return;
     } finally {
       await handle.close().catch(() => {});
     }
-    names.sort();
-    for (const name of names) {
+    dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const dirent of dirents) {
       if (budget <= 0 || (q === "" && entries.length >= maxResults)) return;
       budget -= 1;
+      const name = dirent.name;
       if (name.startsWith(".")) continue;
+      if (dirent.isSymbolicLink()) continue; // 不跟随符号链接（防环）
       const abs = join(dir, name);
       const rel = posix.normalize(relative(rootAbs, abs).split(sep).join("/"));
-      let isDir = false;
-      let isSymlink = false;
-      try {
-        const st = await stat(abs);
-        isDir = st.isDirectory();
-        isSymlink = st.isSymbolicLink();
-      } catch {
-        continue;
-      }
-      if (isSymlink) continue; // 不跟随符号链接（防环）
-      if (isDir) {
+      if (dirent.isDirectory()) {
         if (segmentMatches(exclude, name)) continue; // 整棵剪枝
         await walk(abs);
         continue;
