@@ -21,14 +21,21 @@ export function apply(ctx: ClientContext): void {
 
   // Resolved config for the patcher: settings ready → resolved section;
   // not ready (loading/unavailable) → schema defaults (spec §4.3).
-  let config: StatusConfig = { enabled: true, phrases: resolvePhrases([], ctx.locale.getSnapshot().active) }
+  let config: StatusConfig = {
+    enabled: true,
+    phrases: resolvePhrases([], ctx.locale.getSnapshot().active),
+    refreshInterval: 30,
+  }
   const refresh = (): void => {
     const snap = scope.getSnapshot()
-    const value = snap.value as { enabled?: boolean; phrases?: string[] } | undefined
+    const value = snap.value as { enabled?: boolean; phrases?: string[]; refreshInterval?: number } | undefined
     if (snap.status !== 'ready' || value === undefined) return // keep defaults (spec §4.3)
     config = {
       enabled: value.enabled !== false,
       phrases: resolvePhrases(value.phrases ?? [], ctx.locale.getSnapshot().active),
+      refreshInterval: typeof value.refreshInterval === 'number' && value.refreshInterval >= 0
+        ? Math.min(3600, Math.floor(value.refreshInterval))
+        : 30,
     }
   }
   refresh()

@@ -68,7 +68,7 @@ describe('createCardModel', () => {
     model.setPhrasesText(' 摸鱼中 \n\n划水中')
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(f.calls).toEqual([['enabled', false], ['phrases', ['摸鱼中', '划水中']]])
+    expect(f.calls).toEqual([['enabled', false], ['phrases', ['摸鱼中', '划水中']], ['refreshInterval', 30]])
     const snap = model.getSnapshot()
     expect(snap.status).toBe('saved')
     expect(snap.phrasesText).toBe('摸鱼中\n划水中')
@@ -145,3 +145,57 @@ describe('createCardModel', () => {
     expect(snap.dirty).toBe(false)
   })
 })
+describe('refreshInterval 字段', () => {
+  it('初始 refreshIntervalText = 30（schema 默认）且 dirty=false', () => {
+    const f = fakeScope()
+    const snap = createCardModel(f.scope).getSnapshot()
+    expect(snap.refreshIntervalText).toBe('30')
+    expect(snap.refreshIntervalInvalid).toBe(false)
+    expect(snap.dirty).toBe(false)
+  })
+
+  it('非法输入 → invalid=true，save 不写入', async () => {
+    const f = fakeScope()
+    const model = createCardModel(f.scope)
+    model.setRefreshIntervalText('abc')
+    expect(model.getSnapshot().refreshIntervalInvalid).toBe(true)
+    await model.save()
+    expect(f.calls).toEqual([])
+    expect(model.getSnapshot().status).toBe('')
+  })
+
+  it('合法输入 → save 写入数字并规范化；dirty 回落', async () => {
+    const f = fakeScope()
+    const model = createCardModel(f.scope)
+    model.setRefreshIntervalText(' 60 ')
+    expect(model.getSnapshot().refreshIntervalInvalid).toBe(false)
+    await model.save()
+    expect(f.calls).toEqual([['enabled', true], ['phrases', []], ['refreshInterval', 60]])
+    expect(model.getSnapshot().refreshIntervalText).toBe('60')
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+
+  it('超出范围（3600 以上/负数）→ invalid', () => {
+    const f = fakeScope()
+    const model = createCardModel(f.scope)
+    model.setRefreshIntervalText('3601')
+    expect(model.getSnapshot().refreshIntervalInvalid).toBe(true)
+    model.setRefreshIntervalText('-1')
+    expect(model.getSnapshot().refreshIntervalInvalid).toBe(true)
+    model.setRefreshIntervalText('3600')
+    expect(model.getSnapshot().refreshIntervalInvalid).toBe(false)
+  })
+
+  it('reset / resetInterval → 恢复默认 30；intervalOverridden 来自 user 层', () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [], refreshInterval: 60 }, user: { refreshInterval: 60 } })
+    const model = createCardModel(f.scope)
+    expect(model.getSnapshot().intervalOverridden).toBe(true)
+    model.setRefreshIntervalText('15')
+    model.resetInterval()
+    expect(model.getSnapshot().refreshIntervalText).toBe('30')
+    model.setRefreshIntervalText('15')
+    model.reset()
+    expect(model.getSnapshot().refreshIntervalText).toBe('30')
+  })
+})
+

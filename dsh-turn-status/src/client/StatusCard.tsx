@@ -109,6 +109,31 @@ export function StatusCard({ scope, t }: StatusCardProps) {
             />
             <p className="dts-hint">{t('card.phrasesHint')}</p>
           </div>
+          <div className="dts-field">
+            <div className="dts-head">
+              <label className="dts-label" htmlFor="dts-turn-status-interval">{t('card.interval')}</label>
+              {state.intervalOverridden && (
+                <span className="dts-badges">
+                  <span className="dts-badge">{t('card.overridden')}</span>
+                  <button type="button" className="dts-reset" disabled={!state.writable} onClick={model.resetInterval}>
+                    {t('card.reset')}
+                  </button>
+                </span>
+              )}
+            </div>
+            <input
+              id="dts-turn-status-interval"
+              type="text"
+              inputMode="numeric"
+              className={state.refreshIntervalInvalid ? 'dts-input dts-inputInvalid' : 'dts-input'}
+              value={state.refreshIntervalText}
+              disabled={!state.writable}
+              onChange={(e) => model.setRefreshIntervalText(e.target.value)}
+            />
+            <p className={state.refreshIntervalInvalid ? 'dts-invalid' : 'dts-hint'}>
+              {state.refreshIntervalInvalid ? t('card.intervalInvalid') : t('card.intervalHint')}
+            </p>
+          </div>
           <div className="dts-footer">
             {state.status === 'error' && <p className="dts-failed" role="status">{t('card.saveFailed')}</p>}
             <button type="button" className="dts-discard" disabled={!dirty || saving} onClick={model.discard}>

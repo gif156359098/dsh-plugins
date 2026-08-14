@@ -2,13 +2,28 @@ import { parsePhrases } from './phrases.js'
 
 export type CardStatus = '' | 'saving' | 'saved' | 'error'
 
+/** Schema 默认定时刷新间隔（秒）——与 host Config 的默认值保持一致。 */
+export const DEFAULT_REFRESH_INTERVAL = 30
+
+/** 校验并解析间隔输入：空或非 0–3600 整数 → null（invalid）。 */
+export function parseInterval(text: string): number | null {
+  if (text.trim() === '') return null
+  if (!/^\d+$/.test(text.trim())) return null
+  const n = Number(text.trim())
+  if (n > 3600) return null
+  return n
+}
+
 export interface CardModelSnapshot {
   ready: boolean
   writable: boolean
   enabled: boolean
   phrasesText: string
+  refreshIntervalText: string
+  refreshIntervalInvalid: boolean
   enabledOverridden: boolean
   phrasesOverridden: boolean
+  intervalOverridden: boolean
   /** True when staged edits diverge from the committed settings. */
   dirty: boolean
   status: CardStatus
@@ -19,13 +34,16 @@ export interface CardModel {
   subscribe(listener: () => void): () => void
   setEnabled(value: boolean): void
   setPhrasesText(value: string): void
+  setRefreshIntervalText(value: string): void
   save(): Promise<void>
-  /** Stage defaults for both fields (enabled=true, phrases empty). */
+  /** Stage defaults for every field (enabled=true, phrases empty, interval 30). */
   reset(): void
   /** Stage the default for the enabled field only. */
   resetEnabled(): void
   /** Stage the default for the phrases field only. */
   resetPhrases(): void
+  /** Stage the default refresh interval. */
+  resetInterval(): void
   /** Drop staged edits and re-read committed settings. */
   discard(): void
 }
@@ -40,6 +58,7 @@ export interface SettingsScopeLike {
 interface Baseline {
   enabled: boolean
   phrasesText: string
+  refreshIntervalText: string
 }
 
 /**
@@ -60,25 +79,29 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   let previousStatus = scope.getSnapshot().status
 
   const readBaseline = (s: { value?: unknown }): Baseline => {
-    const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[] }
+    const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[]; refreshInterval?: number }
     return {
       enabled: value.enabled ?? true,
       phrasesText: (value.phrases ?? []).join('\n'),
+      refreshIntervalText: String(value.refreshInterval ?? DEFAULT_REFRESH_INTERVAL),
     }
   }
 
   const read = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
     const ready = s.status === 'ready'
-    const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[] }
+    const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[]; refreshInterval?: number }
     const user = (s.user ?? {}) as Record<string, unknown>
     return {
       ready,
       writable: s.writable,
       enabled: value.enabled ?? true,
       phrasesText: (value.phrases ?? []).join('\n'),
+      refreshIntervalText: String(value.refreshInterval ?? DEFAULT_REFRESH_INTERVAL),
+      refreshIntervalInvalid: false,
       enabledOverridden: Object.hasOwn(user, 'enabled'),
       phrasesOverridden: Object.hasOwn(user, 'phrases'),
+      intervalOverridden: Object.hasOwn(user, 'refreshInterval'),
       dirty: false,
       status: '',
     }
@@ -92,7 +115,9 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   const syncDirty = (): void => {
     snapshot = {
       ...snapshot,
-      dirty: snapshot.enabled !== baseline.enabled || snapshot.phrasesText !== baseline.phrasesText,
+      dirty: snapshot.enabled !== baseline.enabled
+        || snapshot.phrasesText !== baseline.phrasesText
+        || snapshot.refreshIntervalText !== baseline.refreshIntervalText,
     }
   }
 
@@ -125,6 +150,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
           writable: s.writable,
           enabledOverridden: Object.hasOwn(s.user ?? {}, 'enabled'),
           phrasesOverridden: Object.hasOwn(s.user ?? {}, 'phrases'),
+          intervalOverridden: Object.hasOwn(s.user ?? {}, 'refreshInterval'),
         }
         baseline = readBaseline(s)
         syncDirty()
@@ -134,8 +160,20 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
     },
     setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
     setPhrasesText: (value) => { snapshot = { ...snapshot, phrasesText: value, status: '' }; syncDirty(); publish() },
+    setRefreshIntervalText: (value) => {
+      snapshot = {
+        ...snapshot,
+        refreshIntervalText: value,
+        refreshIntervalInvalid: parseInterval(value) === null,
+        status: '',
+      }
+      syncDirty()
+      publish()
+    },
     save: async () => {
       if (snapshot.status === 'saving') return
+      const interval = parseInterval(snapshot.refreshIntervalText)
+      if (interval === null) return // invalid input blocks saving (card disables the button)
       // Capture the full write set before the first await: inputs stay enabled
       // during 'saving', so lazy reads across awaits would mix generations
       // (old enabled + new phrases) if the user edits mid-save.
@@ -145,21 +183,37 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       try {
         await scope.set('enabled', enabled)
         await scope.set('phrases', phrases)
+        await scope.set('refreshInterval', interval)
         // Normalize the staged text to the parsed form so the card settles
         // clean (dirty=false) even if the user typed extra whitespace/blank
         // lines; the scope snapshot then matches the staged text.
         const phrasesText = phrases.join('\n')
-        snapshot = { ...snapshot, enabled, phrasesText, status: 'saved' }
-        baseline = { enabled, phrasesText }
+        const refreshIntervalText = String(interval)
+        snapshot = { ...snapshot, enabled, phrasesText, refreshIntervalText, status: 'saved' }
+        baseline = { enabled, phrasesText, refreshIntervalText }
         syncDirty()
         publish()
       } catch {
         snapshot = { ...snapshot, status: 'error' }; publish()
       }
     },
-    reset: () => { snapshot = { ...snapshot, enabled: true, phrasesText: '', status: '' }; syncDirty(); publish() },
+    reset: () => {
+      snapshot = {
+        ...snapshot,
+        enabled: true,
+        phrasesText: '',
+        refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL),
+        refreshIntervalInvalid: false,
+        status: '',
+      }
+      syncDirty(); publish()
+    },
     resetEnabled: () => { snapshot = { ...snapshot, enabled: true, status: '' }; syncDirty(); publish() },
     resetPhrases: () => { snapshot = { ...snapshot, phrasesText: '', status: '' }; syncDirty(); publish() },
+    resetInterval: () => {
+      snapshot = { ...snapshot, refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL), refreshIntervalInvalid: false, status: '' }
+      syncDirty(); publish()
+    },
     discard: () => {
       snapshot = { ...read(), status: '' }
       baseline = readBaseline(scope.getSnapshot())

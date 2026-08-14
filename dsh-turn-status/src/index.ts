@@ -7,10 +7,12 @@ export const name = 'dsh-turn-status'
 /** Settings namespace for the playful turn-status phrases. */
 export const NS = settingsNamespace('turn-status')
 
-/** Composition schema: `enabled` master switch, `phrases` user list (empty = built-ins). */
+/** Composition schema: `enabled` master switch, `phrases` user list (empty = built-ins),
+ * `refreshInterval` mid-turn refresh cadence in seconds (0 = turn-start only). */
 export const Config = z.object({
   enabled: z.boolean().default(true),
   phrases: z.array(z.string()).default([]),
+  refreshInterval: z.natural().max(3600).default(30),
 })
 
 /**
@@ -22,6 +24,7 @@ export const Config = z.object({
 export interface TurnStatusConfig {
   enabled: boolean
   phrases: string[]
+  refreshInterval: number
 }
 
 export function apply(ctx: Context, config: TurnStatusConfig): void {
