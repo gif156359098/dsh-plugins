@@ -9,7 +9,7 @@ describe('resolvePhrases', () => {
 
   it('空配置回退 zh 内置列表（zh-CN）', () => {
     const result = resolvePhrases([], 'zh-CN')
-    expect(result).toHaveLength(12)
+    expect(result).toHaveLength(24)
     expect(result[0]).toBe('深度睡眠中')
   })
 
@@ -23,7 +23,7 @@ describe('resolvePhrases', () => {
   })
 
   it('全部为空白字符串的配置按空处理', () => {
-    expect(resolvePhrases(['  ', '\n'], 'zh-CN')).toHaveLength(12)
+    expect(resolvePhrases(['  ', '\n'], 'zh-CN')).toHaveLength(24)
   })
 })
 
