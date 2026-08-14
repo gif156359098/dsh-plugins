@@ -35,7 +35,7 @@ describe("Recorder", () => {
     const rows: unknown[] = []
     const r = new Recorder({
       isEnabled: () => true,
-      ledger: { append: async (row) => { rows.push(row); return true } } as never,
+      ledger: { append: async (row: unknown) => { rows.push(row); return true } } as never,
     })
     r.handleEvent(session as never, ev("request/header", { header: { config: { provider: "deepseek", model: "deepseek-v4-flash" } }, reason: "initial" }))
     r.handleEvent(session as never, usageMsg)
@@ -44,27 +44,27 @@ describe("Recorder", () => {
   })
   it("updates the mapping on request/context", () => {
     const rows: unknown[] = []
-    const r = new Recorder({ isEnabled: () => true, ledger: { append: async (row) => { rows.push(row); return true } } as never })
+    const r = new Recorder({ isEnabled: () => true, ledger: { append: async (row: unknown) => { rows.push(row); return true } } as never })
     r.handleEvent(session as never, ev("request/context", { provider: "deepseek", model: "deepseek-v4-pro" }))
     r.handleEvent(session as never, usageMsg)
     expect(rows[0]).toMatchObject({ provider: "deepseek", model: "deepseek-v4-pro" })
   })
   it("does not write when disabled", () => {
     const rows: unknown[] = []
-    const r = new Recorder({ isEnabled: () => false, ledger: { append: async (row) => { rows.push(row); return true } } as never })
+    const r = new Recorder({ isEnabled: () => false, ledger: { append: async (row: unknown) => { rows.push(row); return true } } as never })
     r.handleEvent(session as never, usageMsg)
     expect(rows).toHaveLength(0)
   })
   it("skips events without usage and other event types", () => {
     const rows: unknown[] = []
-    const r = new Recorder({ isEnabled: () => true, ledger: { append: async (row) => { rows.push(row); return true } } as never })
+    const r = new Recorder({ isEnabled: () => true, ledger: { append: async (row: unknown) => { rows.push(row); return true } } as never })
     r.handleEvent(session as never, ev("user/message", { role: "user", content: [] }))
     r.handleEvent(session as never, ev("assistant/message", { turn: 1, step: 1, message: { role: "assistant", content: [] } }))
     expect(rows).toHaveLength(0)
   })
   it("tracks models per session", () => {
     const rows: unknown[] = []
-    const r = new Recorder({ isEnabled: () => true, ledger: { append: async (row) => { rows.push(row); return true } } as never })
+    const r = new Recorder({ isEnabled: () => true, ledger: { append: async (row: unknown) => { rows.push(row); return true } } as never })
     r.handleEvent({ id: "a" } as never, ev("request/header", { header: { config: { provider: "deepseek", model: "flash" } }, reason: "initial" }))
     r.handleEvent({ id: "b" } as never, ev("request/header", { header: { config: { provider: "deepseek", model: "pro" } }, reason: "initial" }))
     r.handleEvent({ id: "b" } as never, usageMsg)
