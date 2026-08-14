@@ -58,3 +58,6 @@ dsh web --port 3080
 
 改发 npm：包加 `prepare` 脚本（构建），发布到 npm 后 `dsh plugin add` 直接装；
 npm 未发布前保持 link 方式。
+> **环境补丁（必需）**：Web 设置页只显示 dsh-host-apiproxy 白名单内的 namespace。
+> at-file / turn-status 已通过 scripts/patch-cli-settings-allowlist.mjs 打入已安装 CLI；
+> 升级 dsh 后重跑该脚本并重启 dsh web。

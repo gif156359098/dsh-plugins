@@ -25,3 +25,15 @@ DSH web：AI 工作时把官方状态提示 "Deep diving..." 替换为随机趣�
 pnpm install
 pnpm build && pnpm typecheck && pnpm test
 ```
+## 环境依赖（重要）
+
+DSH 的 Web 设置 API（settings.describe / mutate）只暴露服务端 dsh-host-apiproxy 内
+WEB_SETTINGS_NAMESPACES 白名单中的 namespace；不在名单内的 namespace 即使已注册
+也会返回 settings-not-exposed，设置卡片不会出现。本插件（以及 dsh-at-file）已在
+已安装 CLI 的白名单中打过补丁（at-file、turn-status）。升级/重装 dsh CLI 后需重打补丁：
+
+```bash
+node scripts/patch-cli-settings-allowlist.mjs
+```
+
+（脚本幂等；打补丁后需重启 dsh web。）
