@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { createSearchHandler, type SearchDeps } from '../src/handler.js'
+
+function fakeRes() {
+  let status = 200;
+  let body = "";
+  return {
+    writeHead: (s: number) => { status = s; },
+    end: (b?: string) => { body = b ?? ""; },
+    result: () => ({ status, body }),
+  };
+}
+
+function depsWith(overrides: Partial<SearchDeps> = {}): SearchDeps & { calls: { root: string; query: string; options: unknown }[] } {
+  const calls: { root: string; query: string; options: unknown }[] = [];
+  return {
+    getConfig: () => ({ enabled: true, exclude: ["node_modules"] }),
+    search: async (root, query, options) => { calls.push({ root, query, options }); return [{ rel: "a.ts", name: "a.ts" }]; },
+    calls,
+    ...overrides,
+  };
+}
+
+describe("createSearchHandler", () => {
+  it("rejects non-GET methods with 405", async () => {
+    const deps = depsWith();
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "POST", url: "/dsh-at-file/search" }, res);
+    expect(res.result().status).toBe(405);
+  });
+
+  it("rejects missing or relative cwd with 400", async () => {
+    const deps = depsWith();
+    const res1 = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search" }, res1);
+    expect(res1.result().status).toBe(400);
+    const res2 = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=relative/path" }, res2);
+    expect(res2.result().status).toBe(400);
+  });
+
+  it("returns files and forwards query/limit when enabled", async () => {
+    const deps = depsWith();
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj&q=index&limit=7" }, res);
+    const { status, body } = res.result();
+    expect(status).toBe(200);
+    expect(JSON.parse(body)).toEqual({ files: [{ rel: "a.ts", name: "a.ts" }] });
+    expect(deps.calls).toHaveLength(1);
+    expect(deps.calls[0].root).toBe("C:\\proj");
+    expect(deps.calls[0].query).toBe("index");
+    expect(deps.calls[0].options).toEqual({ exclude: ["node_modules"], maxResults: 7 });
+  });
+
+  it("clamps limit to 100 and defaults to 50", async () => {
+    const deps = depsWith();
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj&limit=9999" }, res);
+    expect(deps.calls[0].options).toEqual({ exclude: ["node_modules"], maxResults: 100 });
+    const res2 = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj&limit=abc" }, res2);
+    expect(deps.calls[1].options).toEqual({ exclude: ["node_modules"], maxResults: 50 });
+  });
+
+  it("returns empty files when disabled", async () => {
+    const deps = depsWith({ getConfig: () => ({ enabled: false, exclude: [] }) });
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj" }, res);
+    expect(res.result().status).toBe(200);
+    expect(JSON.parse(res.result().body)).toEqual({ files: [] });
+    expect(deps.calls).toHaveLength(0);
+  });
+
+  it("returns 500 when search throws", async () => {
+    const deps = depsWith({ search: async () => { throw new Error("boom"); } });
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj" }, res);
+    expect(res.result().status).toBe(500);
+  });
+});
