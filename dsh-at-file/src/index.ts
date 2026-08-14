@@ -15,16 +15,16 @@ export const Config = z.object({
 });
 
 export function apply(ctx: Context, config: AtFileConfig): void {
-  let resolved: AtFileConfig = config;
+  let configSource: () => AtFileConfig = () => config;
   installSettingsSection(ctx, NS, Config, config, {
-    setSource: (current) => { resolved = current(); },
+    setSource: (current) => { configSource = current; },
     onChange: () => {},
   });
   ctx.effect(() => ctx.webServer.register({
     kind: "prefix",
     path: "/dsh-at-file",
     handler: createSearchHandler({
-      getConfig: () => resolved,
+      getConfig: () => configSource(),
       search: (root, query, options) => searchFiles(root, query, options),
     }),
   }), "dsh-at-file: search route");
