@@ -48,6 +48,9 @@ const raw = join(ROOT, 'lib/client.raw.js')
 runEsbuild([
   join(ROOT, 'src/client/index.ts'),
   '--bundle', '--platform=browser', '--format=cjs',
+  // automatic JSX runtime: emitted JSX imports react/jsx-runtime (external,
+  // resolved by the loader's static table) instead of a bare React global.
+  '--jsx=automatic',
   ...EXTERNAL.flatMap((e) => ['--external:' + e]),
   '--sourcemap', '--outfile=' + raw, '--log-level=error',
 ])
