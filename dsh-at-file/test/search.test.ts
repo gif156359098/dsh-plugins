@@ -91,11 +91,22 @@ describe("searchFiles", () => {
     expect(files.map((f) => f.rel)).toEqual(["lib/utils.ts", "src/my-lib.ts", "src/lib-docs/guide.md"]);
   });
 
-  it("skips symlinked directories without following them", async () => {
+  it("skips symlinked directories without following them", async (ctx) => {
     const root = await fixture();
     await mkdir(join(root, "real"), { recursive: true });
     await writeFile(join(root, "real", "a.ts"), "x");
-    await symlink("real", join(root, "loop"), "dir");
+    try {
+      await symlink("real", join(root, "loop"), "dir");
+    } catch (err) {
+      // Windows 未开启开发者模式/无管理员权限时禁止创建符号链接（EPERM/EACCES），
+      // 该用例依赖环境能力，跳过而不是失败。
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EPERM" || code === "EACCES") {
+        ctx.skip();
+        return;
+      }
+      throw err;
+    }
     for (let i = 0; i < 10; i += 1) await writeFile(join(root, "f" + i + ".ts"), "x");
     const files = await searchFiles(root, "", { exclude: [], maxResults: 50 });
     expect(files).toHaveLength(11);

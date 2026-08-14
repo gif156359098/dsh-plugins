@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { writeFileSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
+import { writeFileSync, readFileSync, renameSync, unlinkSync, readdirSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,6 +23,22 @@ function resolveEsbuildBinary() {
   try {
     return join(dirname(require.resolve(pkgName + '/package.json')), rel)
   } catch (err) {
+    // pnpm isolated layout (default nodeLinker): transitive optional deps are
+    // not symlinked at the package's top-level node_modules — only inside
+    // node_modules/.pnpm. Fall back to scanning that directory.
+    const pnpmRoot = join(ROOT, 'node_modules', '.pnpm')
+    const prefix = pkgName.replace('/', '+') + '@'
+    const want = pkg.devDependencies?.esbuild
+    let candidates = []
+    try {
+      candidates = readdirSync(pnpmRoot).filter((name) => name.startsWith(prefix))
+    } catch { /* pnpmRoot missing: fall through to the error below */ }
+    const pick = want ? candidates.find((name) => name === prefix + want) : undefined
+    const found = pick ?? [...candidates].sort().reverse()[0]
+    if (found !== undefined) {
+      const dir = join(pnpmRoot, found, 'node_modules', pkgName)
+      if (existsSync(join(dir, rel))) return join(dir, rel)
+    }
     throw new Error(`Cannot locate the esbuild binary package "${pkgName}". Set ESBUILD_BINARY_PATH to the esbuild CLI binary. (${err.message})`)
   }
 }

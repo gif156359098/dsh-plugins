@@ -1,0 +1,2 @@
+# pnpm 本地 store（沙箱期间自动降级产生，不入库）
+.pnpm-store/
