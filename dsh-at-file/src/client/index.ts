@@ -1,13 +1,21 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+// 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
+// ctx.locale ← dsh-client-locale；ctx.settingsScope ← dsh-client-ui-settings；
+// SlotMap['settings.plugin.item'] ← dsh-client-ui-settings-plugins（slot 契约由声明方包提供）。
+import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { createFileSource } from './source.js'
 import { WIDE_CHIP_FONT } from './chipFont.js'
+import { AtFileSettingsCard } from './AtFileSettingsCard.js'
+import { NS, en, zh } from './locales.js'
 
-// 注意：本插件没有可配置项（配置固定来自 patch 文件），因此不注册
-// settings.plugin.item 卡片；设置命名空间仅由 host 半侧注册（allowlist 暴露，
-// 无 UI 引用，无害）。
-export const inject = ['inputTriggers', 'sessions']
+export const inject = ['inputTriggers', 'sessions', 'slots', 'locale', 'settingsScope']
 
 export function apply(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-at-file: dictionaries')
+  const t = ctx.locale.bind(NS) as (key: string) => string
+  const scope = ctx.settingsScope.bind({ namespace: 'at-file' })
   const inputTriggers = ctx.inputTriggers
   const source = createFileSource({ sessions: ctx.sessions })
   ctx.effect(() => inputTriggers.registerSource(source), 'dsh-at-file: @ source')
@@ -25,4 +33,12 @@ export function apply(ctx: ClientContext): void {
     document.head.appendChild(tag)
     return () => { document.getElementById(id)?.remove() }
   }, 'dsh-at-file: chip font override')
+  ctx.slots.inject('settings.plugin.item', () => ctx.slots.register({
+    name: 'settings.plugin.item',
+    id: 'dsh-at-file',
+    order: 10,
+    locale: NS,
+    label: () => t('card.title'),
+    inject: () => ({ scope, t }),
+  }, AtFileSettingsCard))
 }
