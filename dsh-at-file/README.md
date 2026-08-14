@@ -5,13 +5,13 @@ DSH web 插件：在输入框输入 `@` 快捷引用工作区文件。
 - 菜单、原子 chip、整 chip 删除/复制、发送序列化全部复用官方输入触发管道，UI 与官方一致
 - 触发：任意位置输入 `@`（词边界防误触发）
 - chip 标签/模型文本：相对路径（posix 分隔符）；剪贴板：`@相对路径`
-- 排除规则：设置→插件→可配置 中编辑（默认排除 node_modules/.git/dist 等）
+- 排除规则：cordis patch 文件配置（默认排除 node_modules/.git/dist 等；本插件无 UI 配置卡片）
 
 ## 结构
 
 双面包插件（host + 浏览器）：
 
-- `src/index.ts`（host）：`at-file` 设置 namespace（enabled + exclude）+ `/dsh-at-file/search` HTTP 路由
+- `src/index.ts`（host）：`at-file` 设置 namespace（enabled + exclude，仅 API 层暴露、无 UI 卡片）+ `/dsh-at-file/search` HTTP 路由
 - `src/search.ts`（host 纯内核）：递归遍历、排除剪枝、隐藏条目、符号链接跳过、排序、预算/上限
 - `src/client/`（浏览器）：注册官方 `inputTriggers` 的 `@` source（insert 路径，原子 chip）
 - `scripts/build.mjs`：esbuild 双端构建（host ESM + client loader 包装格式）
