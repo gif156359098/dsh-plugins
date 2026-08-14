@@ -71,6 +71,23 @@ describe("createSearchHandler", () => {
     expect(deps.calls).toHaveLength(0);
   });
 
+  it("reads config per request so runtime changes take effect immediately", async () => {
+    let enabled = true;
+    const deps = depsWith({ getConfig: () => ({ enabled, exclude: ["node_modules"] }) });
+    const handler = createSearchHandler(deps);
+    const res1 = fakeRes();
+    await handler({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj" }, res1);
+    expect(res1.result().status).toBe(200);
+    expect(JSON.parse(res1.result().body)).toEqual({ files: [{ rel: "a.ts", name: "a.ts" }] });
+    expect(deps.calls).toHaveLength(1);
+    enabled = false;
+    const res2 = fakeRes();
+    await handler({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj" }, res2);
+    expect(res2.result().status).toBe(200);
+    expect(JSON.parse(res2.result().body)).toEqual({ files: [] });
+    expect(deps.calls).toHaveLength(1);
+  });
+
   it("returns 500 when search throws", async () => {
     const deps = depsWith({ search: async () => { throw new Error("boom"); } });
     const res = fakeRes();
