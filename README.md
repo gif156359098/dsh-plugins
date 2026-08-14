@@ -1,6 +1,6 @@
 # dsh-plugins
 
-DSH 私有插件 monorepo（当前分支：`feature/dsh-at-file`）。一个功能一个插件包，全部为
+DSH 私有插件 monorepo（当前分支：`feature/dsh-input-history`）。一个功能一个插件包，全部为
 **双面包**结构：host 侧（`src/index.ts`，node ESM，注册设置/路由/服务）+ 浏览器侧
 （`src/client/`，bundle 后包装为 `window.__ModuleLoader__.load({ id, factory })`
 格式，经 `/plugins/<id>/client.js` 运行时加载，client-hmr 自动热更）。
@@ -10,7 +10,7 @@ DSH 私有插件 monorepo（当前分支：`feature/dsh-at-file`）。一个功�
 | 包 | 说明 |
 |---|---|
 | `dsh-at-file/` | 输入框 `@` 快捷引用工作区文件（原子 chip） |
-- `dsh-input-history`：键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）
+| `dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标） |
 
 ## 包骨架约定
 
