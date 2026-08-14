@@ -1,0 +1,45 @@
+import { spawnSync } from 'node:child_process'
+import { writeFileSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+
+// NOTE: the sandbox forbids child processes that communicate over stdio pipes,
+// so the esbuild JS API (which runs a binary service over pipes) cannot be used
+// here. The build therefore shells out to the esbuild CLI binary with
+// stdio: "inherit", which the sandbox permits; outputs are written to disk and
+// then wrapped. Override the binary path with ESBUILD_BINARY_PATH if needed.
+const ESBUILD = process.env.ESBUILD_BINARY_PATH || join(ROOT, '..', '..', 'node_modules', '@esbuild', 'win32-x64', 'esbuild.exe')
+const EXTERNAL = ['@deepseek-ai/*', 'react', 'react/*', 'react-dom', 'react-dom/*']
+
+function runEsbuild(args) {
+  const res = spawnSync(ESBUILD, args, { stdio: 'inherit' })
+  if (res.error) throw res.error
+  if (res.status !== 0) process.exit(res.status ?? 1)
+}
+
+// host half: node ESM
+runEsbuild([
+  join(ROOT, 'src/index.ts'),
+  '--bundle', '--platform=node', '--format=esm', '--target=node20',
+  ...EXTERNAL.flatMap((e) => ['--external:' + e]),
+  '--sourcemap', '--outfile=' + join(ROOT, 'lib/index.js'), '--log-level=info',
+])
+
+// client half: CJS bundle wrapped into the module-loader format
+const raw = join(ROOT, 'lib/client.raw.js')
+runEsbuild([
+  join(ROOT, 'src/client/index.ts'),
+  '--bundle', '--platform=browser', '--format=cjs',
+  ...EXTERNAL.flatMap((e) => ['--external:' + e]),
+  '--sourcemap', '--outfile=' + raw, '--log-level=silent',
+])
+const code = readFileSync(raw, 'utf8')
+const map = readFileSync(raw + '.map', 'utf8')
+unlinkSync(raw)
+renameSync(raw + '.map', join(ROOT, 'lib/client.js.map'))
+const wrapped = "window.__ModuleLoader__.load({\n\tid: " + JSON.stringify(pkg.name) + ",\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;\n" + code + "\n\t\treturn module.exports;\n\t}\n});\n";
+writeFileSync(join(ROOT, 'lib/client.js'), wrapped + '//# sourceMappingURL=client.js.map\n')
+console.log("built lib/index.js + lib/client.js")

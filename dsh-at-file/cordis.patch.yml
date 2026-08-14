@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-at-file
+      name: '@dsh-plugins/dsh-at-file'
