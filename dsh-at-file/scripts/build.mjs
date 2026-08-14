@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { writeFileSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +12,21 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 // here. The build therefore shells out to the esbuild CLI binary with
 // stdio: "inherit", which the sandbox permits; outputs are written to disk and
 // then wrapped. Override the binary path with ESBUILD_BINARY_PATH if needed.
-const ESBUILD = process.env.ESBUILD_BINARY_PATH || join(ROOT, '..', '..', 'node_modules', '@esbuild', 'win32-x64', 'esbuild.exe')
+
+// Locate the platform-specific esbuild binary package (an optional dependency
+// of esbuild). Resolving through require keeps working across nodeLinker
+// layouts (hoisted workspace root or the package's own node_modules).
+const require = createRequire(import.meta.url)
+function resolveEsbuildBinary() {
+  const pkgName = `@esbuild/${process.platform}-${process.arch}`
+  const rel = process.platform === 'win32' ? 'esbuild.exe' : join('bin', 'esbuild')
+  try {
+    return join(dirname(require.resolve(pkgName + '/package.json')), rel)
+  } catch (err) {
+    throw new Error(`Cannot locate the esbuild binary package "${pkgName}". Set ESBUILD_BINARY_PATH to the esbuild CLI binary. (${err.message})`)
+  }
+}
+const ESBUILD = process.env.ESBUILD_BINARY_PATH || resolveEsbuildBinary()
 const EXTERNAL = ['@deepseek-ai/*', 'react', 'react/*', 'react-dom', 'react-dom/*']
 
 function runEsbuild(args) {
@@ -34,7 +49,7 @@ runEsbuild([
   join(ROOT, 'src/client/index.ts'),
   '--bundle', '--platform=browser', '--format=cjs',
   ...EXTERNAL.flatMap((e) => ['--external:' + e]),
-  '--sourcemap', '--outfile=' + raw, '--log-level=silent',
+  '--sourcemap', '--outfile=' + raw, '--log-level=error',
 ])
 const code = readFileSync(raw, 'utf8')
 const map = readFileSync(raw + '.map', 'utf8')
