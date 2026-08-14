@@ -30,6 +30,9 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-input-history: dictionaries')
   const t = ctx.locale.bind(NS) as (key: string) => string
   const nav = new NavStore()
+  // 自打断防护：官方 setDraft 同步触发 textarea 合成 input 事件时，
+  // 本插件自己的 onInput 不得立刻 navInterrupt 掉刚完成的导航步。
+  let programmatic = false
 
   ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
     name: 'conversation.input.left',
@@ -54,8 +57,6 @@ export function apply(ctx: ClientContext): void {
   }, 'dsh-input-history: session tracking')
 
   // ── 服务解析（每次按键现取，容错）──────────────────────────────
-  const inputTriggers = ctx.inputTriggers
-
   function currentInput(): SessionInputLike | undefined {
     if (current === undefined) return undefined
     try {
@@ -96,6 +97,8 @@ export function apply(ctx: ClientContext): void {
   // ── keydown 拦截（capture：先于 InputBar 的 bubble 处理）────────
   const onKeyDown = (e: KeyboardEvent) => {
     try {
+      // 更早注册的 capture 处理器已消费该键时，不再触发本插件的 setDraft。
+      if (e.defaultPrevented) return
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
       if (e.isComposing || e.keyCode === 229) return
       const target = e.target
@@ -117,7 +120,10 @@ export function apply(ctx: ClientContext): void {
 
       e.preventDefault()
       nav.set(result.state)
-      input.setDraft(result.draft)
+      // React 受控输入栈在 value 更新时可能同步派发合成 input 事件；
+      // 置位期间 onInput 直接跳过，finally 保证按键结束即复位。
+      programmatic = true
+      try { input.setDraft(result.draft) } finally { programmatic = false }
       // 光标移到末尾（下一帧，等官方同步 textarea value）
       const len = result.draft.length
       requestAnimationFrame(() => target.setSelectionRange(len, len))
@@ -129,6 +135,7 @@ export function apply(ctx: ClientContext): void {
   // ── 编辑打断（任何输入/删除/粘贴 → 退出导航）──────────────────
   const onInput = (e: Event) => {
     try {
+      if (programmatic) return
       if (!isComposer(e.target)) return
       if (nav.get().cursor !== null) nav.set(navInterrupt(nav.get()))
     } catch { /* ignore */ }
