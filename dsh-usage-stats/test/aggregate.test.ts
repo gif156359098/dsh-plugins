@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest"
+import { summarize, localDayKey, type Range } from "../src/aggregate"
+import { DEFAULT_PRICES, parsePeakWindows, type UsageRecord } from "../src/pricing"
+
+// now = 2026-08-14 15:00 local. Use a fixed Date so tests are tz-stable.
+const NOW = new Date(2026, 7, 14, 15, 0, 0).getTime()
+const windows = parsePeakWindows("9-12,14-18")!
+
+const rec = (over: Partial<UsageRecord> & { time: number }): UsageRecord => ({
+  session: "s1", provider: "deepseek", model: "deepseek-v4-flash",
+  input: 1_000_000, cacheRead: 0, output: 0, reasoning: 0, cacheWrite: 0,
+  ...over,
+})
+
+const opts = {
+  range: "all" as Range,
+  now: NOW,
+  prices: DEFAULT_PRICES,
+  windows,
+  enabled: true,
+  corruptedCount: 0,
+}
+
+describe("localDayKey", () => {
+  it("formats local calendar day", () => {
+    expect(localDayKey(new Date(2026, 7, 14, 23, 30).getTime())).toBe("2026-08-14")
+    expect(localDayKey(new Date(2026, 0, 5).getTime())).toBe("2026-01-05")
+  })
+})
+
+describe("summarize", () => {
+  it("aggregates totals with peak/off split (15:00 local is peak)", () => {
+    const s = summarize([rec({ time: NOW, input: 2_000_000, output: 1_000_000 })], opts)
+    expect(s.totals.requests).toBe(1)
+    expect(s.totals.inputMiss).toBe(2_000_000)
+    expect(s.totals.output).toBe(1_000_000)
+    expect(s.totals.tokens).toBe(3_000_000)
+    // flash peak: miss 3.0, out 9.0 per 1M
+    expect(s.totals.costPeak).toBeCloseTo(2 * 3.0 + 1 * 9.0)
+    expect(s.totals.costOff).toBe(0)
+    expect(s.totals.cost).toBeCloseTo(15)
+    expect(s.totals.models).toBe(1)
+  })
+  it("splits costs by peak window using each record hour", () => {
+    const peak = rec({ time: new Date(2026, 7, 14, 10, 0).getTime(), input: 1_000_000 })
+    const off = rec({ time: new Date(2026, 7, 14, 20, 0).getTime(), input: 1_000_000 })
+    const s = summarize([peak, off], opts)
+    expect(s.totals.costPeak).toBeCloseTo(3.0)
+    expect(s.totals.costOff).toBeCloseTo(1.5)
+  })
+  it("filters by range and fills zero days", () => {
+    const old = rec({ time: new Date(2026, 7, 1).getTime() })
+    const s7 = summarize([old], { ...opts, range: "7d" })
+    expect(s7.totals.requests).toBe(0)
+    expect(s7.daily.length).toBe(7)
+    expect(s7.daily[6].day).toBe("2026-08-14")
+    expect(s7.daily[0].day).toBe("2026-08-08")
+  })
+  it("builds 24 hourly buckets for today", () => {
+    const s = summarize([], { ...opts, range: "today" })
+    expect(s.hourly.length).toBe(24)
+    expect(s.hourly[15].hour).toBe(15)
+  })
+  it("groups by model and lists unPricedModels", () => {
+    const rows = [
+      rec({ time: NOW, model: "deepseek-v4-flash" }),
+      rec({ time: NOW, model: "some-other-model" }),
+    ]
+    const s = summarize(rows, opts)
+    expect(s.byModel.map((m) => m.model)).toEqual(["deepseek-v4-flash", "some-other-model"])
+    expect(s.meta.unPricedModels).toEqual(["some-other-model"])
+    expect(s.byModel[1].cost).toBe(0)
+  })
+  it("passes meta through", () => {
+    const s = summarize([], { ...opts, enabled: false, corruptedCount: 3 })
+    expect(s.meta.enabled).toBe(false)
+    expect(s.meta.corruptedCount).toBe(3)
+    expect(s.meta.since).toBeNull()
+  })
+})
