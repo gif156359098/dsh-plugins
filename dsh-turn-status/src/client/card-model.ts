@@ -9,6 +9,8 @@ export interface CardModelSnapshot {
   phrasesText: string
   enabledOverridden: boolean
   phrasesOverridden: boolean
+  /** True when staged edits diverge from the committed settings. */
+  dirty: boolean
   status: CardStatus
 }
 
@@ -18,7 +20,13 @@ export interface CardModel {
   setEnabled(value: boolean): void
   setPhrasesText(value: string): void
   save(): Promise<void>
+  /** Stage defaults for both fields (enabled=true, phrases empty). */
   reset(): void
+  /** Stage the default for the enabled field only. */
+  resetEnabled(): void
+  /** Stage the default for the phrases field only. */
+  resetPhrases(): void
+  /** Drop staged edits and re-read committed settings. */
   discard(): void
 }
 
@@ -29,18 +37,35 @@ export interface SettingsScopeLike {
   set(field: string, value: unknown): Promise<unknown>
 }
 
+interface Baseline {
+  enabled: boolean
+  phrasesText: string
+}
+
 /**
  * Staged form over the `turn-status` settings scope: edits stay local until
  * save, which writes both fields through scope.set; a rejected write keeps
  * the staged values and reports `error`. Seeding happens only on an actual
  * loading/unavailable -> ready transition — never on a later publish while
  * already ready, which would clobber staged edits (regression-tested).
+ * `dirty` compares staged values against the committed baseline (the scope's
+ * current value); the baseline refreshes on seed, discard, external publishes
+ * and successful saves.
  */
 export function createCardModel(scope: SettingsScopeLike): CardModel {
   const listeners = new Set<() => void>()
   let snapshot: CardModelSnapshot
+  let baseline: Baseline
   let seeded = false
   let previousStatus = scope.getSnapshot().status
+
+  const readBaseline = (s: { value?: unknown }): Baseline => {
+    const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[] }
+    return {
+      enabled: value.enabled ?? true,
+      phrasesText: (value.phrases ?? []).join('\n'),
+    }
+  }
 
   const read = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
@@ -54,6 +79,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       phrasesText: (value.phrases ?? []).join('\n'),
       enabledOverridden: Object.hasOwn(user, 'enabled'),
       phrasesOverridden: Object.hasOwn(user, 'phrases'),
+      dirty: false,
       status: '',
     }
   }
@@ -62,7 +88,17 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
     for (const listener of listeners) listener()
   }
 
+  /** Recompute dirty from staged values vs the committed baseline. */
+  const syncDirty = (): void => {
+    snapshot = {
+      ...snapshot,
+      dirty: snapshot.enabled !== baseline.enabled || snapshot.phrasesText !== baseline.phrasesText,
+    }
+  }
+
   snapshot = read()
+  baseline = readBaseline(scope.getSnapshot())
+  syncDirty()
   // Scope already ready at mount: the initial read is the seed; mark it so a
   // later publish (save settlement, failure reload) never re-seeds over the
   // user's staged edits.
@@ -76,7 +112,9 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
         const status = scope.getSnapshot().status
         if (!seeded && previousStatus !== 'ready' && status === 'ready') {
           seeded = true
+          baseline = readBaseline(scope.getSnapshot())
           snapshot = { ...read(), status: snapshot.status }
+          syncDirty()
           publish()
         }
         previousStatus = status
@@ -88,12 +126,14 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
           enabledOverridden: Object.hasOwn(s.user ?? {}, 'enabled'),
           phrasesOverridden: Object.hasOwn(s.user ?? {}, 'phrases'),
         }
+        baseline = readBaseline(s)
+        syncDirty()
         publish()
       })
       return () => { listeners.delete(listener); off() }
     },
-    setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; publish() },
-    setPhrasesText: (value) => { snapshot = { ...snapshot, phrasesText: value, status: '' }; publish() },
+    setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
+    setPhrasesText: (value) => { snapshot = { ...snapshot, phrasesText: value, status: '' }; syncDirty(); publish() },
     save: async () => {
       if (snapshot.status === 'saving') return
       // Capture the full write set before the first await: inputs stay enabled
@@ -105,12 +145,26 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       try {
         await scope.set('enabled', enabled)
         await scope.set('phrases', phrases)
-        snapshot = { ...snapshot, status: 'saved' }; publish()
+        // Normalize the staged text to the parsed form so the card settles
+        // clean (dirty=false) even if the user typed extra whitespace/blank
+        // lines; the scope snapshot then matches the staged text.
+        const phrasesText = phrases.join('\n')
+        snapshot = { ...snapshot, enabled, phrasesText, status: 'saved' }
+        baseline = { enabled, phrasesText }
+        syncDirty()
+        publish()
       } catch {
         snapshot = { ...snapshot, status: 'error' }; publish()
       }
     },
-    reset: () => { snapshot = { ...snapshot, enabled: true, phrasesText: '', status: '' }; publish() },
-    discard: () => { snapshot = { ...read(), status: '' }; publish() },
+    reset: () => { snapshot = { ...snapshot, enabled: true, phrasesText: '', status: '' }; syncDirty(); publish() },
+    resetEnabled: () => { snapshot = { ...snapshot, enabled: true, status: '' }; syncDirty(); publish() },
+    resetPhrases: () => { snapshot = { ...snapshot, phrasesText: '', status: '' }; syncDirty(); publish() },
+    discard: () => {
+      snapshot = { ...read(), status: '' }
+      baseline = readBaseline(scope.getSnapshot())
+      syncDirty()
+      publish()
+    },
   }
 }

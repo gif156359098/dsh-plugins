@@ -1,7 +1,12 @@
-import { useMemo, useSyncExternalStore } from 'react'
-import type { CSSProperties } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 import { createCardModel } from './card-model.js'
+import { ensureCardStyles } from './card-styles.js'
+
+// The card chrome is a self-contained mirror of the official
+// ui-plugin-config PluginCard (see card-styles.ts for why); inject its
+// stylesheet once, before the card can render.
+ensureCardStyles()
 
 export interface StatusCardProps {
   /** Injected by the slot registration: settingsScope.bind({ namespace: 'turn-status' }) */
@@ -10,40 +15,111 @@ export interface StatusCardProps {
   t: (key: string) => string
 }
 
-const row: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8, padding: '16px 0', borderBottom: '1px solid var(--dsw-alias-border-l2)' }
-const label: CSSProperties = { color: 'var(--dsw-alias-label-primary)', fontSize: 14, lineHeight: 22 }
-const textarea: CSSProperties = { minHeight: 120, fontFamily: 'monospace', fontSize: 13, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-module-platform)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: 8, resize: 'vertical' }
-const button: CSSProperties = { background: 'var(--dsw-alias-bg-module-platform)', height: 36, font: 'inherit', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer', border: 'none', borderRadius: 18, padding: '0 14px', fontSize: 14, lineHeight: 22 }
-const badge: CSSProperties = { background: 'var(--dsw-alias-bg-module-platform)', color: 'var(--dsw-alias-label-secondary)', borderRadius: 999, padding: '1px 8px', fontSize: 11, lineHeight: '17px', whiteSpace: 'nowrap' }
-
+/**
+ * Render the turn-status plugin settings card into the official
+ * `settings.plugin.item` list (a <ul> whose items are <li> cards):
+ * collapsed by default, disclosing the fields + save row in place — the same
+ * chrome as the built-in Shell / Agent loop / Web search cards.
+ */
 export function StatusCard({ scope, t }: StatusCardProps) {
   const model = useMemo(() => createCardModel(scope), [scope])
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot)
-  // 命名空间未就绪（host 未加载/未启用）时静默不渲染
+  const [open, setOpen] = useState(false)
+  // 命名空间未就绪（host 未加载/未启用）时静默不渲染（官方 PluginCard 同款行为）
   if (!state.ready) return null
+  const title = t('card.title')
+  const saving = state.status === 'saving'
+  const dirty = state.dirty
+
   return (
-    <div style={row}>
-      <div style={label}>{t('card.title')}</div>
-      <label style={{ ...label, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <input type="checkbox" checked={state.enabled} disabled={!state.writable} onChange={(e) => model.setEnabled(e.target.checked)} />
-        {t('card.enabled')}
-        {state.enabledOverridden && <span style={badge}>{t('card.overridden')}</span>}
-      </label>
-      <div style={{ ...label, display: 'flex', alignItems: 'center', gap: 8 }}>
-        {t('card.phrases')}
-        {state.phrasesOverridden && <span style={badge}>{t('card.overridden')}</span>}
-      </div>
-      <textarea style={textarea} value={state.phrasesText} disabled={!state.writable} onChange={(e) => model.setPhrasesText(e.target.value)} />
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <button style={button} disabled={!state.writable} onClick={() => void model.save()}>{t('card.save')}</button>
-        <button style={button} disabled={!state.writable} onClick={model.reset}>{t('card.reset')}</button>
-        <button style={button} disabled={!state.writable} onClick={model.discard}>{t('card.discard')}</button>
-        {state.status !== '' && (
-          <span style={{ color: 'var(--dsw-alias-label-secondary)', fontSize: 12 }}>
-            {t(state.status === 'error' ? 'card.error' : state.status === 'saved' ? 'card.saved' : 'card.saving')}
-          </span>
-        )}
-      </div>
-    </div>
+    <li className={open ? 'dts-card dts-cardOpen' : 'dts-card'}>
+      <button
+        type="button"
+        className="dts-header"
+        aria-expanded={open}
+        aria-label={`${t(open ? 'card.collapse' : 'card.expand')}: ${title}`}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="dts-headText">
+          <span className="dts-name">{title}</span>
+          <span className="dts-description">{t('card.description')}</span>
+        </span>
+        {dirty && <span className="dts-pending">{t('card.unsaved')}</span>}
+        {/* ic_ds_chevron_down_outline_14 — pixel-identical to the official
+            IconChevronDownOutline14 (dsh-client-ui-primitives), inlined so the
+            plugin bundle stays dependency-free. */}
+        <svg
+          className={open ? 'dts-chevron dts-chevronOpen' : 'dts-chevron'}
+          width={14}
+          height={14}
+          viewBox="0 0 14 14"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <path
+            d="M11.8486 5.5L11.4238 5.92383L8.69727 8.65137C8.44157 8.90706 8.21562 9.13382 8.01172 9.29785C7.79912 9.46883 7.55595 9.61756 7.25 9.66602C7.08435 9.69222 6.91565 9.69222 6.75 9.66602C6.44405 9.61756 6.20088 9.46883 5.98828 9.29785C5.78438 9.13382 5.55843 8.90706 5.30273 8.65137L2.57617 5.92383L2.15137 5.5L3 4.65137L3.42383 5.07617L6.15137 7.80273C6.42595 8.07732 6.59876 8.24849 6.74023 8.3623C6.87291 8.46904 6.92272 8.47813 6.9375 8.48047C6.97895 8.48703 7.02105 8.48703 7.0625 8.48047C7.07728 8.47813 7.12709 8.46904 7.25977 8.3623C7.40124 8.24849 7.57405 8.07732 7.84863 7.80273L10.5762 5.07617L11 4.65137L11.8486 5.5Z"
+            fill="currentColor"
+          />
+        </svg>
+      </button>
+      {open && (
+        <div className="dts-body">
+          {!state.writable && <p className="dts-readOnly" role="status">{t('card.readOnly')}</p>}
+          <div className="dts-field">
+            <div className="dts-head">
+              <label className="dts-checkRow" htmlFor="dts-turn-status-enabled">
+                <input
+                  id="dts-turn-status-enabled"
+                  type="checkbox"
+                  checked={state.enabled}
+                  disabled={!state.writable}
+                  onChange={(e) => model.setEnabled(e.target.checked)}
+                />
+                {t('card.enabled')}
+              </label>
+              {state.enabledOverridden && (
+                <span className="dts-badges">
+                  <span className="dts-badge">{t('card.overridden')}</span>
+                  <button type="button" className="dts-reset" disabled={!state.writable} onClick={model.resetEnabled}>
+                    {t('card.reset')}
+                  </button>
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="dts-field">
+            <div className="dts-head">
+              <label className="dts-label" htmlFor="dts-turn-status-phrases">{t('card.phrases')}</label>
+              {state.phrasesOverridden && (
+                <span className="dts-badges">
+                  <span className="dts-badge">{t('card.overridden')}</span>
+                  <button type="button" className="dts-reset" disabled={!state.writable} onClick={model.resetPhrases}>
+                    {t('card.reset')}
+                  </button>
+                </span>
+              )}
+            </div>
+            <textarea
+              id="dts-turn-status-phrases"
+              className="dts-textarea"
+              value={state.phrasesText}
+              disabled={!state.writable}
+              onChange={(e) => model.setPhrasesText(e.target.value)}
+            />
+            <p className="dts-hint">{t('card.phrasesHint')}</p>
+          </div>
+          <div className="dts-footer">
+            {state.status === 'error' && <p className="dts-failed" role="status">{t('card.saveFailed')}</p>}
+            <button type="button" className="dts-discard" disabled={!dirty || saving} onClick={model.discard}>
+              {t('card.discard')}
+            </button>
+            <button type="button" className="dts-save" disabled={!dirty || saving} onClick={() => void model.save()}>
+              {saving ? t('card.saving') : t('card.save')}
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
   )
 }
