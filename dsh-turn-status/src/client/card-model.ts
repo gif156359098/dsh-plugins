@@ -19,6 +19,7 @@ export interface CardModel {
   setPhrasesText(value: string): void
   save(): Promise<void>
   reset(): void
+  discard(): void
 }
 
 /** Structural subset of SettingsScope the card model needs (testable without cordis). */
@@ -31,13 +32,15 @@ export interface SettingsScopeLike {
 /**
  * Staged form over the `turn-status` settings scope: edits stay local until
  * save, which writes both fields through scope.set; a rejected write keeps
- * the staged values and reports `error`. Re-seeds staged state once when the
- * scope transitions loading -> ready (mirrors dsh-at-file's card).
+ * the staged values and reports `error`. Seeding happens only on an actual
+ * loading/unavailable -> ready transition — never on a later publish while
+ * already ready, which would clobber staged edits (regression-tested).
  */
 export function createCardModel(scope: SettingsScopeLike): CardModel {
   const listeners = new Set<() => void>()
   let snapshot: CardModelSnapshot
   let seeded = false
+  let previousStatus = scope.getSnapshot().status
 
   const read = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
@@ -60,21 +63,23 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   }
 
   snapshot = read()
-
-  const seedIfReady = (): void => {
-    if (!seeded && scope.getSnapshot().status === 'ready') {
-      seeded = true
-      snapshot = { ...read(), status: snapshot.status }
-      publish()
-    }
-  }
+  // Scope already ready at mount: the initial read is the seed; mark it so a
+  // later publish (save settlement, failure reload) never re-seeds over the
+  // user's staged edits.
+  if (previousStatus === 'ready') seeded = true
 
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
       listeners.add(listener)
       const off = scope.subscribe(() => {
-        seedIfReady()
+        const status = scope.getSnapshot().status
+        if (!seeded && previousStatus !== 'ready' && status === 'ready') {
+          seeded = true
+          snapshot = { ...read(), status: snapshot.status }
+          publish()
+        }
+        previousStatus = status
         const s = scope.getSnapshot()
         snapshot = {
           ...snapshot,
@@ -101,5 +106,6 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       }
     },
     reset: () => { snapshot = { ...snapshot, enabled: true, phrasesText: '', status: '' }; publish() },
+    discard: () => { snapshot = { ...read(), status: '' }; publish() },
   }
 }

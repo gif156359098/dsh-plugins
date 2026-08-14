@@ -85,4 +85,24 @@ describe('createCardModel', () => {
     expect(snap.enabled).toBe(true)
     expect(snap.phrasesText).toBe('')
   })
+
+  it('scope 挂载即 ready 时，后续 publish 不覆盖 staged 草稿（回归）', () => {
+    const f = fakeScope({ value: { enabled: true, phrases: ['a'] } })
+    const model = createCardModel(f.scope)
+    model.subscribe(() => {})
+    model.setPhrasesText('b')
+    f.publish() // 模拟保存结算/失败重读后的 scope publish
+    expect(model.getSnapshot().phrasesText).toBe('b')
+  })
+
+  it('discard 丢弃 staged 并恢复 scope 值', () => {
+    const f = fakeScope({ value: { enabled: false, phrases: ['深度睡眠中'] } })
+    const model = createCardModel(f.scope)
+    model.setEnabled(true)
+    model.setPhrasesText('自定义')
+    model.discard()
+    const snap = model.getSnapshot()
+    expect(snap.enabled).toBe(false)
+    expect(snap.phrasesText).toBe('深度睡眠中')
+  })
 })
