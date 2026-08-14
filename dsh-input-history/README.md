@@ -1,0 +1,38 @@
+# @dsh-plugins/dsh-input-history
+
+DSH profile web 输入框的键盘历史导航插件：↑/↓ 切换当前会话的历史输入记录，
+与 @ 候选菜单、IME、多行光标移动互不冲突。
+
+## 功能
+
+- ↑ 回忆上一条已发送输入；↓ 前进到更新一条；↓ 越过最新恢复正在编辑的草稿
+- 历史仅限当前会话（消息日志派生，跨刷新保留，零存储）
+- 多行草稿边界规则：↑ 需光标在第一行、↓ 需光标在最后一行，否则正常移动光标
+- 工具行（权限下拉框右侧）显示「历史 n/m」徽标，仅导航中可见
+- 收录 user/steering 文本（含 slash 命令）；纯图片/空/连续重复跳过
+- 回忆为序列化纯文本（如 `@src/foo.ts`），与粘贴行为一致
+
+## 使用
+
+接入 profile：
+
+```bash
+dsh plugin --profile web add link:F:/workspace/dsh-plugins/dsh-input-history
+```
+
+重启 `dsh web` 后生效；此后 client 侧改动走 HMR。
+
+## 开发
+
+```bash
+pnpm install
+npm run build     # lib/index.js + lib/client.js
+npm run typecheck
+npm test          # 纯函数核心单测
+```
+
+## 已知限制
+
+- 历史覆盖已加载消息窗口（官方每页 50 条；滚动"加载更早"后自动纳入）
+- 回忆为纯文本，不重建 chip
+- 无设置项

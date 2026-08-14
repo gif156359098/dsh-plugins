@@ -10,6 +10,7 @@ DSH 私有插件 monorepo（当前分支：`feature/dsh-at-file`）。一个功�
 | 包 | 说明 |
 |---|---|
 | `dsh-at-file/` | 输入框 `@` 快捷引用工作区文件（原子 chip） |
+- `dsh-input-history`：键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）
 
 ## 包骨架约定
 
