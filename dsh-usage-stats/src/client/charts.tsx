@@ -19,6 +19,13 @@ export function formatYuan(n: number): string {
   return "¥" + n.toFixed(2)
 }
 
+/** Token 中文单位：≥1亿 → X.XX亿；≥1万 → X.XX万；<1万 → 原样数字。 */
+export function formatTokensCn(n: number): string {
+  if (n >= 1e8) return trimOne(n / 1e8) + "亿"
+  if (n >= 1e4) return trimOne(n / 1e4) + "万"
+  return String(n)
+}
+
 function trimOne(v: number): string {
   const r = Math.round(v * 10) / 10
   return Number.isInteger(r) ? String(r) : r.toFixed(1)

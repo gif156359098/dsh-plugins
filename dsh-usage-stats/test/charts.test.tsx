@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
 import { createRoot } from "react-dom/client"
-import { DailyBars, HourlyBars, formatCompactYuan, formatTokens, formatYuan } from "../src/client/charts"
+import { DailyBars, HourlyBars, formatCompactYuan, formatTokens, formatTokensCn, formatYuan } from "../src/client/charts"
 
 const t = (k: string) => k
 
@@ -20,6 +20,16 @@ describe("format helpers", () => {
     expect(formatTokens(950)).toBe("950")
     expect(formatTokens(0)).toBe("0")
     expect(formatTokens(1500)).toBe("1.5K")
+  })
+  it("formats tokens in Chinese units (万/亿)", () => {
+    expect(formatTokensCn(150_000_000)).toBe("1.5亿")
+    expect(formatTokensCn(345_000)).toBe("34.5万")
+    expect(formatTokensCn(8_500)).toBe("8500")
+    expect(formatTokensCn(0)).toBe("0")
+    expect(formatTokensCn(1)).toBe("1")
+    // 亿边界：<1亿 仍按万显示（与 formatCompactYuan 的 T4 边界一致）
+    expect(formatTokensCn(99_999_999.99)).toBe("10000万")
+    expect(formatTokensCn(1e8)).toBe("1亿")
   })
   it("formats yuan", () => {
     expect(formatYuan(1.623)).toBe("¥1.62")
