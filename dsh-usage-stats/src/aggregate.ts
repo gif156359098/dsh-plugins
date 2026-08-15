@@ -135,13 +135,14 @@ export function summarize(
           ? { hit: price.peakHit, miss: price.peakMiss, out: price.peakOut }
           : { hit: price.offHit, miss: price.offMiss, out: price.offOut }
     const cost = costOf(r, p)
-    const missInput = Math.max(r.input - r.cacheRead, 0)
+    // dsh-llm TokenUsage：inputTokens 为纯未命中，命中在 cacheReadTokens
+    const missInput = r.input
 
     totals.requests += 1
     totals.inputHit += r.cacheRead
     totals.inputMiss += missInput
     totals.output += r.output
-    totals.tokens += r.input + r.output
+    totals.tokens += r.input + r.cacheRead + r.cacheWrite + r.output
     if (peak) totals.costPeak += cost
     else totals.costOff += cost
 
@@ -154,7 +155,7 @@ export function summarize(
     m.inputHit += r.cacheRead
     m.inputMiss += missInput
     m.output += r.output
-    m.tokens += r.input + r.output
+    m.tokens += r.input + r.cacheRead + r.cacheWrite + r.output
     if (peak) m.costPeak += cost
     else m.costOff += cost
     m.cost += cost
@@ -166,12 +167,12 @@ export function summarize(
       byDay.set(dk, d)
     }
     d.requests += 1
-    d.tokens += r.input + r.output
+    d.tokens += r.input + r.cacheRead + r.cacheWrite + r.output
     if (peak) d.costPeak += cost
     else d.costOff += cost
 
     const h = byHour.get(hour)!
-    h.tokens += r.input + r.output
+    h.tokens += r.input + r.cacheRead + r.cacheWrite + r.output
     if (peak) h.costPeak += cost
     else h.costOff += cost
   }

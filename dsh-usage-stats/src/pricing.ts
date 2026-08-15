@@ -59,12 +59,14 @@ export interface UsageRecord {
   cacheWrite: number
 }
 
-/** cacheWrite 按 0 计费（DeepSeek 不单独收缓存写入费）。 */
+/** cacheWrite 按 0 计费（DeepSeek 不单独收缓存写入费）。
+ * dsh-llm TokenUsage 官方语义：inputTokens 是纯未命中（uncached only），
+ * 命中在 cacheReadTokens——因此未命中输入 = record.input 全额，不再扣减 cacheRead。 */
 export function costOf(
   record: UsageRecord,
   price: { hit: number; miss: number; out: number },
 ): number {
-  const missInput = Math.max(record.input - record.cacheRead, 0)
+  const missInput = record.input
   return (
     (missInput / 1e6) * price.miss +
     (record.cacheRead / 1e6) * price.hit +

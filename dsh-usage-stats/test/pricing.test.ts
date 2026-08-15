@@ -60,9 +60,11 @@ describe("costOf", () => {
     const r = rec({ input: 1_000_000, cacheRead: 0 })
     expect(costOf(r, { hit: 0.05, miss: 1.5, out: 4.5 })).toBeCloseTo(1.5)
   })
-  it("prices cache-hit input at the hit rate", () => {
+  // dsh-llm TokenUsage 官方语义：inputTokens 是纯未命中（uncached only），
+  // 命中部分单独在 cacheReadTokens。因此即使 cacheRead > input，未命中输入也照常计费。
+  it("bills uncached input at the miss rate even when cache hits exist", () => {
     const r = rec({ input: 1_000_000, cacheRead: 1_000_000 })
-    expect(costOf(r, { hit: 0.05, miss: 1.5, out: 4.5 })).toBeCloseTo(0.05)
+    expect(costOf(r, { hit: 0.05, miss: 1.5, out: 4.5 })).toBeCloseTo(1.5 + 0.05)
   })
   it("prices output at the out rate (reasoning included, no double count)", () => {
     const r = rec({ input: 0, output: 1_000_000, reasoning: 500_000 })
@@ -72,10 +74,11 @@ describe("costOf", () => {
     const r = rec({ input: 0, cacheWrite: 1_000_000 })
     expect(costOf(r, { hit: 0.05, miss: 1.5, out: 4.5 })).toBe(0)
   })
-  it("handles partial cache hits", () => {
+  it("handles partial cache hits (input is uncached-only)", () => {
     const r = rec({ input: 2_000_000, cacheRead: 500_000, output: 500_000 })
     const c = costOf(r, { hit: 0.05, miss: 1.5, out: 4.5 })
-    expect(c).toBeCloseTo((1.5e6 / 1e6) * 1.5 + (0.5e6 / 1e6) * 0.05 + (0.5e6 / 1e6) * 4.5)
+    // miss = input 全额（2M），hit = cacheRead（0.5M），out = 0.5M
+    expect(c).toBeCloseTo((2e6 / 1e6) * 1.5 + (0.5e6 / 1e6) * 0.05 + (0.5e6 / 1e6) * 4.5)
   })
 })
 

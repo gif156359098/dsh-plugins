@@ -41,6 +41,18 @@ describe("summarize", () => {
     expect(s.totals.cost).toBeCloseTo(15)
     expect(s.totals.models).toBe(1)
   })
+  // dsh-llm TokenUsage 官方语义：inputTokens 是纯未命中；命中在 cacheReadTokens。
+  it("treats inputTokens as uncached-only (official TokenUsage semantics)", () => {
+    const s = summarize([rec({ time: NOW, input: 1_000_000, cacheRead: 2_000_000, output: 500_000 })], opts)
+    expect(s.totals.inputHit).toBe(2_000_000)
+    expect(s.totals.inputMiss).toBe(1_000_000)
+    expect(s.totals.output).toBe(500_000)
+    // billed input = input + cacheRead + cacheWrite → tokens = 3.5M
+    expect(s.totals.tokens).toBe(3_500_000)
+    const m = s.byModel[0]
+    expect(m.inputMiss).toBe(1_000_000)
+    expect(m.tokens).toBe(3_500_000)
+  })
   it("splits costs by peak window using each record hour", () => {
     const peak = rec({ time: new Date(2026, 7, 14, 10, 0).getTime(), input: 1_000_000 })
     const off = rec({ time: new Date(2026, 7, 14, 20, 0).getTime(), input: 1_000_000 })
