@@ -1,4 +1,5 @@
 mod launcher;
+pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
 use std::sync::Mutex;
