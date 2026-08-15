@@ -1,0 +1,140 @@
+import { EventEmitter } from "node:events"
+import type { IncomingMessage, ServerResponse } from "node:http"
+import { describe, expect, it } from "vitest"
+import type { Range, Summary } from "../src/aggregate"
+import { DEFAULT_CONFIG } from "../src/config-store"
+import { routeConfig, routeSummary, type UsageRoutes } from "../src/routes"
+
+const summary = (over: Partial<Summary> = {}): Summary => ({
+  totals: { requests: 0, inputHit: 0, inputMiss: 0, output: 0, tokens: 0, costPeak: 0, costOff: 0, cost: 0, models: 0 },
+  byModel: [],
+  daily: [],
+  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, costPeak: 0, costOff: 0 })),
+  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+  ...over,
+})
+
+class FakeRes {
+  status = 0
+  headers: Record<string, string> = {}
+  body = ""
+  writeHead(status: number, headers: Record<string, string>) {
+    this.status = status
+    this.headers = headers
+    return this
+  }
+  end(body = "") {
+    this.body = body
+    return this
+  }
+}
+
+function fakeReq(method: string, body?: string): IncomingMessage {
+  const req = new EventEmitter() as IncomingMessage
+  ;(req as { method?: string }).method = method
+  ;(req as { url?: string }).url = "/usage-stats/summary"
+  if (body !== undefined) {
+    queueMicrotask(() => {
+      req.emit("data", Buffer.from(body))
+      req.emit("end")
+    })
+  } else {
+    queueMicrotask(() => req.emit("end"))
+  }
+  return req
+}
+
+function routes(over: Partial<UsageRoutes> = {}): UsageRoutes {
+  return {
+    summary: async (range: Range) => summary({ meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null } }),
+    getConfig: () => DEFAULT_CONFIG,
+    setConfig: async () => true,
+    ...over,
+  }
+}
+
+async function call(handler: (req: IncomingMessage, res: ServerResponse) => void, req: IncomingMessage) {
+  const res = new FakeRes()
+  await handler(req, res as unknown as ServerResponse)
+  return res
+}
+
+describe("routeSummary", () => {
+  it("serves a summary for a valid range", async () => {
+    const h = routeSummary(routes())
+    const res = await call(h, fakeReq("POST", JSON.stringify({ range: "7d" })))
+    expect(res.status).toBe(200)
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(true)
+    expect(body.value.totals.requests).toBe(0)
+  })
+  it("defaults the range to today when omitted", async () => {
+    const seen: Range[] = []
+    const h = routeSummary(routes({ summary: async (range: Range) => { seen.push(range); return summary() } }))
+    await call(h, fakeReq("POST", "{}"))
+    expect(seen).toEqual(["today"])
+  })
+  it("rejects an invalid range as bad-request", async () => {
+    const h = routeSummary(routes())
+    const res = await call(h, fakeReq("POST", JSON.stringify({ range: "bogus" })))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(false)
+    expect(body.error.code).toBe("bad-request")
+  })
+  it("rejects non-JSON bodies", async () => {
+    const h = routeSummary(routes())
+    const res = await call(h, fakeReq("POST", "not json"))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(false)
+    expect(body.error.code).toBe("bad-request")
+  })
+  it("answers 405 for non-POST methods", async () => {
+    const h = routeSummary(routes())
+    const res = await call(h, fakeReq("GET"))
+    expect(res.status).toBe(405)
+  })
+  it("wraps service failures in an ok:false envelope (not a crash)", async () => {
+    const h = routeSummary(routes({ summary: async () => { throw new Error("boom") } }))
+    const res = await call(h, fakeReq("POST", JSON.stringify({ range: "today" })))
+    expect(res.status).toBe(200)
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(false)
+    expect(body.error.code).toBe("internal")
+    expect(body.error.message).toContain("boom")
+  })
+})
+
+describe("routeConfig", () => {
+  it("serves the current config on GET", async () => {
+    const h = routeConfig(routes())
+    const res = await call(h, fakeReq("GET"))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(true)
+    expect(body.value.peakWindows).toBe(DEFAULT_CONFIG.peakWindows)
+  })
+  it("normalizes and persists a PUT", async () => {
+    const saved: unknown[] = []
+    const h = routeConfig(routes({ setConfig: async (cfg) => { saved.push(cfg); return true } }))
+    const res = await call(h, fakeReq("PUT", JSON.stringify({ enabled: false, peakWindows: "8-10", retentionDays: 300 })))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(true)
+    expect(body.value.enabled).toBe(false)
+    expect(body.value.peakWindows).toBe("8-10")
+    expect(body.value.retentionDays).toBe(300)
+    expect(saved).toHaveLength(1)
+    expect((saved[0] as { retentionDays: number }).retentionDays).toBe(300)
+  })
+  it("clamps out-of-range fields via normalization", async () => {
+    const h = routeConfig(routes())
+    const res = await call(h, fakeReq("POST", JSON.stringify({ retentionDays: 99999 })))
+    const body = JSON.parse(res.body)
+    expect(body.value.retentionDays).toBe(0)
+  })
+  it("reports a failed persist as ok:false internal", async () => {
+    const h = routeConfig(routes({ setConfig: async () => false }))
+    const res = await call(h, fakeReq("PUT", JSON.stringify({})))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(false)
+    expect(body.error.code).toBe("internal")
+  })
+})

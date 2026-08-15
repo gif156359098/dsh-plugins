@@ -1,49 +1,16 @@
 import { Context, Service } from "@deepseek-ai/cordis"
-import z from "@deepseek-ai/schemastery"
 import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
-import { installSettingsSection, settingsNamespace } from "@deepseek-ai/dsh-settings"
 import { summarize, type Range, type Summary } from "./aggregate"
 import { Ledger } from "./ledger"
-import {
-  DEFAULT_PEAK_WINDOWS,
-  DEFAULT_PRICES,
-  parsePeakWindows,
-  type PriceRow,
-} from "./pricing"
+import { parsePeakWindows } from "./pricing"
 import { Recorder } from "./recorder"
+import { ConfigStore, normalizeConfig, type UsageStatsConfig } from "./config-store"
+import { routeConfig, routeSummary, type UsageRoutes } from "./routes"
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session"
 
 export const name = "dsh-usage-stats"
 
-export const NS = settingsNamespace("usage-stats")
-
-export const Config = z.object({
-  enabled: z.boolean().default(true),
-  peakWindows: z.string().default(DEFAULT_PEAK_WINDOWS),
-  prices: z
-    .array(
-      z.object({
-        model: z.string(),
-        peakHit: z.number(),
-        peakMiss: z.number(),
-        peakOut: z.number(),
-        offHit: z.number(),
-        offMiss: z.number(),
-        offOut: z.number(),
-      }),
-    )
-    .default(DEFAULT_PRICES),
-  retentionDays: z.natural().max(3650).default(0),
-  refreshSeconds: z.natural().max(3600).default(15),
-})
-
-export interface UsageStatsConfig {
-  enabled: boolean
-  peakWindows: string
-  prices: PriceRow[]
-  retentionDays: number
-  refreshSeconds: number
-}
+export type { UsageStatsConfig } from "./config-store"
 
 export interface UsageStatsDeps {
   config: () => UsageStatsConfig
@@ -87,23 +54,29 @@ export class UsageStatsService extends Service {
   }
 }
 
-export function apply(ctx: Context, config: UsageStatsConfig): void {
-  let configThunk: () => UsageStatsConfig = () => config
-  installSettingsSection(ctx, NS, Config, config, {
-    setSource: (current) => {
-      configThunk = current
-    },
-    onChange: () => {},
-  })
+interface WebServerLike {
+  register(route: {
+    kind: "exact"
+    path: string
+    handler: (req: never, res: never) => void
+  }): () => void
+}
 
+export async function apply(ctx: Context): Promise<void> {
   const ledgerPath = resolveDshHome() + "/usage/usage.jsonl"
+  const configPath = resolveDshHome() + "/usage/config.json"
   const ledger = new Ledger(ledgerPath)
+  const configStore = new ConfigStore(configPath)
+
+  // In-memory live config: seeded from disk at startup, replaced on save.
+  let config: UsageStatsConfig = normalizeConfig(await configStore.load())
+
   // Degradation reporting (spec §6): ledger append failures are surfaced as a
   // log line (ctx.logger.warn, console.warn as fallback) AND as a counter the
   // usageStats service exposes in Summary.meta.writeFailures (page hint).
   const writeFailures = { count: 0 }
   const recorder = new Recorder({
-    isEnabled: () => configThunk().enabled,
+    isEnabled: () => config.enabled,
     ledger,
     onAppendFailure: (error) => {
       writeFailures.count += 1
@@ -118,8 +91,32 @@ export function apply(ctx: Context, config: UsageStatsConfig): void {
   })
 
   ctx.plugin(UsageStatsService, {
-    config: () => configThunk(),
+    config: () => config,
     ledger,
     getWriteFailures: () => writeFailures.count,
   } as UsageStatsDeps)
+
+  // Official extension point (dsh-host-webserver): exact routes beat the /api
+  // prefix route and the SPA fallback, so the plugin serves its own JSON
+  // endpoints without any CLI patch.
+  const routes: UsageRoutes = {
+    summary: (range) => {
+      const svc = ctx.get("usageStats") as UsageStatsService | undefined
+      if (svc === undefined) throw new Error("usage-stats service unavailable")
+      return svc.summary({ range })
+    },
+    getConfig: () => config,
+    setConfig: async (next) => {
+      const ok = await configStore.save(next)
+      if (ok) config = next
+      return ok
+    },
+  }
+  const webServer = ctx.get("webServer") as WebServerLike | undefined
+  if (webServer !== undefined && typeof webServer.register === "function") {
+    webServer.register({ kind: "exact", path: "/usage-stats/summary", handler: routeSummary(routes) })
+    webServer.register({ kind: "exact", path: "/usage-stats/config", handler: routeConfig(routes) })
+  } else {
+    console.warn("[dsh-usage-stats] webServer service missing — HTTP routes not registered")
+  }
 }
