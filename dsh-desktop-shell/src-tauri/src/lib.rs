@@ -1,4 +1,14 @@
+mod launcher;
+
+use launcher::{default_launcher_path, load_launcher, LauncherConfig};
+use std::sync::Mutex;
 use tauri::{Manager, WindowEvent};
+
+pub struct ShellState {
+    pub config: Option<LauncherConfig>,
+    pub launcher_path: std::path::PathBuf,
+    pub started_by_shell: bool,
+}
 
 #[tauri::command]
 fn titlebar_action(webview: tauri::Webview, action: String) -> Result<(), String> {
@@ -43,6 +53,28 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![titlebar_action])
         .setup(|app| {
+            // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
+            // $DSH_HOME（或 ~/.dsh）下的默认路径；解析失败仅 eprintln! 降级，
+            // 正式日志由 Task 4 引入。
+            let launcher_path = std::env::args()
+                .collect::<Vec<_>>()
+                .windows(2)
+                .find(|w| w[0] == "--launcher")
+                .map(|w| std::path::PathBuf::from(&w[1]))
+                .unwrap_or_else(default_launcher_path);
+            let config = match load_launcher(&launcher_path) {
+                Ok(cfg) => Some(cfg),
+                Err(e) => {
+                    eprintln!("[dsh-desktop-shell] {e}");
+                    None
+                }
+            };
+            app.manage(Mutex::new(ShellState {
+                config,
+                launcher_path,
+                started_by_shell: false,
+            }));
+
             let window = app.get_window("main").expect("main window missing");
             // 布局基准：inner_size（客户端区，不含 Windows 无边框窗口的隐形 resize 边框），
             // 并换算为逻辑尺寸（DPI 缩放），layout_bounds 全程使用逻辑坐标。见 task-1-report 修复轮 1（I1）。
