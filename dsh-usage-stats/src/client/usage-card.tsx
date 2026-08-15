@@ -69,6 +69,19 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
             jsxs("div", {
               className: "ust-field",
               children: [
+                jsxs("label", {
+                  className: "ust-checkRow",
+                  children: [
+                    jsx("input", { type: "checkbox", checked: snap.sidebarCost, onChange: (e: ChangeEvent<HTMLInputElement>) => model.setSidebarCost(e.target.checked) }),
+                    jsx("span", { className: "ust-checkLabel", children: t("usage-stats.card.sidebarCost") }),
+                  ],
+                }),
+                jsx("span", { className: "ust-hint", children: t("usage-stats.card.sidebarCostHint") }),
+              ],
+            }),
+            jsxs("div", {
+              className: "ust-field",
+              children: [
                 jsxs("div", {
                   className: "ust-labelRow",
                   children: [
