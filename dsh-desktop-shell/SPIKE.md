@@ -99,6 +99,14 @@
 
 - `invoke_handler` generate_handler! 加 `notify`；`build.rs` AppManifest::commands 加 `"notify"`；`capabilities/default.json` permissions 加 `"allow-notify"`（无下划线，标识符即连字符形态）。
 - 命令参数 `app: AppHandle` + `payload: NotifyPayload`（SPIKE ②：多 webview 下禁用 `WebviewWindow` 参数）。
+- `type` 字段不校验枚举（审查 M-4，向前兼容设计）：shell 只透传（`NotifyPayload.kind`），类型集合由页面/后续任务定义。
+
+### 修复轮 1（审查反馈，2026-08-15）
+
+- **I-1 id 平台差异**：notify-rust 4.18 Windows 后端 `build_toast` 不读取 `notification.id`，id 仅 Linux(xdg replaces_id)/legacy macOS 生效——lib.rs 注释已如实澄清（Windows 同会话通知堆叠），`session_id_to_u32` 与单测保留（跨平台逻辑）。
+- **I-2 Windows app_id 品牌标识**：直连路径此前未设置 AppUserModelID，toast 恒以 powershell 身份弹出（与 dev/release 无关）。修复：镜像插件 desktop 逻辑——`#[cfg(windows)]` 下 exe 不在 `target/{debug,release}` 时 `n.app_id(&app.config().identifier)`（com.dsh-plugins.dsh-desktop-shell）；开发态保持默认 powershell AUMID（未注册 AUMID 可能致 toast 不显示，插件同策略）。未采用"恒设"方案。
+- **M-2 缓存时机**：`last_notify_payload` 写入移至 `show()` 成功分支（线程内锁写入），语义才为"最近一次成功展示"。
+- **M-4 type 不校验**：仅注释声明（见上）。
 
 ### 聚焦抑制修正（跨任务指针 4）
 

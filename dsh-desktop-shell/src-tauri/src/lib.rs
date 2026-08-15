@@ -272,8 +272,9 @@ fn validate_notify_payload(payload: &NotifyPayload) -> Result<(), String> {
     Ok(())
 }
 
-// 会话标识映射为系统通知 id（u32）：纯数字直接用；否则 FNV-1a 32 位哈希（稳定，
-// 同一会话的重复通知在通知中心互相替换）。
+// 会话标识映射为系统通知 id（u32）：纯数字直接用；否则 FNV-1a 32 位哈希（稳定）。
+// 平台差异（审查 I-1）：notify-rust 仅在 Linux(xdg replaces_id) 与 legacy macOS 读取
+// id——同会话重复通知互相替换；Windows 后端不读取 id，同会话多条通知在通知中心堆叠。
 fn session_id_to_u32(session_id: &str) -> u32 {
     if let Ok(n) = session_id.parse::<u32>() {
         return n;
@@ -284,6 +285,23 @@ fn session_id_to_u32(session_id: &str) -> u32 {
         hash = hash.wrapping_mul(0x0100_0193);
     }
     hash
+}
+
+// Windows：exe 位于 target/{debug,release} 目录视为开发态（镜像
+// tauri-plugin-notification desktop.rs 的判断），此时不设置 AppUserModelID——
+// 未注册的 AUMID 可能导致 toast 不显示。
+#[cfg(windows)]
+fn is_dev_exe_path() -> bool {
+    let Some(exe) = tauri::utils::platform::current_exe().ok() else {
+        return false;
+    };
+    let dir = exe
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let sep = std::path::MAIN_SEPARATOR.to_string();
+    dir.ends_with(&format!("{sep}target{sep}debug"))
+        || dir.ends_with(&format!("{sep}target{sep}release"))
 }
 
 #[tauri::command]
@@ -301,14 +319,6 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
             return Ok(());
         }
     }
-    // 缓存最近 payload：点击回调派发 dsh-desktop:focus 时携带原始会话信息
-    // （Task 5 跨任务指针 6）；点击回调本身按通知捕获 payload，避免连发多条时串号。
-    let payload_value = serde_json::to_value(&payload).map_err(|e| e.to_string())?;
-    app.state::<Mutex<ShellState>>()
-        .lock()
-        .map_err(|e| e.to_string())?
-        .last_notify_payload = Some(payload_value);
-
     // 展示与点击监听放后台线程。tauri-plugin-notification 2.3.3（crates.io 最新）
     // 无 on_notification_received，点击事件只有 notify-rust 的 NotificationHandle 能
     // 拿到（Windows 经 winrt toast Activated 事件，进程存活时派发到本进程）；插件保留
@@ -316,13 +326,29 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     std::thread::spawn(move || {
         let mut n = notify_rust::Notification::new();
         n.summary(&payload.title).body(&payload.body);
+        // id 平台差异（审查 I-1）：仅 Linux(xdg replaces_id)/legacy macOS 读取，
+        // Windows 后端不读取（同会话通知堆叠）。保留映射覆盖非 Windows 平台。
         if let Some(sid) = &payload.session_id {
             if !sid.is_empty() {
                 n.id(session_id_to_u32(sid));
             }
         }
+        // Windows 品牌标识（审查 I-2）：镜像 tauri-plugin-notification 的 desktop 处理
+        // ——exe 不在 target/{debug,release}（发布/安装形态）时设置 AppUserModelID，
+        // toast 以应用标识弹窗；开发态保持默认 powershell AUMID（未注册 AUMID 可能
+        // 导致 toast 不显示，插件同策略）。
+        #[cfg(windows)]
+        if !is_dev_exe_path() {
+            n.app_id(&app.config().identifier);
+        }
         match n.show() {
             Ok(handle) => {
+                // 展示成功后才缓存（审查 M-2）：last_notify_payload 语义为
+                // "最近一次成功展示"；点击回调按通知捕获 payload 防串号，此处缓存
+                // 供可观测性与后续任务取用。
+                if let Ok(mut state) = app.state::<Mutex<ShellState>>().lock() {
+                    state.last_notify_payload = serde_json::to_value(&payload).ok();
+                }
                 append_log(&format!("notify: 已展示通知 title={}", payload.title));
                 // 等待用户动作：Default = 点击通知本体，Action = 点击动作按钮（本桥未加
                 // 按钮），Closed = 被关闭/超时。仅点击时聚焦窗口并派发 dsh-desktop:focus。
@@ -519,7 +545,8 @@ mod notify_tests {
 
     #[test]
     fn session_id_hash_is_stable() {
-        // 非数字会话 id 稳定映射（同一 id 两次映射结果一致，供通知替换去重）。
+        // 非数字会话 id 稳定映射（同一 id 两次映射结果一致；Linux/macOS 通知替换去重
+        // 用——Windows 后端不读取 id，见 session_id_to_u32 注释）。
         let a = session_id_to_u32("session-abc-123");
         let b = session_id_to_u32("session-abc-123");
         assert_eq!(a, b);
