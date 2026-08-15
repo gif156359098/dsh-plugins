@@ -3,40 +3,113 @@
 <head>
 <meta charset="utf-8" />
 <style>
+  /* ===== 主题变量（跟随系统深浅色，全平台统一机制） ===== */
+  :root {
+    --bar-bg: #1e1e1e;      /* 深色：macOS 深色标题栏 / Linux Adwaita 深色 */
+    --bar-fg: #ccc;
+    --btn-hover: #3a3a3a;
+    --close-hover-bg: #e81123;
+    --close-hover-fg: #fff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bar-bg: #f6f5f4;    /* 浅色：macOS 浅色标题栏 / Adwaita 浅色 */
+      --bar-fg: #1a1a1a;
+      --btn-hover: #e4e3e1;
+    }
+  }
+  /* Windows：半透明背景透出 DWM 毛玻璃；effects 失败时 Rust eval 加 .solid 回退纯色 */
+  html[data-platform="win32"] #bar { background: rgba(0, 0, 0, 0.4); }
+  @media (prefers-color-scheme: light) {
+    html[data-platform="win32"] #bar { background: rgba(255, 255, 255, 0.6); }
+  }
+  html[data-platform="win32"] #bar.solid { background: var(--bar-bg); }
+
   html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
   #bar {
-    display: flex; align-items: center; height: 40px;
-    background: #1e1e1e; color: #ccc; font: 13px/1 system-ui, sans-serif;
-    padding: 0 8px;
+    position: relative; display: flex; align-items: center; height: 40px;
+    background: var(--bar-bg); color: var(--bar-fg);
+    font: 13px/1 system-ui, sans-serif;
   }
-  /* 备用：WebKitGTK/部分平台（attr 存在时由 Tauri 原生机制接管，见下行） */
-  #bar { -webkit-app-region: drag; }
+  /* attr 存在时由 Tauri 原生拖拽机制（drag.js）接管，禁用 CSS 拖拽避免双重处理 */
   #bar[data-tauri-drag-region] { -webkit-app-region: no-drag; }
-  #logo { width: 18px; height: 18px; margin-right: 8px; }
+
+  /* 标题：darwin/win32 绝对居中；linux 靠左（flex:1） */
   #title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  button {
-    width: 44px; height: 28px; border: 0; background: transparent;
-    color: #ccc; font-size: 12px; cursor: pointer;
+  html[data-platform="darwin"] #title,
+  html[data-platform="win32"] #title {
+    position: absolute; left: 50%; transform: translateX(-50%); max-width: 60%;
   }
-  button:hover { background: #3a3a3a; }
-  #close:hover { background: #e81123; color: #fff; }
+
+  .side { display: flex; align-items: center; }
+  .side.right { margin-left: auto; }
+  html[data-platform="darwin"] .side.right,
+  html[data-platform="win32"] .side.right { display: none; }
+
+  /* macOS：左侧 72px 交通灯留白（系统非客户端区），自制按钮全隐藏 */
+  html[data-platform="darwin"] .side.left { width: 72px; }
+  html[data-platform="darwin"] .dots { display: none; }
+  /* Linux：左侧无内容 */
+  html[data-platform="linux"] .side.left { display: none; }
+
+  /* Windows：红黄绿圆点（仿 Mac，仅 win32 显示） */
+  .dots { display: none; gap: 8px; padding-left: 12px; }
+  html[data-platform="win32"] .dots { display: flex; }
+  .dot {
+    width: 14px; height: 14px; border-radius: 50%; border: 0; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; line-height: 1; cursor: pointer; color: rgba(0, 0, 0, 0.55);
+  }
+  .dot.close { background: #ff5f57; }
+  .dot.min { background: #febc2e; }
+  .dot.max { background: #28c840; }
+  .dot span { opacity: 0; }          /* 悬停才显示符号 */
+  .dot:hover span { opacity: 1; }
+  .dot:active { filter: brightness(0.92); }
+
+  /* Linux：右上角 Adwaita 方形按钮（仅 linux 显示） */
+  html[data-platform="darwin"] .winbtn,
+  html[data-platform="win32"] .winbtn { display: none; }
+  .winbtn {
+    width: 44px; height: 28px; border: 0; background: transparent;
+    color: var(--bar-fg); font-size: 12px; cursor: pointer;
+  }
+  .winbtn:hover { background: var(--btn-hover); }
+  .winbtn.close:hover { background: var(--close-hover-bg); color: var(--close-hover-fg); }
 </style>
 </head>
 <body>
-  <!-- data-tauri-drag-region="deep"：整条标题栏（含左右留白）均可拖拽；
-       min/max/close 为 clickable 元素，drag.js 自动屏蔽拖拽、点击照常生效。 -->
+  <!-- data-tauri-drag-region="deep"：整条标题栏可拖；按钮为 clickable 元素，
+       drag.js 自动屏蔽拖拽（含圆点按钮）。darwin 下交通灯区域是系统非客户端区，
+       webview 收不到 mousedown，不会误触发拖拽。 -->
   <div id="bar" data-tauri-drag-region="deep">
-    <img id="logo" src="icon.svg" alt="" />
+    <div class="side left">
+      <div class="dots">
+        <button class="dot close" data-action="close" title="关闭"><span>&#x2715;</span></button>
+        <button class="dot min" data-action="minimize" title="最小化"><span>&#x2013;</span></button>
+        <button class="dot max" data-action="toggle_maximize" title="最大化"><span>+</span></button>
+      </div>
+    </div>
     <span id="title">DeepSeek Harness</span>
-    <button id="min">&#x2013;</button>
-    <button id="max">&#x25A1;</button>
-    <button id="close">&#x2715;</button>
+    <div class="side right">
+      <button class="winbtn" data-action="minimize">&#x2013;</button>
+      <button class="winbtn" data-action="toggle_maximize">&#x25A1;</button>
+      <button class="winbtn close" data-action="close">&#x2715;</button>
+    </div>
   </div>
   <script>
     const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
-    document.getElementById('min').onclick = () => invoke('titlebar_action', { action: 'minimize' })
-    document.getElementById('max').onclick = () => invoke('titlebar_action', { action: 'toggle_maximize' })
-    document.getElementById('close').onclick = () => invoke('titlebar_action', { action: 'close' })
+    // 平台检测（UA 三引擎差异可靠；不用 Rust eval 注入，规避 SPIKE ③ 竞态）：
+    // WKWebView 含 Macintosh / WebView2 含 Windows NT / WebKitGTK 兜底 linux
+    const ua = navigator.userAgent
+    const platform = /Macintosh/.test(ua) ? 'darwin'
+      : /Windows NT/.test(ua) ? 'win32' : 'linux'
+    document.documentElement.dataset.platform = platform
+    // 事件委托：两套按钮统一走 titlebar_action（darwin 无 HTML 按钮，交通灯系统处理）
+    document.getElementById('bar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]')
+      if (btn) invoke('titlebar_action', { action: btn.dataset.action })
+    })
   </script>
 </body>
 </html>
