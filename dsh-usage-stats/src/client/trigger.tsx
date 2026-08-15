@@ -1,16 +1,65 @@
-import { jsx } from "react/jsx-runtime"
+import { useEffect, useRef, useState } from "react"
+import { jsx, jsxs } from "react/jsx-runtime"
+import { formatCompactYuan, formatYuan } from "./charts"
 import type { OpenStore } from "./open-store"
+import type { Range, UsageApiResult } from "./usage-api"
 
 export interface UsageTriggerProps {
-  t: (key: string) => string
+  t: (key: string, params?: Record<string, unknown>) => string
   store: OpenStore
   wide?: boolean
+  /** 今日/区间汇总（host 侧已按峰谷计价）；trigger 只取 range "today"。 */
+  summary: (range: Range) => Promise<UsageApiResult>
+  /** 侧边栏消费开关（每次调用时求值，保证配置变更后 ≤1 刷新周期生效）。 */
+  sidebarCost: () => boolean
+  /** 自动刷新秒数（每次调用时求值）；≤0 表示仅挂载时拉取一次。 */
+  refreshSeconds: () => number
 }
 
+type CostState =
+  | { kind: "loading" }
+  | { kind: "hidden" }
+  | { kind: "error" }
+  | { kind: "ok"; cost: number }
+
 export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
-  const { t, store, wide } = props
+  const { t, store, wide, summary, sidebarCost, refreshSeconds } = props
   const label = t("usage-stats.open")
-  return jsx("button", {
+  const [cost, setCost] = useState<CostState>({ kind: "loading" })
+  const seq = useRef(0)
+
+  useEffect(() => {
+    let timer: number | undefined
+    const arm = (): void => {
+      if (timer !== undefined) window.clearInterval(timer)
+      timer = undefined
+      const secs = refreshSeconds()
+      if (secs > 0) timer = window.setInterval(() => void tick(), secs * 1000)
+    }
+    const tick = async (): Promise<void> => {
+      const id = ++seq.current
+      if (!sidebarCost()) {
+        setCost({ kind: "hidden" })
+        arm()
+        return
+      }
+      const r = await summary("today")
+      if (id !== seq.current) return
+      if (!r.ok) {
+        setCost({ kind: "error" })
+      } else {
+        setCost(r.value.meta.enabled ? { kind: "ok", cost: r.value.totals.cost } : { kind: "hidden" })
+      }
+      arm()
+    }
+    void tick()
+    return () => {
+      seq.current++
+      if (timer !== undefined) window.clearInterval(timer)
+    }
+  }, [])
+
+  const button = jsx("button", {
     type: "button",
     className: "ust-trigger" + (wide === false ? " ust-triggerRail" : ""),
     "aria-label": label,
@@ -20,5 +69,46 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
       jsx("span", { className: "ust-triggerIcon", children: "📊" }),
       wide !== false && jsx("span", { className: "ust-triggerLabel", children: label }),
     ],
+  })
+
+  if (wide === false) return button
+
+  const costEl =
+    cost.kind === "ok"
+      ? jsx("button", {
+          type: "button",
+          className: "ust-sidebarCost",
+          title: t("usage-stats.sidebar.costTooltip", { value: formatYuan(cost.cost) }),
+          onClick: () => store.toggle(),
+          children: [
+            jsx("svg", {
+              className: "ust-sidebarCostIcon",
+              width: 14,
+              height: 14,
+              viewBox: "0 0 16 16",
+              "aria-hidden": true,
+              children: jsx("path", {
+                d: "M2 12L6 8L9 10.5L14 4.5",
+                fill: "none",
+                stroke: "currentColor",
+                "stroke-width": 1.5,
+                "stroke-linecap": "round",
+                "stroke-linejoin": "round",
+              }),
+            }),
+            jsx("span", { className: "ust-sidebarCostText", children: formatCompactYuan(cost.cost) }),
+          ],
+        })
+      : cost.kind === "error"
+        ? jsx("span", {
+            className: "ust-sidebarCostMuted",
+            title: t("usage-stats.sidebar.costUnavailable"),
+            children: "—",
+          })
+        : null
+
+  return jsxs("div", {
+    className: "ust-triggerRow",
+    children: [button, costEl],
   })
 }

@@ -34,7 +34,8 @@ export function apply(ctx: {
   // 官方 locale-bound translate（同 turn-status 的 ctx.locale.bind(NS) 模式）：
   // 组件传 "usage-stats.*" 完整键，字典为相对键，去前缀后再交给 bound 查询。
   const bound = ctx.locale.bind(NS)
-  const t = (key: string): string => bound(key.startsWith(NS + ".") ? key.slice(NS.length + 1) : key)
+  const t = (key: string, params?: Record<string, unknown>): string =>
+    bound(key.startsWith(NS + ".") ? key.slice(NS.length + 1) : key, params)
 
   const model = createCardModel({
     get: async () => {
@@ -51,7 +52,18 @@ export function apply(ctx: {
 
   ctx.slots.inject("sidebar.footer.action", () =>
     ctx.slots.register(
-      { name: "sidebar.footer.action", id: "dsh-usage-stats", locale: NS, inject: () => ({ t, store }) },
+      {
+        name: "sidebar.footer.action",
+        id: "dsh-usage-stats",
+        locale: NS,
+        inject: () => ({
+          t,
+          store,
+          summary,
+          sidebarCost: () => model.getSnapshot().sidebarCost,
+          refreshSeconds: () => model.getSnapshot().refreshSeconds,
+        }),
+      },
       UsageTrigger,
     ),
   )
