@@ -49,18 +49,22 @@ export interface UsageStatsDeps {
   config: () => UsageStatsConfig
   ledger: Ledger
   now?: () => number
+  /** Current ledger-append failure count (degradation reporting, spec §6). */
+  getWriteFailures?: () => number
 }
 
 export class UsageStatsService extends Service {
   private readonly config: () => UsageStatsConfig
   private readonly ledger: Ledger
   private readonly now: () => number
+  private readonly getWriteFailures: () => number
 
   constructor(ctx: Context, deps: UsageStatsDeps) {
     super(ctx, "usageStats")
     this.config = deps.config
     this.ledger = deps.ledger
     this.now = deps.now ?? (() => Date.now())
+    this.getWriteFailures = deps.getWriteFailures ?? (() => 0)
   }
 
   async summary(payload: { range?: Range } = {}): Promise<Summary> {
@@ -78,6 +82,7 @@ export class UsageStatsService extends Service {
       windows,
       enabled: cfg.enabled,
       corruptedCount: corrupted,
+      writeFailures: this.getWriteFailures(),
     })
   }
 }
@@ -93,9 +98,20 @@ export function apply(ctx: Context, config: UsageStatsConfig): void {
 
   const ledgerPath = resolveDshHome() + "/usage/usage.jsonl"
   const ledger = new Ledger(ledgerPath)
+  // Degradation reporting (spec §6): ledger append failures are surfaced as a
+  // log line (ctx.logger.warn, console.warn as fallback) AND as a counter the
+  // usageStats service exposes in Summary.meta.writeFailures (page hint).
+  const writeFailures = { count: 0 }
   const recorder = new Recorder({
     isEnabled: () => configThunk().enabled,
     ledger,
+    onAppendFailure: (error) => {
+      writeFailures.count += 1
+      const detail = error instanceof Error ? error.message : String(error)
+      const msg = "[dsh-usage-stats] ledger append failed: " + detail
+      if (ctx.logger !== undefined) ctx.logger.warn(msg)
+      else console.warn(msg)
+    },
   })
   ctx.on("session/event", (session: Session, event: SessionEvent) => {
     recorder.handleEvent(session, event)
@@ -104,5 +120,6 @@ export function apply(ctx: Context, config: UsageStatsConfig): void {
   ctx.plugin(UsageStatsService, {
     config: () => configThunk(),
     ledger,
+    getWriteFailures: () => writeFailures.count,
   } as UsageStatsDeps)
 }

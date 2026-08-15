@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client"
 import { jsx } from "react/jsx-runtime"
 import { Dashboard } from "../src/client/dashboard"
 import { createOpenStore } from "../src/client/open-store"
-import type { Range, UsageSummary } from "../src/client/usage-api"
+import type { Range, UsageApiResult, UsageSummary } from "../src/client/usage-api"
 
 const t = (k: string) => k
 
@@ -102,6 +102,46 @@ describe("Dashboard", () => {
     await vi.waitFor(() => {
       expect(host.textContent).toContain("usage-stats.meta.disabled")
     })
+    root.unmount()
+  })
+  it("shows the writeFailures banner when ledger writes failed", async () => {
+    const { host, root } = render({
+      summary: async () => ({ ok: true as const, value: { ...sample, meta: { ...sample.meta, writeFailures: 3 } } }),
+    })
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("usage-stats.meta.writeFailures")
+    })
+    root.unmount()
+  })
+  it("renders no writeFailures banner when absent (defaults 0)", async () => {
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-dashboard")).toBeTruthy()
+    })
+    expect(host.textContent).not.toContain("usage-stats.meta.writeFailures")
+    root.unmount()
+  })
+  it("discards a stale range response when the range switches mid-flight", async () => {
+    const resolvers = new Map<Range, (r: UsageApiResult) => void>()
+    const summary = vi.fn((range: Range) => new Promise<UsageApiResult>((resolve) => { resolvers.set(range, resolve) }))
+    const { host, root } = render({ summary })
+    await vi.waitFor(() => expect(summary).toHaveBeenCalledWith("today"))
+    const btn7d = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "usage-stats.range.7d")!
+    btn7d.click()
+    // let the range-change render/effect settle before resolving the old call
+    await new Promise((res) => setTimeout(res, 0))
+    // old (today) response lands after the switch — must be discarded, not applied
+    resolvers.get("today")!({ ok: true, value: sample })
+    // discarding guarantees a fresh load for the current range
+    await vi.waitFor(() => expect(summary).toHaveBeenCalledWith("7d"))
+    expect(host.querySelectorAll(".ust-statCard").length).toBe(0)
+    resolvers.get("7d")!({ ok: true, value: empty })
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("usage-stats.meta.empty")
+    })
+    // one initial today call + one fresh 7d call (the bailed effect call never
+    // reached summary)
+    expect(summary).toHaveBeenCalledTimes(2)
     root.unmount()
   })
   it("esc closes the dashboard even when auto-refresh is off", async () => {

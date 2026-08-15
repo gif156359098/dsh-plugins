@@ -29,21 +29,46 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
   const [range, setRange] = useState<Range>("today")
   const [state, setState] = useState<LoadState>({ kind: "idle" })
   const loadingRef = useRef(false)
+  // Set when load() was invoked while another load was in flight: once the
+  // in-flight load settles, run a fresh load so no request is dropped.
+  const rerunRef = useRef(false)
   const rangeRef = useRef(range)
   rangeRef.current = range
 
   const load = async () => {
-    if (loadingRef.current) return
+    if (loadingRef.current) {
+      rerunRef.current = true
+      return
+    }
     loadingRef.current = true
+    // Capture the range at load start; a response for a stale range (the user
+    // switched mid-flight) must be discarded, never applied.
+    const target = rangeRef.current
     setState({ kind: "loading" })
     try {
-      const r = await summary(rangeRef.current)
+      const r = await summary(target)
+      if (rangeRef.current !== target) {
+        // Stale response (the range switched mid-flight): discard it and make
+        // sure a fresh load runs for the current range — the range-change
+        // effect may have been bailed by the in-flight guard, so this flag is
+        // what guarantees the new load actually happens.
+        rerunRef.current = true
+        return
+      }
       if (r.ok) setState({ kind: "ready", data: r.value })
       else setState({ kind: "error", message: r.error.code + ": " + r.error.message })
     } catch (err) {
+      if (rangeRef.current !== target) {
+        rerunRef.current = true
+        return
+      }
       setState({ kind: "error", message: err instanceof Error ? err.message : String(err) })
     } finally {
       loadingRef.current = false
+      if (rerunRef.current) {
+        rerunRef.current = false
+        void load()
+      }
     }
   }
 
@@ -168,6 +193,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                   jsx("div", { className: "ust-banner", children: t("usage-stats.meta.unPriced").replace("{n}", String(data.meta.unPricedModels.length)).replace("{models}", data.meta.unPricedModels.join(", ")) }),
                 data.meta.corruptedCount > 0 &&
                   jsx("div", { className: "ust-banner", children: t("usage-stats.meta.corrupted").replace("{n}", String(data.meta.corruptedCount)) }),
+                (data.meta.writeFailures ?? 0) > 0 &&
+                  jsx("div", { className: "ust-banner", children: t("usage-stats.meta.writeFailures").replace("{n}", String(data.meta.writeFailures ?? 0)) }),
                 data.meta.since !== null &&
                   jsx("div", { className: "ust-since", children: t("usage-stats.meta.since").replace("{date}", new Date(data.meta.since).toLocaleString()) }),
               ],

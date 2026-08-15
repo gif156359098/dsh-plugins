@@ -70,4 +70,21 @@ describe("UsageStatsService.summary", () => {
     expect(rows.length).toBe(1)
     expect(rows[0].time).toBe(200)
   })
+  it("surfaces ledger write failures in summary meta (defaults to 0)", async () => {
+    const ledger = new Ledger(join(dir, "usage.jsonl"))
+    const svc = new UsageStatsService(fakeCtx, {
+      config: () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }),
+      ledger,
+      now: () => Date.now(),
+      getWriteFailures: () => 2,
+    } as never)
+    const s = await svc.summary({ range: "today" })
+    expect(s.meta.writeFailures).toBe(2)
+    const svc0 = new UsageStatsService(fakeCtx, {
+      config: () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }),
+      ledger,
+      now: () => Date.now(),
+    } as never)
+    expect((await svc0.summary({ range: "today" })).meta.writeFailures).toBe(0)
+  })
 })

@@ -77,4 +77,15 @@ describe("summarize", () => {
     expect(s.meta.corruptedCount).toBe(3)
     expect(s.meta.since).toBeNull()
   })
+  it("computes meta.since ledger-wide, not from range-filtered records", () => {
+    const old = rec({ time: new Date(2026, 7, 1).getTime() })
+    const s7 = summarize([old], { ...opts, range: "7d" })
+    expect(s7.totals.requests).toBe(0)
+    expect(s7.meta.since).toBe(old.time)
+  })
+  it("surfaces writeFailures in meta (defaults to 0)", () => {
+    const s = summarize([], { ...opts, writeFailures: 4 })
+    expect(s.meta.writeFailures).toBe(4)
+    expect(summarize([], opts).meta.writeFailures).toBe(0)
+  })
 })

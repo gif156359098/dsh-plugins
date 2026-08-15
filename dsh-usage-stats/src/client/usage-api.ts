@@ -49,6 +49,8 @@ export interface UsageSummary {
     unPricedModels: string[]
     corruptedCount: number
     since: number | null
+    /** Ledger append failures since startup; absent on older hosts -> 0. */
+    writeFailures?: number
   }
 }
 

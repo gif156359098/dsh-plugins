@@ -35,12 +35,24 @@ export function usageToRow(
 export interface RecorderDeps {
   isEnabled(): boolean
   ledger: Pick<Ledger, "append">
+  /**
+   * Degradation reporting (spec §6): invoked whenever a ledger append fails
+   * (returns false or rejects). Defaults to console.warn when not provided.
+   */
+  onAppendFailure?: (error: unknown) => void
+}
+
+const defaultAppendFailure = (error: unknown): void => {
+  console.warn("[dsh-usage-stats] ledger append failed:", error)
 }
 
 export class Recorder {
   private readonly models = new Map<string, { provider: string; model: string }>()
+  private readonly onAppendFailure: (error: unknown) => void
 
-  constructor(private readonly deps: RecorderDeps) {}
+  constructor(private readonly deps: RecorderDeps) {
+    this.onAppendFailure = deps.onAppendFailure ?? defaultAppendFailure
+  }
 
   handleEvent(session: { id: string }, event: SessionEvent): void {
     if (event.type === "request/header") {
@@ -59,14 +71,21 @@ export class Recorder {
     }
     if (event.type !== "assistant/message") return
     if (!this.deps.isEnabled()) return
+    // No known model for this session (e.g. the plugin was enabled
+    // mid-session, after the request headers already fired): the row would
+    // carry provider/model "" with no usage context — skip it instead.
+    const model = this.models.get(session.id)
+    if (model === undefined) return
     const data = event.data as { usage?: TokenUsageLike }
-    const row = usageToRow(
-      session.id,
-      event.time,
-      this.models.get(session.id) ?? { provider: "", model: "" },
-      data.usage,
-    )
+    const row = usageToRow(session.id, event.time, model, data.usage)
     if (row === null) return
-    void this.deps.ledger.append(row)
+    void this.deps.ledger.append(row).then(
+      (ok) => {
+        if (!ok) this.onAppendFailure(new Error("ledger.append returned false"))
+      },
+      (error: unknown) => {
+        this.onAppendFailure(error)
+      },
+    )
   }
 }

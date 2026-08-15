@@ -52,6 +52,7 @@ export interface SummaryMeta {
   unPricedModels: string[]
   corruptedCount: number
   since: number | null
+  writeFailures: number
 }
 
 export interface Summary {
@@ -94,18 +95,21 @@ export function summarize(
     windows: HourWindow[]
     enabled: boolean
     corruptedCount: number
+    writeFailures?: number
   },
 ): Summary {
+  // meta.since is ledger-wide (the earliest recorded row), computed BEFORE
+  // range filtering so the 记录自 label stays correct for every range.
+  let since: number | null = null
+  for (const r of records) {
+    if (since === null || r.time < since) since = r.time
+  }
   const start =
     opts.range === "all"
       ? 0
       : startOfDay(opts.now) - (opts.range === "today" ? 0 : (opts.range === "7d" ? 6 : 29)) * 86_400_000
   const filtered = records.filter((r) => r.time >= start)
   const unPriced = new Set<string>()
-  let since: number | null = null
-  for (const r of filtered) {
-    if (since === null || r.time < since) since = r.time
-  }
 
   const totals: Totals = { requests: 0, inputHit: 0, inputMiss: 0, output: 0, tokens: 0, costPeak: 0, costOff: 0, cost: 0, models: 0 }
   const byModel = new Map<string, ModelAgg>()
@@ -188,6 +192,7 @@ export function summarize(
       unPricedModels: [...unPriced].sort(),
       corruptedCount: opts.corruptedCount,
       since,
+      writeFailures: opts.writeFailures ?? 0,
     },
   }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { Recorder, usageToRow } from "../src/recorder"
 import type { SessionEvent } from "@deepseek-ai/dsh-session"
 
@@ -69,5 +69,46 @@ describe("Recorder", () => {
     r.handleEvent({ id: "b" } as never, ev("request/header", { header: { config: { provider: "deepseek", model: "pro" } }, reason: "initial" }))
     r.handleEvent({ id: "b" } as never, usageMsg)
     expect(rows[0]).toMatchObject({ session: "b", model: "pro" })
+  })
+  it("skips assistant/message rows with no known model (enabled mid-session)", () => {
+    const rows: unknown[] = []
+    const r = new Recorder({ isEnabled: () => true, ledger: { append: async (row: unknown) => { rows.push(row); return true } } as never })
+    r.handleEvent(session as never, usageMsg)
+    expect(rows).toHaveLength(0)
+  })
+  it("reports append failures via onAppendFailure (returned false)", async () => {
+    const failures: unknown[] = []
+    const r = new Recorder({
+      isEnabled: () => true,
+      ledger: { append: async () => false } as never,
+      onAppendFailure: (error) => { failures.push(error) },
+    })
+    r.handleEvent(session as never, ev("request/header", { header: { config: { provider: "deepseek", model: "deepseek-v4-flash" } }, reason: "initial" }))
+    r.handleEvent(session as never, usageMsg)
+    await vi.waitFor(() => expect(failures).toHaveLength(1))
+  })
+  it("reports append rejections via onAppendFailure", async () => {
+    const failures: unknown[] = []
+    const r = new Recorder({
+      isEnabled: () => true,
+      ledger: { append: async () => { throw new Error("disk full") } } as never,
+      onAppendFailure: (error) => { failures.push(error) },
+    })
+    r.handleEvent(session as never, ev("request/header", { header: { config: { provider: "deepseek", model: "deepseek-v4-flash" } }, reason: "initial" }))
+    r.handleEvent(session as never, usageMsg)
+    await vi.waitFor(() => expect(failures).toHaveLength(1))
+    expect(failures[0]).toBeInstanceOf(Error)
+    expect((failures[0] as Error).message).toBe("disk full")
+  })
+  it("defaults to console.warn on append failure", async () => {
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const r = new Recorder({ isEnabled: () => true, ledger: { append: async () => false } as never })
+      r.handleEvent(session as never, ev("request/header", { header: { config: { provider: "deepseek", model: "deepseek-v4-flash" } }, reason: "initial" }))
+      r.handleEvent(session as never, usageMsg)
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled())
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
