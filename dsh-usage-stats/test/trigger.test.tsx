@@ -55,7 +55,7 @@ describe("UsageTrigger", () => {
     await vi.waitFor(() => expect(host.querySelector(".ust-sidebarCost")).toBeTruthy())
     const cost = host.querySelector(".ust-sidebarCost") as HTMLButtonElement
     expect(cost.textContent).toContain("¥1.2万")
-    expect(cost.title).toContain("¥12345.67")
+    expect(cost.title).toBe(t("usage-stats.sidebar.costTooltip", { value: "12345.67" }))
     cost.click()
     expect(store.getSnapshot()).toBe(true)
     root.unmount()
@@ -92,5 +92,16 @@ describe("UsageTrigger", () => {
     expect(host2.querySelector(".ust-sidebarCost")).toBeNull()
     root2.unmount()
     host2.remove()
+  })
+  it("shows dash while loading without a tooltip title", async () => {
+    const { host, root } = await render({
+      summary: () => new Promise<UsageApiResult>(() => {}),
+    })
+    await vi.waitFor(() => expect(host.querySelector(".ust-sidebarCostMuted")).toBeTruthy())
+    const dash = host.querySelector(".ust-sidebarCostMuted")!
+    expect(dash.textContent).toBe("—")
+    expect(dash.hasAttribute("title")).toBe(false)
+    root.unmount()
+    host.remove()
   })
 })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
-import { formatCompactYuan, formatYuan } from "./charts"
+import { formatCompactYuan } from "./charts"
 import type { OpenStore } from "./open-store"
 import type { Range, UsageApiResult } from "./usage-api"
 
@@ -78,7 +78,7 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
       ? jsx("button", {
           type: "button",
           className: "ust-sidebarCost",
-          title: t("usage-stats.sidebar.costTooltip", { value: formatYuan(cost.cost) }),
+          title: t("usage-stats.sidebar.costTooltip", { value: cost.cost.toFixed(2) }),
           onClick: () => store.toggle(),
           children: [
             jsx("svg", {
@@ -99,13 +99,13 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
             jsx("span", { className: "ust-sidebarCostText", children: formatCompactYuan(cost.cost) }),
           ],
         })
-      : cost.kind === "error"
-        ? jsx("span", {
+      : cost.kind === "hidden"
+        ? null
+        : jsx("span", {
             className: "ust-sidebarCostMuted",
-            title: t("usage-stats.sidebar.costUnavailable"),
+            title: cost.kind === "error" ? t("usage-stats.sidebar.costUnavailable") : undefined,
             children: "—",
           })
-        : null
 
   return jsxs("div", {
     className: "ust-triggerRow",
