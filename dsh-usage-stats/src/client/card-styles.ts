@@ -75,7 +75,11 @@ const CSS = [
   ".ust-table td:first-child{text-align:left;color:var(--dsw-alias-label-primary)}",
   ".ust-since{font-size:12px;color:var(--dsw-alias-label-tertiary)}",
   ".ust-chart{width:100%}",
-  ".ust-chart svg{display:block;margin:0 auto}",
+  ".ust-chart svg{display:block}",
+  // recharts 100% 宽容器；关闭 SVG 聚焦时的选中描边（recharts svg 默认可聚焦）
+  ".ust-chart .recharts-responsive-container{width:100%!important}",
+  ".ust-chart .recharts-wrapper{outline:none}",
+  ".ust-chart svg:focus,.ust-chart svg:focus-visible{outline:none}",
   ".ust-tooltip{background:var(--dsw-alias-bg-layer-3);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:6px 10px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);box-shadow:0 2px 8px rgba(0,0,0,.08)}",
   ".ust-tooltipTitle{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-bottom:2px}",
   ".ust-tooltipRow{display:flex;align-items:center;gap:6px;min-width:120px}",

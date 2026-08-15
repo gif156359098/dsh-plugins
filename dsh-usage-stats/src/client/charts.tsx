@@ -1,5 +1,5 @@
 import { jsx, jsxs } from "react/jsx-runtime"
-import { Bar, BarChart, CartesianGrid, ReferenceArea, Tooltip, XAxis, YAxis } from "recharts"
+import { Bar, BarChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import type { TooltipContentProps } from "recharts"
 import type { UsageDayRow, UsageHourRow } from "./usage-api"
 
@@ -102,32 +102,36 @@ export function HourlyBars(props: {
     className: "ust-chart",
     role: "img",
     "aria-label": t("usage-stats.chart.hourlyTitle"),
-    children: jsx(BarChart, {
-      width: 720,
+    children: jsx(ResponsiveContainer, {
+      width: "100%",
       height: 160,
-      data: rows,
-      margin: { top: 4, right: 4, left: 0, bottom: 0 },
-      children: [
-        windows.map(([s, e]) => jsx(ReferenceArea, { x1: s, x2: e, fill: PEAK_STRIP, ifOverflow: "visible" }, "peak-" + s + "-" + e)),
-        jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
-        jsx(XAxis, {
-          dataKey: "hour",
-          tickLine: false,
-          axisLine: { stroke: AXIS_STROKE },
-          tick: { fontSize: 11, fill: TICK_FILL },
-          interval: 0,
-        }),
-        jsx(YAxis, {
-          tickLine: false,
-          axisLine: false,
-          width: 48,
-          tick: { fontSize: 11, fill: TICK_FILL },
-          tickFormatter: (v: number) => formatCompactYuan(v),
-        }),
-        jsx(Tooltip, { content: renderTooltip(t), cursor: { fill: "rgba(0,0,0,0.04)" } }),
-        jsx(Bar, { dataKey: "costPeak", stackId: "cost", fill: PEAK_FILL, maxBarSize: 22, name: t("usage-stats.peak") }),
-        jsx(Bar, { dataKey: "costOff", stackId: "cost", fill: OFF_FILL, maxBarSize: 22, radius: [3, 3, 0, 0], name: t("usage-stats.off") }),
-      ],
+      // jsdom/首帧无 ResizeObserver 时的初始尺寸
+      initialDimension: { width: 720, height: 160 },
+      children: jsx(BarChart, {
+        data: rows,
+        margin: { top: 4, right: 4, left: 0, bottom: 0 },
+        children: [
+          windows.map(([s, e]) => jsx(ReferenceArea, { x1: s, x2: e, fill: PEAK_STRIP, ifOverflow: "visible" }, "peak-" + s + "-" + e)),
+          jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
+          jsx(XAxis, {
+            dataKey: "hour",
+            tickLine: false,
+            axisLine: { stroke: AXIS_STROKE },
+            tick: { fontSize: 11, fill: TICK_FILL },
+            interval: 0,
+          }),
+          jsx(YAxis, {
+            tickLine: false,
+            axisLine: false,
+            width: 48,
+            tick: { fontSize: 11, fill: TICK_FILL },
+            tickFormatter: (v: number) => formatCompactYuan(v),
+          }),
+          jsx(Tooltip, { content: renderTooltip(t), cursor: { fill: "rgba(0,0,0,0.04)" } }),
+          jsx(Bar, { dataKey: "costPeak", stackId: "cost", fill: PEAK_FILL, maxBarSize: 22, name: t("usage-stats.peak") }),
+          jsx(Bar, { dataKey: "costOff", stackId: "cost", fill: OFF_FILL, maxBarSize: 22, radius: [3, 3, 0, 0], name: t("usage-stats.off") }),
+        ],
+      }),
     }),
   })
 }
@@ -138,32 +142,35 @@ export function DailyBars(props: { rows: UsageDayRow[]; t: (key: string) => stri
     className: "ust-chart",
     role: "img",
     "aria-label": t("usage-stats.chart.dailyTitle"),
-    children: jsx(BarChart, {
-      width: 720,
+    children: jsx(ResponsiveContainer, {
+      width: "100%",
       height: 160,
-      data: rows,
-      margin: { top: 4, right: 4, left: 0, bottom: 0 },
-      children: [
-        jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
-        jsx(XAxis, {
-          dataKey: "day",
-          tickLine: false,
-          axisLine: { stroke: AXIS_STROKE },
-          tick: { fontSize: 11, fill: TICK_FILL },
-          tickFormatter: (day: string) => day.slice(5),
-          interval: "preserveStartEnd",
-        }),
-        jsx(YAxis, {
-          tickLine: false,
-          axisLine: false,
-          width: 48,
-          tick: { fontSize: 11, fill: TICK_FILL },
-          tickFormatter: (v: number) => formatCompactYuan(v),
-        }),
-        jsx(Tooltip, { content: renderTooltip(t), cursor: { fill: "rgba(0,0,0,0.04)" } }),
-        jsx(Bar, { dataKey: "costPeak", stackId: "cost", fill: PEAK_FILL, maxBarSize: 28, name: t("usage-stats.peak") }),
-        jsx(Bar, { dataKey: "costOff", stackId: "cost", fill: OFF_FILL, maxBarSize: 28, radius: [3, 3, 0, 0], name: t("usage-stats.off") }),
-      ],
+      initialDimension: { width: 720, height: 160 },
+      children: jsx(BarChart, {
+        data: rows,
+        margin: { top: 4, right: 4, left: 0, bottom: 0 },
+        children: [
+          jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
+          jsx(XAxis, {
+            dataKey: "day",
+            tickLine: false,
+            axisLine: { stroke: AXIS_STROKE },
+            tick: { fontSize: 11, fill: TICK_FILL },
+            tickFormatter: (day: string) => day.slice(5),
+            interval: "preserveStartEnd",
+          }),
+          jsx(YAxis, {
+            tickLine: false,
+            axisLine: false,
+            width: 48,
+            tick: { fontSize: 11, fill: TICK_FILL },
+            tickFormatter: (v: number) => formatCompactYuan(v),
+          }),
+          jsx(Tooltip, { content: renderTooltip(t), cursor: { fill: "rgba(0,0,0,0.04)" } }),
+          jsx(Bar, { dataKey: "costPeak", stackId: "cost", fill: PEAK_FILL, maxBarSize: 28, name: t("usage-stats.peak") }),
+          jsx(Bar, { dataKey: "costOff", stackId: "cost", fill: OFF_FILL, maxBarSize: 28, radius: [3, 3, 0, 0], name: t("usage-stats.off") }),
+        ],
+      }),
     }),
   })
 }
