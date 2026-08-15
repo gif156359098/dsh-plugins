@@ -74,3 +74,41 @@
 ### 环境发现（headless 冒烟）
 
 - **tauri CLI 2.11.4 的 dev-server 等待**：`build.devUrl` 存在时 `tauri dev` 会先等待前端 dev server 可达（每 2s 探测，最多 90 次 ≈180s 后报错退出）。本项目 `beforeDevCommand` 为空、无 dev server，冒烟须设 `TAURI_CLI_NO_DEV_SERVER_WAIT=true`（或 `--no-dev-server-wait`）。后续 Task 5/6/7 冒烟沿用。
+
+## Task 5 通知桥（2026-08-15）
+
+### 关键 API 发现：tauri-plugin-notification 2.3.3（crates.io 最新）没有 on_notification_received
+
+- 简报 Step 2 的 `app.notification().on_notification_received(...)` **在该 crate 中不存在**（源码核对 `lib.rs`/`desktop.rs`/`mobile.rs`/`models.rs`/`commands.rs`，全 crate 无 `on_notification_received`/`NotificationEvent`，`cargo search` 确认 2.3.3 即最新版）。编译会直接失败，不存在"回调拿不到 payload"的中间态。
+- 插件展示路径 `imp::Notification::show()`（desktop.rs:179）在 `tauri::async_runtime::spawn` 内调 `notify_rust::show()` 后**丢弃 NotificationHandle**——即使底层能收到点击事件也无处投递。
+- 另外简报 Step 1 的 `builder.identifier(...)` 也不存在（插件 builder 只有 `id(i32)`）。
+
+### 决策：展示与点击监听改经 notify-rust 4.18 直连（插件保留注册）
+
+- **notify-rust 4.18.0 是插件的传递依赖**（Cargo.lock 已锁定），提升为直接依赖不引入新下载；其 Windows 后端（tauri-winrt-notification 0.7.3）支持 toast `Activated` 事件：`Toast::show()` 时挂 `toast_template.Activated(handler)`，事件源由系统通知平台持有，进程存活期间点击 toast 派发到本进程；`NotificationHandle::wait_for_response` 可区分 `Default`（点击本体）/`Action`（按钮）/`Closed`（关闭/超时）——**这是本仓库唯一能实现"点击通知 → 聚焦 + dsh-desktop:focus"的路径**。
+- 插件仍保留 `.plugin(tauri_plugin_notification::init())` 与 `notification:default`（Task 1 已接线，供 JS 侧 API 使用），但 `__dshDesktop.notify` 桥不走插件。
+- 点击路径细节：`wait_for_action` 无法区分"点击本体"与"关闭"（两者都回调 `"__closed"`），故用 `wait_for_response(|response: &NotificationResponse| ...)` 按 `matches!(Default | Action(_))` 判定点击。
+- 未注册 AUMID 激活器时（开发态默认 powershell AUMID），点击是否派发 Activated 事件**待人工验证**（见下）。
+
+### 注入方式确认（SPIKE ③ 落地）
+
+- content webview 创建时链式 `.initialization_script(BRIDGE_SCRIPT)`（`WebviewBuilder::initialization_script(mut self, impl Into<String>) -> Self`，tauri 2.11.5 确认存在，`unstable` feature 下可用）。语义 = WebView2 `AddScriptToExecuteOnDocumentCreated`：骨架页与远程导航后的每个新文档都先注入，消除 setup-eval 竞态。
+- 无 Task 4 遗留 setup-eval 注入需移除（Task 4 已按 SPIKE ③ 决策移除，注释占位，本次直接替换为真注入）。
+
+### 命令注册三处同步（SPIKE ④ 落地）
+
+- `invoke_handler` generate_handler! 加 `notify`；`build.rs` AppManifest::commands 加 `"notify"`；`capabilities/default.json` permissions 加 `"allow-notify"`（无下划线，标识符即连字符形态）。
+- 命令参数 `app: AppHandle` + `payload: NotifyPayload`（SPIKE ②：多 webview 下禁用 `WebviewWindow` 参数）。
+
+### 聚焦抑制修正（跨任务指针 4）
+
+- `app.get_webview_window("main")` 在 add_child 后恒为 None（SPIKE ②），抑制判断用 `app.get_window("main").is_focused()`。
+
+### Task 5 手动验证清单（⚠️ 待人工执行，headless 无法真机验证）
+
+- [ ] `npm run tauri dev` 启动后，页面控制台执行 `window.__dshDesktop.notify({ type: 'task-done', title: '测试', body: '任务完成' })` → 系统通知出现（Windows 开发态显示 powershell 名称与图标，属 tauri 已知行为）
+- [ ] 窗口聚焦时调用 → 无通知（抑制生效，shell.log 记"窗口已聚焦，抑制通知"）
+- [ ] 窗口最小化/失焦时调用 → 通知出现；点击通知 → 窗口恢复并聚焦 + content webview 收到 `dsh-desktop:focus`（detail 含 type/title/body/sessionId）。**若开发态点击不触发（AUMID 激活器未注册），属已知限制，后续迭代注册 AUMID + INotificationActivationCallback 激活器**
+- [ ] 页面内 `window.addEventListener('dsh-desktop:focus', e => console.log(e.detail))` 收到事件
+- [ ] 空 title/body → invoke 返回错误"title/body 不能为空"，无通知
+- [ ] `~/.dsh/plugins/dsh-desktop/logs/shell.log` 记录 展示/抑制/点击 各事件

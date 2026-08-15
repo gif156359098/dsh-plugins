@@ -2,6 +2,7 @@ mod launcher;
 pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
+use notify_rust::NotificationResponse;
 use server::{kill_process_tree, port_open, spawn_server, wait_for_port};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -15,6 +16,9 @@ pub struct ShellState {
     pub current_state: Option<serde_json::Value>,
     // 启动流程进行中标志：shell_retry 防重入（审查 M3）。
     pub retry_in_flight: bool,
+    // 最近一次成功展示的系统通知原始 payload（Task 5）：点击回调派发
+    // dsh-desktop:focus 事件时携带原始会话信息；同时作为可观测性留存。
+    pub last_notify_payload: Option<serde_json::Value>,
 }
 
 #[tauri::command]
@@ -236,12 +240,133 @@ fn shell_get_state(app: AppHandle) -> Result<Option<serde_json::Value>, String> 
     Ok(guard.current_state.clone())
 }
 
+// ---- 通知桥（Task 5）----
+// 桥对象经 content webview 创建时的 WebviewBuilder::initialization_script 注入：
+// Webview2 AddScriptToExecuteOnDocumentCreated 语义，骨架页与远程导航后的每个
+// 新文档都生效（消除 SPIKE ③ 记录的 setup-eval 加载竞态）。
+
+const BRIDGE_SCRIPT: &str = r#"
+  window.__dshDesktop = Object.freeze({
+    version: 1,
+    notify: (payload) => window.__TAURI_INTERNALS__.invoke('notify', { payload })
+  });
+"#;
+
+/// 通知负载（桥 `window.__dshDesktop.notify(payload)` 传入）。
+/// 字段经 camelCase 序列化：type/title/body/sessionId（serde rename_all + type 显式映射）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotifyPayload {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub session_id: Option<String>,
+}
+
+// 纯校验逻辑（可单测）：空 title/body（含纯空白）拒绝。
+fn validate_notify_payload(payload: &NotifyPayload) -> Result<(), String> {
+    if payload.title.trim().is_empty() || payload.body.trim().is_empty() {
+        return Err("title/body 不能为空".into());
+    }
+    Ok(())
+}
+
+// 会话标识映射为系统通知 id（u32）：纯数字直接用；否则 FNV-1a 32 位哈希（稳定，
+// 同一会话的重复通知在通知中心互相替换）。
+fn session_id_to_u32(session_id: &str) -> u32 {
+    if let Ok(n) = session_id.parse::<u32>() {
+        return n;
+    }
+    let mut hash: u32 = 0x811c_9dc5;
+    for b in session_id.bytes() {
+        hash ^= u32::from(b);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+#[tauri::command]
+fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
+    if let Err(e) = validate_notify_payload(&payload) {
+        append_log("notify: 拒绝空 title/body");
+        return Err(e);
+    }
+    // 聚焦抑制：窗口在前台时不弹系统通知。
+    // 注意：add_child 后窗口含多 webview，get_webview_window("main") 恒为 None
+    // （SPIKE ②），必须用 get_window("main") 取窗口判断焦点。
+    if let Some(w) = app.get_window("main") {
+        if w.is_focused().unwrap_or(false) {
+            append_log("notify: 窗口已聚焦，抑制通知");
+            return Ok(());
+        }
+    }
+    // 缓存最近 payload：点击回调派发 dsh-desktop:focus 时携带原始会话信息
+    // （Task 5 跨任务指针 6）；点击回调本身按通知捕获 payload，避免连发多条时串号。
+    let payload_value = serde_json::to_value(&payload).map_err(|e| e.to_string())?;
+    app.state::<Mutex<ShellState>>()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .last_notify_payload = Some(payload_value);
+
+    // 展示与点击监听放后台线程。tauri-plugin-notification 2.3.3（crates.io 最新）
+    // 无 on_notification_received，点击事件只有 notify-rust 的 NotificationHandle 能
+    // 拿到（Windows 经 winrt toast Activated 事件，进程存活时派发到本进程）；插件保留
+    // 注册供 JS 侧 API 使用，本桥不走插件。见 SPIKE.md Task 5 决策。
+    std::thread::spawn(move || {
+        let mut n = notify_rust::Notification::new();
+        n.summary(&payload.title).body(&payload.body);
+        if let Some(sid) = &payload.session_id {
+            if !sid.is_empty() {
+                n.id(session_id_to_u32(sid));
+            }
+        }
+        match n.show() {
+            Ok(handle) => {
+                append_log(&format!("notify: 已展示通知 title={}", payload.title));
+                // 等待用户动作：Default = 点击通知本体，Action = 点击动作按钮（本桥未加
+                // 按钮），Closed = 被关闭/超时。仅点击时聚焦窗口并派发 dsh-desktop:focus。
+                let _ = handle.wait_for_response(|response: &NotificationResponse| {
+                    if matches!(
+                        response,
+                        NotificationResponse::Default | NotificationResponse::Action(_)
+                    ) {
+                        on_notification_clicked(&app, &payload);
+                    }
+                });
+            }
+            Err(e) => append_log(&format!("notify: 展示失败: {e}")),
+        }
+    });
+    Ok(())
+}
+
+// 通知点击回调（wait_for_response 线程）：聚焦主窗口 + content webview
+// 派发 dsh-desktop:focus CustomEvent（detail 携带原始 payload）。
+fn on_notification_clicked(app: &AppHandle, payload: &NotifyPayload) {
+    append_log(&format!("notify: 通知被点击 type={}", payload.kind));
+    if let Some(w) = app.get_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    if let Some(wv) = app.get_webview("content") {
+        // detail 为 camelCase 序列化的原始 payload（type/title/body/sessionId），
+        // 页面侧按 sessionId 定位会话；缺失时按"当前会话"处理（Plan 2）。
+        let detail = serde_json::to_value(payload).unwrap_or_else(|_| serde_json::json!({}));
+        let js = format!(
+            "window.dispatchEvent(new CustomEvent('dsh-desktop:focus', {{ detail: {detail} }}))"
+        );
+        let _ = wv.eval(&js);
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             titlebar_action,
             shell_retry,
-            shell_get_state
+            shell_get_state,
+            notify
         ])
         .setup(|app| {
             // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
@@ -267,6 +392,7 @@ pub fn run() {
                 started_by_shell: false,
                 current_state: None,
                 retry_in_flight: false,
+                last_notify_payload: None,
             }));
 
             let window = app.get_window("main").expect("main window missing");
@@ -290,17 +416,19 @@ pub fn run() {
                 .get_window("main")
                 .expect("main window missing")
                 .add_child(
+                    // 桥注入（Task 5）：创建时链式 .initialization_script(BRIDGE_SCRIPT)，
+                    // Webview2 AddScriptToExecuteOnDocumentCreated 语义——骨架页与远程
+                    // 导航后的每个新文档都先注入再执行页面脚本，消除 SPIKE ③ 的 setup-eval
+                    // 加载竞态（Webview 运行时无 on_page_load，仅 WebviewBuilder 创建期可挂）。
                     tauri::webview::WebviewBuilder::new(
                         "content",
                         tauri::WebviewUrl::App("skeleton.html".into()),
-                    ),
+                    )
+                    .initialization_script(BRIDGE_SCRIPT),
                     content_bounds.position,
                     content_bounds.size,
                 )?;
             let _ = content;
-
-            // 桥注入：Task 5 在 content webview 创建时经 WebviewBuilder::initialization_script
-            // 注入 BRIDGE_SCRIPT（避免 SPIKE ③ 记录的 setup-eval 加载竞态），本任务不注入。
 
             // resize 同步两个 webview bounds。
             // （注意：标题栏 webview 即 config 默认 webview（label main）；本窗口已无
@@ -342,4 +470,59 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+// ---- 通知桥单测（Task 5）----
+// notify 的校验与会话 id 映射是纯逻辑，可在无窗口环境下验证。
+#[cfg(test)]
+mod notify_tests {
+    use super::*;
+
+    fn payload(title: &str, body: &str, session_id: Option<&str>) -> NotifyPayload {
+        NotifyPayload {
+            kind: "task-done".into(),
+            title: title.into(),
+            body: body.into(),
+            session_id: session_id.map(|s| s.into()),
+        }
+    }
+
+    #[test]
+    fn validation_rejects_empty_title() {
+        let p = payload("", "body", None);
+        assert!(validate_notify_payload(&p).is_err());
+    }
+
+    #[test]
+    fn validation_rejects_empty_body() {
+        let p = payload("title", "", None);
+        assert!(validate_notify_payload(&p).is_err());
+    }
+
+    #[test]
+    fn validation_rejects_whitespace_only() {
+        let p = payload("  ", " \t\n", None);
+        assert!(validate_notify_payload(&p).is_err());
+    }
+
+    #[test]
+    fn validation_accepts_valid_payload() {
+        let p = payload("任务完成", "处理完毕", Some("s1"));
+        assert!(validate_notify_payload(&p).is_ok());
+    }
+
+    #[test]
+    fn session_id_numeric_maps_directly() {
+        assert_eq!(session_id_to_u32("42"), 42);
+        assert_eq!(session_id_to_u32("0"), 0);
+    }
+
+    #[test]
+    fn session_id_hash_is_stable() {
+        // 非数字会话 id 稳定映射（同一 id 两次映射结果一致，供通知替换去重）。
+        let a = session_id_to_u32("session-abc-123");
+        let b = session_id_to_u32("session-abc-123");
+        assert_eq!(a, b);
+        assert_ne!(a, session_id_to_u32("session-abc-124"));
+    }
 }
