@@ -4,7 +4,8 @@ import { createRoot } from "react-dom/client"
 import { jsx } from "react/jsx-runtime"
 import { Dashboard } from "../src/client/dashboard"
 import { createOpenStore } from "../src/client/open-store"
-import { createCardModel, type ConfigBackend } from "../src/client/card-model"
+import { createCardModel, type CardModel, type ConfigBackend } from "../src/client/card-model"
+import { createSummaryStore } from "../src/client/summary-store"
 import type { Range, UsageApiResult, UsageSummary } from "../src/client/usage-api"
 
 const t = (k: string) => k
@@ -27,7 +28,12 @@ const sample: UsageSummary = {
   meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: new Date(2026, 7, 14, 10).getTime() },
 }
 
-function render(deps: Partial<Parameters<typeof Dashboard>[0]>) {
+interface RenderOpts {
+  summary?: (range: Range) => Promise<UsageApiResult>
+  model?: CardModel
+}
+
+function render(opts: RenderOpts = {}) {
   const host = document.createElement("div")
   document.body.appendChild(host)
   const store = createOpenStore()
@@ -36,14 +42,13 @@ function render(deps: Partial<Parameters<typeof Dashboard>[0]>) {
     get: async () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }),
     set: async () => true,
   }
+  const summary = opts.summary ?? (async (_range: Range) => ({ ok: true as const, value: empty }))
   const props = {
     t,
     store,
-    summary: async (range: Range) => ({ ok: true as const, value: empty }),
-    refreshSeconds: () => 15,
+    summaryStore: createSummaryStore({ summary }),
     windows: () => [[9, 12], [14, 18]] as Array<[number, number]>,
-    model: createCardModel(backend),
-    ...deps,
+    model: opts.model ?? createCardModel(backend),
   }
   root.render(jsx(Dashboard, props))
   store.set(true)
@@ -150,8 +155,64 @@ describe("Dashboard", () => {
     expect(summary).toHaveBeenCalledTimes(2)
     root.unmount()
   })
+  it("keeps the settings panel open across a data refresh", async () => {
+    const resolvers: Array<(r: UsageApiResult) => void> = []
+    const summary = vi.fn((_range: Range) => new Promise<UsageApiResult>((res) => { resolvers.push(res) }))
+    const { host, root } = render({ summary })
+    await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
+    resolvers[0]!({ ok: true, value: sample })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-cardHead")).toBeTruthy()
+    })
+    // 打开设置面板
+    ;(host.querySelector(".ust-cardHead") as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-cardOpen")).toBeTruthy()
+    })
+    // 触发一次数据刷新（手动按钮）
+    const refreshBtn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "usage-stats.refresh") as HTMLButtonElement
+    refreshBtn.click()
+    await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(2))
+    // 刷新在途：面板仍展开（未卸载）
+    expect(host.querySelector(".ust-cardOpen")).toBeTruthy()
+    // 新数据落地
+    resolvers[1]!({ ok: true, value: { ...sample, totals: { ...sample.totals, requests: 2 } } })
+    await vi.waitFor(() => {
+      const card = Array.from(host.querySelectorAll(".ust-statCard")).find((c) => c.querySelector("i")?.textContent === "usage-stats.requests")
+      expect(card?.querySelector("b")?.textContent).toBe("2")
+    })
+    // 刷新完成后面板依然展开、设置值未被重置
+    expect(host.querySelector(".ust-cardOpen")).toBeTruthy()
+    const enabled = host.querySelector('input[type="checkbox"]') as HTMLInputElement
+    expect(enabled.checked).toBe(true)
+    root.unmount()
+  })
+  it("keeps data and shows an error banner when a refresh fails", async () => {
+    const resolvers: Array<(r: UsageApiResult) => void> = []
+    const summary = vi.fn((_range: Range) => new Promise<UsageApiResult>((res) => { resolvers.push(res) }))
+    const { host, root } = render({ summary })
+    await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
+    resolvers[0]!({ ok: true, value: sample })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-statCard")).toBeTruthy()
+    })
+    const refreshBtn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "usage-stats.refresh") as HTMLButtonElement
+    refreshBtn.click()
+    resolvers[1]!({ ok: false, error: { code: "usage-stats-unavailable", message: "x" } })
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("usage-stats.error.unavailable")
+    })
+    expect(host.querySelector(".ust-statCard")).toBeTruthy() // 旧数据保留
+    expect(host.querySelector(".ust-retry")).toBeTruthy()    // 横幅带重试
+    root.unmount()
+  })
   it("esc closes the dashboard even when auto-refresh is off", async () => {
-    const { host, root, store } = render({ refreshSeconds: () => 0 })
+    const { host, root, store } = render({
+      model: createCardModel({
+        get: async () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 0 }),
+        set: async () => true,
+      }),
+    })
     await vi.waitFor(() => {
       expect(host.querySelector(".ust-dashboard")).toBeTruthy()
     })
@@ -165,8 +226,11 @@ describe("Dashboard", () => {
     try {
       let count = 0
       const { host, root, store } = render({
-        refreshSeconds: () => 1,
-        summary: async () => { count += 1; return { ok: true as const, value: empty } },
+        model: createCardModel({
+          get: async () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 1 }),
+          set: async () => true,
+        }),
+        summary: async (_range: Range) => { count += 1; return { ok: true as const, value: empty } },
       })
       await vi.advanceTimersByTimeAsync(50)
       expect(count).toBeGreaterThan(0)

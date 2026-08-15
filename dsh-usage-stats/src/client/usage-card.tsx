@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react"
+import { memo, useState, useSyncExternalStore } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
 import type { ChangeEvent } from "react"
 import type { CardModel } from "./card-model"
@@ -8,7 +8,9 @@ export interface UsageCardProps {
   model: CardModel
 }
 
-export function UsageCard(props: UsageCardProps): JSX.Element {
+// memo：props（t/model）恒稳定 → 数据刷新时完全不重渲染
+// 与仪表盘其余区块隔离：设置面板的展开/编辑状态只由自身 state 与 model 驱动
+export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Element {
   const { t, model } = props
   const [open, setOpen] = useState(false)
   const snap = useSyncExternalStore(
@@ -172,4 +174,4 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
         }),
     ],
   })
-}
+})
