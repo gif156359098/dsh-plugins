@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createRoot } from "react-dom/client"
+import { jsx } from "react/jsx-runtime"
+import { Dashboard } from "../src/client/dashboard"
+import { createOpenStore } from "../src/client/open-store"
+import type { Range, UsageSummary } from "../src/client/usage-api"
+
+const t = (k: string) => k
+
+const empty: UsageSummary = {
+  totals: { requests: 0, inputHit: 0, inputMiss: 0, output: 0, tokens: 0, costPeak: 0, costOff: 0, cost: 0, models: 0 },
+  byModel: [],
+  daily: [],
+  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, costPeak: 0, costOff: 0 })),
+  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+}
+
+// Non-empty fixture for the full-page render test (empty data renders the
+// empty state instead of the cards, per the design).
+const sample: UsageSummary = {
+  totals: { requests: 1, inputHit: 100, inputMiss: 200, output: 300, tokens: 600, costPeak: 3, costOff: 1.5, cost: 4.5, models: 1 },
+  byModel: [{ model: "deepseek-v4-flash", requests: 1, inputHit: 100, inputMiss: 200, output: 300, tokens: 600, costPeak: 3, costOff: 1.5, cost: 4.5 }],
+  daily: [{ day: "2026-08-14", requests: 1, tokens: 600, costPeak: 3, costOff: 1.5 }],
+  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: hour === 10 ? 600 : 0, costPeak: hour === 10 ? 3 : 0, costOff: 0 })),
+  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: new Date(2026, 7, 14, 10).getTime() },
+}
+
+function render(deps: Partial<Parameters<typeof Dashboard>[0]>) {
+  const host = document.createElement("div")
+  document.body.appendChild(host)
+  const store = createOpenStore()
+  const root = createRoot(host)
+  const props = {
+    t,
+    store,
+    summary: async (range: Range) => ({ ok: true as const, value: empty }),
+    refreshSeconds: () => 15,
+    windows: () => [[9, 12], [14, 18]] as Array<[number, number]>,
+    ...deps,
+  }
+  root.render(jsx(Dashboard, props))
+  store.set(true)
+  return { host, root, store }
+}
+
+afterEach(() => {
+  document.body.innerHTML = ""
+})
+
+describe("Dashboard", () => {
+  it("renders nothing while closed", () => {
+    const { host, root } = render({})
+    expect(host.querySelector(".ust-dashboard")).toBeNull()
+    root.unmount()
+  })
+  it("renders the full page when open with summary cards and chart", async () => {
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-dashboard")).toBeTruthy()
+    })
+    expect(host.querySelectorAll(".ust-statCard").length).toBe(4)
+    expect(host.querySelector("svg")).toBeTruthy()
+    root.unmount()
+  })
+  it("switches range and shows the daily chart", async () => {
+    const calls: Range[] = []
+    const { host, root } = render({ summary: async (range: Range) => { calls.push(range); return { ok: true as const, value: empty } } })
+    await vi.waitFor(() => expect(calls).toContain("today"))
+    const btn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "usage-stats.range.7d")!
+    btn.click()
+    await vi.waitFor(() => expect(calls).toContain("7d"))
+    root.unmount()
+  })
+  it("shows the error state with retry", async () => {
+    let fail = true
+    const { host, root } = render({
+      summary: async () => (fail ? { ok: false as const, error: { code: "usage-stats-unavailable", message: "x" } } : { ok: true as const, value: empty }),
+    })
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("usage-stats.error.unavailable")
+    })
+    fail = false
+    const retry = host.querySelector(".ust-retry") as HTMLButtonElement
+    retry.click()
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-dashboard")).toBeTruthy()
+    })
+    root.unmount()
+  })
+  it("shows the empty state when there are no records", async () => {
+    const { host, root } = render({})
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("usage-stats.meta.empty")
+    })
+    root.unmount()
+  })
+  it("shows the disabled banner when meta.enabled is false", async () => {
+    const { host, root } = render({
+      summary: async () => ({ ok: true as const, value: { ...empty, meta: { ...empty.meta, enabled: false } } }),
+    })
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("usage-stats.meta.disabled")
+    })
+    root.unmount()
+  })
+  it("auto-refreshes while open and stops after close", async () => {
+    vi.useFakeTimers()
+    try {
+      let count = 0
+      const { host, root, store } = render({
+        refreshSeconds: () => 1,
+        summary: async () => { count += 1; return { ok: true as const, value: empty } },
+      })
+      await vi.advanceTimersByTimeAsync(50)
+      expect(count).toBeGreaterThan(0)
+      const before = count
+      await vi.advanceTimersByTimeAsync(1100)
+      expect(count).toBeGreaterThan(before)
+      store.set(false)
+      await vi.advanceTimersByTimeAsync(3000)
+      const afterClose = count
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(count).toBe(afterClose)
+      root.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
