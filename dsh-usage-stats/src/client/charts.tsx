@@ -17,6 +17,18 @@ export function formatYuan(n: number): string {
   return "¥" + n.toFixed(2)
 }
 
+function trimOne(v: number): string {
+  const r = Math.round(v * 10) / 10
+  return Number.isInteger(r) ? String(r) : r.toFixed(1)
+}
+
+/** 侧边栏紧凑金额：<1万 两位小数；≥1万 万单位一位小数；≥1亿 亿单位一位小数。 */
+export function formatCompactYuan(n: number): string {
+  if (n >= 1e8) return "¥" + trimOne(n / 1e8) + "亿"
+  if (n >= 1e4) return "¥" + trimOne(n / 1e4) + "万"
+  return "¥" + n.toFixed(2)
+}
+
 const PEAK_FILL = "rgb(65,118,230)"
 const OFF_FILL = "rgba(65,118,230,0.35)"
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest"
 import { createRoot } from "react-dom/client"
-import { DailyBars, HourlyBars, formatTokens, formatYuan } from "../src/client/charts"
+import { DailyBars, HourlyBars, formatCompactYuan, formatTokens, formatYuan } from "../src/client/charts"
 
 const t = (k: string) => k
 
@@ -23,6 +23,14 @@ describe("format helpers", () => {
     expect(formatYuan(1.623)).toBe("¥1.62")
     expect(formatYuan(0)).toBe("¥0.00")
     expect(formatYuan(12)).toBe("¥12.00")
+  })
+  it("formats compact yuan", () => {
+    expect(formatCompactYuan(3.25)).toBe("¥3.25")
+    expect(formatCompactYuan(0)).toBe("¥0.00")
+    expect(formatCompactYuan(9999.99)).toBe("¥9999.99")
+    expect(formatCompactYuan(10000)).toBe("¥1万")
+    expect(formatCompactYuan(12345.67)).toBe("¥1.2万")
+    expect(formatCompactYuan(123456789)).toBe("¥1.2亿")
   })
 })
 
