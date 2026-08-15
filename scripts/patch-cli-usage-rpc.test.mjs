@@ -34,8 +34,9 @@ const MARKER_END = "/* dsh-usage-stats:end */"
 
 // stripMarkers(text): remove every marker-guarded block from text, i.e. all
 // text from each "/* dsh-usage-stats:begin */" through the next matching
-// "/* dsh-usage-stats:end */" (inclusive). The host bundle can carry TWO
-// blocks (usage domain + usage.summary route) and the client bundle ONE; the
+// "/* dsh-usage-stats:end */" (inclusive). The host bundle can carry THREE
+// blocks (usage domain + usage.summary route + ApiProxyService member) and
+// the client bundle TWO; the
 // loop handles any number. Used to reset the temp copies to a pristine state
 // when the installed bundles are already patched, so the "first apply" below
 // always exercises a genuine patch instead of a no-op.
@@ -82,7 +83,12 @@ try {
 
   const hostText = readFileSync(hostCopy, "utf8")
   check("host has usage domain", hostText.includes("usage: {") && hostText.includes("usage.summary"), "")
-  check("host markers present", markerBlocks(hostText).host === 2, "exactly two host blocks")
+  check("host markers present", markerBlocks(hostText).host === 3, "exactly three host blocks (domain + route + service member)")
+  const respondAnchor = "\t\tthis.respond = api.respond.bind(api);"
+  const memberIdx = hostText.indexOf("this.usage = api.usage;")
+  check("host ApiProxyService copies the usage member", memberIdx > 0 && memberIdx > hostText.indexOf(respondAnchor), "this.usage = api.usage; after this.respond = api.respond.bind(api);")
+  const superIdx = hostText.indexOf('super(ctx, "apiProxy")')
+  check("host member anchored inside the gateway constructor", superIdx > 0 && memberIdx > superIdx && memberIdx < hostText.indexOf("//#endregion", superIdx), "this.usage = api.usage; after super(ctx, \"apiProxy\") and before the class end")
   const clientText = readFileSync(clientCopy, "utf8")
   check("client has usage stub", clientText.includes("usage.summary"), "")
   check("client markers present", markerBlocks(clientText).client === 2, "exactly two client blocks (stub + value schema)")
@@ -92,7 +98,8 @@ try {
   applyPatches({ host: hostCopy, client: clientCopy })
   check("second apply leaves host content unchanged", readFileSync(hostCopy, "utf8") === hostBefore, "")
   check("second apply leaves client content unchanged", readFileSync(clientCopy, "utf8") === clientBefore, "")
-  check("still exactly two host marker blocks", markerBlocks(readFileSync(hostCopy, "utf8")).host === 2, "")
+  check("still exactly three host marker blocks", markerBlocks(readFileSync(hostCopy, "utf8")).host === 3, "")
+  check("second apply keeps the ApiProxyService member", readFileSync(hostCopy, "utf8").includes("this.usage = api.usage;"), "")
   check("still exactly two client marker blocks", markerBlocks(readFileSync(clientCopy, "utf8")).client === 2, "")
 
   for (const [name, file] of [["host", hostCopy], ["client", clientCopy]]) {
