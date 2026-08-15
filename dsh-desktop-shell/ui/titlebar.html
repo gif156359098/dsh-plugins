@@ -85,16 +85,16 @@
   <div id="bar" data-tauri-drag-region="deep">
     <div class="side left">
       <div class="dots">
-        <button class="dot close" data-action="close" title="关闭"><span>&#x2715;</span></button>
-        <button class="dot min" data-action="minimize" title="最小化"><span>&#x2013;</span></button>
-        <button class="dot max" data-action="toggle_maximize" title="最大化"><span>+</span></button>
+        <button class="dot close" data-action="close" title="关闭" aria-label="关闭"><span>&#x2715;</span></button>
+        <button class="dot min" data-action="minimize" title="最小化" aria-label="最小化"><span>&#x2013;</span></button>
+        <button class="dot max" data-action="toggle_maximize" title="最大化" aria-label="最大化"><span>+</span></button>
       </div>
     </div>
     <span id="title">DeepSeek Harness</span>
     <div class="side right">
-      <button class="winbtn" data-action="minimize">&#x2013;</button>
-      <button class="winbtn" data-action="toggle_maximize">&#x25A1;</button>
-      <button class="winbtn close" data-action="close">&#x2715;</button>
+      <button class="winbtn" data-action="minimize" aria-label="最小化">&#x2013;</button>
+      <button class="winbtn" data-action="toggle_maximize" aria-label="最大化">&#x25A1;</button>
+      <button class="winbtn close" data-action="close" aria-label="关闭">&#x2715;</button>
     </div>
   </div>
   <script>

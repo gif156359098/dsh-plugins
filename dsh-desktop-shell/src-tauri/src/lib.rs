@@ -504,8 +504,10 @@ pub fn run() {
 
             let window = app.get_window("main").expect("main window missing");
             // 跨平台标题栏（Task 2）：Windows 毛玻璃。Mica（Win11）→ Acrylic（Win10 1703+）
-            // 回退；均失败则记日志并尽力给标题栏加 .solid 类回退纯色（setup 期 eval 有竞态，
-            // 失败无害——仅美观降级，永不白屏；SPIKE ③ 同源竞态，此处不做状态机依赖）。
+            // 回退；均失败则记日志并尽力给标题栏加 .solid 类回退纯色（eval 已加载感知：
+            // 页面未就绪时挂 DOMContentLoaded，元素缺失不抛错；setup 期 eval 仍可能早于
+            // 页面存在而被丢弃——失败无害，仅美观降级，永不白屏；SPIKE ③ 同源竞态，
+            // 此处不做状态机依赖）。
             #[cfg(target_os = "windows")]
             {
                 use tauri::utils::config::WindowEffectsConfig;
@@ -520,7 +522,7 @@ pub fn run() {
                     if window.set_effects(effects(vec![Effect::Acrylic])).is_err() {
                         append_log("titlebar: Mica/Acrylic 均不可用，使用纯色兜底");
                         let _ = app.get_webview("main").map(|w| {
-                            w.eval("document.getElementById('bar').classList.add('solid')")
+                            w.eval("const f=()=>{const b=document.getElementById('bar');if(b)b.classList.add('solid')};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',f):f()")
                         });
                     }
                 }
