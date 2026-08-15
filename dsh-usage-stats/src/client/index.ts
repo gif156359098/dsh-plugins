@@ -7,6 +7,7 @@ import { createOpenStore } from "./open-store"
 import { NS } from "./locales"
 import { dictionaries } from "./locales"
 import { createCardModel, parseWindowsText } from "./card-model"
+import { createSummaryStore } from "./summary-store"
 import { ensureCardStyles } from "./card-styles"
 import { UsageTrigger } from "./trigger"
 import { Dashboard } from "./dashboard"
@@ -16,6 +17,13 @@ ensureCardStyles()
 
 // module 级共享 open store（模块缓存单例，重载插件后状态保留）
 const store = createOpenStore()
+
+// 汇总接口：trigger（侧边栏金额）与 summaryStore 共用
+const summary = (range: Range): Promise<UsageApiResult> => usageApi().summary({ range })
+
+// module 级共享 summary store（与 open-store 同款：重载插件后状态保留；
+// 数据生命周期在 store 内：按 range 缓存、去重+重跑、过期丢弃、定时刷新）
+const summaryStore = createSummaryStore({ summary })
 
 export const inject = ["slots", "locale"]
 
@@ -48,7 +56,6 @@ export function apply(ctx: {
     },
   })
 
-  const summary = (range: Range): Promise<UsageApiResult> => usageApi().summary({ range })
 
   ctx.slots.inject("sidebar.footer.action", () =>
     ctx.slots.register(
@@ -76,9 +83,8 @@ export function apply(ctx: {
         inject: () => ({
           t,
           store,
-          summary,
+          summaryStore,
           model,
-          refreshSeconds: () => model.getSnapshot().refreshSeconds,
           windows: () => parseWindowsText(model.getSnapshot().peakWindowsText) ?? [[9, 12], [14, 18]] as Array<[number, number]>,
         }),
       },
