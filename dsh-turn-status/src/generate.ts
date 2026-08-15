@@ -18,7 +18,7 @@ export interface GenerateResult {
   sources: GenerateSource[]
 }
 
-export type GenerateErrorCode = 'bad-request' | 'search-failed' | 'generation-failed' | 'parse-failed' | 'web-unavailable' | 'llm-unavailable'
+export type GenerateErrorCode = 'bad-request' | 'search-failed' | 'generation-failed' | 'parse-failed' | 'web-unavailable' | 'llm-unavailable' | 'internal'
 
 export interface GenerateError {
   code: GenerateErrorCode
@@ -208,7 +208,15 @@ export function routeGenerate(routes: GenerateRoutes) {
       sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid count' } })
       return
     }
-    const outcome = await routes.generate({ locale, count })
-    sendJson(res, outcome)
+    try {
+      const outcome = await routes.generate({ locale, count })
+      sendJson(res, outcome)
+    } catch (err) {
+      // 兜底：管线异常也必须回信封，避免客户端弹窗永久停在 loading
+      sendJson(res, {
+        ok: false,
+        error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
+      })
+    }
   }
 }

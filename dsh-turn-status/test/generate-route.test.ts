@@ -91,4 +91,11 @@ describe('routeGenerate', () => {
     expect(res.status).toBe(200)
     expect(JSON.parse(res.body).error.code).toBe('search-failed')
   })
+  it('管线抛异常 → 200 + internal 错误信封（兜底）', async () => {
+    const boom = new Error('boom')
+    const h = routeGenerate(routes({ generate: async () => { throw boom } }))
+    const res = await call(h, fakeReq('POST', JSON.stringify({ locale: 'zh' })))
+    expect(res.status).toBe(200)
+    expect(JSON.parse(res.body)).toEqual({ ok: false, error: { code: 'internal', message: 'boom' } })
+  })
 })

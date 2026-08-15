@@ -16,7 +16,7 @@ const COUNT = 12
 
 /** 错误码 → locale key（未知码回退 bad-request 文案键）。 */
 function errorKey(code: string): string {
-  const known = ['transport', 'web-unavailable', 'search-failed', 'llm-unavailable', 'generation-failed', 'parse-failed', 'bad-request']
+  const known = ['transport', 'web-unavailable', 'search-failed', 'llm-unavailable', 'generation-failed', 'parse-failed', 'bad-request', 'internal']
   return known.includes(code) ? 'dialog.error.' + code : 'dialog.error.bad-request'
 }
 

@@ -35,6 +35,7 @@ export const zh = {
   'dialog.error.generation-failed': 'AI 生成失败：{message}',
   'dialog.error.parse-failed': '生成结果无法解析，请重试',
   'dialog.error.bad-request': '请求参数无效',
+  'dialog.error.internal': '生成服务内部错误，请稍后重试',
 }
 
 export const en = {
@@ -72,6 +73,7 @@ export const en = {
   'dialog.error.generation-failed': 'AI generation failed: {message}',
   'dialog.error.parse-failed': 'Could not parse the generated result. Please try again',
   'dialog.error.bad-request': 'Invalid request parameters',
+  'dialog.error.internal': 'The generate service hit an internal error. Please try again later',
 }
 
 /** Dictionary key union of the `turn-status` namespace (kept in sync with zh). */
