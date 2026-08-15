@@ -44,9 +44,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![titlebar_action])
         .setup(|app| {
             let window = app.get_window("main").expect("main window missing");
-            let size = window.outer_size().unwrap_or_default();
+            // 布局基准：inner_size（客户端区，不含 Windows 无边框窗口的隐形 resize 边框），
+            // 并换算为逻辑尺寸（DPI 缩放），layout_bounds 全程使用逻辑坐标。见 task-1-report 修复轮 1（I1）。
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let inner = window.inner_size().unwrap_or_default().to_logical::<f64>(scale);
             let (titlebar_bounds, content_bounds) =
-                layout_bounds(size.width as f64, size.height as f64);
+                layout_bounds(inner.width, inner.height);
 
             // 主窗口自带 content webview：初始 bounds 下移，露出标题栏区域。
             // （tauri 2.11：WebviewWindow 无 set_bounds，经 Manager::get_webview 取 Webview 句柄设置）
@@ -84,7 +87,13 @@ pub fn run() {
             let win = app.get_window("main").expect("main window missing");
             win.on_window_event(move |event| {
                 if let WindowEvent::Resized(size) = event {
-                    let (tb, ct) = layout_bounds(size.width as f64, size.height as f64);
+                    // Resized 为物理像素，先按当前缩放换算为逻辑尺寸再布局。
+                    let scale = app_handle
+                        .get_window("main")
+                        .and_then(|w| w.scale_factor().ok())
+                        .unwrap_or(1.0);
+                    let logical = size.to_logical::<f64>(scale);
+                    let (tb, ct) = layout_bounds(logical.width, logical.height);
                     if let (Some(titlebar_wv), Some(content_wv)) = (
                         app_handle.get_webview("titlebar"),
                         app_handle.get_webview("main"),
@@ -97,9 +106,12 @@ pub fn run() {
             Ok(())
         })
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            let _ = app.get_webview_window("main").map(|w| {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
+            // add_child 之后窗口含多 webview（is_webview_window=false），get_webview_window("main")
+            // 恒为 None；改经 get_webview("main") 取 Window 句柄激活既有窗口。见修复轮 1（I2）。
+            let _ = app.get_webview("main").map(|w| {
+                let window = w.window();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
             });
         }))
         .plugin(tauri_plugin_notification::init())
