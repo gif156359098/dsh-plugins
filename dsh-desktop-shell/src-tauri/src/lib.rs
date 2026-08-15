@@ -19,6 +19,10 @@ pub struct ShellState {
     // 最近一次成功展示的系统通知原始 payload（Task 5）：点击回调派发
     // dsh-desktop:focus 事件时携带原始会话信息；同时作为可观测性留存。
     pub last_notify_payload: Option<serde_json::Value>,
+    // 壳拉起的服务进程句柄（Task 6）：关闭窗口按配置停服时 take 出来
+    // kill_process_tree；run_startup 超时分支 kill 成功后同样 take 置空，
+    // 避免对已终止进程重复 taskkill（审查 M4）。
+    pub child: Option<std::process::Child>,
 }
 
 #[tauri::command]
@@ -162,9 +166,15 @@ fn run_startup(app: AppHandle) {
 
         push_state(&app, serde_json::json!({ "phase": "loading", "detail": "启动服务…" }));
         match spawn_server(&cfg.server) {
-            Ok(mut child) => {
+            Ok(child) => {
                 // 已由壳拉起：记录到共享状态（Task 6 关闭窗口时按配置停服）。
-                state.lock().unwrap().started_by_shell = true;
+                // 锁内仅短写（started_by_shell + child 句柄），push_state 在锁外
+                // （std Mutex 不可重入，见修复轮 2 锁重构模式）。
+                {
+                    let mut guard = state.lock().unwrap();
+                    guard.started_by_shell = true;
+                    guard.child = Some(child);
+                }
                 push_state(&app, serde_json::json!({ "phase": "loading", "detail": "等待端口就绪…" }));
                 let ok = wait_for_port(port, STARTUP_TIMEOUT, POLL_INTERVAL);
                 if ok {
@@ -172,9 +182,17 @@ fn run_startup(app: AppHandle) {
                     navigate_content(&app, &cfg.server.url);
                 } else {
                     // 超时：终止服务进程树；成功后解除"由壳拉起"标记，避免 Task 6
-                    // 关闭窗口时对已终止进程再 taskkill（审查 M4）。
-                    if kill_process_tree(&mut child).is_ok() {
-                        state.lock().unwrap().started_by_shell = false;
+                    // 关闭窗口时对已终止进程再 taskkill（审查 M4）。child 句柄自
+                    // state 取回（Task 6 起存于 ShellState.child）：锁内仅 take 并
+                    // 尽快释放，kill_process_tree（阻塞 taskkill）在锁外执行。
+                    {
+                        let mut guard = state.lock().unwrap();
+                        if let Some(mut c) = guard.child.take() {
+                            drop(guard);
+                            if kill_process_tree(&mut c).is_ok() {
+                                state.lock().unwrap().started_by_shell = false;
+                            }
+                        }
                     }
                     push_state(&app, serde_json::json!({
                         "phase": "error",
@@ -419,6 +437,7 @@ pub fn run() {
                 current_state: None,
                 retry_in_flight: false,
                 last_notify_payload: None,
+                child: None,
             }));
 
             let window = app.get_window("main").expect("main window missing");
@@ -462,6 +481,31 @@ pub fn run() {
             let app_handle = app.handle().clone();
             let win = app.get_window("main").expect("main window missing");
             win.on_window_event(move |event| {
+                // 关闭时按配置停服（Task 6）：壳拉起的服务（started_by_shell）且
+                // stop_on_window_close=true → take 出 child 句柄，锁外 kill_process_tree
+                // （阻塞 taskkill，避免持锁；句柄取走后即使超时分支同时触发也不会重复
+                // kill，见审查 M4）。窗口事件闭包捕获 app_handle（与 Resized 分支同源）。
+                if let WindowEvent::CloseRequested { .. } = event {
+                    let state = app_handle.state::<Mutex<ShellState>>();
+                    let should_stop = {
+                        let guard = state.lock().unwrap();
+                        guard.started_by_shell
+                            && guard
+                                .config
+                                .as_ref()
+                                .map(|c| c.options.stop_on_window_close)
+                                .unwrap_or(false)
+                    };
+                    if should_stop {
+                        let child = {
+                            let mut guard = state.lock().unwrap();
+                            guard.child.take()
+                        };
+                        if let Some(mut c) = child {
+                            let _ = kill_process_tree(&mut c);
+                        }
+                    }
+                }
                 if let WindowEvent::Resized(size) = event {
                     // Resized 为物理像素，先按当前缩放换算为逻辑尺寸再布局。
                     let scale = app_handle
@@ -487,8 +531,10 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             // add_child 之后窗口含多 webview（is_webview_window=false），get_webview_window("main")
             // 恒为 None；改经 get_webview("main") 取 Window 句柄激活既有窗口。见修复轮 1（I2）。
+            // 第二实例完整激活序列（Task 6 补全）：show（最小化/隐藏态恢复）+ unminimize + set_focus。
             let _ = app.get_webview("main").map(|w| {
                 let window = w.window();
+                let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             });
