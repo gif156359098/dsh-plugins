@@ -1,6 +1,8 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import { routeGenerate } from './generate.js'
+import { createGenerateRoutes } from './wiring.js'
 
 export const name = 'dsh-turn-status'
 
@@ -36,4 +38,20 @@ export function apply(ctx: Context, config: TurnStatusConfig): void {
     setSource: () => {},
     onChange: () => {},
   })
+
+  // Official extension point (dsh-host-webserver): exact route serving the
+  // AI-generated-phrases endpoint; missing webServer only warns (usage-stats
+  // precedent) — the card's generate button will surface a transport error.
+  const webServer = ctx.get('webServer') as
+    | { register(route: { kind: 'exact'; path: string; handler: (req: never, res: never) => void }): () => void }
+    | undefined
+  if (webServer !== undefined && typeof webServer.register === 'function') {
+    webServer.register({
+      kind: 'exact',
+      path: '/turn-status/generate',
+      handler: routeGenerate(createGenerateRoutes((name) => ctx.get(name))) as never,
+    })
+  } else {
+    console.warn('[dsh-turn-status] webServer service missing — generate route not registered')
+  }
 }
