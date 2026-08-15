@@ -74,7 +74,8 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
         className: "ust-triggerIcon",
         width: 16,
         height: 16,
-        viewBox: "0 0 16 16",
+        // 官方 path 的包围盒为 (8.33,8.55)-(15.26,15.26)，裁剪 viewBox 使其充满画布
+        viewBox: "8.1 8.3 7.35 7.15",
         fill: "none",
         "aria-hidden": true,
         children: jsx("path", { fillRule: "evenodd", clipRule: "evenodd", d: ICON_DATA_OUTLINE_16, fill: "currentColor" }),
