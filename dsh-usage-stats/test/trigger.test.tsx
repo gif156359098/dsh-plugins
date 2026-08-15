@@ -36,42 +36,49 @@ const render = async (props: Record<string, unknown>) => {
 }
 
 describe("UsageTrigger", () => {
-  it("renders a labeled button and toggles the store on click", async () => {
+  it("renders a full-row button with label and toggles the store on click", async () => {
     const { host, root, store } = await render({})
-    await vi.waitFor(() => expect(host.querySelector("button")).toBeTruthy())
-    const btn = host.querySelector(".ust-trigger") as HTMLButtonElement
-    expect(btn.textContent).toContain("usage-stats.open")
-    expect(btn.getAttribute("aria-label")).toBe("usage-stats.open")
-    // 官方 SVG 图标（非 emoji，跨平台渲染一致）
+    await vi.waitFor(() => expect(host.querySelector(".ust-triggerRow")).toBeTruthy())
+    const row = host.querySelector(".ust-triggerRow") as HTMLButtonElement
+    expect(row.textContent).toContain("usage-stats.open")
+    expect(row.getAttribute("aria-label")).toBe("usage-stats.open")
+    // 整行是一个可点按钮（无嵌套 button），内部是 div 结构
+    expect(host.querySelectorAll(".ust-triggerRow button").length).toBe(0)
+    // SVG 图标（非 emoji，跨平台渲染一致）
     expect(host.querySelector("svg.ust-triggerIcon")).toBeTruthy()
-    expect(btn.textContent).not.toContain("📊")
-    // 行容器存在（wide 模式），按钮与金额两端布局由 CSS justify-content 承担
-    expect(host.querySelector(".ust-triggerRow")).toBeTruthy()
-    expect(host.querySelector(".ust-triggerRow")!.contains(btn)).toBe(true)
+    expect(row.textContent).not.toContain("📊")
+    expect(host.querySelector(".ust-triggerRow .ust-trigger")).toBeTruthy()
     expect(store.getSnapshot()).toBe(false)
-    btn.click()
+    row.click()
     expect(store.getSnapshot()).toBe(true)
-    btn.click()
+    row.click()
     expect(store.getSnapshot()).toBe(false)
     root.unmount()
     host.remove()
   })
-  it("shows compact today cost next to the button with full tooltip", async () => {
+  it("shows compact today cost with full tooltip; clicking it opens the dashboard", async () => {
     const { host, root, store } = await render({ summary: okSummary(12345.67) })
     await vi.waitFor(() => expect(host.querySelector(".ust-sidebarCost")).toBeTruthy())
-    const cost = host.querySelector(".ust-sidebarCost") as HTMLButtonElement
+    const cost = host.querySelector(".ust-sidebarCost") as HTMLDivElement
     expect(cost.textContent).toContain("¥1.2万")
     expect(cost.title).toBe(t("usage-stats.sidebar.costTooltip", { value: "12345.67" }))
+    // 金额区无独立点击（整行按钮统一处理），点击冒泡到行按钮
     cost.click()
     expect(store.getSnapshot()).toBe(true)
     root.unmount()
     host.remove()
   })
-  it("hides the amount in the collapsed rail", async () => {
-    const { host, root } = await render({ wide: false })
-    await vi.waitFor(() => expect(host.querySelector("button")).toBeTruthy())
+  it("renders a clickable rail button without the row or the amount", async () => {
+    const { host, root, store } = await render({ wide: false })
+    await vi.waitFor(() => expect(host.querySelector("button.ust-triggerRail")).toBeTruthy())
+    const rail = host.querySelector("button.ust-triggerRail") as HTMLButtonElement
+    expect(rail.getAttribute("aria-label")).toBe("usage-stats.open")
     expect(host.querySelector(".ust-sidebarCost")).toBeNull()
     expect(host.querySelector(".ust-triggerRow")).toBeNull()
+    // 窄轨点击同样打开仪表盘（回归保护）
+    expect(store.getSnapshot()).toBe(false)
+    rail.click()
+    expect(store.getSnapshot()).toBe(true)
     root.unmount()
     host.remove()
   })

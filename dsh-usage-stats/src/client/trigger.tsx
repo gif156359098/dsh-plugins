@@ -63,35 +63,42 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
     }
   }, [])
 
-  const button = jsx("button", {
-    type: "button",
-    className: "ust-trigger" + (wide === false ? " ust-triggerRail" : ""),
-    "aria-label": label,
-    title: label,
-    onClick: () => store.toggle(),
+  const icon = jsx("svg", {
+    className: "ust-triggerIcon",
+    width: 16,
+    height: 16,
+    viewBox: "0 0 1024 1024",
+    fill: "none",
+    "aria-hidden": true,
+    children: jsx("path", { fillRule: "evenodd", clipRule: "evenodd", d: ICON_BAR_CHART, fill: "currentColor" }),
+  })
+  const open = (): void => store.toggle()
+
+  if (wide === false) {
+    // 收起窄轨：单个可点按钮（无 row、无金额）
+    return jsx("button", {
+      type: "button",
+      className: "ust-trigger ust-triggerRail",
+      "aria-label": label,
+      title: label,
+      onClick: open,
+      children: [icon],
+    })
+  }
+
+  const triggerBody = jsx("div", {
+    className: "ust-trigger",
     children: [
-      jsx("svg", {
-        className: "ust-triggerIcon",
-        width: 16,
-        height: 16,
-        viewBox: "0 0 1024 1024",
-        fill: "none",
-        "aria-hidden": true,
-        children: jsx("path", { fillRule: "evenodd", clipRule: "evenodd", d: ICON_BAR_CHART, fill: "currentColor" }),
-      }),
-      wide !== false && jsx("span", { className: "ust-triggerLabel", children: label }),
+      icon,
+      jsx("span", { className: "ust-triggerLabel", children: label }),
     ],
   })
 
-  if (wide === false) return button
-
   const costEl =
     cost.kind === "ok"
-      ? jsx("button", {
-          type: "button",
+      ? jsx("div", {
           className: "ust-sidebarCost",
           title: t("usage-stats.sidebar.costTooltip", { value: cost.cost.toFixed(2) }),
-          onClick: () => store.toggle(),
           children: [
             jsx("svg", {
               className: "ust-sidebarCostIcon",
@@ -119,8 +126,12 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
             children: "—",
           })
 
-  return jsxs("div", {
+  return jsxs("button", {
+    type: "button",
+    "aria-label": label,
+    title: label,
+    onClick: open,
     className: "ust-triggerRow",
-    children: [button, costEl],
+    children: [triggerBody, costEl],
   })
 }
