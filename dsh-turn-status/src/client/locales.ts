@@ -38,6 +38,9 @@ export const zh = {
   'dialog.error.internal': '生成服务内部错误，请稍后重试',
 }
 
+/** Dictionary key union of the `turn-status` namespace (zh is the key source of truth). */
+export type TurnStatusLocaleKey = keyof typeof zh
+
 export const en = {
   'card.title': 'Turn status',
   'card.description': 'Replaces the AI working status text with playful random phrases',
@@ -57,7 +60,7 @@ export const en = {
   'card.save': 'Save',
   'card.saving': 'Saving…',
   'card.discard': 'Discard',
-  'card.generate': 'AI generate',
+  'card.generate': 'Generate with AI',
   'dialog.title': 'Generate phrases with AI',
   'dialog.loading': 'Searching DeepSeek memes…',
   'dialog.sources': '{count} sources',
@@ -74,10 +77,7 @@ export const en = {
   'dialog.error.parse-failed': 'Could not parse the generated result. Please try again',
   'dialog.error.bad-request': 'Invalid request parameters',
   'dialog.error.internal': 'The generate service hit an internal error. Please try again later',
-}
-
-/** Dictionary key union of the `turn-status` namespace (kept in sync with zh). */
-export type TurnStatusLocaleKey = keyof typeof zh
+} satisfies Record<TurnStatusLocaleKey, string>
 
 /**
  * Register the namespace so the typed locale/slot overloads apply (same
