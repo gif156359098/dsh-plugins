@@ -87,9 +87,13 @@ try {
   check("client has usage stub", clientText.includes("usage.summary"), "")
   check("client markers present", markerBlocks(clientText).client === 1, "exactly one client block")
 
-  const second = applyPatches({ host: hostCopy, client: clientCopy })
-  check("second apply is a no-op", second.host === false && second.client === false, JSON.stringify(second))
-  check("still exactly two marker blocks", markerBlocks(readFileSync(hostCopy, "utf8")).host === 2, "")
+  const hostBefore = readFileSync(hostCopy, "utf8")
+  const clientBefore = readFileSync(clientCopy, "utf8")
+  applyPatches({ host: hostCopy, client: clientCopy })
+  check("second apply leaves host content unchanged", readFileSync(hostCopy, "utf8") === hostBefore, "")
+  check("second apply leaves client content unchanged", readFileSync(clientCopy, "utf8") === clientBefore, "")
+  check("still exactly two host marker blocks", markerBlocks(readFileSync(hostCopy, "utf8")).host === 2, "")
+  check("still exactly one client marker block", markerBlocks(readFileSync(clientCopy, "utf8")).client === 1, "")
 
   for (const [name, file] of [["host", hostCopy], ["client", clientCopy]]) {
     const res = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" })

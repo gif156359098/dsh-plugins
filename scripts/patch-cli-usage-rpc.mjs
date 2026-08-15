@@ -1,5 +1,8 @@
-// Idempotent marker-guarded patch adding the usage.summary RPC to the
-// installed dsh CLI (host-apiproxy dispatch + client-connection stub).
+// Idempotent, self-repairing marker-guarded patch adding the usage.summary RPC
+// to the installed dsh CLI (host-apiproxy dispatch + client-connection stub).
+// It is safe to run repeatedly: any previously injected marker blocks (even a
+// malformed earlier injection) are stripped first, then the injections are
+// applied fresh, so the result is always the canonical patch.
 // Usage:
 //   node scripts/patch-cli-usage-rpc.mjs            # patch the real CLI
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
@@ -14,13 +17,9 @@ const END_CLIENT = "/* dsh-usage-stats:end */"
 const HOST_DOMAIN =
   BEGIN_HOST +
   "\n\tusage: {\n\t\tsummary: async (request) => {\n\t\t\tlet svc;\n\t\t\ttry { svc = ctx.get(\"usageStats\") } catch { svc = undefined }\n\t\t\tif (svc === undefined || svc.summary === undefined) {\n\t\t\t\treturn { rpcId: request.rpcId, result: { ok: false, error: { code: \"usage-stats-unavailable\", message: \"dsh-usage-stats host plugin not loaded\", details: {} } } }\n\t\t\t}\n\t\t\tconst value = await svc.summary(request.payload ?? {})\n\t\t\treturn ok(request, value)\n\t\t}\n\t},\n" +
-  END_HOST +
-  "\n\t"
+  END_HOST
 
-// NOTE: inserted right AFTER "const UNARY_ROUTES = {" (after === true below), so the
-// leading "\n" starts the row on its own line inside the UNARY_ROUTES object literal.
 const HOST_ROUTE =
-  "\n" +
   BEGIN_HOST +
   "\n\t\"usage.summary\": {\n\t\tschema: { safeParse: (v) => {\n\t\t\tconst value = v ?? { range: \"today\" }\n\t\t\tif (typeof value !== \"object\" || value === null) return { success: false, error: { issues: [{ message: \"payload must be an object\" }] } }\n\t\t\tconst range = value.range ?? \"today\"\n\t\t\tif ([\"today\", \"7d\", \"30d\", \"all\"].includes(range)) return { success: true, data: { range } }\n\t\t\treturn { success: false, error: { issues: [{ message: \"invalid range\" }] } }\n\t\t} },\n\t\tinvoke: (api, r) => api.usage.summary(r)\n\t},\n" +
   END_HOST
@@ -28,31 +27,50 @@ const HOST_ROUTE =
 const CLIENT_STUB =
   BEGIN_CLIENT +
   "\n\t\t\tusage = {\n\t\t\t\tsummary: (payload, signal) => this.callUnary(\"usage.summary\", payload, signal)\n\t\t\t};\n" +
-  END_CLIENT +
-  "\n\t\t\t"
+  END_CLIENT
 
 export function markerBlocks(text) {
   return { host: text.split(BEGIN_HOST).length - 1, client: text.split(BEGIN_CLIENT).length - 1 }
 }
 
-// after=true inserts the block immediately AFTER the anchor instead of before it.
-function patchOnce(file, anchor, block, guard, after = false) {
+/** Remove every marker-guarded block (begin..end inclusive) from text. */
+export function stripMarkers(text) {
+  let out = text
+  let at = out.indexOf(BEGIN_HOST)
+  while (at >= 0) {
+    const close = out.indexOf(END_HOST, at + BEGIN_HOST.length)
+    if (close < 0) throw new Error("unbalanced marker block: missing " + END_HOST)
+    out = out.slice(0, at) + out.slice(close + END_HOST.length)
+    at = out.indexOf(BEGIN_HOST)
+  }
+  return out
+}
+
+/**
+ * Insert `block` relative to `anchor`. place "before" puts the block before
+ * the anchor line (used for object properties), "after" right after it (used
+ * for the UNARY_ROUTES table, whose entries must sit INSIDE the literal).
+ * Returns false when `guard` is already present.
+ */
+function insertAt(file, anchor, block, guard, place) {
   let src = readFileSync(file, "utf8")
   if (src.includes(guard)) return false
   const at = src.indexOf(anchor)
   if (at < 0) throw new Error("anchor not found in " + file + ": " + JSON.stringify(anchor))
-  const pos = after ? at + anchor.length : at
+  const pos = place === "after" ? at + anchor.length : at
   writeFileSync(file, src.slice(0, pos) + block + src.slice(pos))
   return true
 }
 
 export function applyPatches(paths) {
-  const host = patchOnce(paths.host, "\tsessions: {", HOST_DOMAIN, BEGIN_HOST + "\n\tusage: {")
-  // The usage.summary row must live INSIDE the UNARY_ROUTES object literal:
-  // inserting before "const UNARY_ROUTES = {" would put it at top level and
-  // break the ESM parse of the bundle. after=true places it right after "{".
-  const hostRoute = patchOnce(paths.host, "const UNARY_ROUTES = {", HOST_ROUTE, BEGIN_HOST + "\n\t\"usage.summary\": {", true)
-  const client = patchOnce(paths.client, "\t\t\tsessions = {", CLIENT_STUB, BEGIN_CLIENT + "\n\t\t\tusage = {")
+  // Self-repair: strip any previous (possibly malformed) marker blocks first,
+  // so re-runs converge to the canonical patch instead of layering on top of
+  // an earlier bad injection.
+  writeFileSync(paths.host, stripMarkers(readFileSync(paths.host, "utf8")))
+  writeFileSync(paths.client, stripMarkers(readFileSync(paths.client, "utf8")))
+  const host = insertAt(paths.host, "\tsessions: {", HOST_DOMAIN, BEGIN_HOST + "\n\tusage: {", "before")
+  const hostRoute = insertAt(paths.host, "const UNARY_ROUTES = {", HOST_ROUTE, BEGIN_HOST + "\n\t\"usage.summary\": {", "after")
+  const client = insertAt(paths.client, "\t\t\tsessions = {", CLIENT_STUB, BEGIN_CLIENT + "\n\t\t\tusage = {", "before")
   return { host: host || hostRoute, client }
 }
 
