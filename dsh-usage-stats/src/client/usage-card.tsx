@@ -27,7 +27,7 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
           jsxs("span", {
             className: "ust-cardTitle",
             children: [
-              t("usage-stats.card.title"),
+              jsx("span", { className: "ust-cardName", children: t("usage-stats.card.title") }),
               jsx("span", { className: "ust-cardDesc", children: t("usage-stats.card.description") }),
             ],
           }),
@@ -57,8 +57,13 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
             jsxs("div", {
               className: "ust-field",
               children: [
-                jsx("label", { className: "ust-label", children: t("usage-stats.enabled") }),
-                jsx("input", { type: "checkbox", checked: snap.enabled, onChange: (e: ChangeEvent<HTMLInputElement>) => model.setEnabled(e.target.checked) }),
+                jsxs("label", {
+                  className: "ust-checkRow",
+                  children: [
+                    jsx("input", { type: "checkbox", checked: snap.enabled, onChange: (e: ChangeEvent<HTMLInputElement>) => model.setEnabled(e.target.checked) }),
+                    jsx("span", { className: "ust-checkLabel", children: t("usage-stats.enabled") }),
+                  ],
+                }),
               ],
             }),
             jsxs("div", {
