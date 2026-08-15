@@ -54,15 +54,17 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
 
   useEffect(() => {
     if (!open) return
-    const seconds = refreshSeconds()
-    if (seconds <= 0) return
-    const interval = setInterval(() => {
-      void load()
-    }, seconds * 1000)
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") store.set(false)
     }
     document.addEventListener("keydown", onKey)
+    const seconds = refreshSeconds()
+    if (seconds <= 0) return () => {
+      document.removeEventListener("keydown", onKey)
+    }
+    const interval = setInterval(() => {
+      void load()
+    }, seconds * 1000)
     return () => {
       clearInterval(interval)
       document.removeEventListener("keydown", onKey)

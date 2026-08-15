@@ -104,6 +104,16 @@ describe("Dashboard", () => {
     })
     root.unmount()
   })
+  it("esc closes the dashboard even when auto-refresh is off", async () => {
+    const { host, root, store } = render({ refreshSeconds: () => 0 })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-dashboard")).toBeTruthy()
+    })
+    expect(store.getSnapshot()).toBe(true)
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+    expect(store.getSnapshot()).toBe(false)
+    root.unmount()
+  })
   it("auto-refreshes while open and stops after close", async () => {
     vi.useFakeTimers()
     try {
