@@ -67,10 +67,13 @@ pub fn spawn_server(cfg: &ServerConfig) -> Result<Child, String> {
 pub fn kill_process_tree(child: &mut Child) -> Result<(), String> {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         use std::process::Command as Cmd;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let pid = child.id();
         let status = Cmd::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
