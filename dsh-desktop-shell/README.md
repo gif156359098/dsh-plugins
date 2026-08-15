@@ -14,7 +14,7 @@ dsh-desktop-shell/
 │   └── publish.mjs       # 生成 npm 平台包（dist/<platform>/pkg/ = package.json + 复制 bin/）
 ├── src-tauri/            # Rust + Tauri 工程
 │   ├── src/              # main.rs / lib.rs / launcher.rs / server.rs
-│   ├── icons/            # 占位图标（真实品牌图标由用户后续提供，见下）
+│   ├── icons/            # 官方品牌图标全套（source.svg 为源图，见"图标"节）
 │   ├── capabilities/     # 远程 URL 与命令 ACL
 │   └── tauri.conf.json   # 窗口/bundle 配置
 └── ui/                   # 纯静态本地页面（titlebar.html / skeleton.html，无构建步骤）
@@ -84,11 +84,13 @@ cd dist/<platform>/pkg && npm publish --access public   # 按需手动发布（s
   证书（EV 或 OV）经 `bundle.windows.certificateThumbprint` / `signCommand` 配置。
 - 签名配置与证书均为发布阶段事项，本仓库未内置。
 
-## 图标（占位）
+## 图标
 
-`src-tauri/icons/` 当前为 32×32 占位图标（`bundle.icon` 指向占位集）。**真实品牌图标
-由用户后续提供**：准备 ≥1024×1024 源图后执行 `npx tauri icon <source.png>` 重新生成
-全尺寸图标集（含 icon.icns / icon.ico / Square*Logo.png），再执行各平台构建。
+`src-tauri/icons/` 已配置官方 DeepSeek 品牌图标：源图 `src-tauri/icons/source.svg`
+（官方标志 + DeepSeek Blue #4D6BFE 圆角底，1024×1024），由 `npx tauri icon
+src-tauri/icons/source.svg` 生成全套（icon.icns / icon.ico / Square*Logo.png /
+iOS / Android）。标题栏左侧 logo 为 `ui/icon.svg`（官方标志路径，品牌蓝固定渲染，
+适配深色标题栏）。如需更换图标：替换 `source.svg` 后重跑 `tauri icon` 并重新构建。
 
 ## launcher.json 契约
 

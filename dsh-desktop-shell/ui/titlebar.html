@@ -9,8 +9,11 @@
     background: #1e1e1e; color: #ccc; font: 13px/1 system-ui, sans-serif;
     padding: 0 8px;
   }
-  #title { flex: 1; -webkit-app-region: drag; }  /* 备用：WebKitGTK/部分平台 */
-  #title[data-tauri-drag-region] { -webkit-app-region: no-drag; }
+  /* 备用：WebKitGTK/部分平台（attr 存在时由 Tauri 原生机制接管，见下行） */
+  #bar { -webkit-app-region: drag; }
+  #bar[data-tauri-drag-region] { -webkit-app-region: no-drag; }
+  #logo { width: 18px; height: 18px; margin-right: 8px; }
+  #title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button {
     width: 44px; height: 28px; border: 0; background: transparent;
     color: #ccc; font-size: 12px; cursor: pointer;
@@ -20,8 +23,11 @@
 </style>
 </head>
 <body>
-  <div id="bar">
-    <span id="title" data-tauri-drag-region>DeepSeek Harness</span>
+  <!-- data-tauri-drag-region="deep"：整条标题栏（含左右留白）均可拖拽；
+       min/max/close 为 clickable 元素，drag.js 自动屏蔽拖拽、点击照常生效。 -->
+  <div id="bar" data-tauri-drag-region="deep">
+    <img id="logo" src="icon.svg" alt="" />
+    <span id="title">DeepSeek Harness</span>
     <button id="min">&#x2013;</button>
     <button id="max">&#x25A1;</button>
     <button id="close">&#x2715;</button>
