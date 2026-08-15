@@ -13,6 +13,8 @@ pub struct ShellState {
     // 最近一次推送的启动状态：骨架页加载完成后经 shell_get_state 主动拉取，
     // 消除 setup 期 eval 首推竞态（修复轮 1，Task 4 review concern 2）。
     pub current_state: Option<serde_json::Value>,
+    // 启动流程进行中标志：shell_retry 防重入（审查 M3）。
+    pub retry_in_flight: bool,
 }
 
 #[tauri::command]
@@ -93,14 +95,32 @@ fn push_state(app: &AppHandle, state: serde_json::Value) {
     }
 }
 
+// 重试防重入（审查 M3）：shell_retry 同步置位 retry_in_flight，run_startup 线程
+// 退出（含所有分支与 panic 栈展开）时经 RAII guard 复位，避免连点重试双拉起服务。
+struct StartupInFlightGuard {
+    app: AppHandle,
+}
+
+impl Drop for StartupInFlightGuard {
+    fn drop(&mut self) {
+        if let Some(state) = self.app.try_state::<Mutex<ShellState>>() {
+            if let Ok(mut guard) = state.lock() {
+                guard.retry_in_flight = false;
+            }
+        }
+    }
+}
+
 fn run_startup(app: AppHandle) {
     std::thread::spawn(move || {
         // 锁内只做配置快照读取，随后释放——push_state 需要再次上锁写 current_state，
         // 持锁调用会死锁（std Mutex 不可重入）。原 300ms 首推等待已移除：
         // 首推竞态由骨架页 shell_get_state 主动拉取兜底（修复轮 1）。
         let state = app.state::<Mutex<ShellState>>();
+        let _inflight = StartupInFlightGuard { app: app.clone() };
         let cfg = state.lock().unwrap().config.clone();
         let Some(cfg) = cfg else {
+            append_log("launcher: 未找到启动配置");
             push_state(&app, serde_json::json!({
                 "phase": "error",
                 "reason": "未找到启动配置，请先在 Web 版设置中创建快捷方式",
@@ -147,7 +167,11 @@ fn run_startup(app: AppHandle) {
                     push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
                     navigate_content(&app, &cfg.server.url);
                 } else {
-                    let _ = kill_process_tree(&mut child);
+                    // 超时：终止服务进程树；成功后解除"由壳拉起"标记，避免 Task 6
+                    // 关闭窗口时对已终止进程再 taskkill（审查 M4）。
+                    if kill_process_tree(&mut child).is_ok() {
+                        state.lock().unwrap().started_by_shell = false;
+                    }
                     push_state(&app, serde_json::json!({
                         "phase": "error",
                         "reason": format!("等待端口 {port} 超时（{}s），服务可能启动失败", STARTUP_TIMEOUT.as_secs()),
@@ -168,13 +192,37 @@ fn run_startup(app: AppHandle) {
 }
 
 fn navigate_content(app: &AppHandle, url: &str) {
-    if let Some(wv) = app.get_webview("content") {
-        let _ = wv.navigate(url.parse().unwrap());
+    match url.parse() {
+        Ok(u) => {
+            if let Some(wv) = app.get_webview("content") {
+                let _ = wv.navigate(u);
+            }
+            // 导航后推送 ready，覆盖骨架页残留的 loading 状态（审查 M1）。
+            push_state(app, serde_json::json!({ "phase": "ready" }));
+        }
+        Err(e) => {
+            append_log(&format!("navigate: 无效 URL {url}: {e}"));
+            push_state(app, serde_json::json!({
+                "phase": "error",
+                "reason": format!("无效的服务 URL：{url}"),
+                "logPath": log_path().display().to_string(),
+            }));
+        }
     }
 }
 
 #[tauri::command]
 fn shell_retry(app: AppHandle) -> Result<(), String> {
+    // 防重入（审查 M3）：上一次启动流程仍在进行时忽略重复重试；
+    // 复位由 run_startup 线程退出时的 StartupInFlightGuard 完成。
+    let state = app.state::<Mutex<ShellState>>();
+    {
+        let mut guard = state.lock().map_err(|e| e.to_string())?;
+        if guard.retry_in_flight {
+            return Ok(());
+        }
+        guard.retry_in_flight = true;
+    }
     run_startup(app);
     Ok(())
 }
@@ -197,8 +245,8 @@ pub fn run() {
         ])
         .setup(|app| {
             // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
-            // $DSH_HOME（或 ~/.dsh）下的默认路径；解析失败仅 eprintln! 降级，
-            // 正式日志由 run_startup 的 append_log 记录。
+            // $DSH_HOME（或 ~/.dsh）下的默认路径；解析失败 eprintln! 降级
+            // 并记入 shell.log（约束"加载详情与错误均记日志"，审查 I1）。
             let launcher_path = std::env::args()
                 .collect::<Vec<_>>()
                 .windows(2)
@@ -209,6 +257,7 @@ pub fn run() {
                 Ok(cfg) => Some(cfg),
                 Err(e) => {
                     eprintln!("[dsh-desktop-shell] {e}");
+                    append_log(&format!("launcher: {e}"));
                     None
                 }
             };
@@ -217,6 +266,7 @@ pub fn run() {
                 launcher_path,
                 started_by_shell: false,
                 current_state: None,
+                retry_in_flight: false,
             }));
 
             let window = app.get_window("main").expect("main window missing");
