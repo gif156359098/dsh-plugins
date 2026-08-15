@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
-const ADD = ['at-file', 'turn-status']
+const ADD = ['at-file', 'turn-status', 'usage-stats']
 const require = createRequire(import.meta.url)
 let pkgPath
 try {
