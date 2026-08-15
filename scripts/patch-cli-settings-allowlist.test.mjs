@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { validateAllowlistBlock, rebuildAllowlist, patchAllowlistFile } from './patch-cli-settings-allowlist.mjs'
 
-const ADD = ['at-file', 'turn-status', 'usage-stats']
+const ADD = ['at-file', 'turn-status']
 const dir = mkdtempSync(join(tmpdir(), 'usage-allowlist-test-'))
 let failures = 0
 const check = (name, ok, detail) => {
@@ -25,9 +25,9 @@ try {
   // --- canonical rebuild on a well-formed array ---------------------------
   writeFake('const WEB_SETTINGS_NAMESPACES = ["foo", "bar"]\n')
   const r1 = patchAllowlistFile(file, ADD)
-  check('valid array is patched', r1.changed === true && r1.missing.length === 3, JSON.stringify(r1))
+  check('valid array is patched', r1.changed === true && r1.missing.length === 2, JSON.stringify(r1))
   let text = readFileSync(file, 'utf8')
-  check('patched array contains all plugin namespaces', ['at-file', 'turn-status', 'usage-stats', 'foo', 'bar'].every((n) => text.includes('"' + n + '"')), text.split('\n')[1] || '')
+  check('patched array contains all plugin namespaces', ['at-file', 'turn-status', 'foo', 'bar'].every((n) => text.includes('"' + n + '"')), text.split('\n')[1] || '')
   check('patched array is canonical (one entry per line, trailing commas)', /^const WEB_SETTINGS_NAMESPACES = \[\n(\t"[a-z0-9-]+",\n)+]\n?$/.test(text), '')
   // idempotence
   const before = text
@@ -73,10 +73,10 @@ try {
 
   // --- repair semantics preserved ------------------------------------------
   // previous run left the last entry without a trailing comma + doubled semicolon tail
-  writeFake('const WEB_SETTINGS_NAMESPACES = [\"at-file\", \"turn-status\", \"usage-stats\"];;\n')
+  writeFake('const WEB_SETTINGS_NAMESPACES = [\"at-file\", \"turn-status\"];;\n')
   const r3 = patchAllowlistFile(file, ADD)
   text = readFileSync(file, 'utf8')
-  check('repairs missing trailing comma + doubled semicolon tail', r3.changed === true && /\t"usage-stats",\n];\n$/.test(text) && /^;\n/.test(text.slice(text.indexOf(']') + 1)), '')
+  check('repairs missing trailing comma + doubled semicolon tail', r3.changed === true && /\t"turn-status",\n];\n$/.test(text) && /^;\n/.test(text.slice(text.indexOf(']') + 1)), '')
   check('repair keeps file parseable', (() => { try { new Function(text); return true } catch { return false } })(), '')
 } finally {
   rmSync(dir, { recursive: true, force: true })

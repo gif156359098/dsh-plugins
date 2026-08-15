@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
-const ADD = ['at-file', 'turn-status', 'usage-stats']
+const ADD = ['at-file', 'turn-status']
 const MARKER = 'const WEB_SETTINGS_NAMESPACES = ['
 const require = createRequire(import.meta.url)
 
