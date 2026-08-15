@@ -38,14 +38,22 @@ export function createSummaryStore(deps: { summary: (range: Range) => Promise<Us
   let rerun = false
   let timer: ReturnType<typeof setInterval> | null = null
   const listeners = new Set<() => void>()
+  // 快照缓存：useSyncExternalStore 要求 getSnapshot 在状态未变时返回同一引用，
+  // 否则 React 会判定 store 持续变化 → 无限重渲染。
+  let snapCache: SummarySnapshot | null = null
+  let snapDirty = true
   const emit = () => {
+    snapDirty = true
     for (const l of [...listeners]) l()
   }
 
   const snapshot = (): SummarySnapshot => {
+    if (!snapDirty && snapCache !== null) return snapCache
     const data = cache.get(range) ?? null
     const busy = inflight && inflightRange === range
-    return { range, data, loading: busy && data === null, refreshing: busy && data !== null, error, updatedAt }
+    snapCache = { range, data, loading: busy && data === null, refreshing: busy && data !== null, error, updatedAt }
+    snapDirty = false
+    return snapCache
   }
 
   const load = (target: Range): void => {
