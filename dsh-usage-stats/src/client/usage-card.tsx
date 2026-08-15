@@ -10,7 +10,7 @@ export interface UsageCardProps {
 
 export function UsageCard(props: UsageCardProps): JSX.Element {
   const { t, model } = props
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const snap = useSyncExternalStore(
     (l) => model.subscribe(l),
     () => model.getSnapshot(),

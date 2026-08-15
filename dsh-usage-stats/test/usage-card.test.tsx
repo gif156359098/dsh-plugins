@@ -31,6 +31,9 @@ describe("UsageCard", () => {
     await new Promise((res) => setTimeout(res, 0))
     const card = host.querySelector("li.ust-card")!
     expect(card).toBeTruthy()
+    // official cards are collapsed by default; expand before asserting fields
+    ;(host.querySelector(".ust-cardHead") as HTMLButtonElement).click()
+    await new Promise((res) => setTimeout(res, 0))
     expect(host.querySelector("input[type=checkbox]")).toBeTruthy()
     expect(host.querySelector("textarea")).toBeTruthy()
     expect(host.querySelectorAll("input[type=number]").length).toBe(2)
@@ -45,6 +48,8 @@ describe("UsageCard", () => {
     const root = createRoot(host)
     const model = createCardModel(scope({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }) as never)
     root.render(jsx(UsageCard, { t, model }) as never)
+    await new Promise((res) => setTimeout(res, 0))
+    ;(host.querySelector(".ust-cardHead") as HTMLButtonElement).click()
     await new Promise((res) => setTimeout(res, 0))
     const textarea = host.querySelector("textarea") as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
