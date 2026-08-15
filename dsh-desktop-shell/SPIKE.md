@@ -50,3 +50,27 @@
 - **桥注入方式（本任务占位）**：保持简报的 setup-eval（BRIDGE_SCRIPT 占位）；SPIKE 证明其有加载竞态，**Task 5 实现 notify 时改用 WebviewBuilder::initialization_script 重建 content 或页面加载后注入**（记录于 lib.rs 注释）。
 - **远程能力配置**：capability 增加 `allow-titlebar-action`（build.rs 声明 app 命令），这是远程页面可调用自定义命令的必要条件。
 - **命令签名**：`titlebar_action` 参数用 `tauri::Webview`（非 `WebviewWindow`），适配 add_child 后的多 webview 窗口语义。
+
+## Task 4 布局演进与启动状态机（2026-08-15）
+
+### 布局演进（按 SPIKE ③ 桥注入竞态结论调整）
+
+- 角色对调：config 默认 webview（label `main`）加载 `titlebar.html` 充当标题栏（顶部 40px，永不导航远程 URL）；内容 webview 改为 setup 中 `Window::add_child` 创建，label `content`，url `skeleton.html`。
+- 因此窗口内不再存在 label `titlebar` 的 webview：resize 闭包同步 `get_webview("main")` + `get_webview("content")`；`push_state`/`navigate_content` 推送目标为 `get_webview("content")`。
+- 桥对象（BRIDGE_SCRIPT）本任务不注入：Task 5 在 content webview 创建时经 `WebviewBuilder::initialization_script` 注入。
+- `shell_retry` 命令已注册（invoke_handler + build.rs `AppManifest::commands` + capability `allow-shell-retry`）。
+
+### Task 4 手动验证清单（⚠️ 待人工执行，headless 无法真机验证）
+
+- [ ] 准备 `~/.dsh/plugins/dsh-desktop/launcher.json`（复制契约样例，command 填本机 `dsh` 路径，port 3080）
+- [ ] 未启动服务时点击运行 → 骨架 Loading（探测→启动→等待）→ 服务被拉起（无控制台窗口闪现）→ 页面加载
+- [ ] 已启动服务时运行 → 直接加载页面（不重复拉起）
+- [ ] 把 launcher.json 端口改成未监听端口且 `autoStart: false` → 错误态 + [重试]
+- [ ] 删除 launcher.json → 错误态"未找到启动配置"
+- [ ] 检查 `~/.dsh/plugins/dsh-desktop/logs/shell.log` 有日志
+- [ ] 窗口 resize → 标题栏恒 40px、内容区跟随填充（回归验证，Task 1 已测）
+- [ ] 标题栏三按钮、拖拽可用（回归验证，Task 1 已测）
+
+### 环境发现（headless 冒烟）
+
+- **tauri CLI 2.11.4 的 dev-server 等待**：`build.devUrl` 存在时 `tauri dev` 会先等待前端 dev server 可达（每 2s 探测，最多 90 次 ≈180s 后报错退出）。本项目 `beforeDevCommand` 为空、无 dev server，冒烟须设 `TAURI_CLI_NO_DEV_SERVER_WAIT=true`（或 `--no-dev-server-wait`）。后续 Task 5/6/7 冒烟沿用。

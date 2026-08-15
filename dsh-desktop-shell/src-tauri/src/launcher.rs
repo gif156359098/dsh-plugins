@@ -1,10 +1,12 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Deserialize)]
+// Clone/Serialize：run_startup 需 clone 配置快照（启动线程持锁期外使用），
+// 并序列化写入 shell.log（Task 4 简报使用，原 derive 遗漏）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherConfig {
     pub version: u32,
@@ -13,7 +15,7 @@ pub struct LauncherConfig {
     pub options: Options,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfig {
     pub command: Vec<String>,
@@ -24,7 +26,7 @@ pub struct ServerConfig {
     pub url: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Options {
     #[serde(default = "default_true")]

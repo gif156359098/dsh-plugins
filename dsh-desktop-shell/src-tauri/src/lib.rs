@@ -2,8 +2,9 @@ mod launcher;
 pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
+use server::{kill_process_tree, port_open, spawn_server, wait_for_port};
 use std::sync::Mutex;
-use tauri::{Manager, WindowEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
 
 pub struct ShellState {
     pub config: Option<LauncherConfig>,
@@ -31,12 +32,35 @@ fn titlebar_action(webview: tauri::Webview, action: String) -> Result<(), String
     }
 }
 
+// ---- 日志助手（Task 4）----
+// 日志目录由 launcher.json 默认路径推导：~/.dsh/plugins/dsh-desktop/logs/shell.log
+// （$DSH_HOME 存在时以其替代 ~）。
+
+fn log_path() -> std::path::PathBuf {
+    default_launcher_path()
+        .parent()
+        .map(|p| p.join("logs/shell.log"))
+        .unwrap_or_else(|| std::path::PathBuf::from("shell.log"))
+}
+
+fn append_log(line: &str) {
+    if let Some(parent) = log_path().parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path())
+    {
+        let _ = writeln!(f, "[{}] {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    }
+}
+
 const TITLEBAR_HEIGHT: f64 = 40.0;
 
-// 桥对象占位：Task 5 补充 notify。
-const BRIDGE_SCRIPT: &str = r#"
-  window.__dshDesktop = Object.freeze({ version: 1 });
-"#;
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+const STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::Rect) {
     let titlebar = tauri::Rect {
@@ -50,13 +74,112 @@ fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::
     (titlebar, content)
 }
 
+// ---- 启动状态机（Task 4）----
+// 状态经 content webview eval window.__onShellState(state) 推送（骨架页已就绪）。
+
+fn push_state(app: &AppHandle, state: serde_json::Value) {
+    if let Some(wv) = app.get_webview("content") {
+        let js = format!("window.__onShellState({state})");
+        let _ = wv.eval(&js);
+    }
+}
+
+fn run_startup(app: AppHandle) {
+    std::thread::spawn(move || {
+        // SPIKE ③：新建 content webview 的首次导航未完成时，eval 落在
+        // about:blank/加载中文档，推送会丢失（尤其"未找到配置"等一次性错误态）。
+        // 首个推送前短暂等待骨架页加载；后续推送都在端口探测（≥300ms）之后，天然错开。
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        let state = app.state::<Mutex<ShellState>>();
+        let mut guard = state.lock().unwrap();
+        let Some(cfg) = guard.config.clone() else {
+            push_state(&app, serde_json::json!({
+                "phase": "error",
+                "reason": "未找到启动配置，请先在 Web 版设置中创建快捷方式",
+                "logPath": log_path().display().to_string(),
+            }));
+            return;
+        };
+        let port = cfg.server.port;
+
+        push_state(&app, serde_json::json!({ "phase": "loading", "detail": "探测端口…" }));
+        append_log(&format!("launcher: {}", serde_json::to_string(&cfg).unwrap_or_default()));
+        if port_open(port, std::time::Duration::from_millis(300)) {
+            push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
+            navigate_content(&app, &cfg.server.url);
+            return;
+        }
+        if !cfg.options.auto_start {
+            push_state(&app, serde_json::json!({
+                "phase": "error",
+                "reason": format!("服务未运行（端口 {port}），且已关闭自动启动"),
+                "logPath": log_path().display().to_string(),
+            }));
+            return;
+        }
+        // 防御：解析层已保证 command 非空（launcher.rs 校验），此处兜底避免
+        // build_spawn_command 对空 command panic（Task 3 审查 M-2 指针）。
+        if cfg.server.command.is_empty() {
+            push_state(&app, serde_json::json!({
+                "phase": "error",
+                "reason": "配置无效：server.command 不能为空",
+                "logPath": log_path().display().to_string(),
+            }));
+            return;
+        }
+
+        push_state(&app, serde_json::json!({ "phase": "loading", "detail": "启动服务…" }));
+        match spawn_server(&cfg.server) {
+            Ok(mut child) => {
+                guard.started_by_shell = true;
+                drop(guard);
+                push_state(&app, serde_json::json!({ "phase": "loading", "detail": "等待端口就绪…" }));
+                let ok = wait_for_port(port, STARTUP_TIMEOUT, POLL_INTERVAL);
+                if ok {
+                    push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
+                    navigate_content(&app, &cfg.server.url);
+                } else {
+                    let _ = kill_process_tree(&mut child);
+                    push_state(&app, serde_json::json!({
+                        "phase": "error",
+                        "reason": format!("等待端口 {port} 超时（{}s），服务可能启动失败", STARTUP_TIMEOUT.as_secs()),
+                        "logPath": log_path().display().to_string(),
+                    }));
+                }
+            }
+            Err(e) => {
+                drop(guard);
+                append_log(&e);
+                push_state(&app, serde_json::json!({
+                    "phase": "error",
+                    "reason": e,
+                    "logPath": log_path().display().to_string(),
+                }));
+            }
+        }
+    });
+}
+
+fn navigate_content(app: &AppHandle, url: &str) {
+    if let Some(wv) = app.get_webview("content") {
+        let _ = wv.navigate(url.parse().unwrap());
+    }
+}
+
+#[tauri::command]
+fn shell_retry(app: AppHandle) -> Result<(), String> {
+    run_startup(app);
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![titlebar_action])
+        .invoke_handler(tauri::generate_handler![titlebar_action, shell_retry])
         .setup(|app| {
             // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
             // $DSH_HOME（或 ~/.dsh）下的默认路径；解析失败仅 eprintln! 降级，
-            // 正式日志由 Task 4 引入。
+            // 正式日志由 run_startup 的 append_log 记录。
             let launcher_path = std::env::args()
                 .collect::<Vec<_>>()
                 .windows(2)
@@ -84,38 +207,34 @@ pub fn run() {
             let (titlebar_bounds, content_bounds) =
                 layout_bounds(inner.width, inner.height);
 
-            // 主窗口自带 content webview：初始 bounds 下移，露出标题栏区域。
-            // （tauri 2.11：WebviewWindow 无 set_bounds，经 Manager::get_webview 取 Webview 句柄设置）
-            app.get_webview("main")
-                .expect("main webview missing")
-                .set_bounds(content_bounds)?;
-
-            // child webview：标题栏，本地页面。
+            // 布局（Task 4 调整，Task 1 SPIKE 结论）：config 默认 webview（label main）
+            // 加载 titlebar.html 充当标题栏（顶部 40px，只显示本地标题栏，永不导航远程 URL）；
+            // 内容 webview 由 add_child 创建（label content，加载 skeleton.html）。
             // （tauri 2.11：WebviewBuilder 无 build()，须用 Window::add_child(builder, position, size)；
             //   WebviewBuilder / Manager::get_webview / Window::add_child 均需 tauri "unstable" feature，见 SPIKE.md）
-            let titlebar = app
+            app.get_webview("main")
+                .expect("main webview missing")
+                .set_bounds(titlebar_bounds)?;
+
+            let content = app
                 .get_window("main")
                 .expect("main window missing")
                 .add_child(
                     tauri::webview::WebviewBuilder::new(
-                        "titlebar",
-                        tauri::WebviewUrl::App("titlebar.html".into()),
+                        "content",
+                        tauri::WebviewUrl::App("skeleton.html".into()),
                     ),
-                    titlebar_bounds.position,
-                    titlebar_bounds.size,
+                    content_bounds.position,
+                    content_bounds.size,
                 )?;
-            let _ = titlebar;
+            let _ = content;
 
-            // content webview 注入桥对象占位。
-            // （注意：add_child 之后主窗口不再是 webview_window（is_webview_window 语义），
-            //  必须用 get_webview 原始句柄；见 SPIKE.md 记录。
-            //  另：setup 时 eval 对加载中的文档是竞态，Task 5 应改用 initialization_script
-            //  或页面加载完成后注入，见 SPIKE.md）
-            app.get_webview("main")
-                .expect("main webview missing")
-                .eval(BRIDGE_SCRIPT)?;
+            // 桥注入：Task 5 在 content webview 创建时经 WebviewBuilder::initialization_script
+            // 注入 BRIDGE_SCRIPT（避免 SPIKE ③ 记录的 setup-eval 加载竞态），本任务不注入。
 
             // resize 同步两个 webview bounds。
+            // （注意：标题栏 webview 即 config 默认 webview（label main）；本窗口已无
+            //  label "titlebar" 的 webview，get_webview("titlebar") 恒为 None。）
             let app_handle = app.handle().clone();
             let win = app.get_window("main").expect("main window missing");
             win.on_window_event(move |event| {
@@ -128,14 +247,17 @@ pub fn run() {
                     let logical = size.to_logical::<f64>(scale);
                     let (tb, ct) = layout_bounds(logical.width, logical.height);
                     if let (Some(titlebar_wv), Some(content_wv)) = (
-                        app_handle.get_webview("titlebar"),
                         app_handle.get_webview("main"),
+                        app_handle.get_webview("content"),
                     ) {
                         let _ = titlebar_wv.set_bounds(tb);
                         let _ = content_wv.set_bounds(ct);
                     }
                 }
             });
+
+            // 启动状态机（后台线程）：探测端口 → 必要时拉起服务 → 就绪后导航内容 webview。
+            run_startup(app.handle().clone());
             Ok(())
         })
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {

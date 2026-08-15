@@ -17,7 +17,7 @@
         "height": 800,
         "decorations": false,
         "center": true,
-        "url": "skeleton.html"
+        "url": "titlebar.html"
       }
     ],
     "security": {
