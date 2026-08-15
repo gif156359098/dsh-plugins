@@ -18,7 +18,7 @@ export interface GenerateResult {
   sources: GenerateSource[]
 }
 
-export type GenerateErrorCode = 'bad-request' | 'search-failed' | 'generation-failed' | 'parse-failed'
+export type GenerateErrorCode = 'bad-request' | 'search-failed' | 'generation-failed' | 'parse-failed' | 'web-unavailable' | 'llm-unavailable'
 
 export interface GenerateError {
   code: GenerateErrorCode

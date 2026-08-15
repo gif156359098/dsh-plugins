@@ -1,5 +1,5 @@
 import { createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { collectText, generatePhrases, SEARCH_MAX_RESULTS, type GenerateError, type GenerateOutcome, type GenerateRoutes } from './generate.js'
+import { collectText, generatePhrases, SEARCH_MAX_RESULTS, type GenerateError, type GenerateErrorCode, type GenerateOutcome, type GenerateRoutes } from './generate.js'
 
 interface WebLike {
   search(req: { query: string; maxResults?: number }): Promise<{ sources: readonly { url: string; title?: string; snippet?: string }[] }>
@@ -9,11 +9,9 @@ interface LlmLike {
   stream(options: GenerateOptions): AsyncIterable<StreamChunk>
 }
 
-/** Build a typed error for a missing host service. `code` is declared widened
- * because GenerateErrorCode (Task 2) predates the host-missing codes; the
- * runtime value is the fixed literal passed at the call site. */
-function serviceError(code: string, message: string): GenerateError {
-  return { code, message } as GenerateError
+/** Build a typed error for a missing host service. */
+function serviceError(code: GenerateErrorCode, message: string): GenerateError {
+  return { code, message }
 }
 
 /**
