@@ -193,6 +193,10 @@ export function routeGenerate(routes: GenerateRoutes) {
     if (req.method !== 'POST') return sendMethodNotAllowed(res)
     const body = await parseBody(req, res)
     if (body === undefined) return
+    if (typeof body !== 'object' || body === null) {
+      sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid request body' } })
+      return
+    }
     const b = body as { locale?: unknown; count?: unknown }
     const locale = b.locale
     if (typeof locale !== 'string' || (locale !== 'zh' && locale !== 'en')) {

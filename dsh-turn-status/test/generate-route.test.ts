@@ -75,6 +75,11 @@ describe('routeGenerate', () => {
     const res = await call(h, fakeReq('POST', '{oops'))
     expect(JSON.parse(res.body).error.code).toBe('bad-request')
   })
+  it('body 为 JSON null → bad-request 信封（不崩溃）', async () => {
+    const h = routeGenerate(routes())
+    const res = await call(h, fakeReq('POST', 'null'))
+    expect(JSON.parse(res.body).error.code).toBe('bad-request')
+  })
   it('非 POST → 405', async () => {
     const h = routeGenerate(routes())
     const res = await call(h, fakeReq('GET'))
