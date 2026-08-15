@@ -11,7 +11,7 @@ dsh-desktop-shell/
 ├── package.json          # npm 脚本（dev/build:win/build:mac/build:linux/publish:pkg）
 ├── scripts/
 │   ├── build.mjs         # 调 tauri build 并把产物复制到 dist/<platform>/bin/
-│   └── publish.mjs       # 生成 npm 平台包（dist/<platform>/pkg/，含 os/cpu 约束）
+│   └── publish.mjs       # 生成 npm 平台包（dist/<platform>/pkg/ = package.json + 复制 bin/）
 ├── src-tauri/            # Rust + Tauri 工程
 │   ├── src/              # main.rs / lib.rs / launcher.rs / server.rs
 │   ├── icons/            # 占位图标（真实品牌图标由用户后续提供，见下）
@@ -26,7 +26,7 @@ dsh-desktop-shell/
 |---|---|
 | **Windows** | WebView2 Runtime（Win11 自带；Win10 需安装 [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)） |
 | **macOS** | 无额外依赖（系统自带 WebKit） |
-| **Linux** | `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev` 等（标准 Tauri 2 Linux 依赖，另需 `build-essential`/`curl`/`wget`/`file` 与 `libssl-dev`） |
+| **Linux** | `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev` 等（标准 Tauri 2 Linux 依赖，另需 `build-essential`/`curl`/`wget`/`file` 与 `libssl-dev`）；`targets: "all"` 含 rpm 目标，打包 rpm 还需 `rpmbuild`（Debian/Ubuntu：`sudo apt install rpm`），若不需要 rpm 可裁剪 `tauri.conf.json` 的 `bundle.targets`（如 `["deb", "appimage"]`） |
 
 ## 开发
 
@@ -50,26 +50,30 @@ npm run build:linux   # linux-x64  → dist/linux-x64/bin/
   可执行文件（macOS 另有 `.app` bundle）复制到 `dist/<platform>/bin/`。
 - 各平台安装包（NSIS/MSI、DMG、AppImage/deb/rpm）由 tauri bundler 产出在
   `src-tauri/target/<target>/release/bundle/` 下。
-- 交叉构建：先在目标平台执行 `rustup target add <triple>`；macOS 通用包
-  （universal-apple-darwin）需 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`
-  并在 macOS 上执行。
+- 交叉构建：在**构建机**上执行 `rustup target add <triple>` 添加目标平台编译目标；macOS
+  通用包（universal-apple-darwin）需 `rustup target add aarch64-apple-darwin
+  x86_64-apple-darwin` 并在 macOS 上执行。Windows 目标（msvc 工具链）建议本机/CI
+  原生构建，Linux 主机交叉构建 Windows 需额外配置 mingw 工具链（非默认支持）。
 - 本机已有产物时可用 `DSH_SHELL_SKIP_TAURI_BUILD=1 node scripts/build.mjs <platform>`
-  只跑产物收集（测试/CI 辅助）。
+  只跑产物收集（测试/CI 辅助；会打印产物 mtime 警告提示可能陈旧）。
 
 ## npm 平台包发布（供插件 optionalDependencies 引用）
 
 ```bash
-node scripts/publish.mjs win32-x64 0.1.0     # 生成 dist/win32-x64/pkg/
+node scripts/publish.mjs win32-x64 0.1.0     # 生成 dist/win32-x64/pkg/（package.json + 复制 bin/）
 node scripts/publish.mjs darwin-universal 0.1.0
 node scripts/publish.mjs linux-x64 0.1.0
-cd dist/<platform>/pkg && npm publish        # 按需手动发布
+cd dist/<platform>/pkg && npm publish --access public   # 按需手动发布（scoped 包必须 --access public）
 ```
 
 - 平台包命名：`@dsh-plugins/dsh-desktop-shell-win32-x64` /
   `-darwin-universal` / `-linux-x64`（`package.json` 含 `os`/`cpu` 约束）。
+- `publish.mjs` 会把 `dist/<platform>/bin/` 复制进 `pkg/bin/`（bin 目录缺失直接报错），
+  即 **发布前必须先执行对应平台 `npm run build:<platform>`**。
 - Plan 2 的 `@dsh-plugins/dsh-desktop` 插件通过 `optionalDependencies` 按平台引用
   对应包，运行时解出 `bin/` 下的壳可执行文件写入 launcher.json。
-- 发布前先执行对应平台 `npm run build:<platform>`（`publish.mjs` 只打包 `bin/` 目录）。
+- scoped 包默认私有，发布须 `npm publish --access public`（或 `package.json` 加
+  `"publishConfig": { "access": "public" }` 免每次传参）。
 
 ## 签名说明
 
@@ -104,6 +108,7 @@ UI/窗口行为为手动验证项（清单见 `SPIKE.md`）。
 ## 升级注意
 
 壳依赖 tauri `unstable` feature（child webview API 与远程注入路径，见 `SPIKE.md`
-①②）。**升级 tauri 版本后必须重验**：① `Window::add_child` / `WebviewBuilder` /
-`Manager::get_webview` 的 API 形态；② 远程 URL 页面初始化脚本注入与自定义 command 的
-ACL 调用（capability `allow-*` 与 `build.rs` 的 `AppManifest::commands` 三处同步）。
+①③④）。**升级 tauri 版本后必须重验**：① `Window::add_child` / `WebviewBuilder` /
+`Manager::get_webview` 的 API 形态；③ 远程 URL 页面初始化脚本注入（`initialization_script`
+对导航后新文档生效）；④ 远程 capability invoke（`build.rs` 的
+`AppManifest::commands` + capability `allow-*` 三处同步）。
