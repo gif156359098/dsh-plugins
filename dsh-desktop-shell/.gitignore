@@ -1,5 +1,6 @@
 node_modules/
 src-tauri/target/
+dist/
 # 构建/冒烟日志（本任务临时产物）
 dev-smoke-*.log
 src-tauri/*.log

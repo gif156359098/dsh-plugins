@@ -1,0 +1,109 @@
+# dsh-desktop-shell — DSH 桌面客户端壳（Tauri 2）
+
+`@dsh-plugins/dsh-desktop` 插件的**独立二进制**：跨平台 Tauri 2 壳应用，无边框窗口（双
+WebView：40px 标题栏 + 内容区）、骨架页加载体验、自动拉起 dsh 服务、原生系统通知桥。
+壳与 DSH 零耦合，唯一输入是插件写入的 `~/.dsh/plugins/dsh-desktop/launcher.json`。
+
+## 目录结构
+
+```
+dsh-desktop-shell/
+├── package.json          # npm 脚本（dev/build:win/build:mac/build:linux/publish:pkg）
+├── scripts/
+│   ├── build.mjs         # 调 tauri build 并把产物复制到 dist/<platform>/bin/
+│   └── publish.mjs       # 生成 npm 平台包（dist/<platform>/pkg/，含 os/cpu 约束）
+├── src-tauri/            # Rust + Tauri 工程
+│   ├── src/              # main.rs / lib.rs / launcher.rs / server.rs
+│   ├── icons/            # 占位图标（真实品牌图标由用户后续提供，见下）
+│   ├── capabilities/     # 远程 URL 与命令 ACL
+│   └── tauri.conf.json   # 窗口/bundle 配置
+└── ui/                   # 纯静态本地页面（titlebar.html / skeleton.html，无构建步骤）
+```
+
+## 平台前置依赖
+
+| 平台 | 前置依赖 |
+|---|---|
+| **Windows** | WebView2 Runtime（Win11 自带；Win10 需安装 [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)） |
+| **macOS** | 无额外依赖（系统自带 WebKit） |
+| **Linux** | `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev` 等（标准 Tauri 2 Linux 依赖，另需 `build-essential`/`curl`/`wget`/`file` 与 `libssl-dev`） |
+
+## 开发
+
+```bash
+npm install
+npm run tauri dev
+```
+
+> 无前端 dev server 时（本项目 `beforeDevCommand` 为空），`tauri dev` 会等待 dev server
+> 可达而卡住——冒烟/CI 请设 `TAURI_CLI_NO_DEV_SERVER_WAIT=true`。
+
+## 构建（三平台）
+
+```bash
+npm run build:win     # win32-x64  → dist/win32-x64/bin/     （安装包见下）
+npm run build:mac     # darwin-universal → dist/darwin-universal/bin/
+npm run build:linux   # linux-x64  → dist/linux-x64/bin/
+```
+
+- 每个命令调用 `npx tauri build --target <target>`（首次构建耗时较长属正常），随后把
+  可执行文件（macOS 另有 `.app` bundle）复制到 `dist/<platform>/bin/`。
+- 各平台安装包（NSIS/MSI、DMG、AppImage/deb/rpm）由 tauri bundler 产出在
+  `src-tauri/target/<target>/release/bundle/` 下。
+- 交叉构建：先在目标平台执行 `rustup target add <triple>`；macOS 通用包
+  （universal-apple-darwin）需 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`
+  并在 macOS 上执行。
+- 本机已有产物时可用 `DSH_SHELL_SKIP_TAURI_BUILD=1 node scripts/build.mjs <platform>`
+  只跑产物收集（测试/CI 辅助）。
+
+## npm 平台包发布（供插件 optionalDependencies 引用）
+
+```bash
+node scripts/publish.mjs win32-x64 0.1.0     # 生成 dist/win32-x64/pkg/
+node scripts/publish.mjs darwin-universal 0.1.0
+node scripts/publish.mjs linux-x64 0.1.0
+cd dist/<platform>/pkg && npm publish        # 按需手动发布
+```
+
+- 平台包命名：`@dsh-plugins/dsh-desktop-shell-win32-x64` /
+  `-darwin-universal` / `-linux-x64`（`package.json` 含 `os`/`cpu` 约束）。
+- Plan 2 的 `@dsh-plugins/dsh-desktop` 插件通过 `optionalDependencies` 按平台引用
+  对应包，运行时解出 `bin/` 下的壳可执行文件写入 launcher.json。
+- 发布前先执行对应平台 `npm run build:<platform>`（`publish.mjs` 只打包 `bin/` 目录）。
+
+## 签名说明
+
+- **macOS**：未签名（ad-hoc）构建触发 Gatekeeper 拦截，用户需"右键 → 打开"；正式发布
+  建议用 Developer ID 证书签名 + notarization（`tauri.conf.json` 的
+  `bundle.macOS.signingIdentity` / `providerShortName`）。
+- **Windows**：未签名构建会触发 SmartScreen"未知发布者"提示；正式发布建议代码签名
+  证书（EV 或 OV）经 `bundle.windows.certificateThumbprint` / `signCommand` 配置。
+- 签名配置与证书均为发布阶段事项，本仓库未内置。
+
+## 图标（占位）
+
+`src-tauri/icons/` 当前为 32×32 占位图标（`bundle.icon` 指向占位集）。**真实品牌图标
+由用户后续提供**：准备 ≥1024×1024 源图后执行 `npx tauri icon <source.png>` 重新生成
+全尺寸图标集（含 icon.icns / icon.ico / Square*Logo.png），再执行各平台构建。
+
+## launcher.json 契约
+
+壳唯一耦合点：`~/.dsh/plugins/dsh-desktop/launcher.json`（`$DSH_HOME` 存在时替换
+`~`）。契约 v1 全文见[设计文档](../docs/superpowers/plans/2026-08-15-dsh-desktop-shell.md)
+（`server.command/cwd/env/port/url` + `options.autoStart/stopOnWindowClose`，字段缺失/类型
+错误 = 解析失败，禁止静默猜测）。
+
+## 测试
+
+```bash
+cd src-tauri && cargo test   # 纯逻辑单测（launcher 解析/端口探测/命令构建等）
+```
+
+UI/窗口行为为手动验证项（清单见 `SPIKE.md`）。
+
+## 升级注意
+
+壳依赖 tauri `unstable` feature（child webview API 与远程注入路径，见 `SPIKE.md`
+①②）。**升级 tauri 版本后必须重验**：① `Window::add_child` / `WebviewBuilder` /
+`Manager::get_webview` 的 API 形态；② 远程 URL 页面初始化脚本注入与自定义 command 的
+ACL 调用（capability `allow-*` 与 `build.rs` 的 `AppManifest::commands` 三处同步）。
