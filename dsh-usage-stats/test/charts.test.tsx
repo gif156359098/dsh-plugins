@@ -53,7 +53,7 @@ describe("HourlyBars (recharts)", () => {
     const host = document.createElement("div")
     document.body.appendChild(host)
     const root = createRoot(host)
-    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t }) as never)
+    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t, metric: "cost", unit: "km" }) as never)
     await settle()
     const chart = host.querySelector(".ust-chart")!
     expect(chart.getAttribute("aria-label")).toBe("usage-stats.chart.hourlyTitle")
@@ -63,7 +63,7 @@ describe("HourlyBars (recharts)", () => {
       Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
     // X 轴：24 个小时刻度
     await vi.waitFor(() => {
-      expect(tickTexts().filter((v) => /^\d+$/.test(v)).length).toBe(24)
+      expect(tickTexts().filter((v) => /^\d{1,2}:00$/.test(v)).length).toBe(24)
     })
     // Y 轴：金额刻度（紧凑 ¥ 格式）
     const yTicks = tickTexts().filter((v) => v.startsWith("¥"))
@@ -81,7 +81,7 @@ describe("HourlyBars (recharts)", () => {
     const host = document.createElement("div")
     document.body.appendChild(host)
     const root = createRoot(host)
-    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t }) as never)
+    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t, metric: "cost", unit: "km" }) as never)
     await settle()
     const wrapper = host.querySelector(".recharts-wrapper")!
     wrapper.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 300, clientY: 60 }))
@@ -107,7 +107,7 @@ describe("DailyBars (recharts)", () => {
     const host = document.createElement("div")
     document.body.appendChild(host)
     const root = createRoot(host)
-    root.render(DailyBars({ rows, t }) as never)
+    root.render(DailyBars({ rows, t, metric: "cost", unit: "km" }) as never)
     await settle()
     const chart = host.querySelector(".ust-chart")!
     expect(chart.getAttribute("aria-label")).toBe("usage-stats.chart.dailyTitle")
@@ -122,6 +122,92 @@ describe("DailyBars (recharts)", () => {
     expect(xTicks[0]).toBe("08-13")
     expect(svg.querySelectorAll(".recharts-bar-rectangle").length).toBeGreaterThan(0)
     expect(host.querySelector(".recharts-tooltip-wrapper")).toBeTruthy()
+    root.unmount()
+    host.remove()
+  })
+})
+
+describe("chart metric/unit toggles (recharts)", () => {
+  const tickTexts = (host: HTMLElement): string[] => {
+    const svg = host.querySelector(".ust-chart svg")!
+    return Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
+  }
+  it("formats hour ticks as 1:00 style", async () => {
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t, metric: "cost", unit: "km" }) as never)
+    await settle()
+    await vi.waitFor(() => {
+      expect(tickTexts(host).filter((v) => /^\d{1,2}:00$/.test(v)).length).toBe(24)
+    })
+    expect(tickTexts(host).filter((v) => /^\d+$/.test(v)).length).toBe(0)
+    root.unmount()
+    host.remove()
+  })
+  it("switches Y axis to token units in tokens metric (km)", async () => {
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t, metric: "tokens", unit: "km" }) as never)
+    await settle()
+    await vi.waitFor(() => {
+      const y = tickTexts(host).filter((v) => v.startsWith("¥"))
+      expect(y.length).toBe(0)
+    })
+    const yTicks = tickTexts(host).filter((v) => /\d+[KM]$|^\d+$/.test(v))
+    expect(yTicks.length).toBeGreaterThan(0)
+    root.unmount()
+    host.remove()
+  })
+  it("switches Y axis to Chinese units in tokens metric (cn)", async () => {
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t, metric: "tokens", unit: "cn" }) as never)
+    await settle()
+    await vi.waitFor(() => {
+      const y = tickTexts(host).filter((v) => v.startsWith("¥"))
+      expect(y.length).toBe(0)
+    })
+    // 万/亿 或纯数字（<1万 原样）
+    const yTicks = tickTexts(host).filter((v) => /万$|亿$|^\d+$/.test(v))
+    expect(yTicks.length).toBeGreaterThan(0)
+    root.unmount()
+    host.remove()
+  })
+  it("shows token rows with cost line in tokens-mode tooltip", async () => {
+    const rows = hourly.map((h, i) => ({ ...h, tokenPeak: h.costPeak * 1000, tokenOff: h.costOff * 1000 }))
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(HourlyBars({ rows, windows: [[9, 12], [14, 18]], t, metric: "tokens", unit: "km" }) as never)
+    await settle()
+    const wrapper = host.querySelector(".recharts-wrapper")!
+    wrapper.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 300, clientY: 60 }))
+    await settle()
+    const tip = host.querySelector(".ust-tooltip")
+    if (tip !== null) {
+      // 合计行标签为 tokens 键；存在费用对照行
+      expect(host.querySelector(".ust-tooltipTotal")?.textContent).toContain("usage-stats.tokens")
+      expect(host.textContent).toContain("usage-stats.cost.total")
+    }
+    root.unmount()
+    host.remove()
+  })
+  it("keeps cost-mode tooltip unchanged (regression)", async () => {
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t, metric: "cost", unit: "km" }) as never)
+    await settle()
+    const wrapper = host.querySelector(".recharts-wrapper")!
+    wrapper.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 300, clientY: 60 }))
+    await settle()
+    const tip = host.querySelector(".ust-tooltip")
+    if (tip !== null) {
+      expect(host.querySelector(".ust-tooltipTotal")?.textContent).toContain("usage-stats.cost.total")
+    }
     root.unmount()
     host.remove()
   })

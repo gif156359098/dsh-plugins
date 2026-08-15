@@ -184,3 +184,56 @@ describe("Dashboard", () => {
     }
   })
 })
+
+describe("Dashboard chart toolbar", () => {
+  const big: UsageSummary = {
+    totals: { requests: 1, inputHit: 0, inputMiss: 345_000, output: 0, tokens: 345_000, costPeak: 1, costOff: 0, cost: 1, models: 1 },
+    byModel: [{ model: "m1", requests: 1, inputHit: 0, inputMiss: 345_000, output: 0, tokens: 345_000, costPeak: 1, costOff: 0, cost: 1 }],
+    daily: [{ day: "2026-08-14", requests: 1, tokens: 345_000, tokenPeak: 345_000, tokenOff: 0, costPeak: 1, costOff: 0 }],
+    hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, tokenPeak: 0, tokenOff: 0, costPeak: 0, costOff: 0 })),
+    meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+  }
+  it("renders metric and unit segmented toggles above the chart", async () => {
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-toolbar")).toBeTruthy()
+    })
+    const labels = Array.from(host.querySelectorAll(".ust-toolbar button")).map((b) => b.textContent)
+    expect(labels).toContain("usage-stats.metric.cost")
+    expect(labels).toContain("usage-stats.metric.tokens")
+    expect(labels).toContain("usage-stats.unit.km")
+    expect(labels).toContain("usage-stats.unit.cn")
+    root.unmount()
+  })
+  it("switches the whole page token display to Chinese units (万)", async () => {
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: big }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-toolbar")).toBeTruthy()
+    })
+    // 默认 K/M：345,000 → 345K
+    const cardOf = () => Array.from(host.querySelectorAll(".ust-statCard")).find((c) => c.querySelector("i")?.textContent === "usage-stats.tokens")
+    expect(cardOf()?.querySelector("b")?.textContent).toBe("345K")
+    // 切到 万/亿
+    const cnBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.unit.cn") as HTMLButtonElement
+    cnBtn.click()
+    await vi.waitFor(() => {
+      expect(cardOf()?.querySelector("b")?.textContent).toBe("34.5万")
+    })
+    root.unmount()
+  })
+  it("switches the chart metric to tokens without breaking the page", async () => {
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: big }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-toolbar")).toBeTruthy()
+    })
+    const tkBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.metric.tokens") as HTMLButtonElement
+    tkBtn.click()
+    await vi.waitFor(() => {
+      // token 模式下 Y 轴无 ¥ 前缀
+      const svg = host.querySelector(".ust-chart svg")!
+      const ticks = Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
+      expect(ticks.some((v) => v.startsWith("¥"))).toBe(false)
+    })
+    root.unmount()
+  })
+})

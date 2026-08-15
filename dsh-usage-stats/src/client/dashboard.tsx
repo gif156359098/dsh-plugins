@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
-import { DailyBars, HourlyBars, formatTokens, formatYuan } from "./charts"
+import { DailyBars, HourlyBars, fmtTokens, formatYuan } from "./charts"
+import type { ChartMetric, TokenUnit } from "./charts"
 import type { OpenStore } from "./open-store"
 import type { Range, UsageApiResult, UsageSummary } from "./usage-api"
 import { UsageCard } from "./usage-card"
@@ -30,6 +31,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
     () => store.getSnapshot(),
   )
   const [range, setRange] = useState<Range>("today")
+  const [metric, setMetric] = useState<ChartMetric>("cost")
+  const [unit, setUnit] = useState<TokenUnit>("km")
   const [state, setState] = useState<LoadState>({ kind: "idle" })
   const loadingRef = useRef(false)
   // Set when load() was invoked while another load was in flight: once the
@@ -171,14 +174,41 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                   className: "ust-cards",
                   children: [
                     jsx("div", { className: "ust-statCard", children: [jsx("i", { children: t("usage-stats.cost.total") }), jsx("b", { children: formatYuan(data.totals.cost) })] }),
-                    jsx("div", { className: "ust-statCard", children: [jsx("i", { children: t("usage-stats.tokens") }), jsx("b", { children: formatTokens(data.totals.tokens) }), jsx("em", { children: "in " + formatTokens(data.totals.inputHit + data.totals.inputMiss) + " / out " + formatTokens(data.totals.output) })] }),
+                    jsx("div", { className: "ust-statCard", children: [jsx("i", { children: t("usage-stats.tokens") }), jsx("b", { children: fmtTokens(data.totals.tokens, unit) }), jsx("em", { children: "in " + fmtTokens(data.totals.inputHit + data.totals.inputMiss, unit) + " / out " + fmtTokens(data.totals.output, unit) })] }),
                     jsx("div", { className: "ust-statCard", children: [jsx("i", { children: t("usage-stats.requests") }), jsx("b", { children: String(data.totals.requests) })] }),
                     jsx("div", { className: "ust-statCard", children: [jsx("i", { children: t("usage-stats.models") }), jsx("b", { children: String(data.totals.models) })] }),
                   ],
                 }),
+                jsxs("div", {
+                  className: "ust-toolbar",
+                  children: [
+                    jsxs("div", {
+                      className: "ust-seg",
+                      children: (["cost", "tokens"] as ChartMetric[]).map((m) =>
+                        jsx("button", {
+                          type: "button",
+                          className: "ust-segItem" + (m === metric ? " ust-segActive" : ""),
+                          onClick: () => setMetric(m),
+                          children: t("usage-stats.metric." + m),
+                        }, m),
+                      ),
+                    }),
+                    jsxs("div", {
+                      className: "ust-seg ust-segAuto",
+                      children: (["km", "cn"] as TokenUnit[]).map((u) =>
+                        jsx("button", {
+                          type: "button",
+                          className: "ust-segItem" + (u === unit ? " ust-segActive" : ""),
+                          onClick: () => setUnit(u),
+                          children: t("usage-stats.unit." + u),
+                        }, u),
+                      ),
+                    }),
+                  ],
+                }),
                 range === "today"
-                  ? jsx(HourlyBars, { rows: data.hourly, windows: windows(), t })
-                  : jsx(DailyBars, { rows: data.daily, t }),
+                  ? jsx(HourlyBars, { rows: data.hourly, windows: windows(), t, metric, unit })
+                  : jsx(DailyBars, { rows: data.daily, t, metric, unit }),
                 jsxs("table", {
                   className: "ust-table",
                   children: [
@@ -195,10 +225,10 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                           children: [
                             jsx("td", { children: m.model }),
                             jsx("td", { children: String(m.requests) }),
-                            jsx("td", { children: formatTokens(m.inputHit) }),
-                            jsx("td", { children: formatTokens(m.inputMiss) }),
-                            jsx("td", { children: formatTokens(m.output) }),
-                            jsx("td", { children: formatTokens(m.tokens) }),
+                            jsx("td", { children: fmtTokens(m.inputHit, unit) }),
+                            jsx("td", { children: fmtTokens(m.inputMiss, unit) }),
+                            jsx("td", { children: fmtTokens(m.output, unit) }),
+                            jsx("td", { children: fmtTokens(m.tokens, unit) }),
                             jsx("td", { children: formatYuan(m.costPeak) }),
                             jsx("td", { children: formatYuan(m.costOff) }),
                             jsx("td", { children: formatYuan(m.cost) }),
