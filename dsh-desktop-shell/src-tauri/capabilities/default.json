@@ -3,7 +3,7 @@
   "description": "main window capabilities",
   "windows": ["main"],
   "remote": {
-    "urls": ["http://127.0.0.1:*"]
+    "urls": ["http://127.0.0.1:*", "http://localhost:*"]
   },
   "permissions": ["core:default", "notification:default", "allow-titlebar-action", "allow-shell-retry", "allow-shell-get-state", "allow-notify"]
 }

@@ -3,7 +3,7 @@ pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
 use notify_rust::NotificationResponse;
-use server::{kill_process_tree, port_open, spawn_server, wait_for_port};
+use server::{kill_process_tree, port_open, spawn_server};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WindowEvent};
 
@@ -176,8 +176,59 @@ fn run_startup(app: AppHandle) {
                     guard.child = Some(child);
                 }
                 push_state(&app, serde_json::json!({ "phase": "loading", "detail": "等待端口就绪…" }));
-                let ok = wait_for_port(port, STARTUP_TIMEOUT, POLL_INTERVAL);
-                if ok {
+                // 最终修复波 I-2：等待端口期间监控子进程退出（设计规格 §8
+                // "拉起失败（退出码非零）→ 错误态显示退出码"）。手动轮询替代
+                // wait_for_port：每次间隔 try_wait——服务 spawn 成功但随即退出
+                // （坏 cwd、启动即崩）时提前推错误态并显示退出码，不再白等
+                // STARTUP_TIMEOUT；超时总时长语义保持 60s。
+                let deadline = std::time::Instant::now() + STARTUP_TIMEOUT;
+                let mut exited_status: Option<std::process::ExitStatus> = None;
+                let mut ready = false;
+                while std::time::Instant::now() < deadline {
+                    if port_open(port, std::time::Duration::from_millis(200)) {
+                        ready = true;
+                        break;
+                    }
+                    let exited = {
+                        let mut guard = state.lock().unwrap();
+                        match guard.child.as_mut() {
+                            Some(c) => match c.try_wait() {
+                                Ok(Some(s)) => Some(s),
+                                Ok(None) => None,
+                                // try_wait Err（权限等）：记日志继续轮询，不中断启动流程。
+                                Err(e) => {
+                                    append_log(&format!("启动等待：检查子进程状态失败: {e}"));
+                                    None
+                                }
+                            },
+                            None => None,
+                        }
+                    };
+                    if let Some(status) = exited {
+                        // 子进程已退出：句柄自 state 取走（关窗不再 taskkill 已退出进程）、
+                        // 解除"由壳拉起"标记（M4 语义一致）。
+                        {
+                            let mut guard = state.lock().unwrap();
+                            guard.child.take();
+                            guard.started_by_shell = false;
+                        }
+                        exited_status = Some(status);
+                        break;
+                    }
+                    std::thread::sleep(POLL_INTERVAL);
+                }
+                if let Some(status) = exited_status {
+                    let code = status
+                        .code()
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "未知（可能被信号终止）".into());
+                    append_log(&format!("launcher: 服务进程退出，退出码 {code}"));
+                    push_state(&app, serde_json::json!({
+                        "phase": "error",
+                        "reason": format!("服务启动后立即退出（退出码 {code}），请检查 server.command 与 cwd"),
+                        "logPath": log_path().display().to_string(),
+                    }));
+                } else if ready {
                     push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
                     navigate_content(&app, &cfg.server.url);
                 } else {
@@ -424,7 +475,10 @@ pub fn run() {
             // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
             // $DSH_HOME（或 ~/.dsh）下的默认路径；解析失败 eprintln! 降级
             // 并记入 shell.log（约束"加载详情与错误均记日志"，审查 I1）。
-            let launcher_path = std::env::args()
+            // args_os + to_string_lossy（最终修复波）：非 UTF-8 参数不再 panic
+            // （args() 遇非 UTF-8 直接 panic），以替换字符降级。
+            let launcher_path = std::env::args_os()
+                .map(|a| a.to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .windows(2)
                 .find(|w| w[0] == "--launcher")
