@@ -92,6 +92,22 @@ src-tauri/icons/source.svg` 生成全套（icon.icns / icon.ico / Square*Logo.pn
 iOS / Android）。标题栏左侧 logo 为 `ui/icon.svg`（官方标志路径，品牌蓝固定渲染，
 适配深色标题栏）。如需更换图标：替换 `source.svg` 后重跑 `tauri icon` 并重新构建。
 
+## 跨平台标题栏
+
+40px 自定义标题栏按平台差异化（主题深浅色跟随系统）：
+
+| 平台 | 风格 | 机制 |
+|---|---|---|
+| macOS | 系统原生红黄绿交通灯（Overlay 模式）、标题居中 | `tauri.macos.conf.json`（titleBarStyle/hiddenTitle/trafficLightPosition） |
+| Windows | 仿 Mac：左侧红黄绿圆点、标题居中、毛玻璃半透明 | `tauri.windows.conf.json`（transparent）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
+| Linux | GNOME Adwaita：右上角方形按钮、标题靠左 | 纯 HTML/CSS（UA 检测 `data-platform`） |
+
+平台检测：`titlebar.html` 内嵌 UA 判断（Macintosh/Windows NT/linux），设 `data-platform` 属性切换 CSS 分支。
+
+> **维护约束**：平台配置文件（RFC 7396）对数组是整体替换——`tauri.macos.conf.json` 与
+> `tauri.windows.conf.json` 中的 `app.windows` 必须保持主配置 `tauri.conf.json` `windows[0]`
+> 的完整副本（+ 平台差异字段）。修改主配置窗口共享字段时，必须同步两个平台文件。
+
 ## launcher.json 契约
 
 壳唯一耦合点：`~/.dsh/plugins/dsh-desktop/launcher.json`（`$DSH_HOME` 存在时替换
