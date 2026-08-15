@@ -127,7 +127,7 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                 jsxs("div", {
                   className: "ust-labelRow",
                   children: [
-                    jsx("label", { className: "ust-label", children: t("usage-stats.refresh") }),
+                    jsx("label", { className: "ust-label", children: t("usage-stats.refreshSeconds") }),
                     snap.refreshOverridden && jsx("span", { className: "ust-overridden", children: t("usage-stats.overridden") }),
                     jsx("button", { type: "button", className: "ust-reset", onClick: () => model.resetRefresh(), children: t("usage-stats.reset") }),
                   ],
