@@ -5,5 +5,5 @@
   "remote": {
     "urls": ["http://127.0.0.1:*"]
   },
-  "permissions": ["core:default", "notification:default", "allow-titlebar-action", "allow-shell-retry"]
+  "permissions": ["core:default", "notification:default", "allow-titlebar-action", "allow-shell-retry", "allow-shell-get-state"]
 }

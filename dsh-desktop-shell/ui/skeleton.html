@@ -37,6 +37,12 @@
     }
     document.getElementById('retry').onclick = () =>
       window.__TAURI_INTERNALS__.invoke('shell_retry')
+    // 主动拉取最近一次启动状态（修复轮 1）：run_startup 的首次 eval 推送可能落在
+    // 页面加载完成之前而丢失（SPIKE ③ 竞态），此处兜底——有状态（含错误态）则渲染，
+    // 无状态则保持默认 loading，后续推送走 eval 时页面已加载、无竞态。
+    window.__TAURI_INTERNALS__.invoke('shell_get_state').then((state) => {
+      if (state && state.phase) window.__onShellState(state)
+    }).catch(() => {})
   </script>
 </body>
 </html>

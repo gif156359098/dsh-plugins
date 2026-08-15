@@ -10,6 +10,9 @@ pub struct ShellState {
     pub config: Option<LauncherConfig>,
     pub launcher_path: std::path::PathBuf,
     pub started_by_shell: bool,
+    // 最近一次推送的启动状态：骨架页加载完成后经 shell_get_state 主动拉取，
+    // 消除 setup 期 eval 首推竞态（修复轮 1，Task 4 review concern 2）。
+    pub current_state: Option<serde_json::Value>,
 }
 
 #[tauri::command]
@@ -78,6 +81,12 @@ fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::
 // 状态经 content webview eval window.__onShellState(state) 推送（骨架页已就绪）。
 
 fn push_state(app: &AppHandle, state: serde_json::Value) {
+    // 先落共享状态（骨架页加载后经 shell_get_state 主动拉取，兜底 eval 首推竞态；
+    // 见修复轮 1），再 eval 推送。调用方不得持有 ShellState 锁（std Mutex 不可重入）。
+    app.state::<Mutex<ShellState>>()
+        .lock()
+        .unwrap()
+        .current_state = Some(state.clone());
     if let Some(wv) = app.get_webview("content") {
         let js = format!("window.__onShellState({state})");
         let _ = wv.eval(&js);
@@ -86,14 +95,12 @@ fn push_state(app: &AppHandle, state: serde_json::Value) {
 
 fn run_startup(app: AppHandle) {
     std::thread::spawn(move || {
-        // SPIKE ③：新建 content webview 的首次导航未完成时，eval 落在
-        // about:blank/加载中文档，推送会丢失（尤其"未找到配置"等一次性错误态）。
-        // 首个推送前短暂等待骨架页加载；后续推送都在端口探测（≥300ms）之后，天然错开。
-        std::thread::sleep(std::time::Duration::from_millis(300));
-
+        // 锁内只做配置快照读取，随后释放——push_state 需要再次上锁写 current_state，
+        // 持锁调用会死锁（std Mutex 不可重入）。原 300ms 首推等待已移除：
+        // 首推竞态由骨架页 shell_get_state 主动拉取兜底（修复轮 1）。
         let state = app.state::<Mutex<ShellState>>();
-        let mut guard = state.lock().unwrap();
-        let Some(cfg) = guard.config.clone() else {
+        let cfg = state.lock().unwrap().config.clone();
+        let Some(cfg) = cfg else {
             push_state(&app, serde_json::json!({
                 "phase": "error",
                 "reason": "未找到启动配置，请先在 Web 版设置中创建快捷方式",
@@ -132,8 +139,8 @@ fn run_startup(app: AppHandle) {
         push_state(&app, serde_json::json!({ "phase": "loading", "detail": "启动服务…" }));
         match spawn_server(&cfg.server) {
             Ok(mut child) => {
-                guard.started_by_shell = true;
-                drop(guard);
+                // 已由壳拉起：记录到共享状态（Task 6 关闭窗口时按配置停服）。
+                state.lock().unwrap().started_by_shell = true;
                 push_state(&app, serde_json::json!({ "phase": "loading", "detail": "等待端口就绪…" }));
                 let ok = wait_for_port(port, STARTUP_TIMEOUT, POLL_INTERVAL);
                 if ok {
@@ -149,7 +156,6 @@ fn run_startup(app: AppHandle) {
                 }
             }
             Err(e) => {
-                drop(guard);
                 append_log(&e);
                 push_state(&app, serde_json::json!({
                     "phase": "error",
@@ -173,9 +179,22 @@ fn shell_retry(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// 骨架页加载完成后主动拉取最近一次启动状态（含错误态），
+// 兜底 setup 期 eval 首推竞态（修复轮 1，Task 4 review concern 2）。
+#[tauri::command]
+fn shell_get_state(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    let state = app.state::<Mutex<ShellState>>();
+    let guard = state.lock().map_err(|e| e.to_string())?;
+    Ok(guard.current_state.clone())
+}
+
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![titlebar_action, shell_retry])
+        .invoke_handler(tauri::generate_handler![
+            titlebar_action,
+            shell_retry,
+            shell_get_state
+        ])
         .setup(|app| {
             // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
             // $DSH_HOME（或 ~/.dsh）下的默认路径；解析失败仅 eprintln! 降级，
@@ -197,6 +216,7 @@ pub fn run() {
                 config,
                 launcher_path,
                 started_by_shell: false,
+                current_state: None,
             }));
 
             let window = app.get_window("main").expect("main window missing");
