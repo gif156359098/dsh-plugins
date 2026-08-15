@@ -1,0 +1,9 @@
+{
+  "identifier": "default",
+  "description": "main window capabilities",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": ["core:default", "notification:default", "allow-titlebar-action"]
+}

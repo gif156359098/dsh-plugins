@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
+  #bar {
+    display: flex; align-items: center; height: 40px;
+    background: #1e1e1e; color: #ccc; font: 13px/1 system-ui, sans-serif;
+    padding: 0 8px;
+  }
+  #title { flex: 1; -webkit-app-region: drag; }  /* 备用：WebKitGTK/部分平台 */
+  #title[data-tauri-drag-region] { -webkit-app-region: no-drag; }
+  button {
+    width: 44px; height: 28px; border: 0; background: transparent;
+    color: #ccc; font-size: 12px; cursor: pointer;
+  }
+  button:hover { background: #3a3a3a; }
+  #close:hover { background: #e81123; color: #fff; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <span id="title" data-tauri-drag-region>DeepSeek Harness</span>
+    <button id="min">&#x2013;</button>
+    <button id="max">&#x25A1;</button>
+    <button id="close">&#x2715;</button>
+  </div>
+  <script>
+    const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
+    document.getElementById('min').onclick = () => invoke('titlebar_action', { action: 'minimize' })
+    document.getElementById('max').onclick = () => invoke('titlebar_action', { action: 'toggle_maximize' })
+    document.getElementById('close').onclick = () => invoke('titlebar_action', { action: 'close' })
+  </script>
+</body>
+</html>
