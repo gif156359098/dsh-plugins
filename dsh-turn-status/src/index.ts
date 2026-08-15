@@ -29,6 +29,59 @@ export interface TurnStatusConfig {
   refreshInterval: number
 }
 
+/** Minimal webServer service shape (dsh-host-webserver). */
+export interface WebServerLike {
+  register(route: { kind: 'exact'; path: string; handler: (req: never, res: never) => void }): () => void
+}
+
+/** Minimal loader service shape (cordis-plugin-loader). */
+export interface LoaderLike {
+  await(): Promise<unknown>
+}
+
+/**
+ * Route-registration glue for the /turn-status/generate endpoint.
+ *
+ * Plugin applies run in parallel (the loader creates entries via
+ * Promise.allSettled), so the webServer service may not be registered yet
+ * when this sync apply runs — dsh-usage-stats only observes it because its
+ * async apply yields on file reads first. `ensure` therefore registers
+ * immediately when possible and re-checks after the loader settles
+ * (mirroring dsh-web-app's URL-print pattern); `onMissing` fires only when
+ * webServer never becomes available.
+ */
+export function createRouteRegistrar(get: (name: string) => unknown) {
+  let registered = false
+
+  const register = (): boolean => {
+    if (registered) return true
+    const webServer = get('webServer') as WebServerLike | undefined
+    if (webServer === undefined || typeof webServer.register !== 'function') return false
+    webServer.register({
+      kind: 'exact',
+      path: '/turn-status/generate',
+      handler: routeGenerate(createGenerateRoutes(get)) as never,
+    })
+    registered = true
+    return true
+  }
+
+  const ensure = (onMissing: () => void): void => {
+    if (register()) return
+    const loader = get('loader') as LoaderLike | undefined
+    if (loader !== undefined && typeof loader.await === 'function') {
+      loader.await().then(
+        () => { if (!register()) onMissing() },
+        () => {}, // a failed sibling plugin is not evidence webServer is missing
+      )
+    } else {
+      onMissing()
+    }
+  }
+
+  return { register, ensure }
+}
+
 export function apply(ctx: Context, config: TurnStatusConfig): void {
   // Canonical optional-settings wiring (same as dsh-at-file): register the
   // namespace with the composition entry as base; the client reads the
@@ -40,18 +93,10 @@ export function apply(ctx: Context, config: TurnStatusConfig): void {
   })
 
   // Official extension point (dsh-host-webserver): exact route serving the
-  // AI-generated-phrases endpoint; missing webServer only warns (usage-stats
-  // precedent) — the card's generate button will surface a transport error.
-  const webServer = ctx.get('webServer') as
-    | { register(route: { kind: 'exact'; path: string; handler: (req: never, res: never) => void }): () => void }
-    | undefined
-  if (webServer !== undefined && typeof webServer.register === 'function') {
-    webServer.register({
-      kind: 'exact',
-      path: '/turn-status/generate',
-      handler: routeGenerate(createGenerateRoutes((name) => ctx.get(name))) as never,
-    })
-  } else {
+  // AI-generated-phrases endpoint. Registration is deferred until the
+  // webServer service exists (see createRouteRegistrar) — plugin applies run
+  // in parallel, so the service may register after this apply completes.
+  createRouteRegistrar((name) => ctx.get(name)).ensure(() => {
     console.warn('[dsh-turn-status] webServer service missing — generate route not registered')
-  }
+  })
 }
