@@ -21,12 +21,14 @@ describe("normalizeConfig", () => {
   it("keeps valid values", () => {
     const cfg = normalizeConfig({
       enabled: false,
+      sidebarCost: false,
       peakWindows: "8-10,20-22",
       prices: [{ model: "m-x", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }],
       retentionDays: 30,
       refreshSeconds: 60,
     })
     expect(cfg.enabled).toBe(false)
+    expect(cfg.sidebarCost).toBe(false)
     expect(cfg.peakWindows).toBe("8-10,20-22")
     expect(cfg.prices).toEqual([{ model: "m-x", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }])
     expect(cfg.retentionDays).toBe(30)
@@ -39,12 +41,14 @@ describe("normalizeConfig", () => {
       retentionDays: 999999,
       refreshSeconds: -5,
       enabled: "yes",
+      sidebarCost: "yes",
     })
     expect(cfg.peakWindows).toBe(DEFAULT_CONFIG.peakWindows)
     expect(cfg.prices).toEqual([{ model: "ok-m", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }])
     expect(cfg.retentionDays).toBe(0)
     expect(cfg.refreshSeconds).toBe(DEFAULT_CONFIG.refreshSeconds)
     expect(cfg.enabled).toBe(true)
+    expect(cfg.sidebarCost).toBe(true)
   })
 })
 

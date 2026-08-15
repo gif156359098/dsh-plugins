@@ -4,6 +4,7 @@ import { DEFAULT_PEAK_WINDOWS, DEFAULT_PRICES, parsePeakWindows, type PriceRow }
 
 export interface UsageStatsConfig {
   enabled: boolean
+  sidebarCost: boolean
   peakWindows: string
   prices: PriceRow[]
   retentionDays: number
@@ -12,6 +13,7 @@ export interface UsageStatsConfig {
 
 export const DEFAULT_CONFIG: UsageStatsConfig = {
   enabled: true,
+  sidebarCost: true,
   peakWindows: DEFAULT_PEAK_WINDOWS,
   prices: DEFAULT_PRICES,
   retentionDays: 0,
@@ -51,6 +53,7 @@ export function normalizeConfig(partial: unknown): UsageStatsConfig {
     : DEFAULT_CONFIG.peakWindows
   return {
     enabled: typeof p.enabled === "boolean" ? p.enabled : DEFAULT_CONFIG.enabled,
+    sidebarCost: typeof p.sidebarCost === "boolean" ? p.sidebarCost : DEFAULT_CONFIG.sidebarCost,
     peakWindows,
     prices: prices.length > 0 ? prices : DEFAULT_CONFIG.prices,
     retentionDays: intIn(p.retentionDays, 3650, DEFAULT_CONFIG.retentionDays),
