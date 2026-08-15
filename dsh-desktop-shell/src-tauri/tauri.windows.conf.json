@@ -1,0 +1,18 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "DeepSeek Harness",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 480,
+        "minHeight": 320,
+        "decorations": false,
+        "center": true,
+        "url": "titlebar.html",
+        "transparent": true
+      }
+    ]
+  }
+}
