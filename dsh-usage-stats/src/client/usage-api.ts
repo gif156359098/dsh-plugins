@@ -63,39 +63,35 @@ export interface UsageApi {
 }
 
 /**
- * The real WebApiClient.callUnary resolves the FULL transport envelope
- * { rpcId, result: { ok, value | error } } (verified in dsh-client-connection
- * lib/client.js). The narrow { ok, value | error } shape (fixtures/tests) is
- * tolerated too. Anything else degrades to a transport error instead of
- * crashing consumers with "Cannot read properties of undefined".
+ * Official-extension transport: the host plugin registers the exact route
+ * /usage-stats/summary on the webServer service (dsh-host-webserver), so the
+ * browser half talks to the plugin directly — no CLI patch involved. The wire
+ * contract is the narrow { ok, value | error } envelope.
  */
-function normalizeUnaryResult(raw: unknown): UsageApiResult {
-  const candidate =
-    (raw as { result?: { ok?: boolean; value?: UsageSummary; error?: { code?: string; message?: string } } } | null | undefined)
-      ?.result ?? raw
-  if (candidate === null || typeof candidate !== "object" || typeof (candidate as { ok?: unknown }).ok !== "boolean") {
-    return { ok: false, error: { code: "transport", message: "unexpected usage.summary response" } }
-  }
-  if ((candidate as { ok: boolean }).ok) {
-    const value = (candidate as { value?: UsageSummary }).value
-    if (value === undefined) {
-      return { ok: false, error: { code: "transport", message: "unexpected usage.summary response" } }
-    }
-    return { ok: true, value }
-  }
-  const err = (candidate as { error?: { code?: string; message?: string } }).error
-  return { ok: false, error: { code: err?.code ?? "unknown", message: err?.message ?? "unknown RPC error" } }
-}
-
-export function usageApi(api: unknown): UsageApi {
-  const usage = (api as { usage?: UsageApi } | undefined)?.usage
+export function usageApi(): UsageApi {
   return {
     summary: async (payload) => {
-      if (usage === undefined || typeof usage.summary !== "function") {
-        return { ok: false, error: { code: "usage-stats-unavailable", message: "usage RPC missing (patch not applied)" } }
-      }
       try {
-        return normalizeUnaryResult(await usage.summary(payload))
+        const res = await fetch("/usage-stats/summary", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+        if (!res.ok) {
+          return { ok: false, error: { code: "transport", message: "transport failure for /usage-stats/summary: HTTP " + res.status } }
+        }
+        const body: unknown = await res.json()
+        if (typeof body !== "object" || body === null || typeof (body as { ok?: unknown }).ok !== "boolean") {
+          return { ok: false, error: { code: "transport", message: "unexpected /usage-stats/summary response" } }
+        }
+        const b = body as { ok: boolean; value?: UsageSummary; error?: { code?: string; message?: string } }
+        if (b.ok) {
+          if (b.value === undefined) {
+            return { ok: false, error: { code: "transport", message: "unexpected /usage-stats/summary response" } }
+          }
+          return { ok: true, value: b.value }
+        }
+        return { ok: false, error: { code: b.error?.code ?? "unknown", message: b.error?.message ?? "unknown error" } }
       } catch (err) {
         return { ok: false, error: { code: "transport", message: err instanceof Error ? err.message : String(err) } }
       }

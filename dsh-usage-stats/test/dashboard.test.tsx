@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client"
 import { jsx } from "react/jsx-runtime"
 import { Dashboard } from "../src/client/dashboard"
 import { createOpenStore } from "../src/client/open-store"
+import { createCardModel, type ConfigBackend } from "../src/client/card-model"
 import type { Range, UsageApiResult, UsageSummary } from "../src/client/usage-api"
 
 const t = (k: string) => k
@@ -31,12 +32,17 @@ function render(deps: Partial<Parameters<typeof Dashboard>[0]>) {
   document.body.appendChild(host)
   const store = createOpenStore()
   const root = createRoot(host)
+  const backend: ConfigBackend = {
+    get: async () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }),
+    set: async () => true,
+  }
   const props = {
     t,
     store,
     summary: async (range: Range) => ({ ok: true as const, value: empty }),
     refreshSeconds: () => 15,
     windows: () => [[9, 12], [14, 18]] as Array<[number, number]>,
+    model: createCardModel(backend),
     ...deps,
   }
   root.render(jsx(Dashboard, props))

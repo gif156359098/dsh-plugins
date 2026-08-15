@@ -10,7 +10,7 @@ const summary = (over: Partial<Summary> = {}): Summary => ({
   byModel: [],
   daily: [],
   hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, costPeak: 0, costOff: 0 })),
-  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null, writeFailures: 0 },
   ...over,
 })
 
@@ -46,7 +46,7 @@ function fakeReq(method: string, body?: string): IncomingMessage {
 
 function routes(over: Partial<UsageRoutes> = {}): UsageRoutes {
   return {
-    summary: async (range: Range) => summary({ meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null } }),
+    summary: async (range: Range) => summary({ meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null, writeFailures: 0 } }),
     getConfig: () => DEFAULT_CONFIG,
     setConfig: async () => true,
     ...over,

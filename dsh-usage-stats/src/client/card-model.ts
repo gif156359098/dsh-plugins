@@ -66,33 +66,35 @@ export interface UsageStatsConfigLike {
   refreshSeconds?: number
 }
 
-export interface ScopeLike {
-  getSnapshot(): { status: string; value?: UsageStatsConfigLike; base?: unknown; user?: unknown; writable: boolean }
-  subscribe(listener: () => void): () => void
-  set(field: string, value: unknown): Promise<unknown>
-  unset(field: string): Promise<unknown>
+/**
+ * Config persistence behind the card model: backed by the plugin's own
+ * /usage-stats/config route (host ConfigStore) — no settings namespace, no
+ * CLI allowlist patch.
+ */
+export interface ConfigBackend {
+  get(): Promise<UsageStatsConfigLike | null>
+  set(config: UsageStatsConfigLike): Promise<boolean>
 }
 
 export interface CardSnapshot {
   ready: boolean
-  writable: boolean
+  loadFailed: boolean
   enabled: boolean
-  enabledOverridden: boolean
   windowsText: string
   windowsInvalid: boolean
-  windowsOverridden: boolean
   pricesText: string
   pricesInvalid: boolean
-  pricesOverridden: boolean
   retentionText: string
   retentionInvalid: boolean
-  retentionOverridden: boolean
   refreshText: string
   refreshInvalid: boolean
-  refreshOverridden: boolean
   dirty: boolean
   saving: boolean
   failed: boolean
+  /** Saved (baseline) auto-refresh seconds — drives the dashboard interval. */
+  refreshSeconds: number
+  /** Saved (baseline) peak-window text — drives the 24h peak highlight. */
+  peakWindowsText: string
 }
 
 export interface CardModel {
@@ -110,69 +112,74 @@ export interface CardModel {
   resetRefresh(): void
   save(): Promise<void>
   discard(): void
+  retry(): void
 }
 
-function isOverridden(user: unknown, key: string): boolean {
-  return typeof user === "object" && user !== null && Object.prototype.hasOwnProperty.call(user, key)
+interface Staged {
+  enabled: boolean
+  enabledTouched: boolean
+  windowsText: string
+  windowsTouched: boolean
+  pricesText: string
+  pricesTouched: boolean
+  retentionText: string
+  retentionTouched: boolean
+  refreshText: string
+  refreshTouched: boolean
 }
 
-export function createCardModel(scope: ScopeLike): CardModel {
-  let baseline: UsageStatsConfigLike = {}
-  let staged: {
-    enabled: boolean
-    enabledTouched: boolean
-    windowsText: string
-    windowsTouched: boolean
-    pricesText: string
-    pricesTouched: boolean
-    retentionText: string
-    retentionTouched: boolean
-    refreshText: string
-    refreshTouched: boolean
+function fromBaseline(baseline: UsageStatsConfigLike): Staged {
+  return {
+    enabled: baseline.enabled ?? true,
+    enabledTouched: false,
+    windowsText: baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS,
+    windowsTouched: false,
+    pricesText: serializePriceLines(baseline.prices ?? []),
+    pricesTouched: false,
+    retentionText: String(baseline.retentionDays ?? 0),
+    retentionTouched: false,
+    refreshText: String(baseline.refreshSeconds ?? 15),
+    refreshTouched: false,
   }
+}
+
+export function createCardModel(backend: ConfigBackend): CardModel {
+  let ready = false
+  let loadFailed = false
+  let baseline: UsageStatsConfigLike = {}
+  let staged: Staged = fromBaseline({})
   let saving = false
   let failed = false
   const listeners = new Set<() => void>()
   let snapCache: CardSnapshot | null = null
   let snapDirty = true
-  const emit = () => { snapDirty = true; for (const l of [...listeners]) l() }
-
-  const seed = () => {
-    const snap = scope.getSnapshot()
-    const v = snap.value ?? {}
-    baseline = {
-      enabled: v.enabled ?? true,
-      peakWindows: v.peakWindows ?? DEFAULT_PEAK_WINDOWS,
-      prices: v.prices ?? [],
-      retentionDays: v.retentionDays ?? 0,
-      refreshSeconds: v.refreshSeconds ?? 15,
-    }
-    staged = {
-      enabled: baseline.enabled!,
-      enabledTouched: false,
-      windowsText: baseline.peakWindows!,
-      windowsTouched: false,
-      pricesText: serializePriceLines(baseline.prices!),
-      pricesTouched: false,
-      retentionText: String(baseline.retentionDays!),
-      retentionTouched: false,
-      refreshText: String(baseline.refreshSeconds!),
-      refreshTouched: false,
-    }
-    failed = false
-    emit()
+  const emit = () => {
+    snapDirty = true
+    for (const l of [...listeners]) l()
   }
 
-  seed()
-  scope.subscribe(() => {
-    const s = scope.getSnapshot()
-    if (s.status !== "ready") return
-    seed()
-  })
+  const reload = async () => {
+    try {
+      const value = await backend.get()
+      if (value === null) {
+        loadFailed = true
+        ready = false
+      } else {
+        baseline = value
+        staged = fromBaseline(value)
+        ready = true
+        loadFailed = false
+      }
+    } catch {
+      loadFailed = true
+      ready = false
+    }
+    emit()
+  }
+  void reload()
 
   const current = (): CardSnapshot => {
     if (!snapDirty && snapCache !== null) return snapCache
-    const s = scope.getSnapshot()
     const windowsInvalid = staged.windowsTouched && parseWindowsText(staged.windowsText) === null
     const pricesInvalid = staged.pricesTouched && parsePriceLines(staged.pricesText) === null
     const retentionNum = Number(staged.retentionText)
@@ -180,32 +187,28 @@ export function createCardModel(scope: ScopeLike): CardModel {
     const refreshNum = Number(staged.refreshText)
     const refreshInvalid = staged.refreshTouched && (!/^\d+$/.test(staged.refreshText) || refreshNum > 3600)
     const dirty =
-      staged.enabled !== baseline.enabled ||
-      staged.windowsText !== baseline.peakWindows ||
-      staged.pricesText !== serializePriceLines(baseline.prices!) ||
-      staged.retentionText !== String(baseline.retentionDays) ||
-      staged.refreshText !== String(baseline.refreshSeconds)
-    const user = s.user
+      staged.enabled !== (baseline.enabled ?? true) ||
+      staged.windowsText !== (baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS) ||
+      staged.pricesText !== serializePriceLines(baseline.prices ?? []) ||
+      staged.retentionText !== String(baseline.retentionDays ?? 0) ||
+      staged.refreshText !== String(baseline.refreshSeconds ?? 15)
     const snap: CardSnapshot = {
-      ready: s.status === "ready",
-      writable: s.writable,
+      ready,
+      loadFailed,
       enabled: staged.enabled,
-      enabledOverridden: isOverridden(user, "enabled"),
       windowsText: staged.windowsText,
       windowsInvalid,
-      windowsOverridden: isOverridden(user, "peakWindows"),
       pricesText: staged.pricesText,
       pricesInvalid,
-      pricesOverridden: isOverridden(user, "prices"),
       retentionText: staged.retentionText,
       retentionInvalid,
-      retentionOverridden: isOverridden(user, "retentionDays"),
       refreshText: staged.refreshText,
       refreshInvalid,
-      refreshOverridden: isOverridden(user, "refreshSeconds"),
       dirty,
       saving,
       failed,
+      refreshSeconds: baseline.refreshSeconds ?? 15,
+      peakWindowsText: baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS,
     }
     snapCache = snap
     snapDirty = false
@@ -244,27 +247,27 @@ export function createCardModel(scope: ScopeLike): CardModel {
       emit()
     },
     resetEnabled() {
-      staged.enabled = baseline.enabled!
+      staged.enabled = baseline.enabled ?? true
       staged.enabledTouched = false
       emit()
     },
     resetWindows() {
-      staged.windowsText = baseline.peakWindows!
+      staged.windowsText = baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS
       staged.windowsTouched = false
       emit()
     },
     resetPrices() {
-      staged.pricesText = serializePriceLines(baseline.prices!)
+      staged.pricesText = serializePriceLines(baseline.prices ?? [])
       staged.pricesTouched = false
       emit()
     },
     resetRetention() {
-      staged.retentionText = String(baseline.retentionDays)
+      staged.retentionText = String(baseline.retentionDays ?? 0)
       staged.retentionTouched = false
       emit()
     },
     resetRefresh() {
-      staged.refreshText = String(baseline.refreshSeconds)
+      staged.refreshText = String(baseline.refreshSeconds ?? 15)
       staged.refreshTouched = false
       emit()
     },
@@ -283,29 +286,19 @@ export function createCardModel(scope: ScopeLike): CardModel {
         const sortedWindows = [...windows].sort((a, b) => a[0] - b[0])
         const canonicalWindows = sortedWindows.map(([s, e]) => s + "-" + e).join(",")
         const prices = parsePriceLines(staged.pricesText)!
-        const writes: Array<[string, unknown]> = [
-          ["enabled", staged.enabled],
-          ["peakWindows", canonicalWindows],
-          ["prices", prices],
-          ["retentionDays", Number(staged.retentionText)],
-          ["refreshSeconds", Number(staged.refreshText)],
-        ]
-        for (const [field, value] of writes) {
-          await scope.set(field, value)
-        }
-        staged.windowsText = canonicalWindows
-        staged.pricesText = serializePriceLines(prices)
-        staged.windowsTouched = false
-        staged.pricesTouched = false
-        staged.retentionTouched = false
-        staged.refreshTouched = false
-        staged.enabledTouched = false
-        baseline = {
+        const next: UsageStatsConfigLike = {
           enabled: staged.enabled,
           peakWindows: canonicalWindows,
           prices,
           retentionDays: Number(staged.retentionText),
           refreshSeconds: Number(staged.refreshText),
+        }
+        const ok = await backend.set(next)
+        if (!ok) {
+          failed = true
+        } else {
+          baseline = next
+          staged = fromBaseline(next)
         }
       } catch {
         failed = true
@@ -315,7 +308,11 @@ export function createCardModel(scope: ScopeLike): CardModel {
       }
     },
     discard() {
-      seed()
+      staged = fromBaseline(baseline)
+      emit()
+    },
+    retry() {
+      void reload()
     },
   }
 }

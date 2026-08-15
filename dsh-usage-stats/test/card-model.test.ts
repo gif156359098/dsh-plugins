@@ -1,25 +1,21 @@
 import { describe, expect, it } from "vitest"
-import { createCardModel, parsePriceLines, serializePriceLines, parseWindowsText } from "../src/client/card-model"
+import { createCardModel, parsePriceLines, serializePriceLines, parseWindowsText, type ConfigBackend, type UsageStatsConfigLike } from "../src/client/card-model"
 
-function scope(initial: unknown = {}) {
-  let value: unknown = initial
-  const listeners = new Set<() => void>()
-  const emit = () => { for (const l of [...listeners]) l() }
+function backend(initial: UsageStatsConfigLike = {}): ConfigBackend & { saved: unknown[] } {
+  let value: UsageStatsConfigLike | null = initial
+  const saved: unknown[] = []
   return {
-    getSnapshot: () => ({ status: "ready", value, base: initial, user: undefined, writable: true }),
-    subscribe: (l: () => void) => { listeners.add(l); return () => listeners.delete(l) },
-    set: async (field: string, v: unknown) => {
-      value = { ...(value as object), [field]: v }
-      emit()
-    },
-    unset: async (field: string) => {
-      const next = { ...(value as object) }
-      delete (next as Record<string, unknown>)[field]
-      value = next
-      emit()
+    saved,
+    get: async () => value,
+    set: async (cfg) => {
+      saved.push(cfg)
+      value = cfg
+      return true
     },
   }
 }
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("parsePriceLines", () => {
   it("parses official lines", () => {
@@ -56,17 +52,21 @@ describe("parseWindowsText", () => {
 })
 
 describe("createCardModel", () => {
-  it("seeds from the scope value", () => {
-    const s = scope({ enabled: false, peakWindows: "9-12,14-18", prices: [{ model: "m1", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }], retentionDays: 7, refreshSeconds: 8 })
-    const m = createCardModel(s as never)
+  it("seeds from the backend value", async () => {
+    const b = backend({ enabled: false, peakWindows: "9-12,14-18", prices: [{ model: "m1", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }], retentionDays: 7, refreshSeconds: 8 })
+    const m = createCardModel(b)
+    await settle()
+    expect(m.getSnapshot().ready).toBe(true)
     expect(m.getSnapshot().enabled).toBe(false)
     expect(m.getSnapshot().pricesText).toBe("m1 1 2 3 4 5 6")
     expect(m.getSnapshot().retentionText).toBe("7")
     expect(m.getSnapshot().dirty).toBe(false)
+    expect(m.getSnapshot().refreshSeconds).toBe(8)
+    expect(m.getSnapshot().peakWindowsText).toBe("9-12,14-18")
   })
   it("invalid fields block save and mark dirty", async () => {
-    const s = scope({})
-    const m = createCardModel(s as never)
+    const m = createCardModel(backend({}))
+    await settle()
     m.setWindowsText("bad")
     m.setRefreshText("99999")
     expect(m.getSnapshot().windowsInvalid).toBe(true)
@@ -75,30 +75,40 @@ describe("createCardModel", () => {
     await m.save()
     expect(m.getSnapshot().failed).toBe(true)
   })
-  it("save writes all fields and normalizes text", async () => {
-    const writes: Array<[string, unknown]> = []
-    const s = {
-      getSnapshot: () => ({ status: "ready", value: {}, base: {}, user: undefined, writable: true }),
-      subscribe: () => () => {},
-      set: async (f: string, v: unknown) => { writes.push([f, v]) },
-      unset: async (f: string) => { writes.push([f, undefined]) },
-    }
-    const m = createCardModel(s as never)
+  it("save sends ONE full config and normalizes windows order", async () => {
+    const b = backend({})
+    const m = createCardModel(b)
+    await settle()
     m.setPricesText("m1 1 2 3 4 5 6")
     m.setWindowsText("14-18,9-12")
     m.setRetentionText("30")
     m.setRefreshText("10")
     await m.save()
     expect(m.getSnapshot().failed).toBe(false)
-    expect(writes).toContainEqual(["enabled", true])
-    expect(writes).toContainEqual(["peakWindows", "9-12,14-18"])
-    expect(writes).toContainEqual(["prices", [{ model: "m1", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }]])
-    expect(writes).toContainEqual(["retentionDays", 30])
-    expect(writes).toContainEqual(["refreshSeconds", 10])
+    expect(b.saved).toHaveLength(1)
+    expect(b.saved[0]).toEqual({
+      enabled: true,
+      peakWindows: "9-12,14-18",
+      prices: [{ model: "m1", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }],
+      retentionDays: 30,
+      refreshSeconds: 10,
+    })
+    expect(m.getSnapshot().dirty).toBe(false)
   })
-  it("discard reverts edits", () => {
-    const s = scope({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 })
-    const m = createCardModel(s as never)
+  it("reports a failed persist and keeps the staged edits", async () => {
+    const b: ConfigBackend = { get: async () => ({}), set: async () => false }
+    const m = createCardModel(b)
+    await settle()
+    m.setEnabled(false)
+    await m.save()
+    expect(m.getSnapshot().failed).toBe(true)
+    expect(m.getSnapshot().enabled).toBe(false)
+    expect(m.getSnapshot().dirty).toBe(true)
+  })
+  it("discard reverts edits", async () => {
+    const b = backend({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 })
+    const m = createCardModel(b)
+    await settle()
     m.setEnabled(false)
     m.setWindowsText("0-24")
     expect(m.getSnapshot().dirty).toBe(true)
@@ -107,11 +117,29 @@ describe("createCardModel", () => {
     expect(m.getSnapshot().windowsText).toBe("9-12,14-18")
     expect(m.getSnapshot().dirty).toBe(false)
   })
-  it("per-field reset returns to baseline", () => {
-    const s = scope({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 })
-    const m = createCardModel(s as never)
+  it("per-field reset returns to baseline", async () => {
+    const b = backend({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 })
+    const m = createCardModel(b)
+    await settle()
     m.setEnabled(false)
     m.resetEnabled()
     expect(m.getSnapshot().enabled).toBe(true)
+  })
+  it("marks loadFailed when the backend is unreachable and retry reloads", async () => {
+    let fail = true
+    const b: ConfigBackend = {
+      get: async () => (fail ? null : { enabled: false }),
+      set: async () => true,
+    }
+    const m = createCardModel(b)
+    await settle()
+    expect(m.getSnapshot().loadFailed).toBe(true)
+    expect(m.getSnapshot().ready).toBe(false)
+    fail = false
+    m.retry()
+    await settle()
+    expect(m.getSnapshot().loadFailed).toBe(false)
+    expect(m.getSnapshot().ready).toBe(true)
+    expect(m.getSnapshot().enabled).toBe(false)
   })
 })

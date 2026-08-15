@@ -46,17 +46,19 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
         jsxs("div", {
           className: "ust-cardBody",
           children: [
+            snap.loadFailed &&
+              jsxs("div", {
+                className: "ust-field",
+                children: [
+                  jsx("span", { className: "ust-error", children: t("usage-stats.configLoadFailed") }),
+                  jsx("button", { type: "button", className: "ust-reset", onClick: () => model.retry(), children: t("usage-stats.error.retry") }),
+                ],
+              }),
             jsxs("div", {
               className: "ust-field",
               children: [
-                jsxs("div", {
-                  className: "ust-labelRow",
-                  children: [
-                    jsx("label", { className: "ust-label", children: t("usage-stats.enabled") }),
-                    snap.enabledOverridden && jsx("span", { className: "ust-overridden", children: t("usage-stats.overridden") }),
-                  ],
-                }),
-                jsx("input", { type: "checkbox", checked: snap.enabled, disabled: !snap.writable, onChange: (e: ChangeEvent<HTMLInputElement>) => model.setEnabled(e.target.checked) }),
+                jsx("label", { className: "ust-label", children: t("usage-stats.enabled") }),
+                jsx("input", { type: "checkbox", checked: snap.enabled, onChange: (e: ChangeEvent<HTMLInputElement>) => model.setEnabled(e.target.checked) }),
               ],
             }),
             jsxs("div", {
@@ -66,14 +68,12 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                   className: "ust-labelRow",
                   children: [
                     jsx("label", { className: "ust-label", children: t("usage-stats.peakWindows") }),
-                    snap.windowsOverridden && jsx("span", { className: "ust-overridden", children: t("usage-stats.overridden") }),
                     jsx("button", { type: "button", className: "ust-reset", onClick: () => model.resetWindows(), children: t("usage-stats.reset") }),
                   ],
                 }),
                 jsx("input", {
                   className: "ust-input" + (snap.windowsInvalid ? " ust-inputInvalid" : ""),
                   value: snap.windowsText,
-                  disabled: !snap.writable,
                   onChange: (e: ChangeEvent<HTMLInputElement>) => model.setWindowsText(e.target.value),
                 }),
                 jsx("span", { className: "ust-hint", children: t("usage-stats.peakWindowsHint") }),
@@ -86,14 +86,12 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                   className: "ust-labelRow",
                   children: [
                     jsx("label", { className: "ust-label", children: t("usage-stats.prices") }),
-                    snap.pricesOverridden && jsx("span", { className: "ust-overridden", children: t("usage-stats.overridden") }),
                     jsx("button", { type: "button", className: "ust-reset", onClick: () => model.resetPrices(), children: t("usage-stats.reset") }),
                   ],
                 }),
                 jsx("textarea", {
                   className: "ust-textarea" + (snap.pricesInvalid ? " ust-inputInvalid" : ""),
                   value: snap.pricesText,
-                  disabled: !snap.writable,
                   onChange: (e: ChangeEvent<HTMLTextAreaElement>) => model.setPricesText(e.target.value),
                   spellCheck: false,
                 }),
@@ -107,7 +105,6 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                   className: "ust-labelRow",
                   children: [
                     jsx("label", { className: "ust-label", children: t("usage-stats.retention") }),
-                    snap.retentionOverridden && jsx("span", { className: "ust-overridden", children: t("usage-stats.overridden") }),
                     jsx("button", { type: "button", className: "ust-reset", onClick: () => model.resetRetention(), children: t("usage-stats.reset") }),
                   ],
                 }),
@@ -115,7 +112,6 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                   type: "number",
                   className: "ust-input" + (snap.retentionInvalid ? " ust-inputInvalid" : ""),
                   value: snap.retentionText,
-                  disabled: !snap.writable,
                   onChange: (e: ChangeEvent<HTMLInputElement>) => model.setRetentionText(e.target.value),
                 }),
                 jsx("span", { className: "ust-hint", children: t("usage-stats.retentionHint") }),
@@ -128,7 +124,6 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                   className: "ust-labelRow",
                   children: [
                     jsx("label", { className: "ust-label", children: t("usage-stats.refreshSeconds") }),
-                    snap.refreshOverridden && jsx("span", { className: "ust-overridden", children: t("usage-stats.overridden") }),
                     jsx("button", { type: "button", className: "ust-reset", onClick: () => model.resetRefresh(), children: t("usage-stats.reset") }),
                   ],
                 }),
@@ -136,7 +131,6 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                   type: "number",
                   className: "ust-input" + (snap.refreshInvalid ? " ust-inputInvalid" : ""),
                   value: snap.refreshText,
-                  disabled: !snap.writable,
                   onChange: (e: ChangeEvent<HTMLInputElement>) => model.setRefreshText(e.target.value),
                 }),
                 jsx("span", { className: "ust-hint", children: t("usage-stats.refreshHint") }),
@@ -150,7 +144,7 @@ export function UsageCard(props: UsageCardProps): JSX.Element {
                 jsx("button", {
                   type: "button",
                   className: "ust-save",
-                  disabled: !snap.dirty || snap.saving || !snap.writable,
+                  disabled: !snap.dirty || snap.saving || !snap.ready,
                   onClick: () => void model.save(),
                   children: snap.saving ? t("usage-stats.saving") : t("usage-stats.save"),
                 }),

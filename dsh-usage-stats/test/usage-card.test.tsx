@@ -2,23 +2,27 @@
 import { describe, expect, it, vi } from "vitest"
 import { createRoot } from "react-dom/client"
 import { jsx } from "react/jsx-runtime"
-import { createCardModel } from "../src/client/card-model"
+import { createCardModel, type ConfigBackend, type UsageStatsConfigLike } from "../src/client/card-model"
 import { UsageCard } from "../src/client/usage-card"
 import { ensureCardStyles } from "../src/client/card-styles"
 
 const t = (k: string) => k
 
-function scope(initial: unknown = {}) {
-  let value: unknown = initial
-  const listeners = new Set<() => void>()
-  const emit = () => { for (const l of [...listeners]) l() }
+function backend(initial: UsageStatsConfigLike = {}): ConfigBackend & { saved: unknown[] } {
+  let value: UsageStatsConfigLike | null = initial
+  const saved: unknown[] = []
   return {
-    getSnapshot: () => ({ status: "ready", value, base: initial, user: undefined, writable: true }),
-    subscribe: (l: () => void) => { listeners.add(l); return () => listeners.delete(l) },
-    set: async (f: string, v: unknown) => { value = { ...(value as object), [f]: v }; emit() },
-    unset: async (f: string) => { const n = { ...(value as object) }; delete (n as Record<string, unknown>)[f]; value = n; emit() },
+    saved,
+    get: async () => value,
+    set: async (cfg) => {
+      saved.push(cfg)
+      value = cfg
+      return true
+    },
   }
 }
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("UsageCard", () => {
   it("renders official card chrome with fields", async () => {
@@ -26,14 +30,14 @@ describe("UsageCard", () => {
     const host = document.createElement("div")
     document.body.appendChild(host)
     const root = createRoot(host)
-    const model = createCardModel(scope({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }) as never)
+    const model = createCardModel(backend({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }))
     root.render(jsx(UsageCard, { t, model }) as never)
-    await new Promise((res) => setTimeout(res, 0))
+    await settle()
     const card = host.querySelector("li.ust-card")!
     expect(card).toBeTruthy()
     // official cards are collapsed by default; expand before asserting fields
     ;(host.querySelector(".ust-cardHead") as HTMLButtonElement).click()
-    await new Promise((res) => setTimeout(res, 0))
+    await settle()
     expect(host.querySelector("input[type=checkbox]")).toBeTruthy()
     expect(host.querySelector("textarea")).toBeTruthy()
     expect(host.querySelectorAll("input[type=number]").length).toBe(2)
@@ -42,15 +46,16 @@ describe("UsageCard", () => {
     root.unmount()
     host.remove()
   })
-  it("save becomes enabled on edit and writes through the model", async () => {
+  it("save becomes enabled on edit and persists through the model", async () => {
     const host = document.createElement("div")
     document.body.appendChild(host)
     const root = createRoot(host)
-    const model = createCardModel(scope({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }) as never)
+    const b = backend({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 })
+    const model = createCardModel(b)
     root.render(jsx(UsageCard, { t, model }) as never)
-    await new Promise((res) => setTimeout(res, 0))
+    await settle()
     ;(host.querySelector(".ust-cardHead") as HTMLButtonElement).click()
-    await new Promise((res) => setTimeout(res, 0))
+    await settle()
     const textarea = host.querySelector("textarea") as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
     setter.call(textarea, "m1 1 2 3 4 5 6")
@@ -58,10 +63,10 @@ describe("UsageCard", () => {
     await vi.waitFor(() => {
       expect((host.querySelector(".ust-save") as HTMLButtonElement).disabled).toBe(false)
     })
-    const save = host.querySelector(".ust-save") as HTMLButtonElement
-    save.click()
-    await new Promise((res) => setTimeout(res, 0))
+    ;(host.querySelector(".ust-save") as HTMLButtonElement).click()
+    await settle()
     expect(model.getSnapshot().dirty).toBe(false)
+    expect(b.saved).toHaveLength(1)
     root.unmount()
     host.remove()
   })

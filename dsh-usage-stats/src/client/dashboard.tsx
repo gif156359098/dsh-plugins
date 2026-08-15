@@ -3,6 +3,8 @@ import { jsx, jsxs } from "react/jsx-runtime"
 import { DailyBars, HourlyBars, formatTokens, formatYuan } from "./charts"
 import type { OpenStore } from "./open-store"
 import type { Range, UsageApiResult, UsageSummary } from "./usage-api"
+import { UsageCard } from "./usage-card"
+import type { CardModel } from "./card-model"
 
 export interface DashboardDeps {
   t: (k: string) => string
@@ -10,6 +12,7 @@ export interface DashboardDeps {
   summary: (range: Range) => Promise<UsageApiResult>
   refreshSeconds: () => number
   windows: () => Array<[number, number]>
+  model: CardModel
 }
 
 const RANGES: Range[] = ["today", "7d", "30d", "all"]
@@ -21,7 +24,7 @@ type LoadState =
   | { kind: "error"; message: string }
 
 export function Dashboard(props: DashboardDeps): JSX.Element | null {
-  const { t, store, summary, refreshSeconds, windows } = props
+  const { t, store, summary, refreshSeconds, windows, model } = props
   const open = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.getSnapshot(),
@@ -197,6 +200,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                   jsx("div", { className: "ust-banner", children: t("usage-stats.meta.writeFailures").replace("{n}", String(data.meta.writeFailures ?? 0)) }),
                 data.meta.since !== null &&
                   jsx("div", { className: "ust-since", children: t("usage-stats.meta.since").replace("{date}", new Date(data.meta.since).toLocaleString()) }),
+                jsx(UsageCard, { t, model }),
               ],
             }),
           ],
