@@ -1,0 +1,139 @@
+import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+
+export type GenerateLocale = 'zh' | 'en'
+
+export interface GenerateRequest {
+  locale: GenerateLocale
+  count?: number
+}
+
+export interface GenerateSource {
+  url: string
+  title?: string
+}
+
+export interface GenerateResult {
+  phrases: string[]
+  sources: GenerateSource[]
+}
+
+export type GenerateErrorCode = 'bad-request' | 'search-failed' | 'generation-failed' | 'parse-failed'
+
+export interface GenerateError {
+  code: GenerateErrorCode
+  message: string
+}
+
+export type GenerateOutcome =
+  | { ok: true; value: GenerateResult }
+  | { ok: false; error: GenerateError }
+
+export interface GenerateDeps {
+  search(query: string): Promise<{ sources: readonly { url: string; title?: string; snippet?: string }[] }>
+  complete(system: string, user: string): Promise<string>
+}
+
+export interface GenerateRoutes {
+  generate(req: GenerateRequest): Promise<GenerateOutcome>
+}
+
+export const DEFAULT_COUNT = 12
+export const MAX_COUNT = 50
+export const MAX_PHRASE_LENGTH = 50
+export const SEARCH_MAX_RESULTS = 8
+
+export function queryForLocale(locale: GenerateLocale): string {
+  return locale === 'zh' ? 'DeepSeek 热梗 网络流行语 2026' : 'DeepSeek memes viral internet slang'
+}
+
+export function clampCount(count: number): number {
+  return Math.min(MAX_COUNT, Math.max(1, Math.trunc(count)))
+}
+
+/** Collect text-delta chunks from an llm stream into one string. */
+export async function collectText(stream: AsyncIterable<StreamChunk>): Promise<string> {
+  let text = ''
+  for await (const chunk of stream) {
+    if (chunk.type === 'text-delta') text += chunk.text
+  }
+  return text
+}
+
+/** Extract a JSON string array from model output (tolerates ```json fences).
+ * 非数组/含非字符串元素 → null（整批失败）；空串/重复/超长条目被过滤。 */
+export function parsePhraseJson(output: string): string[] | null {
+  const trimmed = output.trim()
+  let candidate = trimmed
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed)
+  if (fenced !== null) candidate = fenced[1].trim()
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(candidate)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(parsed)) return null
+  const seen = new Set<string>()
+  const phrases: string[] = []
+  for (const item of parsed) {
+    if (typeof item !== 'string') return null
+    const cleaned = item.trim()
+    if (cleaned === '' || cleaned.length > MAX_PHRASE_LENGTH) continue
+    if (seen.has(cleaned)) continue
+    seen.add(cleaned)
+    phrases.push(cleaned)
+  }
+  return phrases
+}
+
+function systemPrompt(locale: GenerateLocale): string {
+  return locale === 'zh'
+    ? '你是中文互联网热梗收集助手。根据用户提供的网络检索资料，提炼关于 DeepSeek 的趣味状态提示语。要求：1. 只输出一个 JSON 字符串数组，不要输出任何其他内容或解释；2. 每条一句话，不超过 25 个字；3. 优先采用检索资料中真实出现的梗或流行语，不要凭空编造；4. 风格幽默、口语化，适合作为 AI 工作时的状态提示语（如「摸鱼中」「推理到一半饿了」）。'
+    : 'You are an internet meme collector. Based on the web search results provided by the user, distill playful status phrases about DeepSeek. Requirements: 1. Output ONLY a JSON array of strings, no other text; 2. Each phrase is one sentence, at most 40 characters; 3. Prefer memes or slang that actually appear in the search results; do not invent; 4. Humorous, casual, suitable as an AI working status label (e.g. "Slacking off...", "Got hungry mid-reasoning").'
+}
+
+function buildUserMessage(locale: GenerateLocale, sources: readonly { url: string; title?: string; snippet?: string }[], count: number): string {
+  const lines = sources.map((s, i) =>
+    `${i + 1}. 标题：${s.title ?? '(无标题)'}\n   摘要：${s.snippet ?? ''}\n   URL：${s.url}`)
+  const lead = locale === 'zh'
+    ? `请根据以下网络检索资料，生成 ${count} 条关于 DeepSeek 的趣味状态提示语：`
+    : `Based on the web search results below, generate ${count} playful status phrases about DeepSeek:`
+  return `${lead}\n\n${lines.join('\n')}`
+}
+
+export async function generatePhrases(deps: GenerateDeps, request: GenerateRequest): Promise<GenerateOutcome> {
+  if (request.locale !== 'zh' && request.locale !== 'en') {
+    return { ok: false, error: { code: 'bad-request', message: 'locale must be "zh" or "en"' } }
+  }
+  if (request.count !== undefined && !Number.isInteger(request.count)) {
+    return { ok: false, error: { code: 'bad-request', message: 'count must be an integer' } }
+  }
+  const target = clampCount(request.count ?? DEFAULT_COUNT)
+  const locale = request.locale
+
+  let sources: readonly { url: string; title?: string; snippet?: string }[]
+  try {
+    sources = (await deps.search(queryForLocale(locale))).sources
+  } catch (err) {
+    return { ok: false, error: { code: 'search-failed', message: err instanceof Error ? err.message : String(err) } }
+  }
+  if (sources.length === 0) {
+    return { ok: false, error: { code: 'search-failed', message: 'no search results' } }
+  }
+
+  let output: string
+  try {
+    output = await deps.complete(systemPrompt(locale), buildUserMessage(locale, sources, target))
+  } catch (err) {
+    return { ok: false, error: { code: 'generation-failed', message: err instanceof Error ? err.message : String(err) } }
+  }
+  if (output.trim() === '') {
+    return { ok: false, error: { code: 'generation-failed', message: 'empty model output' } }
+  }
+
+  const phrases = parsePhraseJson(output)
+  if (phrases === null || phrases.length === 0) {
+    return { ok: false, error: { code: 'parse-failed', message: 'model output is not a valid JSON phrase array' } }
+  }
+  return { ok: true, value: { phrases, sources: sources.map((s) => ({ url: s.url, title: s.title })) } }
+}
