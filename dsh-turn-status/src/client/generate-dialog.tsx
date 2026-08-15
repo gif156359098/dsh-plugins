@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from 'react'
+import { generatePhrasesApi, type GenerateLocale, type GenerateResult } from './generate-api.js'
+
+export type DialogPhase = 'loading' | 'preview' | 'error'
+
+export interface GenerateDialogProps {
+  locale: GenerateLocale
+  t: (key: string) => string
+  /** 当前 textarea 已有自定义提示语条数（>0 时显示替换提示）。 */
+  existingCount: number
+  onUse: (phrases: string[]) => void
+  onClose: () => void
+}
+
+const COUNT = 12
+
+/** 错误码 → locale key（未知码回退 bad-request 文案键）。 */
+function errorKey(code: string): string {
+  const known = ['transport', 'web-unavailable', 'search-failed', 'llm-unavailable', 'generation-failed', 'parse-failed', 'bad-request', 'internal']
+  return known.includes(code) ? 'dialog.error.' + code : 'dialog.error.bad-request'
+}
+
+export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: GenerateDialogProps) {
+  const [phase, setPhase] = useState<DialogPhase>('loading')
+  const [result, setResult] = useState<GenerateResult | null>(null)
+  const [error, setError] = useState<{ code: string; message: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLDivElement | null>(null)
+
+  const generate = async (): Promise<void> => {
+    setPhase('loading')
+    setError(null)
+    setBusy(true)
+    const outcome = await generatePhrasesApi({ locale, count: COUNT })
+    setBusy(false)
+    if (outcome.ok) {
+      setResult(outcome.value)
+      setPhase('preview')
+    } else {
+      setError(outcome.error)
+      setPhase('error')
+    }
+  }
+
+  // Mount = dialog opened (parent conditionally renders); kick off the first
+  // generation once. `generate` is stable across renders of this instance.
+  useEffect(() => { void generate() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    ref.current?.focus()
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const interpolate = (key: string): string => t(key).replace('{message}', error?.message ?? '')
+
+  const replaceHint = existingCount > 0
+    ? t('dialog.replaceHint').replace('{count}', String(existingCount))
+    : null
+  const sourcesText = result !== null
+    ? t('dialog.sources').replace('{count}', String(result.sources.length))
+    : null
+  const errorText = error !== null ? interpolate(errorKey(error.code)) : null
+
+  return (
+    <div className="dts-dialogOverlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div
+        ref={ref}
+        className="dts-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('dialog.title')}
+        tabIndex={-1}
+      >
+        <div className="dts-dialogTitle">{t('dialog.title')}</div>
+        {phase === 'loading' && <div className="dts-dialogLoading">{t('dialog.loading')}</div>}
+        {phase === 'preview' && result !== null && (
+          <>
+            {replaceHint !== null && <div className="dts-dialogHint">{replaceHint}</div>}
+            <ol className="dts-dialogList">
+              {result.phrases.map((phrase, i) => (
+                <li key={i} className="dts-dialogItem">{phrase}</li>
+              ))}
+            </ol>
+            {sourcesText !== null && <div className="dts-dialogSources">{sourcesText}</div>}
+            <div className="dts-dialogActions">
+              <button type="button" className="dts-discard dts-dialogRegenerate" disabled={busy} onClick={() => void generate()}>
+                {t('dialog.regenerate')}
+              </button>
+              <button type="button" className="dts-discard dts-dialogCancel" onClick={onClose}>{t('dialog.cancel')}</button>
+              <button type="button" className="dts-save dts-dialogUse" onClick={() => { onUse(result.phrases); onClose() }}>
+                {t('dialog.use')}
+              </button>
+            </div>
+          </>
+        )}
+        {phase === 'error' && error !== null && (
+          <>
+            <div className="dts-dialogError">{errorText}</div>
+            <div className="dts-dialogActions">
+              <button type="button" className="dts-discard dts-dialogCancel" disabled={busy} onClick={onClose}>{t('dialog.cancel')}</button>
+              <button type="button" className="dts-save dts-dialogRetry" disabled={busy} onClick={() => void generate()}>
+                {t('dialog.retry')}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -2,6 +2,8 @@ import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 import { createCardModel } from './card-model.js'
 import { ensureCardStyles } from './card-styles.js'
+import { parsePhrases } from './phrases.js'
+import { GenerateDialog } from './generate-dialog.js'
 
 // The card chrome is a self-contained mirror of the official
 // ui-plugin-config PluginCard (see card-styles.ts for why); inject its
@@ -13,6 +15,8 @@ export interface StatusCardProps {
   scope: SettingsScope<unknown>
   /** Injected by the slot registration: ctx.locale.bind(NS) widened to (key: string) => string */
   t: (key: string) => string
+  /** Injected by the slot registration: active locale narrowed to the generate API vocabulary. */
+  locale: 'zh' | 'en'
 }
 
 /**
@@ -21,10 +25,11 @@ export interface StatusCardProps {
  * collapsed by default, disclosing the fields + save row in place — the same
  * chrome as the built-in Shell / Agent loop / Web search cards.
  */
-export function StatusCard({ scope, t }: StatusCardProps) {
+export function StatusCard({ scope, t, locale }: StatusCardProps) {
   const model = useMemo(() => createCardModel(scope), [scope])
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot)
   const [open, setOpen] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
   // 命名空间未就绪（host 未加载/未启用）时静默不渲染（官方 PluginCard 同款行为）
   if (!state.ready) return null
   const title = t('card.title')
@@ -99,6 +104,14 @@ export function StatusCard({ scope, t }: StatusCardProps) {
                   </button>
                 </span>
               )}
+              <button
+                type="button"
+                className="dts-gen"
+                disabled={!state.writable}
+                onClick={() => setDialogOpen(true)}
+              >
+                ✨ {t('card.generate')}
+              </button>
             </div>
             <textarea
               id="dts-turn-status-phrases"
@@ -144,6 +157,15 @@ export function StatusCard({ scope, t }: StatusCardProps) {
             </button>
           </div>
         </div>
+      )}
+      {dialogOpen && (
+        <GenerateDialog
+          locale={locale}
+          t={t}
+          existingCount={parsePhrases(state.phrasesText).length}
+          onUse={(phrases) => model.setPhrasesText(phrases.join('\n'))}
+          onClose={() => setDialogOpen(false)}
+        />
       )}
     </li>
   )

@@ -1,4 +1,4 @@
-import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type { ClientContext, SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
 // ctx.settingsScope ← dsh-client-ui-settings；SlotMap['settings.plugin.item'] ←
 // dsh-client-ui-settings-plugins；ctx.locale ← dsh-client-locale。
@@ -55,6 +55,12 @@ export function apply(ctx: ClientContext): void {
     order: 30,
     locale: NS,
     label: () => t('card.title'),
-    inject: () => ({ scope, t }),
+    // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
+    // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。
+    inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string; locale: 'zh' | 'en' } => ({
+      scope,
+      t,
+      locale: ctx.locale.getSnapshot().active.toLowerCase().startsWith('zh') ? 'zh' : 'en',
+    }),
   }, StatusCard))
 }
