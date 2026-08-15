@@ -189,8 +189,16 @@ fn run_startup(app: AppHandle) {
                         let mut guard = state.lock().unwrap();
                         if let Some(mut c) = guard.child.take() {
                             drop(guard);
-                            if kill_process_tree(&mut c).is_ok() {
-                                state.lock().unwrap().started_by_shell = false;
+                            match kill_process_tree(&mut c) {
+                                Ok(()) => {
+                                    state.lock().unwrap().started_by_shell = false;
+                                }
+                                // kill 失败（修复轮 1 M6）：句柄已 take、started_by_shell
+                                // 保持 true 但关窗时 child 为 None 不会重试——如实记日志，
+                                // 提示服务可能残留需手动清理。
+                                Err(e) => append_log(&format!(
+                                    "启动超时：终止服务进程树失败（{e}）；关闭窗口不会重试，服务可能残留，请手动清理"
+                                )),
                             }
                         }
                     }
@@ -502,7 +510,12 @@ pub fn run() {
                             guard.child.take()
                         };
                         if let Some(mut c) = child {
-                            let _ = kill_process_tree(&mut c);
+                            // kill 结果记日志（修复轮 1 M1）：此前该路径无日志，
+                            // headless 验证仅靠 WM_CLOSE 后进程检查；本行补可观测性。
+                            match kill_process_tree(&mut c) {
+                                Ok(()) => append_log("关闭窗口：已终止壳拉起的服务"),
+                                Err(e) => append_log(&format!("关闭窗口：终止服务失败: {e}")),
+                            }
                         }
                     }
                 }
