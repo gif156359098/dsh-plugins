@@ -60,6 +60,7 @@ export function serializePriceLines(prices: PriceRow[]): string {
 
 export interface UsageStatsConfigLike {
   enabled?: boolean
+  sidebarCost?: boolean
   peakWindows?: string
   prices?: PriceRow[]
   retentionDays?: number
@@ -80,6 +81,7 @@ export interface CardSnapshot {
   ready: boolean
   loadFailed: boolean
   enabled: boolean
+  sidebarCost: boolean
   windowsText: string
   windowsInvalid: boolean
   pricesText: string
@@ -101,6 +103,8 @@ export interface CardModel {
   getSnapshot(): CardSnapshot
   subscribe(listener: () => void): () => void
   setEnabled(v: boolean): void
+  setSidebarCost(v: boolean): void
+  resetSidebarCost(): void
   setWindowsText(v: string): void
   setPricesText(v: string): void
   setRetentionText(v: string): void
@@ -118,6 +122,8 @@ export interface CardModel {
 interface Staged {
   enabled: boolean
   enabledTouched: boolean
+  sidebarCost: boolean
+  sidebarCostTouched: boolean
   windowsText: string
   windowsTouched: boolean
   pricesText: string
@@ -132,6 +138,8 @@ function fromBaseline(baseline: UsageStatsConfigLike): Staged {
   return {
     enabled: baseline.enabled ?? true,
     enabledTouched: false,
+    sidebarCost: baseline.sidebarCost ?? true,
+    sidebarCostTouched: false,
     windowsText: baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS,
     windowsTouched: false,
     pricesText: serializePriceLines(baseline.prices ?? []),
@@ -187,6 +195,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
     const refreshNum = Number(staged.refreshText)
     const refreshInvalid = staged.refreshTouched && (!/^\d+$/.test(staged.refreshText) || refreshNum > 3600)
     const dirty =
+      staged.sidebarCost !== (baseline.sidebarCost ?? true) ||
       staged.enabled !== (baseline.enabled ?? true) ||
       staged.windowsText !== (baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS) ||
       staged.pricesText !== serializePriceLines(baseline.prices ?? []) ||
@@ -196,6 +205,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       ready,
       loadFailed,
       enabled: staged.enabled,
+      sidebarCost: staged.sidebarCost,
       windowsText: staged.windowsText,
       windowsInvalid,
       pricesText: staged.pricesText,
@@ -251,6 +261,16 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       staged.enabledTouched = false
       emit()
     },
+    setSidebarCost(v) {
+      staged.sidebarCost = v
+      staged.sidebarCostTouched = true
+      emit()
+    },
+    resetSidebarCost() {
+      staged.sidebarCost = baseline.sidebarCost ?? true
+      staged.sidebarCostTouched = false
+      emit()
+    },
     resetWindows() {
       staged.windowsText = baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS
       staged.windowsTouched = false
@@ -288,6 +308,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
         const prices = parsePriceLines(staged.pricesText)!
         const next: UsageStatsConfigLike = {
           enabled: staged.enabled,
+          sidebarCost: staged.sidebarCost,
           peakWindows: canonicalWindows,
           prices,
           retentionDays: Number(staged.retentionText),

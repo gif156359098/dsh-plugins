@@ -53,7 +53,7 @@ describe("parseWindowsText", () => {
 
 describe("createCardModel", () => {
   it("seeds from the backend value", async () => {
-    const b = backend({ enabled: false, peakWindows: "9-12,14-18", prices: [{ model: "m1", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }], retentionDays: 7, refreshSeconds: 8 })
+    const b = backend({ enabled: false, sidebarCost: false, peakWindows: "9-12,14-18", prices: [{ model: "m1", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }], retentionDays: 7, refreshSeconds: 8 })
     const m = createCardModel(b)
     await settle()
     expect(m.getSnapshot().ready).toBe(true)
@@ -63,6 +63,7 @@ describe("createCardModel", () => {
     expect(m.getSnapshot().dirty).toBe(false)
     expect(m.getSnapshot().refreshSeconds).toBe(8)
     expect(m.getSnapshot().peakWindowsText).toBe("9-12,14-18")
+    expect(m.getSnapshot().sidebarCost).toBe(false)
   })
   it("invalid fields block save and mark dirty", async () => {
     const m = createCardModel(backend({}))
@@ -88,12 +89,26 @@ describe("createCardModel", () => {
     expect(b.saved).toHaveLength(1)
     expect(b.saved[0]).toEqual({
       enabled: true,
+      sidebarCost: true,
       peakWindows: "9-12,14-18",
       prices: [{ model: "m1", peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 }],
       retentionDays: 30,
       refreshSeconds: 10,
     })
     expect(m.getSnapshot().dirty).toBe(false)
+  })
+  it("save includes sidebarCost when toggled", async () => {
+    const b = backend({})
+    const m = createCardModel(b)
+    await settle()
+    expect(m.getSnapshot().sidebarCost).toBe(true)
+    m.setSidebarCost(false)
+    expect(m.getSnapshot().dirty).toBe(true)
+    await m.save()
+    expect(m.getSnapshot().failed).toBe(false)
+    expect(b.saved).toHaveLength(1)
+    expect((b.saved[0] as { sidebarCost: boolean }).sidebarCost).toBe(false)
+    expect(m.getSnapshot().sidebarCost).toBe(false)
   })
   it("reports a failed persist and keeps the staged edits", async () => {
     const b: ConfigBackend = { get: async () => ({}), set: async () => false }
