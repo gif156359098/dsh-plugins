@@ -1,4 +1,5 @@
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 export type GenerateLocale = 'zh' | 'en'
 
@@ -136,4 +137,74 @@ export async function generatePhrases(deps: GenerateDeps, request: GenerateReque
     return { ok: false, error: { code: 'parse-failed', message: 'model output is not a valid JSON phrase array' } }
   }
   return { ok: true, value: { phrases, sources: sources.map((s) => ({ url: s.url, title: s.title })) } }
+}
+
+const MAX_BODY_BYTES = 1 << 20
+
+function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    const onData = (chunk: Buffer) => {
+      size += chunk.length
+      if (size > maxBytes) {
+        req.destroy()
+        reject(new Error('body too large'))
+        return
+      }
+      chunks.push(chunk)
+    }
+    req.on('data', onData)
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', (err) => reject(err))
+  })
+}
+
+function sendJson(res: ServerResponse, body: unknown): void {
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(body))
+}
+
+function sendMethodNotAllowed(res: ServerResponse): void {
+  res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify({ ok: false, error: { code: 'method-not-allowed', message: 'method not allowed' } }))
+}
+
+function parseBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+  return readBody(req).then(
+    (text) => {
+      if (text.length === 0) return {}
+      try {
+        return JSON.parse(text)
+      } catch {
+        sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid JSON body' } })
+        return undefined
+      }
+    },
+    () => {
+      sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid JSON body' } })
+      return undefined
+    },
+  )
+}
+
+export function routeGenerate(routes: GenerateRoutes) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'POST') return sendMethodNotAllowed(res)
+    const body = await parseBody(req, res)
+    if (body === undefined) return
+    const b = body as { locale?: unknown; count?: unknown }
+    const locale = b.locale
+    if (typeof locale !== 'string' || (locale !== 'zh' && locale !== 'en')) {
+      sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid locale' } })
+      return
+    }
+    const count = b.count
+    if (count !== undefined && typeof count !== 'number') {
+      sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid count' } })
+      return
+    }
+    const outcome = await routes.generate({ locale, count })
+    sendJson(res, outcome)
+  }
 }
