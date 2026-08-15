@@ -1,3 +1,5 @@
 # pnpm 本地 store（沙箱期间自动降级产生，不入库）
 .pnpm-store/
 .superpowers/
+# git worktree 隔离目录
+.worktrees/
