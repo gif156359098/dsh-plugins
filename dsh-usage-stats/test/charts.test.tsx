@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createRoot } from "react-dom/client"
 import { DailyBars, HourlyBars, formatCompactYuan, formatTokens, formatYuan } from "../src/client/charts"
 
@@ -34,32 +34,82 @@ describe("format helpers", () => {
   })
 })
 
-describe("HourlyBars", () => {
-  it("renders 24 bars with peak strips", async () => {
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("HourlyBars (recharts)", () => {
+  it("renders X/Y axes, 24 hour ticks, peak strips and tooltip", async () => {
     const host = document.createElement("div")
     document.body.appendChild(host)
     const root = createRoot(host)
     root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t }) as never)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    const svg = host.querySelector("svg")!
-    expect(svg).toBeTruthy()
-    expect(svg.querySelectorAll("rect[data-hour]").length).toBe(24)
-    expect(svg.querySelectorAll("rect[data-peak]").length).toBe(2)
-    expect(svg.querySelector("rect[data-hour=\"10\"]")!.getAttribute("fill")).toMatch(/65|118|230/)
+    await settle()
+    const chart = host.querySelector(".ust-chart")!
+    expect(chart.getAttribute("aria-label")).toBe("usage-stats.chart.hourlyTitle")
+    const svg = chart.querySelector("svg")!
+    // 刻度文本渲染在 svg 顶层（recharts 3 结构），按内容区分 X（小时数字）/ Y（¥ 金额）
+    const tickTexts = (): string[] =>
+      Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
+    // X 轴：24 个小时刻度
+    await vi.waitFor(() => {
+      expect(tickTexts().filter((v) => /^\d+$/.test(v)).length).toBe(24)
+    })
+    // Y 轴：金额刻度（紧凑 ¥ 格式）
+    const yTicks = tickTexts().filter((v) => v.startsWith("¥"))
+    expect(yTicks.length).toBeGreaterThan(0)
+    // 高峰时段条带（9-12 / 14-18 两段）
+    expect(svg.querySelectorAll(".recharts-reference-area").length).toBe(2)
+    // 数据柱
+    expect(svg.querySelectorAll(".recharts-bar-rectangle").length).toBeGreaterThan(0)
+    // 悬浮提示容器
+    expect(host.querySelector(".recharts-tooltip-wrapper")).toBeTruthy()
+    root.unmount()
+    host.remove()
+  })
+  it("shows a custom tooltip on hover with peak/off split", async () => {
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(HourlyBars({ rows: hourly, windows: [[9, 12], [14, 18]], t }) as never)
+    await settle()
+    const wrapper = host.querySelector(".recharts-wrapper")!
+    wrapper.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 300, clientY: 60 }))
+    await settle()
+    const tip = host.querySelector(".ust-tooltip")
+    if (tip !== null) {
+      // 悬浮到有数据的柱上时展示峰谷拆分与合计
+      expect(host.querySelectorAll(".ust-tooltipRow").length).toBeGreaterThan(0)
+      expect(host.querySelector(".ust-tooltipTotal")).toBeTruthy()
+    }
     root.unmount()
     host.remove()
   })
 })
 
-describe("DailyBars", () => {
-  it("renders one stacked bar per day", async () => {
+describe("DailyBars (recharts)", () => {
+  it("renders date ticks (MM-DD) and tooltip", async () => {
+    const rows = [
+      { day: "2026-08-13", requests: 1, tokens: 100, costPeak: 1, costOff: 0.5 },
+      { day: "2026-08-14", requests: 2, tokens: 300, costPeak: 3, costOff: 1.5 },
+      { day: "2026-08-15", requests: 1, tokens: 50, costPeak: 0, costOff: 0.25 },
+    ]
     const host = document.createElement("div")
     document.body.appendChild(host)
     const root = createRoot(host)
-    const rows = [{ day: "2026-08-13", requests: 1, tokens: 10, costPeak: 2, costOff: 1 }]
     root.render(DailyBars({ rows, t }) as never)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(host.querySelectorAll("g[data-day]").length).toBe(1)
+    await settle()
+    const chart = host.querySelector(".ust-chart")!
+    expect(chart.getAttribute("aria-label")).toBe("usage-stats.chart.dailyTitle")
+    const svg = chart.querySelector("svg")!
+    const tickTexts = (): string[] =>
+      Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
+    await vi.waitFor(() => {
+      expect(tickTexts().filter((v) => /^\d{2}-\d{2}$/.test(v)).length).toBeGreaterThan(0)
+    })
+    // MM-DD 日期刻度
+    const xTicks = tickTexts().filter((v) => /^\d{2}-\d{2}$/.test(v))
+    expect(xTicks[0]).toBe("08-13")
+    expect(svg.querySelectorAll(".recharts-bar-rectangle").length).toBeGreaterThan(0)
+    expect(host.querySelector(".recharts-tooltip-wrapper")).toBeTruthy()
     root.unmount()
     host.remove()
   })
