@@ -85,7 +85,7 @@ try {
   check("host markers present", markerBlocks(hostText).host === 2, "exactly two host blocks")
   const clientText = readFileSync(clientCopy, "utf8")
   check("client has usage stub", clientText.includes("usage.summary"), "")
-  check("client markers present", markerBlocks(clientText).client === 1, "exactly one client block")
+  check("client markers present", markerBlocks(clientText).client === 2, "exactly two client blocks (stub + value schema)")
 
   const hostBefore = readFileSync(hostCopy, "utf8")
   const clientBefore = readFileSync(clientCopy, "utf8")
@@ -93,7 +93,7 @@ try {
   check("second apply leaves host content unchanged", readFileSync(hostCopy, "utf8") === hostBefore, "")
   check("second apply leaves client content unchanged", readFileSync(clientCopy, "utf8") === clientBefore, "")
   check("still exactly two host marker blocks", markerBlocks(readFileSync(hostCopy, "utf8")).host === 2, "")
-  check("still exactly one client marker block", markerBlocks(readFileSync(clientCopy, "utf8")).client === 1, "")
+  check("still exactly two client marker blocks", markerBlocks(readFileSync(clientCopy, "utf8")).client === 2, "")
 
   for (const [name, file] of [["host", hostCopy], ["client", clientCopy]]) {
     const res = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" })

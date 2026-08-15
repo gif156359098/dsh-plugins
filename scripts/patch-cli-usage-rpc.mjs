@@ -29,6 +29,14 @@ const CLIENT_STUB =
   "\n\t\t\tusage = {\n\t\t\t\tsummary: (payload, signal) => this.callUnary(\"usage.summary\", payload, signal)\n\t\t\t};\n" +
   END_CLIENT
 
+// callUnary parses ok:true values against UNARY_VALUE_SCHEMAS[method] (no
+// catch-all); without a row for usage.summary the success path would throw
+// undefined.parse. Inject a permissive passthrough schema.
+const CLIENT_VALUE_SCHEMA =
+  BEGIN_CLIENT +
+  "\n\t\"usage.summary\": { parse: (v) => v },\n" +
+  END_CLIENT
+
 export function markerBlocks(text) {
   return { host: text.split(BEGIN_HOST).length - 1, client: text.split(BEGIN_CLIENT).length - 1 }
 }
@@ -71,7 +79,8 @@ export function applyPatches(paths) {
   const host = insertAt(paths.host, "\tsessions: {", HOST_DOMAIN, BEGIN_HOST + "\n\tusage: {", "before")
   const hostRoute = insertAt(paths.host, "const UNARY_ROUTES = {", HOST_ROUTE, BEGIN_HOST + "\n\t\"usage.summary\": {", "after")
   const client = insertAt(paths.client, "\t\t\tsessions = {", CLIENT_STUB, BEGIN_CLIENT + "\n\t\t\tusage = {", "before")
-  return { host: host || hostRoute, client }
+  const valueSchema = insertAt(paths.client, "const UNARY_VALUE_SCHEMAS = {", CLIENT_VALUE_SCHEMA, BEGIN_CLIENT + "\n\t\"usage.summary\": { parse", "after")
+  return { host: host || hostRoute, client: client || valueSchema }
 }
 
 // Fall back to the known global-install location when the bundles are not
