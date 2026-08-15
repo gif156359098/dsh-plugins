@@ -8,6 +8,8 @@ const t = (k: string) => k
 const hourly = Array.from({ length: 24 }, (_, hour) => ({
   hour,
   tokens: 0,
+  tokenPeak: 0,
+  tokenOff: 0,
   costPeak: hour === 10 ? 3 : 0,
   costOff: hour === 20 ? 1.5 : 0,
 }))
@@ -88,9 +90,9 @@ describe("HourlyBars (recharts)", () => {
 describe("DailyBars (recharts)", () => {
   it("renders date ticks (MM-DD) and tooltip", async () => {
     const rows = [
-      { day: "2026-08-13", requests: 1, tokens: 100, costPeak: 1, costOff: 0.5 },
-      { day: "2026-08-14", requests: 2, tokens: 300, costPeak: 3, costOff: 1.5 },
-      { day: "2026-08-15", requests: 1, tokens: 50, costPeak: 0, costOff: 0.25 },
+      { day: "2026-08-13", requests: 1, tokens: 100, tokenPeak: 100, tokenOff: 0, costPeak: 1, costOff: 0.5 },
+      { day: "2026-08-14", requests: 2, tokens: 300, tokenPeak: 300, tokenOff: 0, costPeak: 3, costOff: 1.5 },
+      { day: "2026-08-15", requests: 1, tokens: 50, tokenPeak: 0, tokenOff: 50, costPeak: 0, costOff: 0.25 },
     ]
     const host = document.createElement("div")
     document.body.appendChild(host)

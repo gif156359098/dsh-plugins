@@ -13,7 +13,7 @@ const empty: UsageSummary = {
   totals: { requests: 0, inputHit: 0, inputMiss: 0, output: 0, tokens: 0, costPeak: 0, costOff: 0, cost: 0, models: 0 },
   byModel: [],
   daily: [],
-  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, costPeak: 0, costOff: 0 })),
+  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, tokenPeak: 0, tokenOff: 0, costPeak: 0, costOff: 0 })),
   meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
 }
 
@@ -22,8 +22,8 @@ const empty: UsageSummary = {
 const sample: UsageSummary = {
   totals: { requests: 1, inputHit: 100, inputMiss: 200, output: 300, tokens: 600, costPeak: 3, costOff: 1.5, cost: 4.5, models: 1 },
   byModel: [{ model: "deepseek-v4-flash", requests: 1, inputHit: 100, inputMiss: 200, output: 300, tokens: 600, costPeak: 3, costOff: 1.5, cost: 4.5 }],
-  daily: [{ day: "2026-08-14", requests: 1, tokens: 600, costPeak: 3, costOff: 1.5 }],
-  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: hour === 10 ? 600 : 0, costPeak: hour === 10 ? 3 : 0, costOff: 0 })),
+  daily: [{ day: "2026-08-14", requests: 1, tokens: 600, tokenPeak: 600, tokenOff: 0, costPeak: 3, costOff: 1.5 }],
+  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: hour === 10 ? 600 : 0, tokenPeak: hour === 10 ? 600 : 0, tokenOff: 0, costPeak: hour === 10 ? 3 : 0, costOff: 0 })),
   meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: new Date(2026, 7, 14, 10).getTime() },
 }
 

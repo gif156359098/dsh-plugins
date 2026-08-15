@@ -28,6 +28,8 @@ export interface UsageDayRow {
   day: string
   requests: number
   tokens: number
+  tokenPeak: number
+  tokenOff: number
   costPeak: number
   costOff: number
 }
@@ -35,6 +37,8 @@ export interface UsageDayRow {
 export interface UsageHourRow {
   hour: number
   tokens: number
+  tokenPeak: number
+  tokenOff: number
   costPeak: number
   costOff: number
 }

@@ -9,7 +9,7 @@ const summary = (over: Partial<Summary> = {}): Summary => ({
   totals: { requests: 0, inputHit: 0, inputMiss: 0, output: 0, tokens: 0, costPeak: 0, costOff: 0, cost: 0, models: 0 },
   byModel: [],
   daily: [],
-  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, costPeak: 0, costOff: 0 })),
+  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, tokenPeak: 0, tokenOff: 0, costPeak: 0, costOff: 0 })),
   meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null, writeFailures: 0 },
   ...over,
 })

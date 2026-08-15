@@ -36,6 +36,8 @@ export interface DayAgg {
   day: string
   requests: number
   tokens: number
+  tokenPeak: number
+  tokenOff: number
   costPeak: number
   costOff: number
 }
@@ -43,6 +45,8 @@ export interface DayAgg {
 export interface HourAgg {
   hour: number
   tokens: number
+  tokenPeak: number
+  tokenOff: number
   costPeak: number
   costOff: number
 }
@@ -115,12 +119,12 @@ export function summarize(
   const byModel = new Map<string, ModelAgg>()
   const byDay = new Map<string, DayAgg>()
   const byHour = new Map<number, HourAgg>()
-  for (let h = 0; h < 24; h++) byHour.set(h, { hour: h, tokens: 0, costPeak: 0, costOff: 0 })
+  for (let h = 0; h < 24; h++) byHour.set(h, { hour: h, tokens: 0, tokenPeak: 0, tokenOff: 0, costPeak: 0, costOff: 0 })
 
   const dayCount = opts.range === "today" ? 1 : opts.range === "7d" ? 7 : opts.range === "30d" ? 30 : 0
   for (let i = dayCount - 1; i >= 0; i--) {
     const key = dayKeyAt(opts.now, i)
-    byDay.set(key, { day: key, requests: 0, tokens: 0, costPeak: 0, costOff: 0 })
+    byDay.set(key, { day: key, requests: 0, tokens: 0, tokenPeak: 0, tokenOff: 0, costPeak: 0, costOff: 0 })
   }
 
   for (const r of filtered) {
@@ -163,18 +167,28 @@ export function summarize(
     const dk = localDayKey(r.time)
     let d = byDay.get(dk)
     if (d === undefined) {
-      d = { day: dk, requests: 0, tokens: 0, costPeak: 0, costOff: 0 }
+      d = { day: dk, requests: 0, tokens: 0, tokenPeak: 0, tokenOff: 0, costPeak: 0, costOff: 0 }
       byDay.set(dk, d)
     }
     d.requests += 1
     d.tokens += r.input + r.cacheRead + r.cacheWrite + r.output
-    if (peak) d.costPeak += cost
-    else d.costOff += cost
+    if (peak) {
+      d.tokenPeak += r.input + r.cacheRead + r.cacheWrite + r.output
+      d.costPeak += cost
+    } else {
+      d.tokenOff += r.input + r.cacheRead + r.cacheWrite + r.output
+      d.costOff += cost
+    }
 
     const h = byHour.get(hour)!
     h.tokens += r.input + r.cacheRead + r.cacheWrite + r.output
-    if (peak) h.costPeak += cost
-    else h.costOff += cost
+    if (peak) {
+      h.tokenPeak += r.input + r.cacheRead + r.cacheWrite + r.output
+      h.costPeak += cost
+    } else {
+      h.tokenOff += r.input + r.cacheRead + r.cacheWrite + r.output
+      h.costOff += cost
+    }
   }
 
   totals.cost = totals.costPeak + totals.costOff

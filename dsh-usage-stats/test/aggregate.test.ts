@@ -53,6 +53,37 @@ describe("summarize", () => {
     expect(m.inputMiss).toBe(1_000_000)
     expect(m.tokens).toBe(3_500_000)
   })
+  // Task 1: tokenPeak/tokenOff 拆分（与费用同源，按 isPeakHour 记账）
+  it("splits tokens by peak/off in daily and hourly rows", () => {
+    const peak = rec({ time: new Date(2026, 7, 14, 10, 0).getTime(), input: 1_000_000, cacheRead: 2_000_000, output: 500_000 })
+    const off = rec({ time: new Date(2026, 7, 14, 20, 0).getTime(), input: 1_000_000 })
+    const s = summarize([peak, off], { ...opts, range: "today" })
+    const d = s.daily.find((r) => r.day === "2026-08-14")!
+    expect(d.tokens).toBe(3_500_000 + 1_000_000)
+    expect(d.tokenPeak).toBe(3_500_000)
+    expect(d.tokenOff).toBe(1_000_000)
+    expect(d.tokenPeak + d.tokenOff).toBe(d.tokens)
+    const h10 = s.hourly.find((r) => r.hour === 10)!
+    expect(h10.tokenPeak).toBe(3_500_000)
+    expect(h10.tokenOff).toBe(0)
+    const h20 = s.hourly.find((r) => r.hour === 20)!
+    expect(h20.tokenPeak).toBe(0)
+    expect(h20.tokenOff).toBe(1_000_000)
+    expect(h20.tokenPeak + h20.tokenOff).toBe(h20.tokens)
+  })
+  it("zero-fills tokenPeak/tokenOff in empty hourly and daily buckets", () => {
+    const s = summarize([], { ...opts, range: "today" })
+    expect(s.hourly.length).toBe(24)
+    for (const h of s.hourly) {
+      expect(h.tokenPeak).toBe(0)
+      expect(h.tokenOff).toBe(0)
+    }
+    const s7 = summarize([], { ...opts, range: "7d" })
+    for (const d of s7.daily) {
+      expect(d.tokenPeak).toBe(0)
+      expect(d.tokenOff).toBe(0)
+    }
+  })
   it("splits costs by peak window using each record hour", () => {
     const peak = rec({ time: new Date(2026, 7, 14, 10, 0).getTime(), input: 1_000_000 })
     const off = rec({ time: new Date(2026, 7, 14, 20, 0).getTime(), input: 1_000_000 })
