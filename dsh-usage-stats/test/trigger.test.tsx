@@ -42,6 +42,12 @@ describe("UsageTrigger", () => {
     const btn = host.querySelector(".ust-trigger") as HTMLButtonElement
     expect(btn.textContent).toContain("usage-stats.open")
     expect(btn.getAttribute("aria-label")).toBe("usage-stats.open")
+    // 官方 SVG 图标（非 emoji，跨平台渲染一致）
+    expect(host.querySelector("svg.ust-triggerIcon")).toBeTruthy()
+    expect(btn.textContent).not.toContain("📊")
+    // 行容器存在（wide 模式），按钮与金额两端布局由 CSS justify-content 承担
+    expect(host.querySelector(".ust-triggerRow")).toBeTruthy()
+    expect(host.querySelector(".ust-triggerRow")!.contains(btn)).toBe(true)
     expect(store.getSnapshot()).toBe(false)
     btn.click()
     expect(store.getSnapshot()).toBe(true)
