@@ -503,6 +503,28 @@ pub fn run() {
             }));
 
             let window = app.get_window("main").expect("main window missing");
+            // 跨平台标题栏（Task 2）：Windows 毛玻璃。Mica（Win11）→ Acrylic（Win10 1703+）
+            // 回退；均失败则记日志并尽力给标题栏加 .solid 类回退纯色（setup 期 eval 有竞态，
+            // 失败无害——仅美观降级，永不白屏；SPIKE ③ 同源竞态，此处不做状态机依赖）。
+            #[cfg(target_os = "windows")]
+            {
+                use tauri::utils::config::WindowEffectsConfig;
+                use tauri::window::Effect;
+                let effects = |effects: Vec<Effect>| WindowEffectsConfig {
+                    effects,
+                    state: None,
+                    radius: None,
+                    color: None,
+                };
+                if window.set_effects(effects(vec![Effect::Mica])).is_err() {
+                    if window.set_effects(effects(vec![Effect::Acrylic])).is_err() {
+                        append_log("titlebar: Mica/Acrylic 均不可用，使用纯色兜底");
+                        let _ = app.get_webview("main").map(|w| {
+                            w.eval("document.getElementById('bar').classList.add('solid')")
+                        });
+                    }
+                }
+            }
             // 布局基准：inner_size（客户端区，不含 Windows 无边框窗口的隐形 resize 边框），
             // 并换算为逻辑尺寸（DPI 缩放），layout_bounds 全程使用逻辑坐标。见 task-1-report 修复轮 1（I1）。
             let scale = window.scale_factor().unwrap_or(1.0);
