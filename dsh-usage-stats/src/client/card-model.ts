@@ -133,7 +133,9 @@ export function createCardModel(scope: ScopeLike): CardModel {
   let saving = false
   let failed = false
   const listeners = new Set<() => void>()
-  const emit = () => { for (const l of [...listeners]) l() }
+  let snapCache: CardSnapshot | null = null
+  let snapDirty = true
+  const emit = () => { snapDirty = true; for (const l of [...listeners]) l() }
 
   const seed = () => {
     const snap = scope.getSnapshot()
@@ -169,6 +171,7 @@ export function createCardModel(scope: ScopeLike): CardModel {
   })
 
   const current = (): CardSnapshot => {
+    if (!snapDirty && snapCache !== null) return snapCache
     const s = scope.getSnapshot()
     const windowsInvalid = staged.windowsTouched && parseWindowsText(staged.windowsText) === null
     const pricesInvalid = staged.pricesTouched && parsePriceLines(staged.pricesText) === null
@@ -183,7 +186,7 @@ export function createCardModel(scope: ScopeLike): CardModel {
       staged.retentionText !== String(baseline.retentionDays) ||
       staged.refreshText !== String(baseline.refreshSeconds)
     const user = s.user
-    return {
+    const snap: CardSnapshot = {
       ready: s.status === "ready",
       writable: s.writable,
       enabled: staged.enabled,
@@ -204,6 +207,9 @@ export function createCardModel(scope: ScopeLike): CardModel {
       saving,
       failed,
     }
+    snapCache = snap
+    snapDirty = false
+    return snap
   }
 
   return {
