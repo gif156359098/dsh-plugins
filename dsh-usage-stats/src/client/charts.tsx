@@ -100,13 +100,14 @@ export function HourlyBars(props: {
   const { rows, windows, t } = props
   return jsx("div", {
     className: "ust-chart",
+    style: { height: "50vh", minHeight: 220, },
     role: "img",
     "aria-label": t("usage-stats.chart.hourlyTitle"),
     children: jsx(ResponsiveContainer, {
       width: "100%",
-      height: 160,
+      height: "100%",
       // jsdom/首帧无 ResizeObserver 时的初始尺寸
-      initialDimension: { width: 720, height: 160 },
+      initialDimension: { width: 720, height: 220 },
       children: jsx(BarChart, {
         data: rows,
         margin: { top: 4, right: 4, left: 0, bottom: 0 },
@@ -140,12 +141,13 @@ export function DailyBars(props: { rows: UsageDayRow[]; t: (key: string) => stri
   const { rows, t } = props
   return jsx("div", {
     className: "ust-chart",
+    style: { height: "50vh", minHeight: 220, },
     role: "img",
     "aria-label": t("usage-stats.chart.dailyTitle"),
     children: jsx(ResponsiveContainer, {
-      width: "100%",
-      height: 160,
-      initialDimension: { width: 720, height: 160 },
+       width: "100%",
+      height: "100%",
+      initialDimension: { width: 720, height: 220 },
       children: jsx(BarChart, {
         data: rows,
         margin: { top: 4, right: 4, left: 0, bottom: 0 },
