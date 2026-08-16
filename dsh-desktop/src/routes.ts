@@ -41,7 +41,8 @@ export function routeShortcut(routes: DesktopRoutes) {
     if (req.method !== "POST") { sendMethodNotAllowed(res); return }
     const body = await parseBody(req, res)
     if (body === undefined) return
-    const action = (body as { action?: string }).action
+    // review Finding 2：字面 null body 走 bad-request 分支（?.action），不抛 TypeError
+    const action = (body as { action?: string } | null)?.action
     if (action === "create") {
       sendJson(res, { ok: true, result: await routes.createShortcut() })
     } else if (action === "remove") {

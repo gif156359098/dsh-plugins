@@ -1,9 +1,9 @@
 // 纯逻辑可测面：resolveShellBinary 的路径构造（注入 pluginModulePath + 临时目录搭平台包结构）
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { resolveShellBinary, shortcutStatus, removeShortcut } from "../src/shortcut"
+import { linuxShortcutPaths, resolveShellBinary, shortcutStatus, removeShortcut } from "../src/shortcut"
 
 describe("resolveShellBinary", () => {
   let dir: string
@@ -24,6 +24,25 @@ describe("resolveShellBinary", () => {
   it("壳未安装时返回 null", async () => {
     const found = await resolveShellBinary(join(dir, "lib", "index.js"))
     expect(found).toBeNull()
+  })
+})
+
+// Linux 路径收集纯函数：与 createShortcut 的落盘位置一致（review Finding 1：
+// remove/status 曾只探测 ~/Desktop，忽略 start-menu 的 XDG 目录）
+describe("linuxShortcutPaths", () => {
+  it("desktop → 仅 ~/Desktop/<name>.desktop", () => {
+    expect(linuxShortcutPaths("desktop", "X")).toEqual([join(homedir(), "Desktop", "X.desktop")])
+  })
+  it("start-menu → 仅 ~/.local/share/applications/<name>.desktop（XDG）", () => {
+    expect(linuxShortcutPaths("start-menu", "X")).toEqual([
+      join(homedir(), ".local", "share", "applications", "X.desktop"),
+    ])
+  })
+  it("both → 两个路径", () => {
+    expect(linuxShortcutPaths("both", "X")).toEqual([
+      join(homedir(), "Desktop", "X.desktop"),
+      join(homedir(), ".local", "share", "applications", "X.desktop"),
+    ])
   })
 })
 

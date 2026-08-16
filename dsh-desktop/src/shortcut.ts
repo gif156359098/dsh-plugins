@@ -34,6 +34,16 @@ function desktopDir(): string {
   return join(homedir(), "Desktop")
 }
 
+/** Linux 快捷方式路径收集（与 createShortcut 的落盘位置一致——review Finding 1：
+ *  remove/status 曾只处理 ~/Desktop，忽略 start-menu 的 XDG 目录）：
+ *  desktop → ~/Desktop/<name>.desktop；start-menu/both → ~/.local/share/applications/<name>.desktop */
+export function linuxShortcutPaths(location: ShortcutLocation, name: string): string[] {
+  const paths: string[] = []
+  if (location === "desktop" || location === "both") paths.push(join(desktopDir(), `${name}.desktop`))
+  if (location === "start-menu" || location === "both") paths.push(join(homedir(), ".local", "share", "applications", `${name}.desktop`))
+  return paths
+}
+
 async function run(cmd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { shell: process.platform === "win32", windowsHide: true })
@@ -161,7 +171,7 @@ export async function removeShortcut(
       return { ok: true }
     }
     if (process.platform === "linux") {
-      await rm(join(desktopDir(), `${name}.desktop`), { force: true })
+      for (const p of linuxShortcutPaths(location, name)) await rm(p, { force: true })
       return { ok: true }
     }
     if (process.platform === "darwin") {
@@ -186,7 +196,7 @@ export async function shortcutStatus(
       if (location === "desktop" || location === "both") paths.push(join(destDir, `${name}.lnk`))
       if (location === "start-menu" || location === "both") paths.push(join(menu, `${name}.lnk`))
     } else if (process.platform === "linux") {
-      paths.push(join(desktopDir(), `${name}.desktop`))
+      paths.push(...linuxShortcutPaths(location, name))
     } else if (process.platform === "darwin") {
       paths.push(join(homedir(), "Applications", `${name}.app`))
     }
