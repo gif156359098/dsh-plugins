@@ -283,14 +283,17 @@ export function apply(ctx: ClientCtx): void {
       }
     },
     config: () => {
-      const n = configCache?.notifications
+      // configCache 未加载（GET 未解析）→ null：桥按保守语义全关（fix round 1），
+      // 启动基线 pass 不弹任何通知；配置加载后订阅变化按真实配置工作。
+      if (!configCache) return null
+      const n = configCache.notifications
       return {
-        enabled: n?.enabled ?? true,
-        approval: n?.approval ?? true,
-        question: n?.question ?? true,
-        taskDone: n?.taskDone ?? true,
-        taskFail: n?.taskFail ?? true,
-        channel: n?.channel ?? "shell",
+        enabled: n.enabled,
+        approval: n.approval,
+        question: n.question,
+        taskDone: n.taskDone,
+        taskFail: n.taskFail,
+        channel: n.channel,
       }
     },
     notify: createNotifyImpl(() => configCache?.notifications.channel ?? "shell"),

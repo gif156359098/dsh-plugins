@@ -4,7 +4,7 @@
 //  - list 行：SessionSummary 形状（title 为 displayTitle 适配后的标题）
 //  - session 快照：ConversationSnapshot 形状（turnEnds: ReadonlyMap, lastAgentError: string | null）
 import { describe, it, expect } from "vitest"
-import { createBridge, type BridgeDep, type SessionRow, type SessionSnapshotView } from "../src/client/bridge"
+import { createBridge, type BridgeConfig, type BridgeDep, type SessionRow, type SessionSnapshotView } from "../src/client/bridge"
 
 function makeDeps(over: Partial<BridgeDep> = {}) {
   const calls: Array<{ type: string; sessionId?: string }> = []
@@ -138,5 +138,37 @@ describe("createBridge", () => {
     bridge._reset()
     emitChange()
     expect(calls.filter((c) => c.type === "approval")).toHaveLength(2)
+  })
+
+  // fix round 1（review Finding，Important）：启动基线 pass 不得绕过配置开关 ——
+  // config 未就绪（null）时基线 pass 必须静默；config 就绪后的新升沿按配置正常通知。
+  it("config 未就绪（null）时基线 pass 不产生任何通知", () => {
+    const { deps, calls, rows, snaps } = makeDeps({ config: () => null })
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    rows.set("s2", { completed: true })
+    rows.set("s3", {})
+    snaps.set("s3", { lastAgentError: "boom" })
+    bridge.start()
+    expect(calls).toHaveLength(0)
+  })
+
+  it("config 从 null 就绪后，新升沿按配置正常通知（静默基线不卡死桥）", () => {
+    let current: BridgeConfig | null = null
+    const { deps, calls, rows, emitChange } = makeDeps({ config: () => current })
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    bridge.start()
+    expect(calls).toHaveLength(0)
+    // config 就绪（全开）：状态未变 → 不重复通知（基线已记录状态，升沿去重）
+    current = { enabled: true, approval: true, question: true, taskDone: true, taskFail: true, channel: "shell" }
+    emitChange()
+    expect(calls).toHaveLength(0)
+    // 新升沿（approval 消失再出现）→ 按配置正常通知
+    rows.set("s1", {})
+    emitChange()
+    rows.set("s1", { pendingInteraction: "approval" })
+    emitChange()
+    expect(calls.filter((c) => c.type === "approval" && c.sessionId === "s1")).toHaveLength(1)
   })
 })

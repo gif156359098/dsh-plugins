@@ -30,6 +30,8 @@
 //    projects one"）与 displayTitle: string（:35，"Human-facing label: durable
 //    title, project basename, then session id"）；装配时用
 //    displayTitle ?? title ?? id 填充 SessionRow.title。
+//  - config(): BridgeConfig | null —— fix round 1 加 null（配置未加载 = 保守全关），
+//    见 BridgeDep.config 的 JSDoc；brief 草稿为非 null 对象。
 declare global {
   interface Window {
     /** 壳注入桥（dsh-desktop-shell，Tauri webview initialization script）。 */
@@ -67,6 +69,16 @@ export interface SessionSnapshotView {
   lastAgentError: string | null
 }
 
+/** 通知开关配置快照（真实来源 DesktopConfig.notifications）。 */
+export interface BridgeConfig {
+  enabled: boolean
+  approval: boolean
+  question: boolean
+  taskDone: boolean
+  taskFail: boolean
+  channel: string
+}
+
 export interface BridgeDep {
   /** 会话列表快照订阅：getSnapshot() / subscribe(fn)（ObservableSnapshot 语义）。 */
   list: {
@@ -75,7 +87,14 @@ export interface BridgeDep {
   }
   /** 单会话快照获取（真实 API：ctx.sessions.binding(id)?.session，见文件头注释）。 */
   session(id: string): { getSnapshot(): SessionSnapshotView }
-  config(): { enabled: boolean; approval: boolean; question: boolean; taskDone: boolean; taskFail: boolean; channel: string }
+  /**
+   * 通知开关配置；null = 配置尚未加载（保守语义：视为全关，任何通知都不发）。
+   * fix round 1（review Finding）：start() 的基线 pass 在 apply 期同步运行，早于
+   * 配置 GET 解析 —— 若此处回退"全默认开启"，已保存 enabled=false 的用户每次
+   * 页面加载都会被基线 pass 绕过配置弹通知；null 使基线 pass 静默，配置加载后
+   * 的订阅变化再按真实配置工作。
+   */
+  config(): BridgeConfig | null
   notify(payload: NotifyPayload): void
   /** 预留给未来限频（升沿检测已是主去重机制）；brief 接口原样保留。 */
   now(): number
@@ -93,7 +112,8 @@ export function createBridge(deps: BridgeDep) {
 
   function emit(type: NotifyPayload["type"], title: string, body: string, sessionId?: string): void {
     const c = deps.config()
-    if (!c.enabled) return
+    // null = 配置未加载：保守全关（fix round 1，见 BridgeDep.config 注释）
+    if (!c || !c.enabled) return
     const enabled = type === "approval" ? c.approval : type === "question" ? c.question : type === "task-done" ? c.taskDone : c.taskFail
     if (!enabled) return
     deps.notify({ type, title, body, sessionId })
