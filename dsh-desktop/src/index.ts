@@ -1,7 +1,9 @@
+import { fileURLToPath } from "node:url"
 import { Context } from "@deepseek-ai/cordis"
 import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
 import { ConfigStore, normalizeConfig, type DesktopConfig } from "./config-store"
-import { routeConfig, type DesktopRoutes } from "./routes"
+import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from "./routes"
+import { createShortcut, removeShortcut, shortcutStatus } from "./shortcut"
 import { buildCommand, buildLauncherSnapshot, writeLauncherSnapshot } from "./launcher-writer"
 
 export const name = "dsh-desktop"
@@ -21,6 +23,9 @@ export async function apply(ctx: Context): Promise<void> {
   const dir = home + "/plugins/dsh-desktop"
   const store = new ConfigStore(dir + "/config.json")
   let config: DesktopConfig = normalizeConfig(await store.load())
+  // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
+  // 到 @dsh-plugins 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
+  const pluginModulePath = fileURLToPath(import.meta.url)
 
   const routes: DesktopRoutes = {
     getConfig: () => config,
@@ -29,10 +34,15 @@ export async function apply(ctx: Context): Promise<void> {
       if (ok) config = next
       return ok
     },
+    shortcutStatus: () => shortcutStatus(config.shortcut.location),
+    createShortcut: () => createShortcut(pluginModulePath, config.shortcut.location),
+    removeShortcut: () => removeShortcut(config.shortcut.location),
   }
   const webServer = ctx.get("webServer") as WebServerLike | undefined
   if (webServer !== undefined && typeof webServer.register === "function") {
     webServer.register({ kind: "exact", path: "/api/dsh-desktop/config", handler: routeConfig(routes) })
+    webServer.register({ kind: "exact", path: "/api/dsh-desktop/status", handler: routeStatus(routes) })
+    webServer.register({ kind: "exact", path: "/api/dsh-desktop/shortcut", handler: routeShortcut(routes) })
   } else {
     console.warn("[dsh-desktop] webServer service missing — HTTP routes not registered")
   }

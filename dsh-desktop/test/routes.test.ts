@@ -13,6 +13,10 @@ describe("routeConfig", () => {
     const routes: DesktopRoutes = {
       getConfig: () => current,
       setConfig: async (next) => { current = next; return true },
+      // Task 3 新增成员：本文件只测 config 路由，快捷方式成员用空桩满足接口
+      shortcutStatus: async () => ({ created: false, paths: [] }),
+      createShortcut: async () => ({ ok: true }),
+      removeShortcut: async () => ({ ok: true }),
     }
     server = createServer((req, res) => {
       routeConfig(routes)(req, res).catch(() => {

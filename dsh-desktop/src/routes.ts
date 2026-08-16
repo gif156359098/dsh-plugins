@@ -1,10 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { DesktopConfig } from "./config-store"
 import { normalizeConfig } from "./config-store"
+import type { ShortcutResult } from "./shortcut"
 
 export interface DesktopRoutes {
   getConfig(): DesktopConfig
   setConfig(config: DesktopConfig): Promise<boolean>
+  shortcutStatus(): Promise<{ created: boolean; paths: string[] }>
+  createShortcut(): Promise<ShortcutResult>
+  removeShortcut(): Promise<ShortcutResult>
 }
 
 export function routeConfig(routes: DesktopRoutes) {
@@ -22,6 +26,29 @@ export function routeConfig(routes: DesktopRoutes) {
       return
     }
     sendMethodNotAllowed(res)
+  }
+}
+
+export function routeStatus(routes: DesktopRoutes) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== "GET") { sendMethodNotAllowed(res); return }
+    sendJson(res, { ok: true, ...(await routes.shortcutStatus()) })
+  }
+}
+
+export function routeShortcut(routes: DesktopRoutes) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== "POST") { sendMethodNotAllowed(res); return }
+    const body = await parseBody(req, res)
+    if (body === undefined) return
+    const action = (body as { action?: string }).action
+    if (action === "create") {
+      sendJson(res, { ok: true, result: await routes.createShortcut() })
+    } else if (action === "remove") {
+      sendJson(res, { ok: true, result: await routes.removeShortcut() })
+    } else {
+      sendJson(res, { ok: false, error: { code: "bad-request", message: "action must be create|remove" } })
+    }
   }
 }
 
