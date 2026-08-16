@@ -98,6 +98,8 @@ export interface BridgeDep {
   notify(payload: NotifyPayload): void
   /** 预留给未来限频（升沿检测已是主去重机制）；brief 接口原样保留。 */
   now(): number
+  /** 通知文案翻译（locale 注入；key 见 locales.ts notif.*，{title} 为会话标题占位）。 */
+  t(key: string, params?: Record<string, unknown>): string
 }
 
 /** 状态缓存：上次见过的 per-session 状态，用于升沿检测。 */
@@ -123,21 +125,22 @@ export function createBridge(deps: BridgeDep) {
     const prev = seen.get(id) ?? {}
     const snap = deps.session(id).getSnapshot()
     const title = summary.title ?? id
+    const { t } = deps
     // 权限申请：pendingInteraction 升沿 → approval（升沿即去重：同状态重复不重发）
     if (summary.pendingInteraction === "approval" && prev.pendingInteraction !== "approval") {
-      emit("approval", "需要授权", `会话「${title}」正在等待授权`, id)
+      emit("approval", t("notif.approvalTitle"), t("notif.approvalBody", { title }), id)
     }
     if (summary.pendingInteraction === "question" && prev.pendingInteraction !== "question") {
-      emit("question", "需要你的回答", `会话「${title}」有一个问题待回答`, id)
+      emit("question", t("notif.questionTitle"), t("notif.questionBody", { title }), id)
     }
     // 任务失败：lastAgentError 升沿（string | null，非 undefined/null 即失败）
     const lastError = snap.lastAgentError !== undefined && snap.lastAgentError !== null
     if (lastError && prev.lastTurnError !== true) {
-      emit("task-fail", "任务失败", `会话「${title}」执行出错`, id)
+      emit("task-fail", t("notif.taskFailTitle"), t("notif.taskFailBody", { title }), id)
     }
     // 任务完成：completed 升沿（非 error 路径）
     if (summary.completed && prev.completed !== true && !lastError) {
-      emit("task-done", "任务完成", `会话「${title}」已完成`, id)
+      emit("task-done", t("notif.taskDoneTitle"), t("notif.taskDoneBody", { title }), id)
     }
     seen.set(id, {
       pendingInteraction: summary.pendingInteraction,

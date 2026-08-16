@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest"
 import { createBridge, type BridgeConfig, type BridgeDep, type SessionRow, type SessionSnapshotView } from "../src/client/bridge"
 
 function makeDeps(over: Partial<BridgeDep> = {}) {
-  const calls: Array<{ type: string; sessionId?: string }> = []
+  const calls: Array<{ type: string; sessionId?: string; title?: string; body?: string }> = []
   // 行状态：id → 摘要字段（模拟 SessionSummary 子集）
   const rows = new Map<string, { pendingInteraction?: string; completed?: boolean }>()
   // 单会话快照状态：id → 快照字段（模拟 ConversationSnapshot 子集）
@@ -43,6 +43,9 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
     config: () => ({ enabled: true, approval: true, question: true, taskDone: true, taskFail: true, channel: "shell" }),
     notify: (p) => calls.push(p),
     now: () => 0,
+    // 文案桩：key 原样返回（{param} 插值由真实 locale 层负责，此处不测文案）
+    t: (key: string, params?: Record<string, unknown>) =>
+      params === undefined ? key : `${key}:${JSON.stringify(params)}`,
     ...over,
   }
   return {
@@ -170,5 +173,17 @@ describe("createBridge", () => {
     rows.set("s1", { pendingInteraction: "approval" })
     emitChange()
     expect(calls.filter((c) => c.type === "approval" && c.sessionId === "s1")).toHaveLength(1)
+  })
+
+  it("通知文案经 deps.t 本地化（notif.* key + {title} 插值）", () => {
+    const { deps, calls, rows } = makeDeps({
+      t: (key, params) => `${key}|${params?.title ?? ""}`,
+    })
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "question" })
+    bridge.start()
+    const q = calls.find((c) => c.type === "question")
+    expect(q?.title).toBe("notif.questionTitle|")
+    expect(q?.body).toBe("notif.questionBody|会话s1")
   })
 })

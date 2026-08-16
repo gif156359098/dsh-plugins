@@ -14,7 +14,10 @@ const t = (key: string, params?: Record<string, unknown>): string =>
   params === undefined ? key : `${key}:${JSON.stringify(params)}`
 
 function findButton(container: HTMLElement, label: string): HTMLButtonElement {
-  const btn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)
+  // 按钮文案是 t(key) 的返回：stub 原样返回 key，创建钮 key 为 card.btnCreate
+  const btn = Array.from(container.querySelectorAll("button")).find(
+    (b) => b.textContent === label || b.textContent === `card.${label}`,
+  )
   if (!btn) throw new Error(`button "${label}" not found`)
   return btn as HTMLButtonElement
 }

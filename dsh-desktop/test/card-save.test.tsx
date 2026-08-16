@@ -208,14 +208,16 @@ describe("CardView 保存链竞态（review Finding）", () => {
     ])
     // 重读失败（GET 返回 ok:false）→ 不覆盖乐观 UI，保留 saveFailed 提示
     expect((container.querySelector("#dsh-desktop-server-auto-start") as HTMLInputElement).checked).toBe(true)
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("saveFailed")
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("card.saveFailed")
   })
 
   it("快捷方式创建失败：提示渲染具体错误原因（review Finding）", async () => {
     shortcutResult = { ok: true, result: { ok: false, error: "壳二进制未找到（请先安装 @dsh-plugins/dsh-desktop-shell）" } }
     await mountCard()
     await openCard()
-    const createBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "btnCreate")
+    const createBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "btnCreate" || b.textContent === "card.btnCreate",
+    )
     expect(createBtn).toBeDefined()
     await act(async () => {
       ;(createBtn as HTMLButtonElement).click()

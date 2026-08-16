@@ -41,7 +41,7 @@ export interface CardViewProps {
   shortcutAction: (action: "create" | "remove") => Promise<ApiResult<ShortcutActionResult>>
 }
 
-type HintKey = "" | "saved" | "saveFailed" | "actionFailed"
+type HintKey = "" | "card.saved" | "card.saveFailed" | "card.actionFailed"
 
 /** 状态提示：key 决定文案/颜色；detail 为快捷方式操作失败的具体原因（服务端错误原文）。 */
 interface Hint {
@@ -95,7 +95,7 @@ function ToggleRow(props: {
 
 /**
  * settings.plugin.item 设置卡片（官方 PluginCard 外观）：折叠头 + 快捷方式行 +
- * 服务/通知两组开关（改动即保存，成功提示 t("saved")；失败等保存链排空后重读服务端快照）。
+ * 服务/通知两组开关（改动即保存，成功提示 t("card.saved")；失败等保存链排空后重读服务端快照）。
  */
 export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewProps): JSX.Element {
   const [open, setOpen] = useState(false)
@@ -138,9 +138,9 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
     saveChain.current = saveChain.current.then(async () => {
       const ok = await model.set(next)
       if (ok) {
-        flash("saved")
+        flash("card.saved")
       } else {
-        flash("saveFailed")
+        flash("card.saveFailed")
         needsResyncRef.current = true
       }
       pendingRef.current -= 1
@@ -177,11 +177,11 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
     // "powershell failed (code): stderr"）经 /shortcut 的 { ok, result: { ok,
     // error? } } 形状由 config-api 归一化到 value.error；顶层失败取 r.error.message。
     const detail = !r.ok ? r.error?.message : !r.value?.ok ? r.value?.error : undefined
-    flash(r.ok && r.value?.ok === true ? "saved" : "actionFailed", detail)
+    flash(r.ok && r.value?.ok === true ? "card.saved" : "card.actionFailed", detail)
   }
 
   const created = shortcutCreated === true
-  const tone = hint.key === "saveFailed" || hint.key === "actionFailed" ? "error" : hint.key === "saved" ? "success" : "muted"
+  const tone = hint.key === "card.saveFailed" || hint.key === "card.actionFailed" ? "error" : hint.key === "card.saved" ? "success" : "muted"
 
   return (
     <li className="dsd-card" data-open={open || undefined}>
@@ -192,8 +192,8 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
         onClick={() => setOpen(!open)}
       >
         <span className="dsd-headText">
-          <span className="dsd-name">{t("cardTitle")}</span>
-          <span className="dsd-description">{t("cardDesc")}</span>
+          <span className="dsd-name">{t("card.title")}</span>
+          <span className="dsd-description">{t("card.description")}</span>
         </span>
         <Chevron />
       </button>
@@ -204,9 +204,9 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
           ) : (
             <>
               <div className="dsd-row">
-                <span className="dsd-rowLabel">{t("shortcutStatus")}</span>
+                <span className="dsd-rowLabel">{t("card.shortcutStatus")}</span>
                 <span className="dsd-chip" data-state={created ? "success" : undefined}>
-                  {shortcutCreated === null ? "…" : created ? t("shortcutCreated") : t("shortcutMissing")}
+                  {shortcutCreated === null ? "…" : created ? t("card.shortcutCreated") : t("card.shortcutMissing")}
                 </span>
                 {created ? (
                   <button
@@ -215,7 +215,7 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                     disabled={busy}
                     onClick={() => void runShortcutAction("remove")}
                   >
-                    {t("btnRemove")}
+                    {t("card.btnRemove")}
                   </button>
                 ) : (
                   <button
@@ -224,62 +224,62 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                     disabled={busy}
                     onClick={() => void runShortcutAction("create")}
                   >
-                    {t("btnCreate")}
+                    {t("card.btnCreate")}
                   </button>
                 )}
               </div>
 
               <div className="dsd-group">
-                <p className="dsd-groupTitle">{t("groupServer")}</p>
+                <p className="dsd-groupTitle">{t("card.groupServer")}</p>
               </div>
               <ToggleRow
                 id="dsh-desktop-server-auto-start"
-                label={t("autoStart")}
+                label={t("card.autoStart")}
                 checked={config.server.autoStart}
                 onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, autoStart: v } }))}
               />
               <ToggleRow
                 id="dsh-desktop-server-stop-on-close"
-                label={t("stopOnWindowClose")}
+                label={t("card.stopOnWindowClose")}
                 checked={config.server.stopOnWindowClose}
                 onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, stopOnWindowClose: v } }))}
               />
 
               <div className="dsd-group">
-                <p className="dsd-groupTitle">{t("groupNotify")}</p>
+                <p className="dsd-groupTitle">{t("card.groupNotify")}</p>
               </div>
               <ToggleRow
                 id="dsh-desktop-notify-enabled"
-                label={t("notifyEnabled")}
+                label={t("card.notifyEnabled")}
                 checked={config.notifications.enabled}
                 onChange={(v) => patch((c) => ({ ...c, notifications: { ...c.notifications, enabled: v } }))}
               />
               <ToggleRow
                 id="dsh-desktop-notify-approval"
-                label={t("notifyApproval")}
+                label={t("card.notifyApproval")}
                 checked={config.notifications.approval}
                 onChange={(v) => patch((c) => ({ ...c, notifications: { ...c.notifications, approval: v } }))}
               />
               <ToggleRow
                 id="dsh-desktop-notify-question"
-                label={t("notifyQuestion")}
+                label={t("card.notifyQuestion")}
                 checked={config.notifications.question}
                 onChange={(v) => patch((c) => ({ ...c, notifications: { ...c.notifications, question: v } }))}
               />
               <ToggleRow
                 id="dsh-desktop-notify-task-done"
-                label={t("notifyTaskDone")}
+                label={t("card.notifyTaskDone")}
                 checked={config.notifications.taskDone}
                 onChange={(v) => patch((c) => ({ ...c, notifications: { ...c.notifications, taskDone: v } }))}
               />
               <ToggleRow
                 id="dsh-desktop-notify-task-fail"
-                label={t("notifyTaskFail")}
+                label={t("card.notifyTaskFail")}
                 checked={config.notifications.taskFail}
                 onChange={(v) => patch((c) => ({ ...c, notifications: { ...c.notifications, taskFail: v } }))}
               />
               <div className="dsd-row">
-                <span className="dsd-rowLabel">{t("notifyChannel")}</span>
+                <span className="dsd-rowLabel">{t("card.notifyChannel")}</span>
                 <span className="dsd-selectWrap">
                   <select
                     className="dsd-select"
@@ -291,8 +291,8 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                       }))
                     }
                   >
-                    <option value="shell">{t("channelShell")}</option>
-                    <option value="shell+browser">{t("channelBoth")}</option>
+                    <option value="shell">{t("card.channelShell")}</option>
+                    <option value="shell+browser">{t("card.channelBoth")}</option>
                   </select>
                   <svg
                     className="dsd-selectChevron"
@@ -315,8 +315,8 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
 
               {hint.key !== "" && (
                 <p role="status" className="dsd-status" data-tone={tone}>
-                  {hint.key === "actionFailed" && hint.detail
-                    ? t("actionFailedReason", { reason: hint.detail })
+                  {hint.key === "card.actionFailed" && hint.detail
+                    ? t("card.actionFailedReason", { reason: hint.detail })
                     : t(hint.key)}
                 </p>
               )}

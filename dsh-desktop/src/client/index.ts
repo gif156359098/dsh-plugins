@@ -17,9 +17,14 @@
 //  lib/types/client/index.d.ts），声明方随 web 应用内置；dsh-usage-stats 已有同款
 //  注册先例（ctx.slots.inject('shell.overlay', ...)）。详见 task-5-report.md。
 import { createElement, useEffect, useState } from "react"
+// 真实类型导入（非仅 declare module）：把 @deepseek-ai/dsh-client-ui-slots 载入编译
+// 程序 —— locales.ts 的 LocaleNamespaceMap 增强（declare module）在目标模块不在
+// 程序里时会报 TS2664（与 turn-status 的差别：它经 runtime/locale 类型传递导入）。
+// 同时让 t 获得官方 Translate 签名。
+import type { Translate } from "@deepseek-ai/dsh-client-ui-slots"
 import { createCardModel, CardView } from "./card"
 import { getConfig, putConfig, shortcutStatus, shortcutAction } from "./config-api"
-import { NS, dictionaries } from "./locales"
+import { NS, zh, en } from "./locales"
 import { createBridge } from "./bridge"
 import type { NotifyPayload, SessionRow } from "./bridge"
 import { createPrompt } from "./prompt"
@@ -67,7 +72,7 @@ interface SessionsFace {
 interface ClientCtx {
   locale: {
     register(ns: string, dict: Record<string, Record<string, string>>): void
-    bind(ns: string): (key: string, params?: Record<string, unknown>) => string
+    bind(ns: string): Translate
   }
   slots: {
     inject(slot: string, fn: () => { dispose(): void }): void
@@ -161,17 +166,17 @@ export function FirstRunPromptOverlay(props: {
     createElement("div", { className: "dsd-mask", "aria-hidden": true }),
     createElement(
       "div",
-      { className: "dsd-dialog", role: "dialog", "aria-modal": true, "aria-label": t("promptTitle") },
+      { className: "dsd-dialog", role: "dialog", "aria-modal": true, "aria-label": t("prompt.title") },
       createElement(
         "div",
         { className: "dsd-dialogHeader" },
-        createElement("h2", { className: "dsd-dialogTitle" }, t("promptTitle")),
+        createElement("h2", { className: "dsd-dialogTitle" }, t("prompt.title")),
         createElement(
           "button",
           {
             type: "button",
             className: "dsd-dialogClose",
-            "aria-label": t("promptClose"),
+            "aria-label": t("prompt.close"),
             onClick: close,
           },
           createElement(
@@ -186,27 +191,27 @@ export function FirstRunPromptOverlay(props: {
           ),
         ),
       ),
-      createElement("p", { className: "dsd-dialogBody" }, t("promptBody")),
+      createElement("p", { className: "dsd-dialogBody" }, t("prompt.body")),
       error === null
         ? null
-        : createElement("p", { className: "dsd-dialogError", role: "alert" }, t("createFailed", { reason: error })),
+        : createElement("p", { className: "dsd-dialogError", role: "alert" }, t("card.createFailed", { reason: error })),
       createElement(
         "div",
         { className: "dsd-dialogFooter" },
         createElement(
           "button",
           { type: "button", className: "dsd-dialogBtn dsd-dialogBtnOutline", onClick: () => act({ ok: true }) },
-          t("promptLater"),
+          t("prompt.later"),
         ),
         createElement(
           "button",
           { type: "button", className: "dsd-dialogBtn dsd-dialogBtnGhost", onClick: () => act({ ok: true }) },
-          t("promptNever"),
+          t("prompt.never"),
         ),
         createElement(
           "button",
           { type: "button", className: "dsd-dialogBtn dsd-dialogBtnPrimary", onClick: onCreate },
-          t("btnCreate"),
+          t("card.btnCreate"),
         ),
       ),
     ),
@@ -214,7 +219,9 @@ export function FirstRunPromptOverlay(props: {
 }
 
 export function apply(ctx: ClientCtx): void {
-  ctx.locale.register(NS, dictionaries())
+  // 字典必须用官方语言 ID 注册（"zh"/"en"，见 locales.ts 头注释）；0.1.0 曾注册
+  // "zh-CN"/"en-US" 导致 lookup 永远 miss、所有文案显示成原始 key。
+  ctx.locale.register(NS, { zh, en })
   injectUiCss()
   const bound = ctx.locale.bind(NS)
   const t = (key: string, params?: Record<string, unknown>): string =>
@@ -247,7 +254,7 @@ export function apply(ctx: ClientCtx): void {
         id: "dsh-desktop",
         order: 40,
         locale: NS,
-        label: () => t("cardTitle"),
+        label: () => t("card.title"),
         inject: () => ({ t, model, shortcutStatus, shortcutAction }),
       },
       CardView,
@@ -307,6 +314,8 @@ export function apply(ctx: ClientCtx): void {
     },
     notify: createNotifyImpl(() => configCache?.notifications.channel ?? "shell"),
     now: () => Date.now(),
+    // 通知文案走同一套字典（locales.ts notif.*）；t 已剥掉 NS 前缀
+    t: (key, params) => t(key, params),
   })
   ctx.effect(() => bridge.start(), "dsh-desktop: notify bridge")
 
@@ -316,7 +325,7 @@ export function apply(ctx: ClientCtx): void {
   const promptStore = createPromptStore()
   const createShortcutImpl = async (): Promise<PromptResult> => {
     const r = await shortcutAction("create")
-    return r.ok && r.value ? r.value : { ok: false, error: r.error?.message ?? t("shortcutCreateFailed") }
+    return r.ok && r.value ? r.value : { ok: false, error: r.error?.message ?? t("card.shortcutCreateFailed") }
   }
   const prompt = createPrompt({
     promptedOnce: () => configCache?.ui.promptedOnce ?? false,
