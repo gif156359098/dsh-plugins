@@ -44,10 +44,13 @@
   .side.right { margin-left: auto; }
   html[data-platform="darwin"] .side.right { display: none; }
 
-  /* macOS：左侧 72px 交通灯留白（系统非客户端区）；win32/linux 左侧无内容 */
+  /* macOS：左侧 72px 交通灯留白（系统非客户端区），无应用图标；win32：左侧应用图标；
+     linux：左侧无内容 */
   html[data-platform="darwin"] .side.left { width: 72px; }
-  html[data-platform="win32"] .side.left,
+  html[data-platform="darwin"] #logo { display: none; }
+  html[data-platform="win32"] .side.left { padding-left: 12px; }
   html[data-platform="linux"] .side.left { display: none; }
+  #logo { width: 18px; height: 18px; margin-right: 8px; }
 
   /* win32/linux：右侧方形按钮（darwin 由系统交通灯接管） */
   html[data-platform="darwin"] .winbtn { display: none; }
@@ -64,7 +67,9 @@
        drag.js 自动屏蔽拖拽。darwin 下交通灯区域是系统非客户端区，
        webview 收不到 mousedown，不会误触发拖拽。 -->
   <div id="bar" data-tauri-drag-region="deep">
-    <div class="side left"></div>
+    <div class="side left">
+      <img id="logo" src="icon.svg" alt="" />
+    </div>
     <span id="title">DeepSeek Harness</span>
     <div class="side right">
       <button class="winbtn" data-action="minimize" aria-label="最小化">&#x2013;</button>

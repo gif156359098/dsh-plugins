@@ -89,9 +89,9 @@ cd dist/<platform>/pkg && npm publish --access public   # 按需手动发布（s
 `src-tauri/icons/` 已配置官方 DeepSeek 品牌图标：源图 `src-tauri/icons/source.svg`
 （官方标志 + DeepSeek Blue #4D6BFE 圆角底，1024×1024），由 `npx tauri icon
 src-tauri/icons/source.svg` 生成全套（icon.icns / icon.ico / Square*Logo.png /
-iOS / Android）。标题栏当前不渲染 logo（跨平台标题栏改造移除）；`ui/icon.svg`
-（官方标志路径，品牌蓝固定渲染）保留备用。如需更换图标：替换 `source.svg` 后重跑
-`tauri icon` 并重新构建。
+iOS / Android）。标题栏应用图标为 `ui/icon.svg`（官方标志路径，品牌蓝固定渲染），
+Windows 标题栏左侧渲染（macOS 交通灯区不渲染）。如需更换图标：替换 `source.svg` 后
+重跑 `tauri icon` 并重新构建。
 
 ## 跨平台标题栏
 
@@ -100,7 +100,7 @@ iOS / Android）。标题栏当前不渲染 logo（跨平台标题栏改造移�
 | 平台 | 风格 | 机制 |
 |---|---|---|
 | macOS | 系统原生红黄绿交通灯（Overlay 模式）、标题居中 | `tauri.macos.conf.json`（titleBarStyle/hiddenTitle/trafficLightPosition） |
-| Windows | Fluent：右侧方形按钮、标题靠左、毛玻璃半透明 | `tauri.windows.conf.json`（transparent）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
+| Windows | Fluent：左侧应用图标、右侧方形按钮、标题靠左、毛玻璃半透明 | `tauri.windows.conf.json`（transparent）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
 | Linux | GNOME Adwaita：右上角方形按钮、标题靠左 | 纯 HTML/CSS（UA 检测 `data-platform`） |
 
 Windows 透明窗口失去 DWM 阴影（透明窗口固有限制，spec §7.1 已确认）。
