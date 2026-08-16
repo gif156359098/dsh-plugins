@@ -1,0 +1,85 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <style>
+    :root {
+      --skel-bg: #151517;
+      --skel-fg: #ccc;
+      --skel-dim: #888;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --skel-bg: #f6f5f4;
+        --skel-fg: #1a1a1a;
+        --skel-dim: #666;
+      }
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: var(--skel-bg);
+      color: var(--skel-fg);
+      font: 14px/1.5 system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    #error {
+      text-align: center;
+      max-width: 520px;
+    }
+
+    button {
+      padding: 8px 16px;
+      margin-top: 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="loading">
+    <p>正在启动 DeepSeek Harness…</p>
+    <p style="color:var(--skel-dim);font-size:12px" id="loading-detail"></p>
+  </div>
+  <div id="error" class="hidden">
+    <h2>启动失败</h2>
+    <p id="error-reason"></p>
+    <p style="color:var(--skel-dim);font-size:12px" id="error-log-path"></p>
+    <button id="retry">重试</button>
+  </div>
+  <script>
+    window.__onShellState = (state) => {
+      const loading = document.getElementById('loading')
+      const error = document.getElementById('error')
+      if (state.phase === 'loading') {
+        loading.classList.remove('hidden'); error.classList.add('hidden')
+        document.getElementById('loading-detail').textContent = state.detail || ''
+      } else if (state.phase === 'error') {
+        loading.classList.add('hidden'); error.classList.remove('hidden')
+        document.getElementById('error-reason').textContent = state.reason || ''
+        document.getElementById('error-log-path').textContent = state.logPath || ''
+      }
+    }
+    document.getElementById('retry').onclick = () =>
+      window.__TAURI_INTERNALS__.invoke('shell_retry')
+    // 主动拉取最近一次启动状态（修复轮 1）：run_startup 的首次 eval 推送可能落在
+    // 页面加载完成之前而丢失（SPIKE ③ 竞态），此处兜底——有状态（含错误态）则渲染，
+    // 无状态则保持默认 loading，后续推送走 eval 时页面已加载、无竞态。
+    window.__TAURI_INTERNALS__.invoke('shell_get_state').then((state) => {
+      if (state && state.phase) window.__onShellState(state)
+    }).catch(() => { })
+  </script>
+</body>
+
+</html>

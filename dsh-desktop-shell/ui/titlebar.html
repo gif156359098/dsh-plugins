@@ -1,0 +1,222 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <style>
+    /* ===== 主题变量（跟随系统深浅色，全平台统一机制） ===== */
+    :root {
+      --bar-bg: #151517;
+      /* 深色：macOS 深色标题栏 / Linux Adwaita 深色 */
+      --bar-fg: #ccc;
+      --btn-hover: #3a3a3a;
+      --close-hover-bg: #e81123;
+      --close-hover-fg: #fff;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bar-bg: #f6f5f4;
+        /* 浅色：macOS 浅色标题栏 / Adwaita 浅色 */
+        --bar-fg: #1a1a1a;
+        --btn-hover: #e4e3e1;
+      }
+    }
+
+    /* Windows：半透明背景透出 DWM 毛玻璃；effects 失败时 Rust eval 加 .solid 回退纯色 */
+    html[data-platform="win32"] #bar {
+      background: rgba(0, 0, 0, 0.4);
+    }
+
+    @media (prefers-color-scheme: light) {
+      html[data-platform="win32"] #bar {
+        background: rgba(255, 255, 255, 0.6);
+      }
+    }
+
+    html[data-platform="win32"] #bar.solid {
+      background: var(--bar-bg);
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 40px;
+      background: var(--bar-bg);
+      color: var(--bar-fg);
+      font: 13px/1 system-ui, sans-serif;
+    }
+
+    /* attr 存在时由 Tauri 原生拖拽机制（drag.js）接管，禁用 CSS 拖拽避免双重处理 */
+    #bar[data-tauri-drag-region] {
+      -webkit-app-region: no-drag;
+    }
+
+    /* 标题：darwin 绝对居中（交通灯布局）；win32/linux 靠左（flex:1） */
+    #title {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    html[data-platform="darwin"] #title {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 60%;
+    }
+
+    .side {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .side.right {
+      margin-left: auto;
+      margin-right: 12px;
+    }
+
+    html[data-platform="darwin"] .side.right {
+      display: none;
+    }
+
+    /* macOS：左侧 72px 交通灯留白（系统非客户端区），无应用图标；win32：左侧应用图标；
+     linux：左侧无内容 */
+    html[data-platform="darwin"] .side.left {
+      width: 72px;
+    }
+
+    html[data-platform="darwin"] #logo {
+      display: none;
+    }
+
+    html[data-platform="win32"] .side.left {
+      padding-left: 12px;
+    }
+
+    html[data-platform="linux"] .side.left {
+      display: none;
+    }
+
+    #logo {
+      width: 18px;
+      height: 18px;
+      margin-right: 8px;
+    }
+
+    /* win32/linux：右侧方形按钮（darwin 由系统交通灯接管） */
+    html[data-platform="darwin"] .winbtn {
+      display: none;
+    }
+
+    .winbtn {
+      width: 28px;
+      height: 28px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--bar-fg);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .winbtn:hover {
+      background: var(--btn-hover);
+    }
+
+    .winbtn.close:hover {
+      background: var(--close-hover-bg);
+      color: var(--close-hover-fg);
+    }
+
+    /* win32 用 ui/icons/*.svg 线条图标；linux 用字符符号 */
+    html[data-platform="win32"] .winbtn .glyph {
+      display: none;
+    }
+
+    html[data-platform="linux"] .winbtn .ic {
+      display: none;
+    }
+
+    .winbtn .ic {
+      width: 14px;
+      height: 14px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* 用户 SVG 为深灰描边（#292929）：深色主题下反相为浅灰，保证可见 */
+    @media (prefers-color-scheme: dark) {
+      html[data-platform="win32"] .winbtn .ic {
+        filter: invert(1);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- data-tauri-drag-region="deep"：整条标题栏可拖；按钮为 clickable 元素，
+       drag.js 自动屏蔽拖拽。darwin 下交通灯区域是系统非客户端区，
+       webview 收不到 mousedown，不会误触发拖拽。 -->
+  <div id="bar" data-tauri-drag-region="deep">
+    <div class="side left">
+      <img id="logo" src="icon.svg" alt="" />
+    </div>
+    <span id="title">DeepSeek Harness</span>
+    <div class="side right">
+      <button class="winbtn" data-action="minimize" aria-label="最小化">
+        <img class="ic" src="icons/window-minimize.svg" alt="" /><span class="glyph">&#x2013;</span>
+      </button>
+      <button class="winbtn" data-action="toggle_maximize" aria-label="最大化">
+        <img class="ic" src="icons/window-maximize-outward.svg" alt="" /><span class="glyph">&#x25A1;</span>
+      </button>
+      <button class="winbtn close" data-action="close" aria-label="关闭">
+        <img class="ic" src="icons/window-close.svg" alt="" /><span class="glyph">&#x2715;</span>
+      </button>
+    </div>
+  </div>
+  <script>
+    const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
+    // 平台检测（UA 三引擎差异可靠；不用 Rust eval 注入，规避 SPIKE ③ 竞态）：
+    // WKWebView 含 Macintosh / WebView2 含 Windows NT / WebKitGTK 兜底 linux
+    const ua = navigator.userAgent
+    const platform = /Macintosh/.test(ua) ? 'darwin'
+      : /Windows NT/.test(ua) ? 'win32' : 'linux'
+    document.documentElement.dataset.platform = platform
+    // 事件委托：按钮统一走 titlebar_action（darwin 无 HTML 按钮，交通灯系统处理）
+    document.getElementById('bar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]')
+      if (btn) invoke('titlebar_action', { action: btn.dataset.action })
+    })
+    // win32 最大化/还原图标切换：查询窗口状态（core:window 命令，core:default 已含
+    // allow-is-maximized 权限）。resize 覆盖所有最大化/还原路径（按钮、双击标题栏），
+    // 还原为最大化图标、最大化显示还原图标。
+    const maxBtn = document.querySelector('.winbtn[data-action="toggle_maximize"]')
+    if (maxBtn) {
+      const maxImg = maxBtn.querySelector('img.ic')
+      const updateMaxIcon = () => {
+        window.__TAURI_INTERNALS__.invoke('plugin:window|is_maximized', { label: 'main' })
+          .then((m) => {
+            if (maxImg) maxImg.src = m ? 'icons/window-restore-inward.svg' : 'icons/window-maximize-outward.svg'
+            maxBtn.title = m ? '还原' : '最大化'
+            maxBtn.setAttribute('aria-label', m ? '还原' : '最大化')
+          }).catch(() => { })
+      }
+      window.addEventListener('resize', updateMaxIcon)
+      updateMaxIcon()
+    }
+  </script>
+</body>
+
+</html>

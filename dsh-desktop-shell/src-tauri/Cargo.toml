@@ -1,0 +1,29 @@
+[package]
+name = "dsh-desktop-shell"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "dsh_desktop_shell_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["unstable"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+# 通知展示/点击监听（Task 5）：tauri-plugin-notification 2.3.3 无 on_notification_received，
+# 点击事件只能经 notify-rust 的 NotificationHandle 拿到；该 crate 已是插件的传递依赖
+# （Cargo.lock 已锁定 4.18.0），此处提升为直接依赖，不引入新下载。见 SPIKE.md Task 5 决策。
+notify-rust = "4.18"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

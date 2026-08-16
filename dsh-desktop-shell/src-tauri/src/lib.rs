@@ -1,0 +1,692 @@
+mod launcher;
+pub mod server;
+
+use launcher::{default_launcher_path, load_launcher, LauncherConfig};
+use notify_rust::NotificationResponse;
+use server::{kill_process_tree, port_open, spawn_server};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, WindowEvent};
+
+pub struct ShellState {
+    pub config: Option<LauncherConfig>,
+    pub launcher_path: std::path::PathBuf,
+    pub started_by_shell: bool,
+    // 最近一次推送的启动状态：骨架页加载完成后经 shell_get_state 主动拉取，
+    // 消除 setup 期 eval 首推竞态（修复轮 1，Task 4 review concern 2）。
+    pub current_state: Option<serde_json::Value>,
+    // 启动流程进行中标志：shell_retry 防重入（审查 M3）。
+    pub retry_in_flight: bool,
+    // 最近一次成功展示的系统通知原始 payload（Task 5）：点击回调派发
+    // dsh-desktop:focus 事件时携带原始会话信息；同时作为可观测性留存。
+    pub last_notify_payload: Option<serde_json::Value>,
+    // 壳拉起的服务进程句柄（Task 6）：关闭窗口按配置停服时 take 出来
+    // kill_process_tree；run_startup 超时分支 kill 成功后同样 take 置空，
+    // 避免对已终止进程重复 taskkill（审查 M4）。
+    pub child: Option<std::process::Child>,
+}
+
+#[tauri::command]
+fn titlebar_action(webview: tauri::Webview, action: String) -> Result<(), String> {
+    // 注意：add_child 之后窗口含多个 webview，is_webview_window=false，
+    // WebviewWindow 参数无法解析（"current webview is not a WebviewWindow"），
+    // 故用 Webview 参数 + webview.window() 取窗口句柄。见 SPIKE.md。
+    let window = webview.window();
+    match action.as_str() {
+        "minimize" => window.minimize().map_err(|e| e.to_string()),
+        "toggle_maximize" => {
+            if window.is_maximized().unwrap_or(false) {
+                window.unmaximize().map_err(|e| e.to_string())
+            } else {
+                window.maximize().map_err(|e| e.to_string())
+            }
+        }
+        "close" => window.close().map_err(|e| e.to_string()),
+        _ => Err(format!("unknown titlebar action: {action}")),
+    }
+}
+
+// ---- 日志助手（Task 4）----
+// 日志目录由 launcher.json 默认路径推导：~/.dsh/plugins/dsh-desktop/logs/shell.log
+// （$DSH_HOME 存在时以其替代 ~）。
+
+fn log_path() -> std::path::PathBuf {
+    default_launcher_path()
+        .parent()
+        .map(|p| p.join("logs/shell.log"))
+        .unwrap_or_else(|| std::path::PathBuf::from("shell.log"))
+}
+
+fn append_log(line: &str) {
+    if let Some(parent) = log_path().parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path())
+    {
+        let _ = writeln!(f, "[{}] {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    }
+}
+
+const TITLEBAR_HEIGHT: f64 = 40.0;
+
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+const STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::Rect) {
+    let titlebar = tauri::Rect {
+        position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, 0.0)),
+        size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, TITLEBAR_HEIGHT)),
+    };
+    let content = tauri::Rect {
+        position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, TITLEBAR_HEIGHT)),
+        size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, window_height - TITLEBAR_HEIGHT)),
+    };
+    (titlebar, content)
+}
+
+// ---- 启动状态机（Task 4）----
+// 状态经 content webview eval window.__onShellState(state) 推送（骨架页已就绪）。
+
+fn push_state(app: &AppHandle, state: serde_json::Value) {
+    // 先落共享状态（骨架页加载后经 shell_get_state 主动拉取，兜底 eval 首推竞态；
+    // 见修复轮 1），再 eval 推送。调用方不得持有 ShellState 锁（std Mutex 不可重入）。
+    app.state::<Mutex<ShellState>>()
+        .lock()
+        .unwrap()
+        .current_state = Some(state.clone());
+    if let Some(wv) = app.get_webview("content") {
+        let js = format!("window.__onShellState({state})");
+        let _ = wv.eval(&js);
+    }
+}
+
+// 重试防重入（审查 M3）：shell_retry 同步置位 retry_in_flight，run_startup 线程
+// 退出（含所有分支与 panic 栈展开）时经 RAII guard 复位，避免连点重试双拉起服务。
+struct StartupInFlightGuard {
+    app: AppHandle,
+}
+
+impl Drop for StartupInFlightGuard {
+    fn drop(&mut self) {
+        if let Some(state) = self.app.try_state::<Mutex<ShellState>>() {
+            if let Ok(mut guard) = state.lock() {
+                guard.retry_in_flight = false;
+            }
+        }
+    }
+}
+
+fn run_startup(app: AppHandle) {
+    std::thread::spawn(move || {
+        // 锁内只做配置快照读取，随后释放——push_state 需要再次上锁写 current_state，
+        // 持锁调用会死锁（std Mutex 不可重入）。原 300ms 首推等待已移除：
+        // 首推竞态由骨架页 shell_get_state 主动拉取兜底（修复轮 1）。
+        let state = app.state::<Mutex<ShellState>>();
+        let _inflight = StartupInFlightGuard { app: app.clone() };
+        let cfg = state.lock().unwrap().config.clone();
+        let Some(cfg) = cfg else {
+            append_log("launcher: 未找到启动配置");
+            push_state(&app, serde_json::json!({
+                "phase": "error",
+                "reason": "未找到启动配置，请先在 Web 版设置中创建快捷方式",
+                "logPath": log_path().display().to_string(),
+            }));
+            return;
+        };
+        let port = cfg.server.port;
+
+        push_state(&app, serde_json::json!({ "phase": "loading", "detail": "探测端口…" }));
+        append_log(&format!("launcher: {}", serde_json::to_string(&cfg).unwrap_or_default()));
+        if port_open(port, std::time::Duration::from_millis(300)) {
+            push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
+            navigate_content(&app, &cfg.server.url);
+            return;
+        }
+        if !cfg.options.auto_start {
+            push_state(&app, serde_json::json!({
+                "phase": "error",
+                "reason": format!("服务未运行（端口 {port}），且已关闭自动启动"),
+                "logPath": log_path().display().to_string(),
+            }));
+            return;
+        }
+        // 防御：解析层已保证 command 非空（launcher.rs 校验），此处兜底避免
+        // build_spawn_command 对空 command panic（Task 3 审查 M-2 指针）。
+        if cfg.server.command.is_empty() {
+            push_state(&app, serde_json::json!({
+                "phase": "error",
+                "reason": "配置无效：server.command 不能为空",
+                "logPath": log_path().display().to_string(),
+            }));
+            return;
+        }
+
+        push_state(&app, serde_json::json!({ "phase": "loading", "detail": "启动服务…" }));
+        match spawn_server(&cfg.server) {
+            Ok(child) => {
+                // 已由壳拉起：记录到共享状态（Task 6 关闭窗口时按配置停服）。
+                // 锁内仅短写（started_by_shell + child 句柄），push_state 在锁外
+                // （std Mutex 不可重入，见修复轮 2 锁重构模式）。
+                {
+                    let mut guard = state.lock().unwrap();
+                    guard.started_by_shell = true;
+                    guard.child = Some(child);
+                }
+                push_state(&app, serde_json::json!({ "phase": "loading", "detail": "等待端口就绪…" }));
+                // 最终修复波 I-2：等待端口期间监控子进程退出（设计规格 §8
+                // "拉起失败（退出码非零）→ 错误态显示退出码"）。手动轮询替代
+                // wait_for_port：每次间隔 try_wait——服务 spawn 成功但随即退出
+                // （坏 cwd、启动即崩）时提前推错误态并显示退出码，不再白等
+                // STARTUP_TIMEOUT；超时总时长语义保持 60s。
+                let deadline = std::time::Instant::now() + STARTUP_TIMEOUT;
+                let mut exited_status: Option<std::process::ExitStatus> = None;
+                let mut ready = false;
+                while std::time::Instant::now() < deadline {
+                    if port_open(port, std::time::Duration::from_millis(200)) {
+                        ready = true;
+                        break;
+                    }
+                    let exited = {
+                        let mut guard = state.lock().unwrap();
+                        match guard.child.as_mut() {
+                            Some(c) => match c.try_wait() {
+                                Ok(Some(s)) => Some(s),
+                                Ok(None) => None,
+                                // try_wait Err（权限等）：记日志继续轮询，不中断启动流程。
+                                Err(e) => {
+                                    append_log(&format!("启动等待：检查子进程状态失败: {e}"));
+                                    None
+                                }
+                            },
+                            None => None,
+                        }
+                    };
+                    if let Some(status) = exited {
+                        // 子进程已退出：句柄自 state 取走（关窗不再 taskkill 已退出进程）、
+                        // 解除"由壳拉起"标记（M4 语义一致）。
+                        {
+                            let mut guard = state.lock().unwrap();
+                            guard.child.take();
+                            guard.started_by_shell = false;
+                        }
+                        exited_status = Some(status);
+                        break;
+                    }
+                    std::thread::sleep(POLL_INTERVAL);
+                }
+                if let Some(status) = exited_status {
+                    let code = status
+                        .code()
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| "未知（可能被信号终止）".into());
+                    append_log(&format!("launcher: 服务进程退出，退出码 {code}"));
+                    push_state(&app, serde_json::json!({
+                        "phase": "error",
+                        "reason": format!("服务启动后立即退出（退出码 {code}），请检查 server.command 与 cwd"),
+                        "logPath": log_path().display().to_string(),
+                    }));
+                } else if ready {
+                    push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
+                    navigate_content(&app, &cfg.server.url);
+                } else {
+                    // 超时：终止服务进程树；成功后解除"由壳拉起"标记，避免 Task 6
+                    // 关闭窗口时对已终止进程再 taskkill（审查 M4）。child 句柄自
+                    // state 取回（Task 6 起存于 ShellState.child）：锁内仅 take 并
+                    // 尽快释放，kill_process_tree（阻塞 taskkill）在锁外执行。
+                    {
+                        let mut guard = state.lock().unwrap();
+                        if let Some(mut c) = guard.child.take() {
+                            drop(guard);
+                            match kill_process_tree(&mut c) {
+                                Ok(()) => {
+                                    state.lock().unwrap().started_by_shell = false;
+                                }
+                                // kill 失败（修复轮 1 M6）：句柄已 take、started_by_shell
+                                // 保持 true 但关窗时 child 为 None 不会重试——如实记日志，
+                                // 提示服务可能残留需手动清理。
+                                Err(e) => append_log(&format!(
+                                    "启动超时：终止服务进程树失败（{e}）；关闭窗口不会重试，服务可能残留，请手动清理"
+                                )),
+                            }
+                        }
+                    }
+                    push_state(&app, serde_json::json!({
+                        "phase": "error",
+                        "reason": format!("等待端口 {port} 超时（{}s），服务可能启动失败", STARTUP_TIMEOUT.as_secs()),
+                        "logPath": log_path().display().to_string(),
+                    }));
+                }
+            }
+            Err(e) => {
+                append_log(&e);
+                push_state(&app, serde_json::json!({
+                    "phase": "error",
+                    "reason": e,
+                    "logPath": log_path().display().to_string(),
+                }));
+            }
+        }
+    });
+}
+
+fn navigate_content(app: &AppHandle, url: &str) {
+    match url.parse() {
+        Ok(u) => {
+            if let Some(wv) = app.get_webview("content") {
+                let _ = wv.navigate(u);
+            }
+            // 导航后推送 ready，覆盖骨架页残留的 loading 状态（审查 M1）。
+            push_state(app, serde_json::json!({ "phase": "ready" }));
+        }
+        Err(e) => {
+            append_log(&format!("navigate: 无效 URL {url}: {e}"));
+            push_state(app, serde_json::json!({
+                "phase": "error",
+                "reason": format!("无效的服务 URL：{url}"),
+                "logPath": log_path().display().to_string(),
+            }));
+        }
+    }
+}
+
+#[tauri::command]
+fn shell_retry(app: AppHandle) -> Result<(), String> {
+    // 防重入（审查 M3）：上一次启动流程仍在进行时忽略重复重试；
+    // 复位由 run_startup 线程退出时的 StartupInFlightGuard 完成。
+    let state = app.state::<Mutex<ShellState>>();
+    {
+        let mut guard = state.lock().map_err(|e| e.to_string())?;
+        if guard.retry_in_flight {
+            return Ok(());
+        }
+        guard.retry_in_flight = true;
+    }
+    run_startup(app);
+    Ok(())
+}
+
+// 骨架页加载完成后主动拉取最近一次启动状态（含错误态），
+// 兜底 setup 期 eval 首推竞态（修复轮 1，Task 4 review concern 2）。
+#[tauri::command]
+fn shell_get_state(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    let state = app.state::<Mutex<ShellState>>();
+    let guard = state.lock().map_err(|e| e.to_string())?;
+    Ok(guard.current_state.clone())
+}
+
+// ---- 通知桥（Task 5）----
+// 桥对象经 content webview 创建时的 WebviewBuilder::initialization_script 注入：
+// Webview2 AddScriptToExecuteOnDocumentCreated 语义，骨架页与远程导航后的每个
+// 新文档都生效（消除 SPIKE ③ 记录的 setup-eval 加载竞态）。
+
+const BRIDGE_SCRIPT: &str = r#"
+  window.__dshDesktop = Object.freeze({
+    version: 1,
+    notify: (payload) => window.__TAURI_INTERNALS__.invoke('notify', { payload })
+  });
+"#;
+
+/// 通知负载（桥 `window.__dshDesktop.notify(payload)` 传入）。
+/// 字段经 camelCase 序列化：type/title/body/sessionId（serde rename_all + type 显式映射）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotifyPayload {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    pub session_id: Option<String>,
+}
+
+// 纯校验逻辑（可单测）：空 title/body（含纯空白）拒绝。
+fn validate_notify_payload(payload: &NotifyPayload) -> Result<(), String> {
+    if payload.title.trim().is_empty() || payload.body.trim().is_empty() {
+        return Err("title/body 不能为空".into());
+    }
+    Ok(())
+}
+
+// 会话标识映射为系统通知 id（u32）：纯数字直接用；否则 FNV-1a 32 位哈希（稳定）。
+// 平台差异（审查 I-1）：notify-rust 仅在 Linux(xdg replaces_id) 与 legacy macOS 读取
+// id——同会话重复通知互相替换；Windows 后端不读取 id，同会话多条通知在通知中心堆叠。
+fn session_id_to_u32(session_id: &str) -> u32 {
+    if let Ok(n) = session_id.parse::<u32>() {
+        return n;
+    }
+    let mut hash: u32 = 0x811c_9dc5;
+    for b in session_id.bytes() {
+        hash ^= u32::from(b);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+// Windows：exe 位于 target/{debug,release} 目录视为开发态（镜像
+// tauri-plugin-notification desktop.rs 的判断），此时不设置 AppUserModelID——
+// 未注册的 AUMID 可能导致 toast 不显示。
+#[cfg(windows)]
+fn is_dev_exe_path() -> bool {
+    let Some(exe) = tauri::utils::platform::current_exe().ok() else {
+        return false;
+    };
+    let dir = exe
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let sep = std::path::MAIN_SEPARATOR.to_string();
+    dir.ends_with(&format!("{sep}target{sep}debug"))
+        || dir.ends_with(&format!("{sep}target{sep}release"))
+}
+
+#[tauri::command]
+fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
+    if let Err(e) = validate_notify_payload(&payload) {
+        append_log("notify: 拒绝空 title/body");
+        return Err(e);
+    }
+    // 聚焦抑制：窗口在前台时不弹系统通知。
+    // 注意：add_child 后窗口含多 webview，get_webview_window("main") 恒为 None
+    // （SPIKE ②），必须用 get_window("main") 取窗口判断焦点。
+    if let Some(w) = app.get_window("main") {
+        if w.is_focused().unwrap_or(false) {
+            append_log("notify: 窗口已聚焦，抑制通知");
+            return Ok(());
+        }
+    }
+    // 展示与点击监听放后台线程。tauri-plugin-notification 2.3.3（crates.io 最新）
+    // 无 on_notification_received，点击事件只有 notify-rust 的 NotificationHandle 能
+    // 拿到（Windows 经 winrt toast Activated 事件，进程存活时派发到本进程）；插件保留
+    // 注册供 JS 侧 API 使用，本桥不走插件。见 SPIKE.md Task 5 决策。
+    std::thread::spawn(move || {
+        let mut n = notify_rust::Notification::new();
+        n.summary(&payload.title).body(&payload.body);
+        // id 平台差异（审查 I-1）：仅 Linux(xdg replaces_id)/legacy macOS 读取，
+        // Windows 后端不读取（同会话通知堆叠）。保留映射覆盖非 Windows 平台。
+        if let Some(sid) = &payload.session_id {
+            if !sid.is_empty() {
+                n.id(session_id_to_u32(sid));
+            }
+        }
+        // Windows 品牌标识（审查 I-2）：镜像 tauri-plugin-notification 的 desktop 处理
+        // ——exe 不在 target/{debug,release}（发布/安装形态）时设置 AppUserModelID，
+        // toast 以应用标识弹窗；开发态保持默认 powershell AUMID（未注册 AUMID 可能
+        // 导致 toast 不显示，插件同策略）。
+        #[cfg(windows)]
+        if !is_dev_exe_path() {
+            n.app_id(&app.config().identifier);
+        }
+        match n.show() {
+            Ok(handle) => {
+                // 展示成功后才缓存（审查 M-2）：last_notify_payload 语义为
+                // "最近一次成功展示"；点击回调按通知捕获 payload 防串号，此处缓存
+                // 供可观测性与后续任务取用。
+                if let Ok(mut state) = app.state::<Mutex<ShellState>>().lock() {
+                    state.last_notify_payload = serde_json::to_value(&payload).ok();
+                }
+                append_log(&format!("notify: 已展示通知 title={}", payload.title));
+                // 等待用户动作：Default = 点击通知本体，Action = 点击动作按钮（本桥未加
+                // 按钮），Closed = 被关闭/超时。仅点击时聚焦窗口并派发 dsh-desktop:focus。
+                let _ = handle.wait_for_response(|response: &NotificationResponse| {
+                    if matches!(
+                        response,
+                        NotificationResponse::Default | NotificationResponse::Action(_)
+                    ) {
+                        on_notification_clicked(&app, &payload);
+                    }
+                });
+            }
+            Err(e) => append_log(&format!("notify: 展示失败: {e}")),
+        }
+    });
+    Ok(())
+}
+
+// 通知点击回调（wait_for_response 线程）：聚焦主窗口 + content webview
+// 派发 dsh-desktop:focus CustomEvent（detail 携带原始 payload）。
+fn on_notification_clicked(app: &AppHandle, payload: &NotifyPayload) {
+    append_log(&format!("notify: 通知被点击 type={}", payload.kind));
+    if let Some(w) = app.get_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    if let Some(wv) = app.get_webview("content") {
+        // detail 为 camelCase 序列化的原始 payload（type/title/body/sessionId），
+        // 页面侧按 sessionId 定位会话；缺失时按"当前会话"处理（Plan 2）。
+        let detail = serde_json::to_value(payload).unwrap_or_else(|_| serde_json::json!({}));
+        let js = format!(
+            "window.dispatchEvent(new CustomEvent('dsh-desktop:focus', {{ detail: {detail} }}))"
+        );
+        let _ = wv.eval(&js);
+    }
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            titlebar_action,
+            shell_retry,
+            shell_get_state,
+            notify
+        ])
+        .setup(|app| {
+            // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
+            // $DSH_HOME（或 ~/.dsh）下的默认路径；解析失败 eprintln! 降级
+            // 并记入 shell.log（约束"加载详情与错误均记日志"，审查 I1）。
+            // args_os + to_string_lossy（最终修复波）：非 UTF-8 参数不再 panic
+            // （args() 遇非 UTF-8 直接 panic），以替换字符降级。
+            let launcher_path = std::env::args_os()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .windows(2)
+                .find(|w| w[0] == "--launcher")
+                .map(|w| std::path::PathBuf::from(&w[1]))
+                .unwrap_or_else(default_launcher_path);
+            let config = match load_launcher(&launcher_path) {
+                Ok(cfg) => Some(cfg),
+                Err(e) => {
+                    eprintln!("[dsh-desktop-shell] {e}");
+                    append_log(&format!("launcher: {e}"));
+                    None
+                }
+            };
+            app.manage(Mutex::new(ShellState {
+                config,
+                launcher_path,
+                started_by_shell: false,
+                current_state: None,
+                retry_in_flight: false,
+                last_notify_payload: None,
+                child: None,
+            }));
+
+            let window = app.get_window("main").expect("main window missing");
+            // 跨平台标题栏（Task 2）：Windows 毛玻璃。Mica（Win11）→ Acrylic（Win10 1703+）
+            // 回退；均失败则记日志并尽力给标题栏加 .solid 类回退纯色（eval 已加载感知：
+            // 页面未就绪时挂 DOMContentLoaded，元素缺失不抛错；setup 期 eval 仍可能早于
+            // 页面存在而被丢弃——失败无害，仅美观降级，永不白屏；SPIKE ③ 同源竞态，
+            // 此处不做状态机依赖）。
+            #[cfg(target_os = "windows")]
+            {
+                use tauri::utils::config::WindowEffectsConfig;
+                use tauri::window::Effect;
+                let effects = |effects: Vec<Effect>| WindowEffectsConfig {
+                    effects,
+                    state: None,
+                    radius: None,
+                    color: None,
+                };
+                if window.set_effects(effects(vec![Effect::Mica])).is_err() {
+                    if window.set_effects(effects(vec![Effect::Acrylic])).is_err() {
+                        append_log("titlebar: Mica/Acrylic 均不可用，使用纯色兜底");
+                        let _ = app.get_webview("main").map(|w| {
+                            w.eval("const f=()=>{const b=document.getElementById('bar');if(b)b.classList.add('solid')};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',f):f()")
+                        });
+                    }
+                }
+            }
+            // 布局基准：inner_size（客户端区，不含 Windows 无边框窗口的隐形 resize 边框），
+            // 并换算为逻辑尺寸（DPI 缩放），layout_bounds 全程使用逻辑坐标。见 task-1-report 修复轮 1（I1）。
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let inner = window.inner_size().unwrap_or_default().to_logical::<f64>(scale);
+            let (titlebar_bounds, content_bounds) =
+                layout_bounds(inner.width, inner.height);
+
+            // 布局（Task 4 调整，Task 1 SPIKE 结论）：config 默认 webview（label main）
+            // 加载 titlebar.html 充当标题栏（顶部 40px，只显示本地标题栏，永不导航远程 URL）；
+            // 内容 webview 由 add_child 创建（label content，加载 skeleton.html）。
+            // （tauri 2.11：WebviewBuilder 无 build()，须用 Window::add_child(builder, position, size)；
+            //   WebviewBuilder / Manager::get_webview / Window::add_child 均需 tauri "unstable" feature，见 SPIKE.md）
+            app.get_webview("main")
+                .expect("main webview missing")
+                .set_bounds(titlebar_bounds)?;
+
+            let content = app
+                .get_window("main")
+                .expect("main window missing")
+                .add_child(
+                    // 桥注入（Task 5）：创建时链式 .initialization_script(BRIDGE_SCRIPT)，
+                    // Webview2 AddScriptToExecuteOnDocumentCreated 语义——骨架页与远程
+                    // 导航后的每个新文档都先注入再执行页面脚本，消除 SPIKE ③ 的 setup-eval
+                    // 加载竞态（Webview 运行时无 on_page_load，仅 WebviewBuilder 创建期可挂）。
+                    tauri::webview::WebviewBuilder::new(
+                        "content",
+                        tauri::WebviewUrl::App("skeleton.html".into()),
+                    )
+                    .initialization_script(BRIDGE_SCRIPT),
+                    content_bounds.position,
+                    content_bounds.size,
+                )?;
+            let _ = content;
+
+            // resize 同步两个 webview bounds。
+            // （注意：标题栏 webview 即 config 默认 webview（label main）；本窗口已无
+            //  label "titlebar" 的 webview，get_webview("titlebar") 恒为 None。）
+            let app_handle = app.handle().clone();
+            let win = app.get_window("main").expect("main window missing");
+            win.on_window_event(move |event| {
+                // 关闭时按配置停服（Task 6）：壳拉起的服务（started_by_shell）且
+                // stop_on_window_close=true → take 出 child 句柄，锁外 kill_process_tree
+                // （阻塞 taskkill，避免持锁；句柄取走后即使超时分支同时触发也不会重复
+                // kill，见审查 M4）。窗口事件闭包捕获 app_handle（与 Resized 分支同源）。
+                if let WindowEvent::CloseRequested { .. } = event {
+                    let state = app_handle.state::<Mutex<ShellState>>();
+                    let should_stop = {
+                        let guard = state.lock().unwrap();
+                        guard.started_by_shell
+                            && guard
+                                .config
+                                .as_ref()
+                                .map(|c| c.options.stop_on_window_close)
+                                .unwrap_or(false)
+                    };
+                    if should_stop {
+                        let child = {
+                            let mut guard = state.lock().unwrap();
+                            guard.child.take()
+                        };
+                        if let Some(mut c) = child {
+                            // kill 结果记日志（修复轮 1 M1）：此前该路径无日志，
+                            // headless 验证仅靠 WM_CLOSE 后进程检查；本行补可观测性。
+                            match kill_process_tree(&mut c) {
+                                Ok(()) => append_log("关闭窗口：已终止壳拉起的服务"),
+                                Err(e) => append_log(&format!("关闭窗口：终止服务失败: {e}")),
+                            }
+                        }
+                    }
+                }
+                if let WindowEvent::Resized(size) = event {
+                    // Resized 为物理像素，先按当前缩放换算为逻辑尺寸再布局。
+                    let scale = app_handle
+                        .get_window("main")
+                        .and_then(|w| w.scale_factor().ok())
+                        .unwrap_or(1.0);
+                    let logical = size.to_logical::<f64>(scale);
+                    let (tb, ct) = layout_bounds(logical.width, logical.height);
+                    if let (Some(titlebar_wv), Some(content_wv)) = (
+                        app_handle.get_webview("main"),
+                        app_handle.get_webview("content"),
+                    ) {
+                        let _ = titlebar_wv.set_bounds(tb);
+                        let _ = content_wv.set_bounds(ct);
+                    }
+                }
+            });
+
+            // 启动状态机（后台线程）：探测端口 → 必要时拉起服务 → 就绪后导航内容 webview。
+            run_startup(app.handle().clone());
+            Ok(())
+        })
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            // add_child 之后窗口含多 webview（is_webview_window=false），get_webview_window("main")
+            // 恒为 None；改经 get_webview("main") 取 Window 句柄激活既有窗口。见修复轮 1（I2）。
+            // 第二实例完整激活序列（Task 6 补全）：show（最小化/隐藏态恢复）+ unminimize + set_focus。
+            let _ = app.get_webview("main").map(|w| {
+                let window = w.window();
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            });
+        }))
+        .plugin(tauri_plugin_notification::init())
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+// ---- 通知桥单测（Task 5）----
+// notify 的校验与会话 id 映射是纯逻辑，可在无窗口环境下验证。
+#[cfg(test)]
+mod notify_tests {
+    use super::*;
+
+    fn payload(title: &str, body: &str, session_id: Option<&str>) -> NotifyPayload {
+        NotifyPayload {
+            kind: "task-done".into(),
+            title: title.into(),
+            body: body.into(),
+            session_id: session_id.map(|s| s.into()),
+        }
+    }
+
+    #[test]
+    fn validation_rejects_empty_title() {
+        let p = payload("", "body", None);
+        assert!(validate_notify_payload(&p).is_err());
+    }
+
+    #[test]
+    fn validation_rejects_empty_body() {
+        let p = payload("title", "", None);
+        assert!(validate_notify_payload(&p).is_err());
+    }
+
+    #[test]
+    fn validation_rejects_whitespace_only() {
+        let p = payload("  ", " \t\n", None);
+        assert!(validate_notify_payload(&p).is_err());
+    }
+
+    #[test]
+    fn validation_accepts_valid_payload() {
+        let p = payload("任务完成", "处理完毕", Some("s1"));
+        assert!(validate_notify_payload(&p).is_ok());
+    }
+
+    #[test]
+    fn session_id_numeric_maps_directly() {
+        assert_eq!(session_id_to_u32("42"), 42);
+        assert_eq!(session_id_to_u32("0"), 0);
+    }
+
+    #[test]
+    fn session_id_hash_is_stable() {
+        // 非数字会话 id 稳定映射（同一 id 两次映射结果一致；Linux/macOS 通知替换去重
+        // 用——Windows 后端不读取 id，见 session_id_to_u32 注释）。
+        let a = session_id_to_u32("session-abc-123");
+        let b = session_id_to_u32("session-abc-123");
+        assert_eq!(a, b);
+        assert_ne!(a, session_id_to_u32("session-abc-124"));
+    }
+}
