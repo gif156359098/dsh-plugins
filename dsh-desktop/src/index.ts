@@ -1,0 +1,141 @@
+import { rm } from "node:fs/promises"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { Context } from "@deepseek-ai/cordis"
+import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
+import { ConfigStore, normalizeConfig, type DesktopConfig } from "./config-store"
+import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from "./routes"
+import { createShortcut, removeShortcut, shortcutStatus, type ShortcutLocation, type ShortcutResult } from "./shortcut"
+import { buildLauncherSnapshotFrom, writeLauncherSnapshot } from "./launcher-writer"
+
+export const name = "dsh-desktop"
+
+// FiberState.ACTIVE 的 const enum 值（fiber.d.ts：ACTIVE = 2）。const enum 编译期
+// 内联、cordis 无运行时导出（lib/index.js 不导出 FiberState），esbuild 无法 import，
+// 故用字面量常量代替并注明来源。
+const ROOT_FIBER_ACTIVE = 2
+
+/**
+ * 卸载清理（设计 §8）：移除快捷方式（按配置 location）+ 删除插件数据目录
+ * plugins/dsh-desktop/ 下的 config.json / launcher.json / logs。
+ *
+ * 尽力而为：任何一步失败仅 console.warn，不抛错（卸载/停用流程不受影响）。
+ * `remove` 可注入以便测试（默认走真实 removeShortcut，win32 下会触碰用户桌面）。
+ */
+export async function cleanupDesktopData(
+  dir: string,
+  location: ShortcutLocation,
+  remove: (location: ShortcutLocation) => Promise<ShortcutResult> = removeShortcut,
+): Promise<void> {
+  // review Finding：注入的 remove 可能在 resolve/执行时抛错（默认实现内部已捕获，
+  // 但注入者不受约束）——任何一步失败仅 warn，不抛错（卸载/停用流程不受影响）
+  try {
+    const shortcut = await remove(location)
+    if (!shortcut.ok) {
+      console.warn(`[dsh-desktop] cleanup: shortcut removal failed: ${shortcut.error ?? "unknown error"}`)
+    }
+  } catch (e) {
+    console.warn(`[dsh-desktop] cleanup: shortcut removal threw: ${String(e)}`)
+  }
+  for (const name of ["config.json", "launcher.json", "logs"]) {
+    try {
+      await rm(join(dir, name), { recursive: true, force: true })
+    } catch (e) {
+      console.warn(`[dsh-desktop] cleanup: failed to remove ${name}: ${String(e)}`)
+    }
+  }
+}
+
+interface WebServerLike {
+  /** 实际监听端口（OS 分配值；未就绪时 undefined）——Task 2 spike 结论，见 launcher-writer.ts 注释 */
+  port?: unknown
+  register(route: {
+    kind: "exact"
+    path: string
+    handler: (req: never, res: never) => void
+  }): () => void
+}
+
+export async function apply(ctx: Context): Promise<() => Promise<void>> {
+  const home = resolveDshHome()
+  const dir = home + "/plugins/dsh-desktop"
+  const store = new ConfigStore(dir + "/config.json")
+  let config: DesktopConfig = normalizeConfig(await store.load())
+  // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
+  // 到 @dsh-plugins 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
+  const pluginModulePath = fileURLToPath(import.meta.url)
+
+  const routes: DesktopRoutes = {
+    getConfig: () => config,
+    setConfig: async (next) => {
+      const ok = await store.save(next)
+      if (ok) {
+        config = next
+        // launcher.json 随配置变更重写（review Finding）：用户改 autoStart/
+        // stopOnWindowClose 后壳（每次启动读 launcher.json）即可看到新值，
+        // 无需等待 dsh 重启。幂等跳过保留；写入失败仅 console.warn。
+        await refreshLauncherSnapshot(next)
+      }
+      return ok
+    },
+    shortcutStatus: () => shortcutStatus(config.shortcut.location),
+    createShortcut: () => createShortcut(pluginModulePath, config.shortcut.location),
+    removeShortcut: () => removeShortcut(config.shortcut.location),
+  }
+  const webServer = ctx.get("webServer") as WebServerLike | undefined
+  if (webServer !== undefined && typeof webServer.register === "function") {
+    webServer.register({ kind: "exact", path: "/api/dsh-desktop/config", handler: routeConfig(routes) })
+    webServer.register({ kind: "exact", path: "/api/dsh-desktop/status", handler: routeStatus(routes) })
+    webServer.register({ kind: "exact", path: "/api/dsh-desktop/shortcut", handler: routeShortcut(routes) })
+  } else {
+    console.warn("[dsh-desktop] webServer service missing — HTTP routes not registered")
+  }
+
+  // launcher.json 启动快照（设计 §6）：每次激活幂等重写；内容与当前进程一致则跳过。
+  // command/env 构造与 port 解析/钳制（u16：0 < p <= 65535，越界视为无端口）统一在
+  // launcher-writer.ts 的 buildLauncherSnapshotFrom 内（Task 2 spike 结论见该文件
+  // 注释）；解析失败时不写文件（壳错误态兜底："未找到启动配置"）。
+  async function refreshLauncherSnapshot(cfg: DesktopConfig): Promise<void> {
+    const wsPort = typeof webServer?.port === "number" && webServer.port > 0 ? webServer.port : 0
+    const snapshot = buildLauncherSnapshotFrom({
+      options: { autoStart: cfg.server.autoStart, stopOnWindowClose: cfg.server.stopOnWindowClose },
+      webPort: wsPort,
+      envPort: process.env.DSH_WEB_PORT,
+      envUrl: process.env.DSH_WEB_URL,
+      argv: process.argv,
+      execPath: process.execPath,
+      cwd: process.cwd(),
+      home,
+    })
+    if (snapshot) {
+      const result = await writeLauncherSnapshot(snapshot, dir + "/launcher.json")
+      if (result === "error") console.warn("[dsh-desktop] launcher.json write failed")
+    }
+  }
+  await refreshLauncherSnapshot(config)
+
+  // ── 卸载/停用清理（设计 §8）──────────────────────────────────────────────
+  // Cordis 4.0.1 生命周期探索结论（以 node_modules/@deepseek-ai/cordis 类型与
+  // 实现为准；dsh-usage-stats 等既有插件均未用 dispose 钩子）：
+  //  • apply() 的返回值会被收集为 fiber disposer（fiber.ts _execute：函数或
+  //    Promise<函数> 均注册），在 fiber 卸载时逆序执行并 await。
+  //  • 宿主没有 "dispose" 事件可订阅（Events 接口无此事件，宿主也无处 emit）。
+  //  • `dsh plugin remove` 是独立进程里的纯 pnpm 操作（dsh CLI plugin-*.js：
+  //    spawnSync pnpm remove），插件根本不会被加载——任何插件代码（含 pnpm 的
+  //    pre/postuninstall 脚本，已实测 pnpm 11 不执行）都不可能在该路径运行。
+  //    因此"卸载零残留"无法全自动：README「卸载」一节给出手动清理命令兜底。
+  //  • 本钩子覆盖"宿主运行中本插件被停用"的场景（如手工从 cordis.patch.yml
+  //    移除条目触发 HMR 卸载）。进程退出（SIGINT/SIGTERM → root fiber 卸载，
+  //    profile-boot 的 createProcessShutdown 会 await root fiber.dispose()）
+  //    时跳过清理：root fiber 状态在子 disposer 体运行前已同步置为非 ACTIVE
+  //    （fiber.ts _updateState 同步写 state），若不加守卫，每次优雅退出都会
+  //    删掉用户配置、launcher.json 与桌面快捷方式。
+  //  • 已知边界：同宿主内的插件重启与停用无法区分，重启路径也会执行清理。
+  //    本插件无配置驱动重启（设置经 HTTP 路由自管，loader 条目无 config），
+  //    仅手工编辑 patch 条目才会触发重启，接受该边界。
+  const dispose = async () => {
+    if (ctx.root.fiber.state !== ROOT_FIBER_ACTIVE) return
+    await cleanupDesktopData(dir, config.shortcut.location)
+  }
+  return dispose
+}

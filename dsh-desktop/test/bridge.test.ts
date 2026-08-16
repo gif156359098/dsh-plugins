@@ -1,0 +1,174 @@
+// 桥状态机纯逻辑单测（brief Step 4）：构造 fake list/session 快照源，
+// 验证 pendingInteraction / completed / lastAgentError 升沿检测与去重。
+// 快照字段为真实 API 形状（调研报告 §2 + 0.1.0-rc.6 类型）：
+//  - list 行：SessionSummary 形状（title 为 displayTitle 适配后的标题）
+//  - session 快照：ConversationSnapshot 形状（turnEnds: ReadonlyMap, lastAgentError: string | null）
+import { describe, it, expect } from "vitest"
+import { createBridge, type BridgeConfig, type BridgeDep, type SessionRow, type SessionSnapshotView } from "../src/client/bridge"
+
+function makeDeps(over: Partial<BridgeDep> = {}) {
+  const calls: Array<{ type: string; sessionId?: string }> = []
+  // 行状态：id → 摘要字段（模拟 SessionSummary 子集）
+  const rows = new Map<string, { pendingInteraction?: string; completed?: boolean }>()
+  // 单会话快照状态：id → 快照字段（模拟 ConversationSnapshot 子集）
+  const snaps = new Map<string, { lastAgentError?: string | null }>()
+  let subscriber: (() => void) | null = null
+
+  const deps: BridgeDep = {
+    list: {
+      getSnapshot: () =>
+        Array.from(rows.entries()).map(
+          ([id, r]): SessionRow => ({
+            id,
+            title: `会话${id}`,
+            running: false,
+            pendingInteraction: r.pendingInteraction as SessionRow["pendingInteraction"],
+            completed: r.completed,
+          }),
+        ),
+      subscribe: (fn) => {
+        subscriber = fn
+        return () => {
+          subscriber = null
+        }
+      },
+    },
+    session: (id): { getSnapshot(): SessionSnapshotView } => ({
+      getSnapshot: () => ({
+        pending: [],
+        turnEnds: new Map(),
+        lastAgentError: snaps.get(id)?.lastAgentError ?? null,
+      }),
+    }),
+    config: () => ({ enabled: true, approval: true, question: true, taskDone: true, taskFail: true, channel: "shell" }),
+    notify: (p) => calls.push(p),
+    now: () => 0,
+    ...over,
+  }
+  return {
+    deps,
+    calls,
+    rows,
+    snaps,
+    /** 模拟 list 快照再次发布（状态未变 → 不应重复通知）。 */
+    emitChange: () => subscriber?.(),
+  }
+}
+
+describe("createBridge", () => {
+  it("pendingInteraction 升沿触发 approval 通知", () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    bridge.start()
+    expect(calls.some((c) => c.type === "approval" && c.sessionId === "s1")).toBe(true)
+    expect(calls.find((c) => c.type === "approval")?.sessionId).toBe("s1")
+  })
+
+  it("question 升沿触发 question 通知", () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s2", { pendingInteraction: "question" })
+    bridge.start()
+    expect(calls.some((c) => c.type === "question" && c.sessionId === "s2")).toBe(true)
+  })
+
+  it("completed 升沿触发 task-done", () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s3", { completed: true })
+    bridge.start()
+    expect(calls.some((c) => c.type === "task-done" && c.sessionId === "s3")).toBe(true)
+  })
+
+  it("lastAgentError 升沿触发 task-fail", () => {
+    const { deps, calls, rows, snaps } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s4", {})
+    snaps.set("s4", { lastAgentError: "boom" })
+    bridge.start()
+    expect(calls.some((c) => c.type === "task-fail" && c.sessionId === "s4")).toBe(true)
+  })
+
+  it("enabled=false 时静默", () => {
+    const { deps, calls, rows } = makeDeps({
+      config: () => ({ enabled: false, approval: true, question: true, taskDone: true, taskFail: true, channel: "shell" }),
+    })
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    bridge.start()
+    expect(calls).toHaveLength(0)
+  })
+
+  it("分类型开关：approval=false 抑制 approval，question 仍通知", () => {
+    const { deps, calls, rows } = makeDeps({
+      config: () => ({ enabled: true, approval: false, question: true, taskDone: true, taskFail: true, channel: "shell" }),
+    })
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    rows.set("s2", { pendingInteraction: "question" })
+    bridge.start()
+    expect(calls.some((c) => c.type === "approval")).toBe(false)
+    expect(calls.some((c) => c.type === "question" && c.sessionId === "s2")).toBe(true)
+  })
+
+  it("状态未变时重复快照不重复通知（升沿去重）", () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    bridge.start()
+    expect(calls.filter((c) => c.sessionId === "s1")).toHaveLength(1)
+    // 同一状态再次发布（如无关字段变化导致的重通知）→ 无新通知
+    emitChange()
+    expect(calls.filter((c) => c.sessionId === "s1")).toHaveLength(1)
+    // 状态变化（升沿消失再出现）→ 新通知
+    rows.set("s1", {})
+    emitChange()
+    rows.set("s1", { pendingInteraction: "approval" })
+    emitChange()
+    expect(calls.filter((c) => c.type === "approval" && c.sessionId === "s1")).toHaveLength(2)
+  })
+
+  it("_reset 清空缓存后同一升沿可再次通知", () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    bridge.start()
+    expect(calls.filter((c) => c.type === "approval")).toHaveLength(1)
+    bridge._reset()
+    emitChange()
+    expect(calls.filter((c) => c.type === "approval")).toHaveLength(2)
+  })
+
+  // fix round 1（review Finding，Important）：启动基线 pass 不得绕过配置开关 ——
+  // config 未就绪（null）时基线 pass 必须静默；config 就绪后的新升沿按配置正常通知。
+  it("config 未就绪（null）时基线 pass 不产生任何通知", () => {
+    const { deps, calls, rows, snaps } = makeDeps({ config: () => null })
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    rows.set("s2", { completed: true })
+    rows.set("s3", {})
+    snaps.set("s3", { lastAgentError: "boom" })
+    bridge.start()
+    expect(calls).toHaveLength(0)
+  })
+
+  it("config 从 null 就绪后，新升沿按配置正常通知（静默基线不卡死桥）", () => {
+    let current: BridgeConfig | null = null
+    const { deps, calls, rows, emitChange } = makeDeps({ config: () => current })
+    const bridge = createBridge(deps)
+    rows.set("s1", { pendingInteraction: "approval" })
+    bridge.start()
+    expect(calls).toHaveLength(0)
+    // config 就绪（全开）：状态未变 → 不重复通知（基线已记录状态，升沿去重）
+    current = { enabled: true, approval: true, question: true, taskDone: true, taskFail: true, channel: "shell" }
+    emitChange()
+    expect(calls).toHaveLength(0)
+    // 新升沿（approval 消失再出现）→ 按配置正常通知
+    rows.set("s1", {})
+    emitChange()
+    rows.set("s1", { pendingInteraction: "approval" })
+    emitChange()
+    expect(calls.filter((c) => c.type === "approval" && c.sessionId === "s1")).toHaveLength(1)
+  })
+})

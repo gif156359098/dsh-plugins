@@ -1,0 +1,164 @@
+// 会话通知桥（Task 5）：客户端没有 session/event 原始事件流（调研报告 §2.1 ——
+// 事件转发是宿主 allowlist，session/event 不在其上），桥对 ctx.sessions 的
+// 快照做状态 diff：list（ObservableSnapshot<SessionListState>，service.d.ts:158）
+// + per-session binding(id).session（SessionFace = ISession &
+// ObservableSnapshot<ConversationSnapshot>，contract/session.d.ts:96），
+// 检测 pendingInteraction / completed / lastAgentError 的升沿，映射为壳通知 payload。
+//
+// 与 brief Step 1 草稿字段的差异（以调研报告 §2 + 已安装 0.1.0-rc.6 类型为准）：
+//  - deps.list.getSnapshot() 在真实 API 上返回 SessionListState
+//    （{ ids, byId, current, phase, jobsBySession, currentAddress }，
+//    sessions/service.d.ts:67-85），不是行数组；本桥的 BridgeDep.list 保留
+//    "行数组"抽象，由 index.ts 装配时把 byId 行映射成 SessionRow。
+//  - SessionSummary.pendingInteraction 的真实类型是
+//    PendingInteractionStatus = 'approval' | 'plan-review' | 'question'
+//    （sessions/pending.d.ts:14），不是 string。'plan-review' 没有对应通知
+//    payload 类型（壳桥契约只有 approval|question|task-done|task-fail），
+//    故不通知它，但类型忠实保留。
+//  - SessionSummary.completed?: boolean（service.d.ts:50，absent = false）；
+//    running: boolean（:46）。
+//  - ConversationSnapshot.turnEnds 是 ReadonlyMap<number, number>
+//    （turn 号 → turn/end 事件 seq，conversation.d.ts:381），不是草稿的
+//    Array<{ status?; error? }>。turn/end 的成功/失败判别在快照上由
+//    lastAgentError（string | null，:416）与 nodes 里的 TurnErrorNode
+//    （kind: 'turn-error'，conversation.d.ts:139-149）体现；task-fail 判定
+//    用 lastAgentError（与草稿一致）。
+//  - ConversationSnapshot.pending 是 readonly PendingInteraction[]（:384），
+//    不是草稿的 boolean；本桥不消费它，仅类型忠实。
+//  - lastAgentError: string | null（:416），不是草稿的 unknown。
+//  - 标题：SessionSummary 同时有 title?: string（:33，"absent until the host
+//    projects one"）与 displayTitle: string（:35，"Human-facing label: durable
+//    title, project basename, then session id"）；装配时用
+//    displayTitle ?? title ?? id 填充 SessionRow.title。
+//  - config(): BridgeConfig | null —— fix round 1 加 null（配置未加载 = 保守全关），
+//    见 BridgeDep.config 的 JSDoc；brief 草稿为非 null 对象。
+declare global {
+  interface Window {
+    /** 壳注入桥（dsh-desktop-shell，Tauri webview initialization script）。 */
+    __dshDesktop?: { notify(payload: NotifyPayload): void }
+  }
+}
+
+/** 通知 payload（与壳桥契约一致，camelCase + type）。 */
+export interface NotifyPayload {
+  type: "approval" | "question" | "task-done" | "task-fail"
+  title: string
+  body: string
+  sessionId?: string
+}
+
+/** 真实类型：PendingInteractionStatus（sessions/pending.d.ts:14）。'plan-review' 无通知映射。 */
+export type PendingInteractionStatus = "approval" | "plan-review" | "question"
+
+/** 列表行（真实来源 SessionSummary，service.d.ts:30-61；title 由装配层用 displayTitle 填充）。 */
+export interface SessionRow {
+  id: string
+  title?: string
+  running?: boolean
+  pendingInteraction?: PendingInteractionStatus
+  completed?: boolean
+}
+
+/** 单会话快照视图（真实来源 ConversationSnapshot，conversation.d.ts:367-417）。 */
+export interface SessionSnapshotView {
+  /** pending: readonly PendingInteraction[] —— 本桥不消费，仅类型忠实。 */
+  pending: readonly { kind: "approval" | "question" }[]
+  /** turnEnds: ReadonlyMap<number, number> —— 仅类型忠实（成功/失败判别见 lastAgentError）。 */
+  turnEnds: ReadonlyMap<number, number>
+  /** lastAgentError: string | null —— task-fail 判定源。 */
+  lastAgentError: string | null
+}
+
+/** 通知开关配置快照（真实来源 DesktopConfig.notifications）。 */
+export interface BridgeConfig {
+  enabled: boolean
+  approval: boolean
+  question: boolean
+  taskDone: boolean
+  taskFail: boolean
+  channel: string
+}
+
+export interface BridgeDep {
+  /** 会话列表快照订阅：getSnapshot() / subscribe(fn)（ObservableSnapshot 语义）。 */
+  list: {
+    getSnapshot(): SessionRow[]
+    subscribe(fn: () => void): () => void
+  }
+  /** 单会话快照获取（真实 API：ctx.sessions.binding(id)?.session，见文件头注释）。 */
+  session(id: string): { getSnapshot(): SessionSnapshotView }
+  /**
+   * 通知开关配置；null = 配置尚未加载（保守语义：视为全关，任何通知都不发）。
+   * fix round 1（review Finding）：start() 的基线 pass 在 apply 期同步运行，早于
+   * 配置 GET 解析 —— 若此处回退"全默认开启"，已保存 enabled=false 的用户每次
+   * 页面加载都会被基线 pass 绕过配置弹通知；null 使基线 pass 静默，配置加载后
+   * 的订阅变化再按真实配置工作。
+   */
+  config(): BridgeConfig | null
+  notify(payload: NotifyPayload): void
+  /** 预留给未来限频（升沿检测已是主去重机制）；brief 接口原样保留。 */
+  now(): number
+}
+
+/** 状态缓存：上次见过的 per-session 状态，用于升沿检测。 */
+export interface SessionState {
+  pendingInteraction?: PendingInteractionStatus
+  completed?: boolean
+  lastTurnError?: boolean
+}
+
+export function createBridge(deps: BridgeDep) {
+  const seen = new Map<string, SessionState>()
+
+  function emit(type: NotifyPayload["type"], title: string, body: string, sessionId?: string): void {
+    const c = deps.config()
+    // null = 配置未加载：保守全关（fix round 1，见 BridgeDep.config 注释）
+    if (!c || !c.enabled) return
+    const enabled = type === "approval" ? c.approval : type === "question" ? c.question : type === "task-done" ? c.taskDone : c.taskFail
+    if (!enabled) return
+    deps.notify({ type, title, body, sessionId })
+  }
+
+  function checkSession(id: string, summary: SessionRow): void {
+    const prev = seen.get(id) ?? {}
+    const snap = deps.session(id).getSnapshot()
+    const title = summary.title ?? id
+    // 权限申请：pendingInteraction 升沿 → approval（升沿即去重：同状态重复不重发）
+    if (summary.pendingInteraction === "approval" && prev.pendingInteraction !== "approval") {
+      emit("approval", "需要授权", `会话「${title}」正在等待授权`, id)
+    }
+    if (summary.pendingInteraction === "question" && prev.pendingInteraction !== "question") {
+      emit("question", "需要你的回答", `会话「${title}」有一个问题待回答`, id)
+    }
+    // 任务失败：lastAgentError 升沿（string | null，非 undefined/null 即失败）
+    const lastError = snap.lastAgentError !== undefined && snap.lastAgentError !== null
+    if (lastError && prev.lastTurnError !== true) {
+      emit("task-fail", "任务失败", `会话「${title}」执行出错`, id)
+    }
+    // 任务完成：completed 升沿（非 error 路径）
+    if (summary.completed && prev.completed !== true && !lastError) {
+      emit("task-done", "任务完成", `会话「${title}」已完成`, id)
+    }
+    seen.set(id, {
+      pendingInteraction: summary.pendingInteraction,
+      completed: summary.completed,
+      lastTurnError: lastError,
+    })
+  }
+
+  function onListChange(): void {
+    const items = deps.list.getSnapshot()
+    for (const s of items) checkSession(s.id, s)
+  }
+
+  return {
+    start(): () => void {
+      onListChange()
+      return deps.list.subscribe(onListChange)
+    },
+    /** 测试用：重置状态缓存。 */
+    _reset(): void {
+      seen.clear()
+    },
+  }
+}

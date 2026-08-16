@@ -1,0 +1,53 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest"
+import { mkdtemp, rm, readFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { ConfigStore, DEFAULT_CONFIG, normalizeConfig } from "../src/config-store"
+
+describe("normalizeConfig", () => {
+  it("缺字段回落默认值", () => {
+    expect(normalizeConfig({})).toEqual(DEFAULT_CONFIG)
+  })
+  it("非法 location 回落 desktop", () => {
+    expect(normalizeConfig({ shortcut: { location: "weird" } }).shortcut.location).toBe("desktop")
+  })
+  it("非法 channel 回落 shell", () => {
+    expect(normalizeConfig({ notifications: { channel: "browser" } }).notifications.channel).toBe("shell")
+  })
+  it("非布尔 server.autoStart 回落 true", () => {
+    expect(normalizeConfig({ server: { autoStart: "yes" } }).server.autoStart).toBe(true)
+  })
+  it("合法值保留", () => {
+    const c = normalizeConfig({
+      shortcut: { location: "both" },
+      server: { autoStart: false, stopOnWindowClose: true },
+      notifications: { enabled: false, taskDone: true, channel: "shell+browser" },
+      ui: { promptedOnce: true },
+    })
+    expect(c.shortcut.location).toBe("both")
+    expect(c.server.autoStart).toBe(false)
+    expect(c.server.stopOnWindowClose).toBe(true)
+    expect(c.notifications.enabled).toBe(false)
+    expect(c.notifications.channel).toBe("shell+browser")
+    expect(c.ui.promptedOnce).toBe(true)
+  })
+})
+
+describe("ConfigStore", () => {
+  let dir: string
+  beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "dsh-desktop-cfg-")) })
+  afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
+
+  it("文件缺失时 load 返回默认值", async () => {
+    const store = new ConfigStore(join(dir, "missing.json"))
+    expect(await store.load()).toEqual(DEFAULT_CONFIG)
+  })
+  it("save 后 load 往返一致", async () => {
+    const p = join(dir, "config.json")
+    const store = new ConfigStore(p)
+    const cfg = { ...structuredClone(DEFAULT_CONFIG), ui: { promptedOnce: true } }
+    expect(await store.save(cfg)).toBe(true)
+    expect(await store.load()).toEqual(cfg)
+    expect(await readFile(p, "utf8")).toContain('"promptedOnce": true')
+  })
+})
