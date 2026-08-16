@@ -146,3 +146,60 @@
 - [ ] 错误路径回归：坏端口/autoStart:false → 错误卡片 + 重试按钮；重试后骨架屏恢复并走正常流程
 - [ ] 系统开启"减少动态效果" → 骨架无扫光、就绪后直接切换不淡出
 - [ ] shell.log 出现 `navigate: 已导航 http://127.0.0.1:3080`
+
+## Task 9 单 WebView 悬浮标题栏（2026-08-16）
+
+### 背景与需求
+
+- **问题**：Win/Linux 左上角双 icon+标题视觉重复（标题栏 webview 一份 + Web 侧边栏头部一份）；Mac 无此问题（原生红绿灯，不画 icon/标题）。
+- **需求（用户拍板）**：
+  - 被覆盖区域内的 Web 元素（侧边栏折叠按钮、主区顶部条会话日志按钮）**必须保持可点击**（选项 A）。
+  - 悬浮标题栏须**从客户端打开第一帧起**存在——服务未起/等待端口就绪期间窗口按钮、拖拽即可用。
+  - 本次迭代仅 Win/Linux；macOS 保持现状（titlebar.html + 双 webview + 原生红绿灯），不做三平台统一。
+- **方案演进**：用户观察 VSCode 客户端为单 webview、窗口按钮绘于同一 webview 内，采纳同款架构。
+
+### 决策
+
+- **方案 B（采用）**：Win/Linux 删除独立标题栏 webview，内容 webview 铺满全窗；标题栏改由初始化脚本注入的 fixed 悬浮条实现——同一文档内 `pointer-events` 精确控制穿透（透明区 `none` 穿透到 Web 元素、按钮/拖拽条 `auto`），从根上消除"悬浮 webview 拦截鼠标"与"跨 WebView 透明"两个问题，**无需窗口透明**。
+- **方案 A（否决）**：悬浮覆盖 webview 收窄留缺口——跨 WebView 透明在 tauri 2.11 的 Win（双 WebView2 子窗口叠放）/Linux（webkit2gtk 依赖合成器，Wayland 有坑）均非验证场景；且 padding-right 只能救视觉救不了点击。
+- **macOS（保持现状）**：`cfg!(target_os = "macos")` 门控两条布局路径。三平台统一留待后续迭代：macOS 若走单 webview，红绿灯会压在侧边栏头部 icon 上，需额外注入 padding-left 避让，属脆弱 hack 且无收益。
+- **注入时机**：`initialization_script` 语义 = 每个新文档先注入（与 BRIDGE_SCRIPT/CONTEXT_MENU_SCRIPT 同管线）→ **骨架页第一帧即有悬浮条**（服务未起也可用窗口按钮）；导航到 Web UI 后新文档同样先注入，无缝延续。
+
+### Rust 侧改动（非 macOS 分支）
+
+- `layout_bounds` 平台门控：非 macOS 返回内容全窗（position 0,0 + 全窗 size）；macOS 分支保持现状（40px 条 + 内容区）。
+- 不再 `add_child` 创建 content webview；`push_state`/`shell_navigate` 目标统一改为 `get_webview("main")`（macOS 分支仍为 `"content"`）。
+- resize 闭包：非 macOS 分支跳过（config 默认 webview 自动跟随窗口）；macOS 分支保持双 webview bounds 同步。
+- 初始页策略：config url 保持 `titlebar.html`（macOS 依赖）；非 macOS 在 setup 中把 main webview 导航到 `skeleton.html`。**备选**：若实测闪一帧 titlebar，改 config url = `skeleton.html` + macOS setup 反向导航（骨架即加载态，闪一帧更自然）。实现期实测定夺。
+- `titlebar_action`/`shell_navigate`/`shell_get_state`/`notify` 命令与 ACL（`allow-*`）**零改动**——注入条复用现有桥与权限。
+
+### TITLEBAR_SCRIPT 注入脚本（新 const，链式挂载于 webview）
+
+- 容器：fixed，top/left/right 0，高 40px，z-index 极高（≥2147483647，防 Web UI 自有 fixed 元素盖住），整体 `pointer-events: none`，背景透明 → 下方 Web 元素（侧边栏头部、主区顶部条）完全可见可点。
+- 拖拽条：absolute，高 20px，left 260px（侧边栏右缘）至按钮块左缘，`data-tauri-drag-region="deep"` + `pointer-events: auto`（双击最大化走 Tauri 原生机制，titlebar.html 已实证可用；远程页生效性列入实现期验证点）。
+- 按钮块：absolute right 0 垂直居中，三个 28px 圆角按钮（hover `#3a3a3a`、关闭 hover `#e81123` 白字，与 titlebar.html 一致）；点击 → `invoke('titlebar_action', { action })`；最大化/还原图标切换复用 `plugin:window|is_maximized`（resize 监听，titlebar.html 同款逻辑）。
+- **图标内联**：win32 线条 SVG / linux 字符 glyph 均内联为字符串常量（远程 origin 引用不了 `ui/icons/*.svg` 相对路径——方案 B 独有注意点）；线条图标内容自 `ui/icons/*.svg` 提取。
+- 主题：深浅色跟随 `prefers-color-scheme`（变量与 titlebar.html 一致）；平台检测走 UA（titlebar.html 同款，规避 setup-eval 竞态）。
+- 右键抑制：脚本内含 contextmenu preventDefault（与 CONTEXT_MENU_SCRIPT 等效，注入条区域同样不弹原生菜单）。
+- **padding-right 注入**：同批注入 CSS，给 Web 主区顶部条加 `padding-right`（把会话日志按钮推出按钮块覆盖区，视觉与点击双恢复）；**选择器实现期实测官方 UI DOM 后确定**；对骨架页注入无害（选择器不匹配）。
+
+### 骨架期行为
+
+- 悬浮条挂在 `<body>` 顶层、不属于 `#app`，**不参与骨架淡出过渡**；冷启动（服务未起）期间窗口按钮/拖拽/双击最大化全部可用。
+- 骨架页顶部 40px 视觉不受遮挡（悬浮条透明），Task 8 布局复刻与淡出握手逻辑不变。
+
+### 测试
+
+- Rust 单测：`layout_bounds` 新增平台分支断言（非 macOS 全窗）；既有 22 例中涉及双 webview 布局的断言按门控更新。
+- 实现期验证点：① 远程页 `data-tauri-drag-region` 拖拽/双击最大化生效性；② Web 主区顶部条 DOM 结构与 padding-right 选择器；③ setup 导航初始页是否闪帧（决定初始页策略主选/备选）。
+
+### Task 9 手动验证清单（⚠️ 待人工执行）
+
+- [ ] 冷启动（先关服务）：悬浮条第一帧即出现——窗口按钮可点、可拖拽、双击最大化；骨架屏正常显示
+- [ ] 服务就绪 → 骨架淡出 → Web UI；悬浮条无缝延续（按钮/拖拽依旧可用）
+- [ ] Web UI 侧边栏折叠按钮可点击（未被悬浮条拦截）
+- [ ] 会话日志按钮被 padding-right 推出按钮块覆盖区：可点击、不被遮挡
+- [ ] 最大化/还原图标切换正常；关闭按钮 → 窗口关闭且按配置停服
+- [ ] 右键菜单仍禁用（悬浮条区域 + 页面区域）
+- [ ] 深浅色主题下按钮 hover/文字颜色正常
+- [ ] macOS 回归：红绿灯/按钮/拖拽/骨架/淡出全部不受影响
