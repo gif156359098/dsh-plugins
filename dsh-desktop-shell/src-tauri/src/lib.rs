@@ -70,21 +70,43 @@ fn append_log(line: &str) {
     }
 }
 
+// 仅 macOS 布局分支使用（Task 9 平台门控后，非 macOS 构建无引用）。
+#[cfg(target_os = "macos")]
 const TITLEBAR_HEIGHT: f64 = 40.0;
 
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 const STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::Rect) {
-    let titlebar = tauri::Rect {
-        position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, 0.0)),
-        size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, TITLEBAR_HEIGHT)),
-    };
-    let content = tauri::Rect {
-        position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, TITLEBAR_HEIGHT)),
-        size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, window_height - TITLEBAR_HEIGHT)),
-    };
-    (titlebar, content)
+    #[cfg(target_os = "macos")]
+    {
+        let titlebar = tauri::Rect {
+            position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, 0.0)),
+            size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, TITLEBAR_HEIGHT)),
+        };
+        let content = tauri::Rect {
+            position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, TITLEBAR_HEIGHT)),
+            size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, window_height - TITLEBAR_HEIGHT)),
+        };
+        (titlebar, content)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        // Task 9：config 默认 webview（label main，titlebar.html）收缩为 0×0
+        // 幽灵 webview——不渲染、不接收输入、永不导航远程 URL；内容 webview
+        // 铺满全窗承载注入式悬浮标题栏（TITLEBAR_SCRIPT）。见 SPIKE.md Task 9
+        // "实现路径修正"：初始化脚本只能在 WebviewBuilder 创建时挂载，add_child
+        // 内容 webview 是全平台唯一的脚本载体，必须保留。
+        let ghost = tauri::Rect {
+            position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, 0.0)),
+            size: tauri::Size::Logical(tauri::LogicalSize::new(0.0, 0.0)),
+        };
+        let content = tauri::Rect {
+            position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, 0.0)),
+            size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, window_height)),
+        };
+        (ghost, content)
+    }
 }
 
 // ---- 启动状态机（Task 4）----
@@ -867,5 +889,54 @@ mod startup_tests {
         assert!(err.contains("无效的服务 URL"));
         assert!(ready_state_for_url("").is_err());
         assert!(ready_state_for_url("http://").is_err());
+    }
+}
+
+// ---- 布局单测（Task 9）----
+// layout_bounds 平台门控：非 macOS = 幽灵标题栏（0×0）+ 内容全窗；
+// macOS = 40px 标题栏条 + 剩余内容。两分支按编译平台各测其一。
+// 说明：tauri::Rect 的 position/size 字段是 dpi 枚举（Position/Size），
+// 无直接 .x/.y/.width/.height 字段；故经 helper 解包 Logical 变体后断言
+// （brief 原代码按 struct 字段访问，无法通过编译，见 task-1-report）。
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    // 解包 Logical 位置，返回 (x, y)
+    fn logical_xy(rect: &tauri::Rect) -> (f64, f64) {
+        match rect.position {
+            tauri::Position::Logical(p) => (p.x, p.y),
+            _ => panic!("expected logical position"),
+        }
+    }
+
+    // 解包 Logical 尺寸，返回 (width, height)
+    fn logical_wh(rect: &tauri::Rect) -> (f64, f64) {
+        match rect.size {
+            tauri::Size::Logical(s) => (s.width, s.height),
+            _ => panic!("expected logical size"),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn non_macos_layout_hides_titlebar_and_fills_content() {
+        let (tb, ct) = layout_bounds(1280.0, 800.0);
+        // 幽灵标题栏：0×0，不渲染、不接收输入
+        assert_eq!(logical_xy(&tb), (0.0, 0.0));
+        assert_eq!(logical_wh(&tb), (0.0, 0.0));
+        // 内容铺满全窗
+        assert_eq!(logical_xy(&ct), (0.0, 0.0));
+        assert_eq!(logical_wh(&ct), (1280.0, 800.0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_layout_keeps_titlebar_strip() {
+        let (tb, ct) = layout_bounds(1280.0, 800.0);
+        assert_eq!(logical_xy(&tb), (0.0, 0.0));
+        assert_eq!(logical_wh(&tb), (1280.0, TITLEBAR_HEIGHT));
+        assert_eq!(logical_xy(&ct), (0.0, TITLEBAR_HEIGHT));
+        assert_eq!(logical_wh(&ct), (1280.0, 800.0 - TITLEBAR_HEIGHT));
     }
 }
