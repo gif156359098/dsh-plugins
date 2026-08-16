@@ -187,6 +187,7 @@
 - 主题：深浅色跟随 `prefers-color-scheme`（变量与 titlebar.html 一致）；平台检测走 UA（titlebar.html 同款，规避 setup-eval 竞态）。
 - 右键抑制：脚本内含 contextmenu preventDefault（与 CONTEXT_MENU_SCRIPT 等效，注入条区域同样不弹原生菜单）。
 - **padding-right 注入**：同批注入 CSS，给 Web 主区顶部条加 `padding-right`（把会话日志按钮推出按钮块覆盖区，视觉与点击双恢复）；**选择器实现期实测官方 UI DOM 后确定**；对骨架页注入无害（选择器不匹配）。
+- **padding-right 实测结论（2026-08-16，headless Edge + CDP，窗口 1440×900）**：选择器 **`.wSkVaW_header`**（会话视图主区顶部条 `<header class="wSkVaW_header">`，1136×76，top 0；Session log 按钮 `button.nL4_yW_sessionLogButton`（111×32，right 1388）经 `wSkVaW_headerUtilities`/`wSkVaW_titleRow` 挂在其内部，非独立浮层；工作区首页无此 header，选择器不匹配 → 注入无害）；数值 **128px**（按钮块 112px + 16px 边距；实测 padding 112px 时按钮右缘恰好贴到 vw−112 边界零间隙，128px 留 16px 间隙，140px 留 28px）。拖拽条区域避让结论：会话视图下拖拽条候选区（x 260..w−112，y 0..24）内存在可交互元素——Session log 按钮（y 12..44）、面包屑 `wSkVaW_crumb`（y 14..42）、子代理计数 `h8S2Va_trigger`（y 14..42）均侵入 y 0..20 → **Task 3 需收窄拖拽条：DRAG_H ≤ 12（元素最早自 y=12 起）且 DRAG_LEFT 取 280（实测侧边栏展开宽，非规划期假设的 260；侧边栏折叠钮 `hHd-Xa_toggle` 在 x 240..268、y 22..50，收窄后天然避让）**；padding 注入后 Session log 按钮右缘 1288 < 1304（w−112），拖拽条右端与按钮块区也无冲突。
 
 ### 骨架期行为
 
