@@ -312,4 +312,44 @@ describe("Dashboard chart toolbar", () => {
     })
     root.unmount()
   })
+  it("renders the chart type toggle and switches to line", async () => {
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-toolbar")).toBeTruthy()
+    })
+    const labels = Array.from(host.querySelectorAll(".ust-toolbar button")).map((b) => b.textContent)
+    expect(labels).toContain("usage-stats.chart.bar")
+    expect(labels).toContain("usage-stats.chart.line")
+    const lineBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.chart.line") as HTMLButtonElement
+    lineBtn.click()
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll(".ust-chart svg .recharts-line-curve").length).toBe(2)
+    })
+    root.unmount()
+  })
+  it("switches back to bar and keeps metric/unit toggles working", async () => {
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: big }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector(".ust-toolbar")).toBeTruthy()
+    })
+    const lineBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.chart.line") as HTMLButtonElement
+    lineBtn.click()
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll(".ust-chart svg .recharts-line-curve").length).toBe(2)
+    })
+    const barBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.chart.bar") as HTMLButtonElement
+    barBtn.click()
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll(".ust-chart svg .recharts-line-curve").length).toBe(0)
+    })
+    // metric 切换在折线/柱状下都生效（token 模式 Y 轴无 ¥）
+    const tkBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.metric.tokens") as HTMLButtonElement
+    tkBtn.click()
+    await vi.waitFor(() => {
+      const svg = host.querySelector(".ust-chart svg")!
+      const ticks = Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
+      expect(ticks.some((v) => v.startsWith("¥"))).toBe(false)
+    })
+    root.unmount()
+  })
 })

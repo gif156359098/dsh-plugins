@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
-import { DailyBars, HourlyBars, fmtTokens, formatYuan } from "./charts"
-import type { ChartMetric, TokenUnit } from "./charts"
+import { DailyBars, DailyLines, HourlyBars, HourlyLines, fmtTokens, formatYuan } from "./charts"
+import type { ChartMetric, ChartType, TokenUnit } from "./charts"
 import type { OpenStore } from "./open-store"
 import type { Range, UsageDayRow, UsageHourRow, UsageSummary } from "./usage-api"
 import type { SummaryStore } from "./summary-store"
@@ -86,10 +86,16 @@ const ChartPanel = memo(function ChartPanel(props: {
   windows: Array<[number, number]>
   metric: ChartMetric
   unit: TokenUnit
+  type: ChartType
 }): JSX.Element {
-  const { t, range, hourly, daily, windows, metric, unit } = props
-  return range === "today"
-    ? jsx(HourlyBars, { rows: hourly, windows, t, metric, unit })
+  const { t, range, hourly, daily, windows, metric, unit, type } = props
+  if (range === "today") {
+    return type === "line"
+      ? jsx(HourlyLines, { rows: hourly, windows, t, metric, unit })
+      : jsx(HourlyBars, { rows: hourly, windows, t, metric, unit })
+  }
+  return type === "line"
+    ? jsx(DailyLines, { rows: daily, t, metric, unit })
     : jsx(DailyBars, { rows: daily, t, metric, unit })
 })
 
@@ -160,6 +166,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
   )
   const [metric, setMetric] = useState<ChartMetric>("cost")
   const [unit, setUnit] = useState<TokenUnit>("km")
+  const [chart, setChart] = useState<ChartType>("bar")
 
   const close = useCallback(() => store.set(false), [store])
   const onRange = useCallback((r: Range) => summaryStore.setRange(r), [summaryStore])
@@ -240,6 +247,17 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                       ),
                     }),
                     jsxs("div", {
+                      className: "ust-seg",
+                      children: (["bar", "line"] as ChartType[]).map((c) =>
+                        jsx("button", {
+                          type: "button",
+                          className: "ust-segItem" + (c === chart ? " ust-segActive" : ""),
+                          onClick: () => setChart(c),
+                          children: t("usage-stats.chart." + c),
+                        }, c),
+                      ),
+                    }),
+                    jsxs("div", {
                       className: "ust-seg ust-segAuto",
                       children: (["km", "cn"] as TokenUnit[]).map((u) =>
                         jsx("button", {
@@ -252,7 +270,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                     }),
                   ],
                 }),
-                jsx(ChartPanel, { t, range: snap.range, hourly: data.hourly, daily: data.daily, windows: wins, metric, unit }),
+                jsx(ChartPanel, { t, range: snap.range, hourly: data.hourly, daily: data.daily, windows: wins, metric, unit, type: chart }),
                 jsx(ModelTable, { t, byModel: data.byModel, unit }),
                 jsx(MetaBanners, { t, meta: data.meta }),
                 jsx(UsageCard, { t, model }),
