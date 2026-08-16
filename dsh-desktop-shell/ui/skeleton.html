@@ -1,22 +1,52 @@
 <!doctype html>
 <html>
+
 <head>
-<meta charset="utf-8" />
-<style>
-  :root {
-    --skel-bg: #1e1e1e; --skel-fg: #ccc; --skel-dim: #888;
-  }
-  @media (prefers-color-scheme: light) {
-    :root { --skel-bg: #f6f5f4; --skel-fg: #1a1a1a; --skel-dim: #666; }
-  }
-  html, body { margin: 0; height: 100%; background: var(--skel-bg); color: var(--skel-fg);
-    font: 14px/1.5 system-ui, sans-serif; display: flex; align-items: center;
-    justify-content: center; }
-  .hidden { display: none !important; }
-  #error { text-align: center; max-width: 520px; }
-  button { padding: 8px 16px; margin-top: 12px; cursor: pointer; }
-</style>
+  <meta charset="utf-8" />
+  <style>
+    :root {
+      --skel-bg: #151517;
+      --skel-fg: #ccc;
+      --skel-dim: #888;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --skel-bg: #f6f5f4;
+        --skel-fg: #1a1a1a;
+        --skel-dim: #666;
+      }
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: var(--skel-bg);
+      color: var(--skel-fg);
+      font: 14px/1.5 system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    #error {
+      text-align: center;
+      max-width: 520px;
+    }
+
+    button {
+      padding: 8px 16px;
+      margin-top: 12px;
+      cursor: pointer;
+    }
+  </style>
 </head>
+
 <body>
   <div id="loading">
     <p>正在启动 DeepSeek Harness…</p>
@@ -48,7 +78,8 @@
     // 无状态则保持默认 loading，后续推送走 eval 时页面已加载、无竞态。
     window.__TAURI_INTERNALS__.invoke('shell_get_state').then((state) => {
       if (state && state.phase) window.__onShellState(state)
-    }).catch(() => {})
+    }).catch(() => { })
   </script>
 </body>
+
 </html>

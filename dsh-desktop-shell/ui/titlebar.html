@@ -1,75 +1,170 @@
 <!doctype html>
 <html>
+
 <head>
-<meta charset="utf-8" />
-<style>
-  /* ===== 主题变量（跟随系统深浅色，全平台统一机制） ===== */
-  :root {
-    --bar-bg: #1e1e1e;      /* 深色：macOS 深色标题栏 / Linux Adwaita 深色 */
-    --bar-fg: #ccc;
-    --btn-hover: #3a3a3a;
-    --close-hover-bg: #e81123;
-    --close-hover-fg: #fff;
-  }
-  @media (prefers-color-scheme: light) {
+  <meta charset="utf-8" />
+  <style>
+    /* ===== 主题变量（跟随系统深浅色，全平台统一机制） ===== */
     :root {
-      --bar-bg: #f6f5f4;    /* 浅色：macOS 浅色标题栏 / Adwaita 浅色 */
-      --bar-fg: #1a1a1a;
-      --btn-hover: #e4e3e1;
+      --bar-bg: #151517;
+      /* 深色：macOS 深色标题栏 / Linux Adwaita 深色 */
+      --bar-fg: #ccc;
+      --btn-hover: #3a3a3a;
+      --close-hover-bg: #e81123;
+      --close-hover-fg: #fff;
     }
-  }
-  /* Windows：半透明背景透出 DWM 毛玻璃；effects 失败时 Rust eval 加 .solid 回退纯色 */
-  html[data-platform="win32"] #bar { background: rgba(0, 0, 0, 0.4); }
-  @media (prefers-color-scheme: light) {
-    html[data-platform="win32"] #bar { background: rgba(255, 255, 255, 0.6); }
-  }
-  html[data-platform="win32"] #bar.solid { background: var(--bar-bg); }
 
-  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
-  #bar {
-    position: relative; display: flex; align-items: center; height: 40px;
-    background: var(--bar-bg); color: var(--bar-fg);
-    font: 13px/1 system-ui, sans-serif;
-  }
-  /* attr 存在时由 Tauri 原生拖拽机制（drag.js）接管，禁用 CSS 拖拽避免双重处理 */
-  #bar[data-tauri-drag-region] { -webkit-app-region: no-drag; }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bar-bg: #f6f5f4;
+        /* 浅色：macOS 浅色标题栏 / Adwaita 浅色 */
+        --bar-fg: #1a1a1a;
+        --btn-hover: #e4e3e1;
+      }
+    }
 
-  /* 标题：darwin 绝对居中（交通灯布局）；win32/linux 靠左（flex:1） */
-  #title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  html[data-platform="darwin"] #title {
-    position: absolute; left: 50%; transform: translateX(-50%); max-width: 60%;
-  }
+    /* Windows：半透明背景透出 DWM 毛玻璃；effects 失败时 Rust eval 加 .solid 回退纯色 */
+    html[data-platform="win32"] #bar {
+      background: rgba(0, 0, 0, 0.4);
+    }
 
-  .side { display: flex; align-items: center; }
-  .side.right { margin-left: auto; }
-  html[data-platform="darwin"] .side.right { display: none; }
+    @media (prefers-color-scheme: light) {
+      html[data-platform="win32"] #bar {
+        background: rgba(255, 255, 255, 0.6);
+      }
+    }
 
-  /* macOS：左侧 72px 交通灯留白（系统非客户端区），无应用图标；win32：左侧应用图标；
+    html[data-platform="win32"] #bar.solid {
+      background: var(--bar-bg);
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 40px;
+      background: var(--bar-bg);
+      color: var(--bar-fg);
+      font: 13px/1 system-ui, sans-serif;
+    }
+
+    /* attr 存在时由 Tauri 原生拖拽机制（drag.js）接管，禁用 CSS 拖拽避免双重处理 */
+    #bar[data-tauri-drag-region] {
+      -webkit-app-region: no-drag;
+    }
+
+    /* 标题：darwin 绝对居中（交通灯布局）；win32/linux 靠左（flex:1） */
+    #title {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    html[data-platform="darwin"] #title {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 60%;
+    }
+
+    .side {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .side.right {
+      margin-left: auto;
+      margin-right: 12px;
+    }
+
+    html[data-platform="darwin"] .side.right {
+      display: none;
+    }
+
+    /* macOS：左侧 72px 交通灯留白（系统非客户端区），无应用图标；win32：左侧应用图标；
      linux：左侧无内容 */
-  html[data-platform="darwin"] .side.left { width: 72px; }
-  html[data-platform="darwin"] #logo { display: none; }
-  html[data-platform="win32"] .side.left { padding-left: 12px; }
-  html[data-platform="linux"] .side.left { display: none; }
-  #logo { width: 18px; height: 18px; margin-right: 8px; }
+    html[data-platform="darwin"] .side.left {
+      width: 72px;
+    }
 
-  /* win32/linux：右侧方形按钮（darwin 由系统交通灯接管） */
-  html[data-platform="darwin"] .winbtn { display: none; }
-  .winbtn {
-    width: 44px; height: 28px; border: 0; background: transparent;
-    color: var(--bar-fg); font-size: 12px; cursor: pointer;
-  }
-  .winbtn:hover { background: var(--btn-hover); }
-  .winbtn.close:hover { background: var(--close-hover-bg); color: var(--close-hover-fg); }
-  /* win32 用 ui/icons/*.svg 线条图标；linux 用字符符号 */
-  html[data-platform="win32"] .winbtn .glyph { display: none; }
-  html[data-platform="linux"] .winbtn .ic { display: none; }
-  .winbtn .ic { width: 14px; height: 14px; display: block; margin: 0 auto; }
-  /* 用户 SVG 为深灰描边（#292929）：深色主题下反相为浅灰，保证可见 */
-  @media (prefers-color-scheme: dark) {
-    html[data-platform="win32"] .winbtn .ic { filter: invert(1); }
-  }
-</style>
+    html[data-platform="darwin"] #logo {
+      display: none;
+    }
+
+    html[data-platform="win32"] .side.left {
+      padding-left: 12px;
+    }
+
+    html[data-platform="linux"] .side.left {
+      display: none;
+    }
+
+    #logo {
+      width: 18px;
+      height: 18px;
+      margin-right: 8px;
+    }
+
+    /* win32/linux：右侧方形按钮（darwin 由系统交通灯接管） */
+    html[data-platform="darwin"] .winbtn {
+      display: none;
+    }
+
+    .winbtn {
+      width: 28px;
+      height: 28px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--bar-fg);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .winbtn:hover {
+      background: var(--btn-hover);
+    }
+
+    .winbtn.close:hover {
+      background: var(--close-hover-bg);
+      color: var(--close-hover-fg);
+    }
+
+    /* win32 用 ui/icons/*.svg 线条图标；linux 用字符符号 */
+    html[data-platform="win32"] .winbtn .glyph {
+      display: none;
+    }
+
+    html[data-platform="linux"] .winbtn .ic {
+      display: none;
+    }
+
+    .winbtn .ic {
+      width: 14px;
+      height: 14px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* 用户 SVG 为深灰描边（#292929）：深色主题下反相为浅灰，保证可见 */
+    @media (prefers-color-scheme: dark) {
+      html[data-platform="win32"] .winbtn .ic {
+        filter: invert(1);
+      }
+    }
+  </style>
 </head>
+
 <body>
   <!-- data-tauri-drag-region="deep"：整条标题栏可拖；按钮为 clickable 元素，
        drag.js 自动屏蔽拖拽。darwin 下交通灯区域是系统非客户端区，
@@ -116,11 +211,12 @@
             if (maxImg) maxImg.src = m ? 'icons/window-restore-inward.svg' : 'icons/window-maximize-outward.svg'
             maxBtn.title = m ? '还原' : '最大化'
             maxBtn.setAttribute('aria-label', m ? '还原' : '最大化')
-          }).catch(() => {})
+          }).catch(() => { })
       }
       window.addEventListener('resize', updateMaxIcon)
       updateMaxIcon()
     }
   </script>
 </body>
+
 </html>
