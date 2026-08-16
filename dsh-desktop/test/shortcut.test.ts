@@ -10,18 +10,27 @@ describe("resolveShellBinary", () => {
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "dsh-desktop-sh-")) })
   afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
-  it("定位当前平台壳二进制", async () => {
-    const platform = process.platform === "win32" ? "win32-x64" : process.platform === "darwin" ? "darwin-universal" : "linux-x64"
-    const pkgDir = join(dir, "node_modules", "@dsh-plugins", `dsh-desktop-shell-${platform}`)
-    const binDir = join(pkgDir, "bin")
+  const platform = process.platform === "win32" ? "win32-x64" : process.platform === "darwin" ? "darwin-universal" : "linux-x64"
+  const exe = process.platform === "win32" ? "dsh-desktop-shell.exe" : "dsh-desktop-shell"
+  const pkgRel = join("@dsh-plugins", `dsh-desktop-shell-${platform}`, "bin", exe)
+
+  it("布局 1（正式发布安装）：@dsh-plugins 作用域 sibling 平台包", async () => {
+    const binDir = join(dir, "node_modules", "@dsh-plugins", `dsh-desktop-shell-${platform}`, "bin")
     await mkdir(binDir, { recursive: true })
-    const exe = process.platform === "win32" ? "dsh-desktop-shell.exe" : "dsh-desktop-shell"
     await writeFile(join(binDir, exe), "")
     const found = await resolveShellBinary(join(dir, "node_modules", "@dsh-plugins", "dsh-desktop", "lib", "index.js"))
     expect(found).toBe(join(binDir, exe))
   })
 
-  it("壳未安装时返回 null", async () => {
+  it("布局 2（本地 link 开发安装）：插件包自身 node_modules", async () => {
+    const binDir = join(dir, "node_modules", "@dsh-plugins", "dsh-desktop", "node_modules", "@dsh-plugins", `dsh-desktop-shell-${platform}`, "bin")
+    await mkdir(binDir, { recursive: true })
+    await writeFile(join(binDir, exe), "")
+    const found = await resolveShellBinary(join(dir, "node_modules", "@dsh-plugins", "dsh-desktop", "lib", "index.js"))
+    expect(found).toBe(join(binDir, exe))
+  })
+
+  it("两种布局都缺时返回 null", async () => {
     const found = await resolveShellBinary(join(dir, "lib", "index.js"))
     expect(found).toBeNull()
   })

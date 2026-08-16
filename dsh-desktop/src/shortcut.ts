@@ -7,26 +7,39 @@ export type ShortcutLocation = "desktop" | "start-menu" | "both"
 
 export interface ShortcutResult { ok: boolean; error?: string }
 
-/** 定位壳二进制：插件 node_modules 的 sibling 平台包 bin/ 目录。
+/** 定位壳二进制：插件依赖的 npm 平台包（@dsh-plugins/dsh-desktop-shell-<platform>）bin/ 目录。
  *  windows → dsh-desktop-shell-win32-x64/bin/dsh-desktop-shell.exe
  *  darwin  → dsh-desktop-shell-darwin-universal/bin/dsh-desktop-shell
- *  linux   → dsh-desktop-shell-linux-x64/bin/dsh-desktop-shell */
+ *  linux   → dsh-desktop-shell-linux-x64/bin/dsh-desktop-shell
+ *
+ * 平台包是插件的 optionalDependencies（方案既定：pnpm 装插件时自动装好壳，
+ * 见 dsh-desktop-shell 计划 Task 7 + README"壳二进制随依赖一并移除"）。按安装
+ * 布局双路径探测（任一命中即用）：
+ *  1) 正式发布安装（pnpm 虚拟存储）：插件入口 lib/index.js 上溯三层到
+ *     @dsh-plugins 作用域，sibling 平台包在同一 node_modules 平级
+ *     （.pnpm/dsh-desktop@x/node_modules/@dsh-plugins/dsh-desktop-shell-<platform>）；
+ *  2) 本地 link 开发安装（dsh plugin add <路径> 即 pnpm link，import.meta.url
+ *     realpath 指向源码目录）：平台包装进插件包自身 node_modules
+ *     （<插件目录>/node_modules/@dsh-plugins/dsh-desktop-shell-<platform>）。 */
 export async function resolveShellBinary(pluginModulePath: string): Promise<string | null> {
   const platform =
     process.platform === "win32" ? "win32-x64"
     : process.platform === "darwin" ? "darwin-universal"
     : "linux-x64"
-  // 平台包（插件 optionalDependencies，pnpm 平铺）与插件包同 @dsh-plugins 作用域平级：
-  // 从插件入口 lib/index.js 上溯三层（lib → 插件包 → @dsh-plugins）即到 sibling 平台包。
-  const bin = join(pluginModulePath, "..", "..", "..", `dsh-desktop-shell-${platform}`, "bin")
   const name = process.platform === "win32" ? "dsh-desktop-shell.exe" : "dsh-desktop-shell"
-  const candidate = join(bin, name)
-  try {
-    await access(candidate)
-    return candidate
-  } catch {
-    return null
+  // 布局 1：lib → 插件包 → @dsh-plugins（发布安装的 pnpm 虚拟存储）
+  const siblings = join(pluginModulePath, "..", "..", "..", `dsh-desktop-shell-${platform}`, "bin", name)
+  // 布局 2：插件包自身 node_modules（本地 link 开发安装）
+  const own = join(pluginModulePath, "..", "..", "node_modules", "@dsh-plugins", `dsh-desktop-shell-${platform}`, "bin", name)
+  for (const candidate of [siblings, own]) {
+    try {
+      await access(candidate)
+      return candidate
+    } catch {
+      // 继续探测下一个布局
+    }
   }
+  return null
 }
 
 function desktopDir(): string {
@@ -128,7 +141,13 @@ export async function createShortcut(
   name = "DeepSeek Harness",
 ): Promise<ShortcutResult> {
   const target = await resolveShellBinary(pluginModulePath)
-  if (!target) return { ok: false, error: "壳二进制未找到（请先安装 @dsh-plugins/dsh-desktop-shell-<platform>）" }
+  if (!target) {
+    return {
+      ok: false,
+      error:
+        "壳二进制未找到：@dsh-plugins/dsh-desktop-shell-<platform>（插件 optionalDependencies）未安装。请确认安装时未跳过可选依赖，或先发布/链接对应平台包后重试",
+    }
+  }
   const destDir = process.platform === "win32" ? await getWindowsDesktop() : desktopDir()
   const menu = location === "start-menu" || location === "both"
   const desk = location === "desktop" || location === "both"

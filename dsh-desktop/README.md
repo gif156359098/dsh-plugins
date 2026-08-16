@@ -10,6 +10,18 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 # 重启 dsh（dsh web 或重新运行 --profile web）
 ```
 
+壳二进制（独立 Tauri 程序）是插件的 `optionalDependencies`（npm 平台包
+`@dsh-plugins/dsh-desktop-shell-<platform>`，带 `os`/`cpu` 字段）——
+安装插件时 pnpm 自动装好当前平台对应的壳，无需手动安装第二步。
+
+> 平台包发布状态：`win32-x64` 已就绪；`darwin-universal` / `linux-x64`
+> 需在对应平台构建后发布（发布方式见 `dsh-desktop-shell/scripts/publish.mjs`）。
+> 未发布前，macOS/Linux 上创建快捷方式会提示"壳二进制未找到"。
+>
+> 本地开发（`dsh plugin add <路径>` 的 link 安装）：把平台包放进
+> 插件目录的 `node_modules/@dsh-plugins/` 即可被解析（当前开发机已挂载
+> `dsh-desktop-shell/dist/win32-x64/pkg` 的 junction）。
+
 安装后打开 Web 版，首次会询问是否创建桌面快捷方式；也可在
 设置 → 插件 → dsh-desktop 卡片中随时创建/移除。
 
