@@ -105,6 +105,10 @@ Windows 标题栏左侧渲染（macOS 交通灯区不渲染）。如需更换图
 
 Windows 透明窗口失去 DWM 阴影（透明窗口固有限制，spec §7.1 已确认）。
 
+Windows 窗口控制按钮图标位于 `ui/icons/`（window-minimize / window-maximize-outward /
+window-restore-inward / window-close，线条风格 SVG）；最大化/还原图标随窗口状态切换
+（`plugin:window|is_maximized`，core:default 权限已含）。
+
 平台检测：`titlebar.html` 内嵌 UA 判断（Macintosh/Windows NT/linux），设 `data-platform` 属性切换 CSS 分支。
 
 > **维护约束**：平台配置文件（RFC 7396）对数组是整体替换——`tauri.macos.conf.json` 与

@@ -60,6 +60,14 @@
   }
   .winbtn:hover { background: var(--btn-hover); }
   .winbtn.close:hover { background: var(--close-hover-bg); color: var(--close-hover-fg); }
+  /* win32 用 ui/icons/*.svg 线条图标；linux 用字符符号 */
+  html[data-platform="win32"] .winbtn .glyph { display: none; }
+  html[data-platform="linux"] .winbtn .ic { display: none; }
+  .winbtn .ic { width: 14px; height: 14px; display: block; margin: 0 auto; }
+  /* 用户 SVG 为深灰描边（#292929）：深色主题下反相为浅灰，保证可见 */
+  @media (prefers-color-scheme: dark) {
+    html[data-platform="win32"] .winbtn .ic { filter: invert(1); }
+  }
 </style>
 </head>
 <body>
@@ -72,9 +80,15 @@
     </div>
     <span id="title">DeepSeek Harness</span>
     <div class="side right">
-      <button class="winbtn" data-action="minimize" aria-label="最小化">&#x2013;</button>
-      <button class="winbtn" data-action="toggle_maximize" aria-label="最大化">&#x25A1;</button>
-      <button class="winbtn close" data-action="close" aria-label="关闭">&#x2715;</button>
+      <button class="winbtn" data-action="minimize" aria-label="最小化">
+        <img class="ic" src="icons/window-minimize.svg" alt="" /><span class="glyph">&#x2013;</span>
+      </button>
+      <button class="winbtn" data-action="toggle_maximize" aria-label="最大化">
+        <img class="ic" src="icons/window-maximize-outward.svg" alt="" /><span class="glyph">&#x25A1;</span>
+      </button>
+      <button class="winbtn close" data-action="close" aria-label="关闭">
+        <img class="ic" src="icons/window-close.svg" alt="" /><span class="glyph">&#x2715;</span>
+      </button>
     </div>
   </div>
   <script>
@@ -90,6 +104,23 @@
       const btn = e.target.closest('button[data-action]')
       if (btn) invoke('titlebar_action', { action: btn.dataset.action })
     })
+    // win32 最大化/还原图标切换：查询窗口状态（core:window 命令，core:default 已含
+    // allow-is-maximized 权限）。resize 覆盖所有最大化/还原路径（按钮、双击标题栏），
+    // 还原为最大化图标、最大化显示还原图标。
+    const maxBtn = document.querySelector('.winbtn[data-action="toggle_maximize"]')
+    if (maxBtn) {
+      const maxImg = maxBtn.querySelector('img.ic')
+      const updateMaxIcon = () => {
+        window.__TAURI_INTERNALS__.invoke('plugin:window|is_maximized', { label: 'main' })
+          .then((m) => {
+            if (maxImg) maxImg.src = m ? 'icons/window-restore-inward.svg' : 'icons/window-maximize-outward.svg'
+            maxBtn.title = m ? '还原' : '最大化'
+            maxBtn.setAttribute('aria-label', m ? '还原' : '最大化')
+          }).catch(() => {})
+      }
+      window.addEventListener('resize', updateMaxIcon)
+      updateMaxIcon()
+    }
   </script>
 </body>
 </html>
