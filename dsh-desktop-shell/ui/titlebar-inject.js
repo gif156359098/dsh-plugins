@@ -24,12 +24,14 @@
   var DRAG_LEFT = SIDEBAR_W
   var DRAG_RIGHT = BUTTONS_W
 
-  // win32 线条图标内联（远程 origin 引用不了 ui/icons/*.svg；深色主题经 CSS 反相）
+  // win32 线条图标内联（远程 origin 引用不了 ui/icons/*.svg）。描边用
+  // currentColor 继承按钮的 color（--dsh-tb-fg），深浅色由 CSS 变量统一控制，
+  // hover 时随 color 变化（关闭按钮 hover 变白）。
   var ICONS = {
-    minimize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8H12.5" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    maximize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7V5C3 3.89543 3.89543 3 5 3H7" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13H11C12.10457 13 13 12.10457 13 11V9" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    restore: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7H5C6.10457 7 7 6.10457 7 5V3" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13V11C9 9.89543 9.89543 9 11 9H13" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.2 4.2L11.8 11.8" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round"/><path d="M11.8 4.2L4.2 11.8" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round"/></svg>'
+    minimize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8H12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    maximize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7V5C3 3.89543 3.89543 3 5 3H7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13H11C12.10457 13 13 12.10457 13 11V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    restore: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7H5C6.10457 7 7 6.10457 7 5V3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13V11C9 9.89543 9.89543 9 11 9H13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.2 4.2L11.8 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11.8 4.2L4.2 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
   }
   // linux 字符符号（与 titlebar.html 一致）
   var GLYPHS = { minimize: '\u2013', maximize: '\u25A1', close: '\u2715' }
@@ -45,7 +47,6 @@
 
   function boot() {
     if (document.getElementById('dsh-titlebar')) return
-    document.documentElement.setAttribute('data-dsh-win', IS_WIN ? '1' : '0')
 
     // 样式：关键属性 !important 防 Web UI 全局样式覆盖；深浅色经 CSS 变量动态跟随
     var style = el('style', { id: 'dsh-titlebar-style' })
@@ -61,8 +62,7 @@
       '#dsh-titlebar .dsh-tb-btn:hover{background:var(--dsh-tb-hover) !important;}',
       '#dsh-titlebar .dsh-tb-btn.dsh-tb-close:hover{background:#e81123 !important;color:#fff !important;}',
       '#dsh-titlebar .dsh-tb-ic{width:14px !important;height:14px !important;display:block !important;}',
-      '#dsh-titlebar .dsh-tb-ic svg{display:block !important;}',
-      '@media (prefers-color-scheme: dark){html[data-dsh-win="1"] #dsh-titlebar .dsh-tb-ic{filter:invert(1);}}'
+      '#dsh-titlebar .dsh-tb-ic svg{display:block !important;}'
     ].join('\n')
     document.head.appendChild(style)
 
