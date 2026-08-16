@@ -165,15 +165,20 @@
 - **macOS（保持现状）**：`cfg!(target_os = "macos")` 门控两条布局路径。三平台统一留待后续迭代：macOS 若走单 webview，红绿灯会压在侧边栏头部 icon 上，需额外注入 padding-left 避让，属脆弱 hack 且无收益。
 - **注入时机**：`initialization_script` 语义 = 每个新文档先注入（与 BRIDGE_SCRIPT/CONTEXT_MENU_SCRIPT 同管线）→ **骨架页第一帧即有悬浮条**（服务未起也可用窗口按钮）；导航到 Web UI 后新文档同样先注入，无缝延续。
 
+### 实现路径修正（规划期 API 验证，2026-08-16）
+
+- **初始化脚本只能在 WebviewBuilder 创建时挂载**：wry 0.55.1 webview2/mod.rs 无创建后追加初始化脚本的 API（仅创建期读取 `attributes.initialization_scripts`）；tauri 2.11.5 `Webview::with_webview` 暴露的 PlatformWebview 亦无该方法。→ **add_child 内容 webview 是全平台唯一的脚本载体，必须保留**；"导航 main webview 承载全部脚本"的路线不可行，作废。
+- **替代方案（采用）**：非 macOS 下 config 默认 webview（label main，titlebar.html）收缩为 **0×0 幽灵 webview**（`layout_bounds` 平台门控返回幽灵尺寸；不渲染、不接收输入，永不导航远程 URL）；内容 webview 铺满全窗并链式注入 TITLEBAR_SCRIPT。窗口内仍为双 webview（幽灵 + 内容）→ 既有"多 webview 语义"（`get_webview_window` 恒 None、Resized 同步、单实例激活、notify 聚焦抑制）全部保持，改动面最小。用户可见即"单 webview"。
+
 ### Rust 侧改动（非 macOS 分支）
 
-- `layout_bounds` 平台门控：非 macOS 返回内容全窗（position 0,0 + 全窗 size）；macOS 分支保持现状（40px 条 + 内容区）。
-- 不再 `add_child` 创建 content webview；`push_state`/`shell_navigate` 目标统一改为 `get_webview("main")`（macOS 分支仍为 `"content"`）。
-- resize 闭包：非 macOS 分支跳过（config 默认 webview 自动跟随窗口）；macOS 分支保持双 webview bounds 同步。
-- 初始页策略：config url 保持 `titlebar.html`（macOS 依赖）；非 macOS 在 setup 中把 main webview 导航到 `skeleton.html`。**备选**：若实测闪一帧 titlebar，改 config url = `skeleton.html` + macOS setup 反向导航（骨架即加载态，闪一帧更自然）。实现期实测定夺。
+- `layout_bounds` 平台门控：非 macOS 返回（0×0 幽灵, 全窗内容）；macOS 分支保持现状（40px 条 + 内容区）。setup 与 resize 调用点零改动（本就对两个 webview 应用 bounds）。
+- `push_state`/`shell_navigate`/`on_notification_clicked` 目标保持 `"content"`（全平台不变，**零改动**）。
+- 新增 `TITLEBAR_SCRIPT`：`include_str!("../../ui/titlebar-inject.js")`，链式挂载于 content webview 创建时（BRIDGE_SCRIPT/CONTEXT_MENU_SCRIPT 之后）。
+- 闪帧兜底（若实测启动瞬间看到 titlebar.html 全窗渲染一帧）：config 加 `"visible": false` + setup 末尾 `window.show()`（两平台统一，macOS 影响可忽略）。
 - `titlebar_action`/`shell_navigate`/`shell_get_state`/`notify` 命令与 ACL（`allow-*`）**零改动**——注入条复用现有桥与权限。
 
-### TITLEBAR_SCRIPT 注入脚本（新 const，链式挂载于 webview）
+### TITLEBAR_SCRIPT 注入脚本（新文件 ui/titlebar-inject.js + include_str! 常量）
 
 - 容器：fixed，top/left/right 0，高 40px，z-index 极高（≥2147483647，防 Web UI 自有 fixed 元素盖住），整体 `pointer-events: none`，背景透明 → 下方 Web 元素（侧边栏头部、主区顶部条）完全可见可点。
 - 拖拽条：absolute，高 20px，left 260px（侧边栏右缘）至按钮块左缘，`data-tauri-drag-region="deep"` + `pointer-events: auto`（双击最大化走 Tauri 原生机制，titlebar.html 已实证可用；远程页生效性列入实现期验证点）。
@@ -190,8 +195,8 @@
 
 ### 测试
 
-- Rust 单测：`layout_bounds` 新增平台分支断言（非 macOS 全窗）；既有 22 例中涉及双 webview 布局的断言按门控更新。
-- 实现期验证点：① 远程页 `data-tauri-drag-region` 拖拽/双击最大化生效性；② Web 主区顶部条 DOM 结构与 padding-right 选择器；③ setup 导航初始页是否闪帧（决定初始页策略主选/备选）。
+- Rust 单测：新增 `layout_tests`（cfg 门控：非 macOS 幽灵 0×0 + 内容全窗 / macOS 40px 条 + 内容区）与 `titlebar_script_tests`（TITLEBAR_SCRIPT 含必需标记：dsh-titlebar / data-tauri-drag-region / titlebar_action / is_maximized）；既有 22 例（notify/startup/launcher/server）不受影响。
+- 实现期验证点：① 远程页 `data-tauri-drag-region` 拖拽/双击最大化生效性（drag.js 核心脚本 + ACL core:default 含 start-dragging/internal-toggle-maximize，机制已由 titlebar.html 本地页实证；远程页仍须实测）；② Web 主区顶部条 DOM 结构与 padding-right 选择器（headless Edge + CDP 实测）；③ 幽灵 webview 是否闪帧（titlebar.html 全窗渲染一帧）→ 触发 visible:false 兜底。
 
 ### Task 9 手动验证清单（⚠️ 待人工执行）
 
