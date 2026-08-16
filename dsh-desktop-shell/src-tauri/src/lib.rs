@@ -497,6 +497,14 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
         if !is_dev_exe_path() && aumid_registered(&app.config().identifier) {
             n.app_id(&app.config().identifier);
         }
+        // Windows 通知铃声（bug 修复）：notify-rust 未设 sound_name 时 windows.rs
+        // build_toast 传 sound(None)，tauri-winrt-notification 渲染成
+        // <audio silent="true"/>——通知永远静音。显式指定 "Default"（Sound::Default
+        // → 不写 audio 元素 → 系统默认通知铃声，跟随系统/应用通知设置）。
+        // macOS 的 maybe_sound(None) 语义不同（无自定义声音，不产生静音标记），
+        // 待 darwin 构建验证后再决定是否同样显式指定。
+        #[cfg(windows)]
+        n.sound_name("Default");
         match n.show() {
             Ok(handle) => {
                 // 展示成功后才缓存（审查 M-2）：last_notify_payload 语义为
