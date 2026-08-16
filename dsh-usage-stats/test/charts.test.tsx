@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
 import { createRoot } from "react-dom/client"
-import { DailyBars, HourlyBars, formatCompactYuan, formatTokens, formatTokensCn, formatYuan } from "../src/client/charts"
+import { DailyBars, DailyLines, HourlyBars, HourlyLines, formatCompactYuan, formatTokens, formatTokensCn, formatYuan } from "../src/client/charts"
 
 const t = (k: string) => k
 
@@ -208,6 +208,55 @@ describe("chart metric/unit toggles (recharts)", () => {
     if (tip !== null) {
       expect(host.querySelector(".ust-tooltipTotal")?.textContent).toContain("usage-stats.cost.total")
     }
+    root.unmount()
+    host.remove()
+  })
+})
+describe("HourlyLines / DailyLines (recharts)", () => {
+  it("line type renders two line curves (peak/off) with :00 ticks and peak strips", async () => {
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(HourlyLines({ rows: hourly, windows: [[9, 12], [14, 18]], t, metric: "cost", unit: "km" }) as never)
+    await settle()
+    const chart = host.querySelector(".ust-chart")!
+    expect(chart.getAttribute("aria-label")).toBe("usage-stats.chart.hourlyTitle")
+    const svg = chart.querySelector("svg")!
+    // 两条折线：高峰 + 闲时
+    await vi.waitFor(() => {
+      expect(svg.querySelectorAll(".recharts-line-curve").length).toBe(2)
+    })
+    // X 轴仍为 1:00 样式
+    const tickTexts = (): string[] =>
+      Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
+    expect(tickTexts().filter((v) => /^\d{1,2}:00$/.test(v)).length).toBe(24)
+    // 高峰时段条带保留
+    expect(svg.querySelectorAll(".recharts-reference-area").length).toBe(2)
+    // 无柱状矩形
+    expect(svg.querySelectorAll(".recharts-bar-rectangle").length).toBe(0)
+    root.unmount()
+    host.remove()
+  })
+  it("daily line chart renders date ticks and two curves", async () => {
+    const rows = [
+      { day: "2026-08-13", requests: 1, tokens: 100, tokenPeak: 100, tokenOff: 0, costPeak: 1, costOff: 0.5 },
+      { day: "2026-08-14", requests: 2, tokens: 300, tokenPeak: 300, tokenOff: 0, costPeak: 3, costOff: 1.5 },
+      { day: "2026-08-15", requests: 1, tokens: 50, tokenPeak: 0, tokenOff: 50, costPeak: 0, costOff: 0.25 },
+    ]
+    const host = document.createElement("div")
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(DailyLines({ rows, t, metric: "cost", unit: "km" }) as never)
+    await settle()
+    const chart = host.querySelector(".ust-chart")!
+    expect(chart.getAttribute("aria-label")).toBe("usage-stats.chart.dailyTitle")
+    const svg = chart.querySelector("svg")!
+    await vi.waitFor(() => {
+      expect(svg.querySelectorAll(".recharts-line-curve").length).toBe(2)
+    })
+    const tickTexts = (): string[] =>
+      Array.from(svg.querySelectorAll("text.recharts-cartesian-axis-tick-value")).map((el) => el.textContent ?? "")
+    expect(tickTexts().filter((v) => /^\d{2}-\d{2}$/.test(v)).length).toBeGreaterThan(0)
     root.unmount()
     host.remove()
   })
