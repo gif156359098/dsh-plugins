@@ -2,13 +2,14 @@ import { fullyQualified } from './search.js'
 
 export interface AtFileConfig {
   enabled: boolean;
+  includeDirs: boolean;
   exclude: string[];
 }
 
-export interface FileEntryLike { rel: string; name: string }
+export interface FileEntryLike { rel: string; name: string; kind: 'file' | 'dir' }
 export interface SearchDeps {
   getConfig(): AtFileConfig;
-  search(root: string, query: string, options: { exclude: string[]; maxResults: number }): Promise<FileEntryLike[]>;
+  search(root: string, query: string, options: { exclude: string[]; includeDirs: boolean; maxResults: number }): Promise<FileEntryLike[]>;
 }
 
 interface ReqLike { method?: string; url?: string }
@@ -40,14 +41,14 @@ export function createSearchHandler(deps: SearchDeps) {
     const config = deps.getConfig();
     if (!config.enabled) {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ files: [] }));
+      res.end(JSON.stringify({ items: [] }));
       return;
     }
     const q = url.searchParams.get("q") ?? "";
     try {
-      const files = await deps.search(cwd, q, { exclude: config.exclude, maxResults: limit });
+      const items = await deps.search(cwd, q, { exclude: config.exclude, includeDirs: config.includeDirs, maxResults: limit });
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ files }));
+      res.end(JSON.stringify({ items }));
     } catch (error) {
       res.writeHead(500, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "search-failed", message: error instanceof Error ? error.message : String(error) } }));

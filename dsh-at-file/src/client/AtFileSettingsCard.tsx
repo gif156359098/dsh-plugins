@@ -84,6 +84,28 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
           </div>
           <div className="atf-field">
             <div className="atf-head">
+              <label className="atf-checkRow" htmlFor="dsh-at-file-include-dirs">
+                <input
+                  id="dsh-at-file-include-dirs"
+                  type="checkbox"
+                  checked={state.includeDirs}
+                  disabled={!state.writable}
+                  onChange={(e) => model.setIncludeDirs(e.target.checked)}
+                />
+                {t('card.includeDirs')}
+              </label>
+              {state.includeDirsOverridden && (
+                <span className="atf-badges">
+                  <span className="atf-badge">{t('card.overridden')}</span>
+                  <button type="button" className="atf-reset" disabled={!state.writable} onClick={model.resetIncludeDirs}>
+                    {t('card.reset')}
+                  </button>
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="atf-field">
+            <div className="atf-head">
               <label className="atf-label" htmlFor="dsh-at-file-exclude">{t('card.exclude')}</label>
               {state.excludeOverridden && (
                 <span className="atf-badges">

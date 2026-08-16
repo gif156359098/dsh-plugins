@@ -1,7 +1,7 @@
 {
   "name": "@dsh-plugins/dsh-at-file",
   "version": "0.1.0",
-  "description": "DSH web: @ 快捷引用工作区文件（原子 chip）",
+  "description": "DSH web: @ 快捷引用工作区文件与目录（原子 chip）",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

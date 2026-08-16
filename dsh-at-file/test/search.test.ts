@@ -41,14 +41,21 @@ describe("segmentMatches", () => {
 });
 
 describe("searchFiles", () => {
-  it("returns files relative to root with posix separators", async () => {
+  it("returns files and directories with kind, posix rel, no trailing slash", async () => {
     const root = await fixture();
     await mkdir(join(root, "src", "components"), { recursive: true });
     await writeFile(join(root, "src", "index.ts"), "x");
     await writeFile(join(root, "src", "components", "Button.tsx"), "y");
-    const files = await searchFiles(root, "", { exclude: DEFAULT_EXCLUDE });
-    expect(files.map((f) => f.rel).sort()).toEqual(["src/components/Button.tsx", "src/index.ts"]);
-    expect(files.find((f) => f.rel === "src/index.ts")?.name).toBe("index.ts");
+    const items = await searchFiles(root, "", { exclude: DEFAULT_EXCLUDE });
+    expect(items.map((i) => `${i.kind}:${i.rel}`).sort()).toEqual([
+      "dir:src",
+      "dir:src/components",
+      "file:src/components/Button.tsx",
+      "file:src/index.ts",
+    ]);
+    expect(items.find((i) => i.rel === "src/index.ts")).toMatchObject({ name: "index.ts", kind: "file" });
+    expect(items.find((i) => i.rel === "src")).toMatchObject({ name: "src", kind: "dir" });
+    expect(items.every((i) => !i.rel.endsWith("/"))).toBe(true);
   });
 
   it("excludes matching directory subtrees and hidden entries", async () => {
@@ -80,7 +87,7 @@ describe("searchFiles", () => {
     expect(files.map((f) => f.rel)).toEqual(["README.md"]);
   });
 
-  it("ranks rel-prefix above basename-substring above rel-substring", async () => {
+  it("ranks rel-prefix above basename-substring above rel-substring, dirs first within rank", async () => {
     const root = await fixture();
     await mkdir(join(root, "lib"), { recursive: true });
     await mkdir(join(root, "src", "lib-docs"), { recursive: true });
@@ -88,7 +95,7 @@ describe("searchFiles", () => {
     await writeFile(join(root, "src", "my-lib.ts"), "x");
     await writeFile(join(root, "src", "lib-docs", "guide.md"), "x");
     const files = await searchFiles(root, "lib", { exclude: DEFAULT_EXCLUDE });
-    expect(files.map((f) => f.rel)).toEqual(["lib/utils.ts", "src/my-lib.ts", "src/lib-docs/guide.md"]);
+    expect(files.map((f) => f.rel)).toEqual(["lib", "src/lib-docs", "lib/utils.ts", "src/my-lib.ts", "src/lib-docs/guide.md"]);
   });
 
   it("skips symlinked directories without following them", async (ctx) => {
@@ -109,8 +116,9 @@ describe("searchFiles", () => {
     }
     for (let i = 0; i < 10; i += 1) await writeFile(join(root, "f" + i + ".ts"), "x");
     const files = await searchFiles(root, "", { exclude: [], maxResults: 50 });
-    expect(files).toHaveLength(11);
+    expect(files).toHaveLength(12);
     expect(files.map((f) => f.rel)).toContain("real/a.ts");
+    expect(files.find((f) => f.rel === "real")?.kind).toBe("dir");
     expect(files.every((f) => f.rel !== "loop/a.ts")).toBe(true);
   });
 
@@ -142,5 +150,32 @@ describe("searchFiles", () => {
     expect(files.map((f) => f.rel)).toContain("ok/a.ts");
     const missing = await searchFiles(join(root, "does-not-exist"), "", { exclude: [] });
     expect(missing).toEqual([]);
+  });
+
+  it("orders directories before files within the same level (empty query)", async () => {
+    const root = await fixture();
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "a.ts"), "x");
+    await writeFile(join(root, "z.ts"), "x");
+    const items = await searchFiles(root, "", { exclude: [], maxResults: 10 });
+    expect(items.map((i) => i.rel)).toEqual(["src", "a.ts", "z.ts"]);
+  });
+
+  it("collects nested directories at all depths", async () => {
+    const root = await fixture();
+    await mkdir(join(root, "src", "components"), { recursive: true });
+    const items = await searchFiles(root, "", { exclude: [], maxResults: 10 });
+    expect(items.map((i) => i.rel)).toEqual(["src", "src/components"]);
+  });
+
+  it("includeDirs=false returns files only but still traverses directories", async () => {
+    const root = await fixture();
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "src", "index.ts"), "x");
+    await writeFile(join(root, "README.md"), "x");
+    const items = await searchFiles(root, "", { exclude: [], includeDirs: false });
+    // 遍历序：root 同层目录在前（src 先递归压入 src/index.ts），随后才是 README.md。
+    expect(items.map((i) => i.rel)).toEqual(["src/index.ts", "README.md"]);
+    expect(items.every((i) => i.kind === "file")).toBe(true);
   });
 });

@@ -16,7 +16,7 @@ describe("createFileSource", () => {
 
   it("fetches the search endpoint with encoded cwd and query", async () => {
     const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) =>
-      new Response(JSON.stringify({ files: [{ rel: "src/a.ts", name: "a.ts" }] }), { status: 200 }));
+      new Response(JSON.stringify({ items: [{ rel: "src/a.ts", name: "a.ts", kind: "file" }] }), { status: 200 }));
     const source = createFileSource({ sessions: sessionsWith("C:\\my proj") as never, fetchImpl: fetchImpl as never });
     const result = await source.candidates({ sessionId: SESSION_ID }, { query: "a.ts", position: "inline", signal: new AbortController().signal });
     expect(result).toEqual([{ name: "src/a.ts" }]);
@@ -75,5 +75,57 @@ describe("createFileSource", () => {
     const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never });
     expect(source.codec?.clipboardText("src/a.ts")).toBe("@src/a.ts");
     await expect(source.codec?.serialize("src/a.ts", new AbortController().signal)).resolves.toBe("src/a.ts");
+  });
+
+  it("projects directory candidates with trailing slash and folder icon", async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(JSON.stringify({ items: [
+        { rel: "src", name: "src", kind: "dir" },
+        { rel: "README.md", name: "README.md", kind: "file" },
+      ] }), { status: 200 }));
+    const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never, fetchImpl: fetchImpl as never });
+    const result = await source.candidates({ sessionId: SESSION_ID }, { query: "", position: "inline", signal: new AbortController().signal });
+    expect(result).toEqual([
+      { name: "src/", icon: "📁" },
+      { name: "README.md" },
+    ]);
+  });
+
+  it("returns dir insert with trailing-slash ref, label and clipboard", () => {
+    const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never });
+    const outcome = source.onPick({
+      candidate: { name: "docs/plans/" },
+      session: { sessionId: SESSION_ID },
+      position: "inline",
+      via: "enter",
+      span: { start: 0, end: 3, draftRev: 1 },
+    });
+    expect(outcome).toEqual({
+      insert: {
+        source: "file",
+        ref: "docs/plans/",
+        label: "plans/",
+        clipboardText: "@docs/plans/",
+      },
+    });
+  });
+
+  it("labels a single-segment dir chip with the slash only", () => {
+    const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never });
+    const outcome = source.onPick({
+      candidate: { name: "src/" },
+      session: { sessionId: SESSION_ID },
+      position: "inline",
+      via: "enter",
+      span: { start: 0, end: 3, draftRev: 1 },
+    });
+    expect(outcome).toEqual({
+      insert: {
+        source: "file",
+        ref: "src/",
+        label: "src/",
+        clipboardText: "@src/",
+      },
+    });
   });
 });

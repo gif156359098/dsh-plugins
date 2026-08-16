@@ -67,7 +67,7 @@ describe('createCardModel (at-file)', () => {
     model.setExcludeText(' node_modules \n\n dist ')
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(f.calls).toEqual([['enabled', false], ['exclude', ['node_modules', 'dist']]])
+    expect(f.calls).toEqual([['enabled', false], ['includeDirs', true], ['exclude', ['node_modules', 'dist']]])
     const snap = model.getSnapshot()
     expect(snap.status).toBe('saved')
     expect(snap.excludeText).toBe('node_modules\ndist')
@@ -104,6 +104,30 @@ describe('createCardModel (at-file)', () => {
     model.resetExclude()
     expect(model.getSnapshot().enabled).toBe(false)
     expect(model.getSnapshot().excludeText).toBe(DEFAULT_EXCLUDE.join('\n'))
+  })
+
+  it('includeDirs 默认 true，可切换并随 save 写入', async () => {
+    const f = fakeScope()
+    const model = createCardModel(f.scope)
+    expect(model.getSnapshot().includeDirs).toBe(true)
+    model.setIncludeDirs(false)
+    expect(model.getSnapshot().dirty).toBe(true)
+    await model.save()
+    expect(f.calls).toEqual([['enabled', true], ['includeDirs', false], ['exclude', []]])
+    expect(model.getSnapshot().includeDirs).toBe(false)
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+
+  it('includeDirs overridden 标记与 resetIncludeDirs', () => {
+    const f = fakeScope({ user: { includeDirs: false } })
+    const model = createCardModel(f.scope)
+    expect(model.getSnapshot().includeDirs).toBe(true)
+    expect(model.getSnapshot().includeDirsOverridden).toBe(true)
+    const f2 = fakeScope({ value: { includeDirs: false } })
+    const model2 = createCardModel(f2.scope)
+    model2.resetIncludeDirs()
+    expect(model2.getSnapshot().includeDirs).toBe(true)
+    expect(model2.getSnapshot().dirty).toBe(true)
   })
 
   it('scope 挂载即 ready 时，后续 publish 不覆盖 staged 草稿（回归）', () => {

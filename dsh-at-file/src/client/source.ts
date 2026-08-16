@@ -18,17 +18,26 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
       try {
         const res = await fetchImpl(`/dsh-at-file/search?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(query)}`, { signal });
         if (!res.ok) return [];
-        const body = (await res.json()) as { files?: { rel: string }[] };
-        return (body.files ?? []).map((f): InputTriggerCandidate => ({ name: f.rel }));
+        const body = (await res.json()) as { items?: { rel: string; kind?: 'file' | 'dir' }[] };
+        return (body.items ?? []).map((item): InputTriggerCandidate => {
+          const isDir = item.kind === 'dir';
+          return {
+            name: isDir ? item.rel + '/' : item.rel,
+            icon: isDir ? '📁' : undefined,
+          };
+        });
       } catch {
         return [];
       }
     },
     onPick({ candidate }) {
+      const isDir = candidate.name.endsWith('/');
       const ref = candidate.name;
-      // chip 显示文件名（官方单元格宽度有限，长路径会被截断）；完整相对路径
-      // 通过 ref 参与发送序列化、clipboardText 进剪贴板、官方 title 悬停可见。
-      const label = ref.split("/").pop() ?? ref;
+      // 目录：先去尾部斜杠取 basename 再加回（防坑：'src/'.split('/').pop() === ''）。
+      const base = isDir
+        ? (candidate.name.slice(0, -1).split('/').pop() ?? ref)
+        : (ref.split('/').pop() ?? ref);
+      const label = isDir ? base + '/' : base;
       return {
         insert: {
           source: "file",

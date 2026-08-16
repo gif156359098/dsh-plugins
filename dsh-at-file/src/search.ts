@@ -6,6 +6,7 @@ import type { Dir, Dirent } from 'node:fs'
 export interface FileEntry {
   rel: string;
   name: string;
+  kind: 'file' | 'dir';
 }
 
 export const DEFAULT_EXCLUDE: readonly string[] = [
@@ -52,7 +53,7 @@ function rank(entry: FileEntry, query: string): number {
 export async function searchFiles(
   root: string,
   query: string,
-  options: { exclude: readonly string[]; maxEntries?: number; maxResults?: number },
+  options: { exclude: readonly string[]; includeDirs?: boolean; maxEntries?: number; maxResults?: number },
 ): Promise<FileEntry[]> {
   const rootAbs = resolve(root);
   const q = query.trim().toLowerCase();
@@ -60,6 +61,7 @@ export async function searchFiles(
   let budget = options.maxEntries ?? 20000;
   const maxResults = options.maxResults ?? 50;
   const exclude = options.exclude;
+  const includeDirs = options.includeDirs ?? true;
 
   async function walk(dir: string): Promise<void> {
     if (budget <= 0 || (q === "" && entries.length >= maxResults)) return;
@@ -77,7 +79,11 @@ export async function searchFiles(
     } finally {
       await handle.close().catch(() => {});
     }
-    dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    dirents.sort((a, b) => {
+      const ak = a.isDirectory() ? 0 : 1;
+      const bk = b.isDirectory() ? 0 : 1;
+      return ak - bk || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    });
     for (const dirent of dirents) {
       if (budget <= 0 || (q === "" && entries.length >= maxResults)) return;
       budget -= 1;
@@ -88,11 +94,17 @@ export async function searchFiles(
       const rel = posix.normalize(relative(rootAbs, abs).split(sep).join("/"));
       if (dirent.isDirectory()) {
         if (segmentMatches(exclude, name)) continue; // 整棵剪枝
+        if (includeDirs) {
+          const entry: FileEntry = { rel, name, kind: 'dir' };
+          if (q === "" || rel.toLowerCase().includes(q) || name.toLowerCase().includes(q)) {
+            entries.push(entry);
+          }
+        }
         await walk(abs);
         continue;
       }
       if (segmentMatches(exclude, name)) continue;
-      const entry: FileEntry = { rel, name };
+      const entry: FileEntry = { rel, name, kind: 'file' };
       if (q === "" || rel.toLowerCase().includes(q) || name.toLowerCase().includes(q)) {
         entries.push(entry);
       }
@@ -102,6 +114,6 @@ export async function searchFiles(
   await walk(rootAbs);
   if (q === "") return entries;
   return entries
-    .sort((a, b) => rank(a, q) - rank(b, q) || a.rel.localeCompare(b.rel))
+    .sort((a, b) => rank(a, q) - rank(b, q) || (a.kind === b.kind ? a.rel.localeCompare(b.rel) : a.kind === 'dir' ? -1 : 1))
     .slice(0, maxResults);
 }

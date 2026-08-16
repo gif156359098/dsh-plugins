@@ -11,6 +11,7 @@ export const NS = settingsNamespace('at-file')
 
 export const Config = z.object({
   enabled: z.boolean().default(true),
+  includeDirs: z.boolean().default(true),
   exclude: z.array(z.string()).default([...DEFAULT_EXCLUDE]),
 });
 

@@ -1,9 +1,10 @@
 # @dsh-plugins/dsh-at-file
 
-DSH web 插件：在输入框输入 `@` 快捷引用工作区文件。
+DSH web 插件：在输入框输入 `@` 快捷引用工作区文件与目录。
 
 - 菜单、原子 chip、整 chip 删除/复制、发送序列化全部复用官方输入触发管道，UI 与官方一致
 - 触发：任意位置输入 `@`（词边界防误触发）
+- 目录：`@` 菜单支持目录候选（📁 + 尾部斜杠 `src/`），发送文本为 `src/` 形式，agent 可自行探索目录内容
 - chip 标签/模型文本：相对路径（posix 分隔符）；剪贴板：`@相对路径`
 - 排除规则：设置→插件→可配置 中编辑（默认排除 node_modules/.git/dist 等，即时生效）
 
@@ -12,7 +13,7 @@ DSH web 插件：在输入框输入 `@` 快捷引用工作区文件。
 双面包插件（host + 浏览器）：
 
 - `src/index.ts`（host）：`at-file` 设置 namespace（enabled + exclude）+ `/dsh-at-file/search` HTTP 路由
-- `src/search.ts`（host 纯内核）：递归遍历、排除剪枝、隐藏条目、符号链接跳过、排序、预算/上限
+- `src/search.ts`（host 纯内核）：递归遍历、排除剪枝、隐藏条目、符号链接跳过、文件+目录收集（同层目录优先）、排序、预算/上限
 - `src/client/`（浏览器）：注册官方 `inputTriggers` 的 `@` source（insert 路径，原子 chip）
 - `scripts/build.mjs`：esbuild 双端构建（host ESM + client loader 包装格式）
 - `cordis.patch.yml` + package.json 的 `dsh.bundle`/`dsh.client` 声明
@@ -44,3 +45,4 @@ dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-at-file
 
 - 菜单组标题显示 `file`（官方对第三方 source 不开放组标题本地化）
 - 粘贴 `@路径` 文本不会自动变 chip（官方 paste-upgrade 未接线）
+- 目录引用只传路径，不注入目录内容（如需内容注入请另议）

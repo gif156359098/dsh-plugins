@@ -15,8 +15,10 @@ export interface CardModelSnapshot {
   ready: boolean
   writable: boolean
   enabled: boolean
+  includeDirs: boolean
   excludeText: string
   enabledOverridden: boolean
+  includeDirsOverridden: boolean
   excludeOverridden: boolean
   /** True when staged edits diverge from the committed settings. */
   dirty: boolean
@@ -27,12 +29,15 @@ export interface CardModel {
   getSnapshot(): CardModelSnapshot
   subscribe(listener: () => void): () => void
   setEnabled(value: boolean): void
+  setIncludeDirs(value: boolean): void
   setExcludeText(value: string): void
   save(): Promise<void>
-  /** Stage defaults for both fields (enabled=true, exclude=默认清单). */
+  /** Stage defaults for both fields (enabled=true, includeDirs=true, exclude=默认清单). */
   reset(): void
   /** Stage the default for the enabled field only. */
   resetEnabled(): void
+  /** Stage the default includeDirs field only. */
+  resetIncludeDirs(): void
   /** Stage the default exclude list. */
   resetExclude(): void
   /** Drop staged edits and re-read committed settings. */
@@ -48,6 +53,7 @@ export interface SettingsScopeLike {
 
 interface Baseline {
   enabled: boolean
+  includeDirs: boolean
   excludeText: string
 }
 
@@ -66,9 +72,10 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   let previousStatus = scope.getSnapshot().status
 
   const readBaseline = (s: { value?: unknown }): Baseline => {
-    const value = (s.value ?? {}) as { enabled?: boolean; exclude?: string[] }
+    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[] }
     return {
       enabled: value.enabled ?? true,
+      includeDirs: value.includeDirs ?? true,
       excludeText: (value.exclude ?? []).join('\n'),
     }
   }
@@ -76,14 +83,16 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   const read = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
     const ready = s.status === 'ready'
-    const value = (s.value ?? {}) as { enabled?: boolean; exclude?: string[] }
+    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[] }
     const user = (s.user ?? {}) as Record<string, unknown>
     return {
       ready,
       writable: s.writable,
       enabled: value.enabled ?? true,
+      includeDirs: value.includeDirs ?? true,
       excludeText: (value.exclude ?? []).join('\n'),
       enabledOverridden: Object.hasOwn(user, 'enabled'),
+      includeDirsOverridden: Object.hasOwn(user, 'includeDirs'),
       excludeOverridden: Object.hasOwn(user, 'exclude'),
       dirty: false,
       status: '',
@@ -98,7 +107,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   const syncDirty = (): void => {
     snapshot = {
       ...snapshot,
-      dirty: snapshot.enabled !== baseline.enabled || snapshot.excludeText !== baseline.excludeText,
+      dirty: snapshot.enabled !== baseline.enabled || snapshot.includeDirs !== baseline.includeDirs || snapshot.excludeText !== baseline.excludeText,
     }
   }
 
@@ -127,6 +136,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
           ready: s.status === 'ready',
           writable: s.writable,
           enabledOverridden: Object.hasOwn(s.user ?? {}, 'enabled'),
+          includeDirsOverridden: Object.hasOwn(s.user ?? {}, 'includeDirs'),
           excludeOverridden: Object.hasOwn(s.user ?? {}, 'exclude'),
         }
         baseline = readBaseline(s)
@@ -136,20 +146,23 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       return () => { listeners.delete(listener); off() }
     },
     setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
+    setIncludeDirs: (value) => { snapshot = { ...snapshot, includeDirs: value, status: '' }; syncDirty(); publish() },
     setExcludeText: (value) => { snapshot = { ...snapshot, excludeText: value, status: '' }; syncDirty(); publish() },
     save: async () => {
       if (snapshot.status === 'saving') return
       // Capture the full write set before the first await (inputs stay enabled
       // during 'saving'; lazy reads across awaits would mix generations).
       const enabled = snapshot.enabled
+      const includeDirs = snapshot.includeDirs
       const exclude = parseExclude(snapshot.excludeText)
       snapshot = { ...snapshot, status: 'saving' }; publish()
       try {
         await scope.set('enabled', enabled)
+        await scope.set('includeDirs', includeDirs)
         await scope.set('exclude', exclude)
         const excludeText = exclude.join('\n')
-        snapshot = { ...snapshot, enabled, excludeText, status: 'saved' }
-        baseline = { enabled, excludeText }
+        snapshot = { ...snapshot, enabled, includeDirs, excludeText, status: 'saved' }
+        baseline = { enabled, includeDirs, excludeText }
         syncDirty()
         publish()
       } catch {
@@ -157,10 +170,11 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       }
     },
     reset: () => {
-      snapshot = { ...snapshot, enabled: true, excludeText: DEFAULT_EXCLUDE.join('\n'), status: '' }
+      snapshot = { ...snapshot, enabled: true, includeDirs: true, excludeText: DEFAULT_EXCLUDE.join('\n'), status: '' }
       syncDirty(); publish()
     },
     resetEnabled: () => { snapshot = { ...snapshot, enabled: true, status: '' }; syncDirty(); publish() },
+    resetIncludeDirs: () => { snapshot = { ...snapshot, includeDirs: true, status: '' }; syncDirty(); publish() },
     resetExclude: () => {
       snapshot = { ...snapshot, excludeText: DEFAULT_EXCLUDE.join('\n'), status: '' }
       syncDirty(); publish()
