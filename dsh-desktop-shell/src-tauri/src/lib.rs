@@ -378,6 +378,12 @@ const CONTEXT_MENU_SCRIPT: &str = r#"
   document.addEventListener('contextmenu', (e) => e.preventDefault(), true);
 "#;
 
+// Task 9 悬浮标题栏注入脚本：ui/titlebar-inject.js（include_str! 编译进二进制，
+// 无需前端资源打包）。与页面同文档：容器 pointer-events:none 穿透点击到 Web 元素，
+// 拖拽条/按钮独占输入；data-tauri-drag-region 由 tauri 核心 drag.js 处理
+// （拖拽 + 双击最大化）。骨架页第一帧即生效（服务未起也可用窗口按钮）。
+const TITLEBAR_SCRIPT: &str = include_str!("../../ui/titlebar-inject.js");
+
 /// 通知负载（桥 `window.__dshDesktop.notify(payload)` 传入）。
 /// 字段经 camelCase 序列化：type/title/body/sessionId（serde rename_all + type 显式映射）。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -680,23 +686,26 @@ pub fn run() {
                 .expect("main webview missing")
                 .set_bounds(titlebar_bounds)?;
 
+            // 桥注入（Task 5）：创建时链式 .initialization_script(BRIDGE_SCRIPT)，
+            // Webview2 AddScriptToExecuteOnDocumentCreated 语义——骨架页与远程
+            // 导航后的每个新文档都先注入再执行页面脚本，消除 SPIKE ③ 的 setup-eval
+            // 加载竞态（Webview 运行时无 on_page_load，仅 WebviewBuilder 创建期可挂）。
+            let mut builder = tauri::webview::WebviewBuilder::new(
+                "content",
+                tauri::WebviewUrl::App("skeleton.html".into()),
+            )
+            .initialization_script(BRIDGE_SCRIPT)
+            .initialization_script(CONTEXT_MENU_SCRIPT);
+            // Task 9：悬浮标题栏仅 Win/Linux 注入（macOS 由原生红绿灯 +
+            // titlebar.html 承担标题栏职责）。
+            #[cfg(not(target_os = "macos"))]
+            {
+                builder = builder.initialization_script(TITLEBAR_SCRIPT);
+            }
             let content = app
                 .get_window("main")
                 .expect("main window missing")
-                .add_child(
-                    // 桥注入（Task 5）：创建时链式 .initialization_script(BRIDGE_SCRIPT)，
-                    // Webview2 AddScriptToExecuteOnDocumentCreated 语义——骨架页与远程
-                    // 导航后的每个新文档都先注入再执行页面脚本，消除 SPIKE ③ 的 setup-eval
-                    // 加载竞态（Webview 运行时无 on_page_load，仅 WebviewBuilder 创建期可挂）。
-                    tauri::webview::WebviewBuilder::new(
-                        "content",
-                        tauri::WebviewUrl::App("skeleton.html".into()),
-                    )
-                    .initialization_script(BRIDGE_SCRIPT)
-                    .initialization_script(CONTEXT_MENU_SCRIPT),
-                    content_bounds.position,
-                    content_bounds.size,
-                )?;
+                .add_child(builder, content_bounds.position, content_bounds.size)?;
             let _ = content;
 
             // resize 同步两个 webview bounds。
@@ -938,5 +947,26 @@ mod layout_tests {
         assert_eq!(logical_wh(&tb), (1280.0, TITLEBAR_HEIGHT));
         assert_eq!(logical_xy(&ct), (0.0, TITLEBAR_HEIGHT));
         assert_eq!(logical_wh(&ct), (1280.0, 800.0 - TITLEBAR_HEIGHT));
+    }
+}
+
+// ---- 注入脚本健全性单测（Task 9）----
+// TITLEBAR_SCRIPT 是嵌入二进制的大段 JS，编译期无法校验语义；
+// 此处断言必需标记存在，防止误删关键逻辑。
+#[cfg(test)]
+mod titlebar_script_tests {
+    use super::*;
+
+    #[test]
+    fn script_contains_required_parts() {
+        let s = TITLEBAR_SCRIPT;
+        assert!(s.contains("dsh-titlebar"), "容器 id");
+        assert!(s.contains("data-tauri-drag-region"), "拖拽区");
+        assert!(s.contains("titlebar_action"), "窗口按钮命令");
+        assert!(s.contains("minimize"), "最小化");
+        assert!(s.contains("toggle_maximize"), "最大化/还原");
+        assert!(s.contains("close"), "关闭");
+        assert!(s.contains("is_maximized"), "最大化状态查询");
+        assert!(s.contains("padding-right"), "顶部条避让注入");
     }
 }
