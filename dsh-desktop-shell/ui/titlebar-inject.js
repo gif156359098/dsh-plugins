@@ -26,10 +26,10 @@
 
   // win32 线条图标内联（远程 origin 引用不了 ui/icons/*.svg；深色主题经 CSS 反相）
   var ICONS = {
-    minimize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8H12.5" stroke="#292929" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    maximize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7V5C3 3.89543 3.89543 3 5 3H7" stroke="#292929" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13H11C12.10457 13 13 12.10457 13 11V9" stroke="#292929" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    restore: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7H5C6.10457 7 7 6.10457 7 5V3" stroke="#292929" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13V11C9 9.89543 9.89543 9 11 9H13" stroke="#292929" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.2 4.2L11.8 11.8" stroke="#292929" stroke-width="1.8" stroke-linecap="round"/><path d="M11.8 4.2L4.2 11.8" stroke="#292929" stroke-width="1.8" stroke-linecap="round"/></svg>'
+    minimize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8H12.5" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    maximize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7V5C3 3.89543 3.89543 3 5 3H7" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13H11C12.10457 13 13 12.10457 13 11V9" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    restore: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7H5C6.10457 7 7 6.10457 7 5V3" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13V11C9 9.89543 9.89543 9 11 9H13" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.2 4.2L11.8 11.8" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round"/><path d="M11.8 4.2L4.2 11.8" stroke="#2c2d2d" stroke-width="1.8" stroke-linecap="round"/></svg>'
   }
   // linux 字符符号（与 titlebar.html 一致）
   var GLYPHS = { minimize: '\u2013', maximize: '\u25A1', close: '\u2715' }
@@ -51,7 +51,9 @@
     var style = el('style', { id: 'dsh-titlebar-style' })
     style.textContent = [
       '#dsh-titlebar{--dsh-tb-fg:#ccc;--dsh-tb-hover:#3a3a3a;}',
-      '@media (prefers-color-scheme: light){#dsh-titlebar{--dsh-tb-fg:#1a1a1a;--dsh-tb-hover:#e4e3e1;}}',
+      // 亮色模式按钮配色（用户指定）：默认 #2c2d2d、hover 背景 #e6e8e9；
+      // 关闭按钮 hover 仍为红色（见 .dsh-tb-close:hover 规则）。暗色模式不动。
+      '@media (prefers-color-scheme: light){#dsh-titlebar{--dsh-tb-fg:#2c2d2d;--dsh-tb-hover:#e6e8e9;}}',
       '#dsh-titlebar{position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:40px !important;z-index:2147483647 !important;pointer-events:none !important;user-select:none !important;font:13px/1 system-ui,sans-serif !important;margin:0 !important;padding:0 !important;box-sizing:border-box !important;background:transparent !important;}',
       '#dsh-titlebar .dsh-tb-strip{position:absolute !important;top:0 !important;left:' + DRAG_LEFT + 'px !important;right:' + DRAG_RIGHT + 'px !important;height:' + DRAG_H + 'px !important;pointer-events:auto !important;margin:0 !important;}',
       '#dsh-titlebar .dsh-tb-btns{position:absolute !important;top:0 !important;right:0 !important;height:40px !important;display:flex !important;align-items:center !important;gap:' + BTN_GAP + 'px !important;padding-right:' + RIGHT_PAD + 'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
