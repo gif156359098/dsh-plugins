@@ -1,3 +1,5 @@
+import type { ChartMetric, ChartType, TokenUnit } from "./charts"
+
 export interface PriceRow {
   model: string
   peakHit: number
@@ -58,6 +60,12 @@ export function serializePriceLines(prices: PriceRow[]): string {
     .join("\n")
 }
 
+export interface UiPrefs {
+  metric: ChartMetric
+  unit: TokenUnit
+  chart: ChartType
+}
+
 export interface UsageStatsConfigLike {
   enabled?: boolean
   sidebarCost?: boolean
@@ -65,6 +73,7 @@ export interface UsageStatsConfigLike {
   prices?: PriceRow[]
   retentionDays?: number
   refreshSeconds?: number
+  ui?: UiPrefs
 }
 
 /**
