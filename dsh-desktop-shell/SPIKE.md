@@ -209,3 +209,10 @@
 - [ ] 右键菜单仍禁用（悬浮条区域 + 页面区域）
 - [ ] 深浅色主题下按钮 hover/文字颜色正常
 - [ ] macOS 回归：红绿灯/按钮/拖拽/骨架/淡出全部不受影响
+
+### Task 9 实现记录（2026-08-16）
+
+- 验证点① 远程页拖拽/双击最大化：**待人工确认**（见 Task 5 手动清单：Web UI 下拖拽条拖窗、双击最大化生效性；本任务无法真机验证）
+- 验证点② 主区顶部条 padding-right 选择器：已实测（headless Edge + CDP，`.wSkVaW_header` + 128px，见上文"padding-right 实测结论"）
+- 验证点③ 幽灵 webview 闪帧：**待人工确认**（见 Task 5 手动清单：启动瞬间无 titlebar.html 全窗闪帧；若闪帧，实施 visible:false 兜底）
+- cargo test：**24 例全绿**（既有 22 + 新增 2，0 failed / 0 ignored，无编译警告）；发布 exe SHA256：`0152AD4171FCEE367EDB015AD14B1BA24576B93EC8FCE4E72687E08A18EABD9B`
