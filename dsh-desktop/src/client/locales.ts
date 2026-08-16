@@ -29,6 +29,9 @@ export function dictionaries() {
       saved: "已保存",
       saveFailed: "保存失败",
       actionFailed: "操作失败",
+      actionFailedReason: "快捷方式操作失败：{reason}",
+      shortcutCreateFailed: "快捷方式创建失败",
+      createFailed: "快捷方式创建失败：{reason}",
     },
     "en-US": {
       cardTitle: "Desktop Client",
@@ -57,6 +60,9 @@ export function dictionaries() {
       saved: "Saved",
       saveFailed: "Save failed",
       actionFailed: "Action failed",
+      actionFailedReason: "Shortcut action failed: {reason}",
+      shortcutCreateFailed: "Shortcut creation failed",
+      createFailed: "Shortcut creation failed: {reason}",
     },
   }
 }

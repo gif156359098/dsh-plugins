@@ -6,7 +6,7 @@ import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
 import { ConfigStore, normalizeConfig, type DesktopConfig } from "./config-store"
 import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from "./routes"
 import { createShortcut, removeShortcut, shortcutStatus, type ShortcutLocation, type ShortcutResult } from "./shortcut"
-import { buildCommand, buildLauncherSnapshot, writeLauncherSnapshot } from "./launcher-writer"
+import { buildLauncherSnapshotFrom, writeLauncherSnapshot } from "./launcher-writer"
 
 export const name = "dsh-desktop"
 
@@ -27,9 +27,15 @@ export async function cleanupDesktopData(
   location: ShortcutLocation,
   remove: (location: ShortcutLocation) => Promise<ShortcutResult> = removeShortcut,
 ): Promise<void> {
-  const shortcut = await remove(location)
-  if (!shortcut.ok) {
-    console.warn(`[dsh-desktop] cleanup: shortcut removal failed: ${shortcut.error ?? "unknown error"}`)
+  // review Finding：注入的 remove 可能在 resolve/执行时抛错（默认实现内部已捕获，
+  // 但注入者不受约束）——任何一步失败仅 warn，不抛错（卸载/停用流程不受影响）
+  try {
+    const shortcut = await remove(location)
+    if (!shortcut.ok) {
+      console.warn(`[dsh-desktop] cleanup: shortcut removal failed: ${shortcut.error ?? "unknown error"}`)
+    }
+  } catch (e) {
+    console.warn(`[dsh-desktop] cleanup: shortcut removal threw: ${String(e)}`)
   }
   for (const name of ["config.json", "launcher.json", "logs"]) {
     try {
@@ -63,7 +69,13 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     getConfig: () => config,
     setConfig: async (next) => {
       const ok = await store.save(next)
-      if (ok) config = next
+      if (ok) {
+        config = next
+        // launcher.json 随配置变更重写（review Finding）：用户改 autoStart/
+        // stopOnWindowClose 后壳（每次启动读 launcher.json）即可看到新值，
+        // 无需等待 dsh 重启。幂等跳过保留；写入失败仅 console.warn。
+        await refreshLauncherSnapshot(next)
+      }
       return ok
     },
     shortcutStatus: () => shortcutStatus(config.shortcut.location),
@@ -80,44 +92,27 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   }
 
   // launcher.json 启动快照（设计 §6）：每次激活幂等重写；内容与当前进程一致则跳过。
-  // command/env 构造依据 Task 2 spike 结论（见 launcher-writer.ts 注释）；解析失败时
-  // 不写文件（壳错误态兜底："未找到启动配置"）。
-  const wsPort = typeof webServer?.port === "number" && webServer.port > 0 ? webServer.port : 0
-  const envPort = Number(process.env.DSH_WEB_PORT)
-  let port = wsPort > 0 ? wsPort : envPort > 0 ? envPort : 0
-  let url = ""
-  if (port > 0) {
-    url = `http://127.0.0.1:${port}`
-  } else {
-    const envUrl = process.env.DSH_WEB_URL
-    if (envUrl !== undefined && envUrl.length > 0) {
-      try {
-        const parsed = new URL(envUrl)
-        const p = Number(parsed.port)
-        if ((parsed.protocol === "http:" || parsed.protocol === "https:") && p > 0) {
-          port = p
-          url = envUrl
-        }
-      } catch {
-        // 非法 URL：放弃（不写文件，壳错误态兜底）
-      }
-    }
-  }
-  if (port > 0 && url.length > 0) {
-    const command = buildCommand(process.argv, process.execPath)
-    if (command.length > 0) {
-      const snapshot = buildLauncherSnapshot({
-        command,
-        cwd: process.cwd(),
-        env: { DSH_HOME: home },
-        port,
-        url,
-        options: { autoStart: config.server.autoStart, stopOnWindowClose: config.server.stopOnWindowClose },
-      })
+  // command/env 构造与 port 解析/钳制（u16：0 < p <= 65535，越界视为无端口）统一在
+  // launcher-writer.ts 的 buildLauncherSnapshotFrom 内（Task 2 spike 结论见该文件
+  // 注释）；解析失败时不写文件（壳错误态兜底："未找到启动配置"）。
+  async function refreshLauncherSnapshot(cfg: DesktopConfig): Promise<void> {
+    const wsPort = typeof webServer?.port === "number" && webServer.port > 0 ? webServer.port : 0
+    const snapshot = buildLauncherSnapshotFrom({
+      options: { autoStart: cfg.server.autoStart, stopOnWindowClose: cfg.server.stopOnWindowClose },
+      webPort: wsPort,
+      envPort: process.env.DSH_WEB_PORT,
+      envUrl: process.env.DSH_WEB_URL,
+      argv: process.argv,
+      execPath: process.execPath,
+      cwd: process.cwd(),
+      home,
+    })
+    if (snapshot) {
       const result = await writeLauncherSnapshot(snapshot, dir + "/launcher.json")
       if (result === "error") console.warn("[dsh-desktop] launcher.json write failed")
     }
   }
+  await refreshLauncherSnapshot(config)
 
   // ── 卸载/停用清理（设计 §8）──────────────────────────────────────────────
   // Cordis 4.0.1 生命周期探索结论（以 node_modules/@deepseek-ai/cordis 类型与

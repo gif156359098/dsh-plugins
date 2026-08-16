@@ -28,8 +28,8 @@ export function createCardModel(deps: CardModelDeps): CardModel {
 }
 
 export interface CardViewProps {
-  /** 由 slot 注册注入：ctx.locale.bind(NS) 去前缀后的翻译函数（相对键）。 */
-  t: (key: string) => string
+  /** 由 slot 注册注入：ctx.locale.bind(NS) 去前缀后的翻译函数（相对键，支持 {param} 插值）。 */
+  t: (key: string, params?: Record<string, unknown>) => string
   /** 由 slot 注册注入：配置 get/set 模型。 */
   model: CardModel
   /** 由 slot 注册注入：快捷方式状态查询（GET /api/dsh-desktop/status）。 */
@@ -39,6 +39,12 @@ export interface CardViewProps {
 }
 
 type HintKey = "" | "saved" | "saveFailed" | "actionFailed"
+
+/** 状态提示：key 决定文案/颜色；detail 为快捷方式操作失败的具体原因（服务端错误原文）。 */
+interface Hint {
+  key: HintKey
+  detail?: string
+}
 
 const styles: Record<string, CSSProperties> = {
   card: { listStyle: "none", margin: 0, padding: 0 },
@@ -110,7 +116,7 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
   const [config, setConfig] = useState<DesktopConfig | null>(null)
   const [shortcutCreated, setShortcutCreated] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
-  const [hint, setHint] = useState<HintKey>("")
+  const [hint, setHint] = useState<Hint>({ key: "" })
   // 改动即保存（无显式保存按钮）：PUT 串行化，避免并发请求乱序。
   // 失败时不在链内重读（重读快照早于后续排队 PUT，会把新保存的设置从 UI 覆盖掉，
   // 之后的全量 PUT 基于陈旧 UI 构造 → 服务端被静默回退，review Finding）；只标记
@@ -133,10 +139,10 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
     }
   }, [model, shortcutStatus])
 
-  const flash = (key: Exclude<HintKey, "">): void => {
-    setHint(key)
+  const flash = (key: Exclude<HintKey, "">, detail?: string): void => {
+    setHint({ key, detail })
     window.clearTimeout(hintTimer.current)
-    hintTimer.current = window.setTimeout(() => setHint(""), 2000)
+    hintTimer.current = window.setTimeout(() => setHint({ key: "" }), 2000)
   }
 
   // 保存成功不写回 config（UI 已是乐观值）；失败标记"需重同步"，等保存链排空后
@@ -172,7 +178,7 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
   const runShortcutAction = async (action: "create" | "remove"): Promise<void> => {
     if (busy) return
     setBusy(true)
-    setHint("")
+    setHint({ key: "" })
     const r = await shortcutAction(action)
     // 动作后刷新 status 与 config；remove 后若 promptedOnce 未置位不弹窗
     // （本卡片不做任何弹窗，弹窗逻辑在壳侧 Task 5）
@@ -181,7 +187,11 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
     if (st.ok) setShortcutCreated(st.value?.created ?? false)
     if (cfg) setConfig(cfg)
     setBusy(false)
-    flash(r.ok && r.value?.ok === true ? "saved" : "actionFailed")
+    // 失败详情透出（review Finding）：服务端错误（"壳二进制未找到…"、
+    // "powershell failed (code): stderr"）经 /shortcut 的 { ok, result: { ok,
+    // error? } } 形状由 config-api 归一化到 value.error；顶层失败取 r.error.message。
+    const detail = !r.ok ? r.error?.message : !r.value?.ok ? r.value?.error : undefined
+    flash(r.ok && r.value?.ok === true ? "saved" : "actionFailed", detail)
   }
 
   const created = shortcutCreated === true
@@ -309,9 +319,11 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                 </select>
               </div>
 
-              {hint !== "" && (
-                <p role="status" style={hint === "saveFailed" || hint === "actionFailed" ? styles.error : styles.saved}>
-                  {t(hint)}
+              {hint.key !== "" && (
+                <p role="status" style={hint.key === "saveFailed" || hint.key === "actionFailed" ? styles.error : styles.saved}>
+                  {hint.key === "actionFailed" && hint.detail
+                    ? t("actionFailedReason", { reason: hint.detail })
+                    : t(hint.key)}
                 </p>
               )}
             </>

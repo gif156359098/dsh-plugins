@@ -23,6 +23,10 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 | 通知 | 总开关 / 权限申请 / 问题询问 / 任务完成 / 任务失败 | 全开 |
 | 通知 | 渠道（仅壳 / 壳+浏览器） | shell |
 
+> 注：快捷方式「位置」当前没有对应的卡片控件，仅可通过
+> `$DSH_HOME/plugins/dsh-desktop/config.json` 的 `shortcut.location` 字段修改
+> （`desktop` / `start-menu` / `both`）。
+
 ## 数据文件
 
 - `$DSH_HOME/plugins/dsh-desktop/config.json` — 插件配置

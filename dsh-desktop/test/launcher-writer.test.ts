@@ -5,10 +5,13 @@ import { join } from "node:path"
 import {
   buildCommand,
   buildLauncherSnapshot,
+  buildLauncherSnapshotFrom,
   writeLauncherSnapshot,
   type LauncherInput,
   type LauncherSnapshot,
+  type LauncherSnapshotSource,
 } from "../src/launcher-writer"
+import { ConfigStore, normalizeConfig, type DesktopConfig } from "../src/config-store"
 
 function sample(): LauncherSnapshot {
   return {
@@ -66,6 +69,116 @@ describe("buildLauncherSnapshot", () => {
     })
     s.server.command.push("x")
     expect(input.command).toHaveLength(3)
+  })
+})
+
+describe("buildLauncherSnapshotFrom", () => {
+  const base: LauncherSnapshotSource = {
+    options: { autoStart: true, stopOnWindowClose: false },
+    webPort: 0,
+    envPort: undefined,
+    envUrl: undefined,
+    argv: ["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"],
+    execPath: "C:\\node\\node.exe",
+    cwd: "C:/Users/tester\\projects",
+    home: "C:/Users/tester\\.dsh",
+  }
+
+  it("webPort → 完整快照（command/env/cwd/options/port/url）", () => {
+    const s = buildLauncherSnapshotFrom({ ...base, webPort: 3080 })!
+    expect(s).toEqual({
+      version: 1,
+      server: {
+        command: ["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"],
+        cwd: "C:/Users/tester\\projects",
+        env: { DSH_HOME: "C:/Users/tester\\.dsh" },
+        port: 3080,
+        url: "http://127.0.0.1:3080",
+      },
+      options: { autoStart: true, stopOnWindowClose: false },
+    })
+  })
+
+  it("webPort 未就绪时回退 DSH_WEB_PORT", () => {
+    const s = buildLauncherSnapshotFrom({ ...base, envPort: "5173" })!
+    expect(s.server.port).toBe(5173)
+    expect(s.server.url).toBe("http://127.0.0.1:5173")
+  })
+
+  it("端口钳制 u16：越界/非数视为无端口（DSH_WEB_PORT=99999 → 不写）", () => {
+    expect(buildLauncherSnapshotFrom({ ...base, envPort: "99999" })).toBeNull()
+    expect(buildLauncherSnapshotFrom({ ...base, webPort: 70000 })).toBeNull()
+    expect(buildLauncherSnapshotFrom({ ...base, envPort: "abc" })).toBeNull()
+    expect(buildLauncherSnapshotFrom({ ...base, envPort: "0" })).toBeNull()
+    expect(buildLauncherSnapshotFrom({ ...base, envPort: "-1" })).toBeNull()
+  })
+
+  it("端口缺失时回退 DSH_WEB_URL", () => {
+    const s = buildLauncherSnapshotFrom({ ...base, envUrl: "http://127.0.0.1:3080" })!
+    expect(s.server.port).toBe(3080)
+    expect(s.server.url).toBe("http://127.0.0.1:3080")
+  })
+
+  it("完全无端口/URL → null（壳错误态兜底，不写文件）", () => {
+    expect(buildLauncherSnapshotFrom(base)).toBeNull()
+  })
+
+  it("options 变化 → 快照 options 变化（setConfig 重写生效的构造层依据）", () => {
+    const a = buildLauncherSnapshotFrom({ ...base, webPort: 3080 })!
+    const b = buildLauncherSnapshotFrom({
+      ...base,
+      webPort: 3080,
+      options: { autoStart: false, stopOnWindowClose: true },
+    })!
+    expect(a.options).toEqual({ autoStart: true, stopOnWindowClose: false })
+    expect(b.options).toEqual({ autoStart: false, stopOnWindowClose: true })
+    expect(b.server.port).toBe(3080) // 其余字段不受 options 影响
+  })
+})
+
+// review Finding：setConfig 只存 config.json、launcher.json 只在 apply 写一次——
+// 配置 PUT 后必须重写 launcher.json（通过 ConfigStore 真实写 config.json 再调
+// 共享构造函数，验证 options 变化在落盘内容中生效）
+describe("launcher.json 配置变更后重写", () => {
+  let dir: string
+  beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "dsh-desktop-lc-")) })
+  afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
+
+  function sourceOf(cfg: DesktopConfig): LauncherSnapshotSource {
+    return {
+      options: { autoStart: cfg.server.autoStart, stopOnWindowClose: cfg.server.stopOnWindowClose },
+      webPort: 3080,
+      argv: ["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"],
+      execPath: "C:\\node\\node.exe",
+      cwd: "C:/Users/tester",
+      home: "C:/Users/tester\\.dsh",
+    }
+  }
+
+  it("ConfigStore 写 config.json → 快照 → launcher.json；配置变更后重写生效，无变化时幂等跳过", async () => {
+    const store = new ConfigStore(join(dir, "config.json"))
+    const cfgA = normalizeConfig({ server: { autoStart: true, stopOnWindowClose: false } })
+    expect(await store.save(cfgA)).toBe(true)
+
+    const p = join(dir, "launcher.json")
+    const writeFromStore = async () =>
+      writeLauncherSnapshot(buildLauncherSnapshotFrom(sourceOf(await store.load()))!, p)
+
+    // 首次激活：写入
+    expect(await writeFromStore()).toBe("written")
+    let parsed = JSON.parse(await readFile(p, "utf8"))
+    expect(parsed.options).toEqual({ autoStart: true, stopOnWindowClose: false })
+
+    // 配置变更（stopOnWindowClose=false → true）→ 重写，壳下次启动读到新值
+    const cfgB = normalizeConfig({ ...cfgA, server: { ...cfgA.server, stopOnWindowClose: true } })
+    expect(await store.save(cfgB)).toBe(true)
+    expect(await writeFromStore()).toBe("written")
+    parsed = JSON.parse(await readFile(p, "utf8"))
+    expect(parsed.options).toEqual({ autoStart: true, stopOnWindowClose: true })
+    expect(parsed.server.port).toBe(3080)
+
+    // 无变化 → skipped（幂等，不重复落盘）
+    expect(await writeFromStore()).toBe("skipped")
   })
 })
 

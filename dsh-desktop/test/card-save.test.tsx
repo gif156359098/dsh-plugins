@@ -21,7 +21,8 @@ const base: DesktopConfig = {
   ui: { promptedOnce: false },
 }
 
-const t = (key: string): string => key
+const t = (key: string, params?: Record<string, unknown>): string =>
+  params === undefined ? key : `${key}:${JSON.stringify(params)}`
 
 function json(body: unknown) {
   return { ok: true, json: async () => body }
@@ -35,6 +36,7 @@ describe("CardView 保存链竞态（review Finding）", () => {
   let putBodies: unknown[]
   let putCount: number
   let failNextConfigGet: boolean
+  let shortcutResult: unknown
   let resolvePut1!: (verdict: unknown) => void
   let put1Gate!: Promise<unknown>
   const originalFetch = globalThis.fetch
@@ -45,6 +47,7 @@ describe("CardView 保存链竞态（review Finding）", () => {
     putBodies = []
     putCount = 0
     failNextConfigGet = false
+    shortcutResult = { ok: true, result: { ok: true } }
     put1Gate = new Promise<unknown>((resolve) => {
       resolvePut1 = resolve
     })
@@ -75,7 +78,7 @@ describe("CardView 保存链竞态（review Finding）", () => {
         return json({ ok: true, value: serverState })
       }
       if (path === "/api/dsh-desktop/status") return json({ ok: true, created: false, paths: [] })
-      if (path === "/api/dsh-desktop/shortcut") return json({ ok: true, result: { ok: true } })
+      if (path === "/api/dsh-desktop/shortcut") return json(shortcutResult)
       throw new Error("unexpected fetch: " + path)
     }) as typeof fetch
   })
@@ -206,5 +209,19 @@ describe("CardView 保存链竞态（review Finding）", () => {
     // 重读失败（GET 返回 ok:false）→ 不覆盖乐观 UI，保留 saveFailed 提示
     expect((container.querySelector("#dsh-desktop-server-auto-start") as HTMLInputElement).checked).toBe(true)
     expect(container.querySelector('[role="status"]')?.textContent).toBe("saveFailed")
+  })
+
+  it("快捷方式创建失败：提示渲染具体错误原因（review Finding）", async () => {
+    shortcutResult = { ok: true, result: { ok: false, error: "壳二进制未找到（请先安装 @dsh-plugins/dsh-desktop-shell）" } }
+    await mountCard()
+    await openCard()
+    const createBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "btnCreate")
+    expect(createBtn).toBeDefined()
+    await act(async () => {
+      ;(createBtn as HTMLButtonElement).click()
+      await flush()
+    })
+    // actionFailedReason 键 + 服务端错误原文（params 插值）
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("壳二进制未找到")
   })
 })

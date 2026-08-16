@@ -46,6 +46,20 @@ describe("cleanupDesktopData", () => {
     }
   })
 
+  it("注入的移除器抛错仅告警，不抛错，数据文件仍删除（review Finding）", async () => {
+    await seed()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await cleanupDesktopData(dir, "desktop", async () => {
+        throw new Error("injected boom")
+      })
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("shortcut removal threw: Error: injected boom"))
+      expect(await readdir(dir)).toEqual(["unrelated.txt"])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it("文件缺失时静默成功（force 语义）", async () => {
     await cleanupDesktopData(dir, "desktop", async () => ({ ok: true }))
     expect(await readdir(dir)).toEqual([])

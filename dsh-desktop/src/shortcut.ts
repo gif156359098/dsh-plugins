@@ -44,6 +44,26 @@ export function linuxShortcutPaths(location: ShortcutLocation, name: string): st
   return paths
 }
 
+/** Windows 开始菜单目录：%APPDATA%\Microsoft\Windows\Start Menu\Programs；
+ *  APPDATA 未设时回落 homedir()/AppData/Roaming（review Finding：曾用
+ *  `process.env.APPDATA ?? ""` 产生相对路径）。创建（createOnWindows）与
+ *  remove/status 统一经此解析，保证三处落盘位置一致。 */
+function startMenuDir(): string {
+  return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs")
+}
+
+/** Windows 快捷方式路径收集（镜像 linuxShortcutPaths——review Finding：
+ *  removeShortcut 曾无条件删除桌面与开始菜单两个 .lnk（忽略 location））：
+ *  desktop → 桌面 <name>.lnk；start-menu/both → startMenuDir()/<name>.lnk。
+ *  desktop 参数默认回落 ~/Desktop，调用方（create/remove/status）统一传入
+ *  getWindowsDesktop() 的 OneDrive 解析结果——参数化仅为纯路径断言可测。 */
+export function win32ShortcutPaths(location: ShortcutLocation, name: string, desktop: string = desktopDir()): string[] {
+  const paths: string[] = []
+  if (location === "desktop" || location === "both") paths.push(join(desktop, `${name}.lnk`))
+  if (location === "start-menu" || location === "both") paths.push(join(startMenuDir(), `${name}.lnk`))
+  return paths
+}
+
 async function run(cmd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { shell: process.platform === "win32", windowsHide: true })
@@ -57,9 +77,7 @@ async function run(cmd: string, args: string[]): Promise<{ code: number; stdout:
 }
 
 async function createOnWindows(target: string, name: string, destDir: string, startMenu: boolean): Promise<ShortcutResult> {
-  const dir = startMenu
-    ? join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs")
-    : destDir
+  const dir = startMenu ? startMenuDir() : destDir
   // OneDrive 重定向兼容：桌面真实路径经 PowerShell 查询；此处 destDir 已由 getWindowsDesktop 解析
   const ps = `$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -ComObject WScript.Shell).CreateShortcut('${dir.replace(/'/g, "''")}\\${name}.lnk');$s.TargetPath='${target.replace(/'/g, "''")}';$s.WorkingDirectory='${dirname(target).replace(/'/g, "''")}';$s.Save();`
   const r = await run("powershell", ["-NoProfile", "-Command", ps])
@@ -164,10 +182,9 @@ export async function removeShortcut(
 ): Promise<ShortcutResult> {
   try {
     if (process.platform === "win32") {
-      const destDir = await getWindowsDesktop()
-      const menu = join(process.env.APPDATA ?? "", "Microsoft", "Windows", "Start Menu", "Programs")
-      const paths = [join(destDir, `${name}.lnk`), join(menu, `${name}.lnk`)]
-      for (const p of paths) await rm(p, { force: true })
+      // 按 location 收集路径（review Finding：曾无条件删除桌面与开始菜单两个 .lnk）
+      const desktop = await getWindowsDesktop()
+      for (const p of win32ShortcutPaths(location, name, desktop)) await rm(p, { force: true })
       return { ok: true }
     }
     if (process.platform === "linux") {
@@ -191,10 +208,8 @@ export async function shortcutStatus(
   const paths: string[] = []
   try {
     if (process.platform === "win32") {
-      const destDir = await getWindowsDesktop()
-      const menu = join(process.env.APPDATA ?? "", "Microsoft", "Windows", "Start Menu", "Programs")
-      if (location === "desktop" || location === "both") paths.push(join(destDir, `${name}.lnk`))
-      if (location === "start-menu" || location === "both") paths.push(join(menu, `${name}.lnk`))
+      const desktop = await getWindowsDesktop()
+      paths.push(...win32ShortcutPaths(location, name, desktop))
     } else if (process.platform === "linux") {
       paths.push(...linuxShortcutPaths(location, name))
     } else if (process.platform === "darwin") {

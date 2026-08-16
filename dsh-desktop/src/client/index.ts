@@ -106,7 +106,7 @@ export interface PromptStore {
   subscribe(fn: () => void): () => void
 }
 
-function createPromptStore(): PromptStore {
+export function createPromptStore(): PromptStore {
   let view: PromptView | null = null
   const subs = new Set<() => void>()
   return {
@@ -145,6 +145,7 @@ const modalStyles: Record<string, CSSProperties> = {
   },
   title: { margin: 0, fontSize: 15, fontWeight: 600, color: "var(--ds-color-text-primary, #1f2329)" },
   body: { margin: "10px 0 16px", fontSize: 13, lineHeight: 1.6, color: "var(--ds-color-text-secondary, #6b7280)" },
+  error: { margin: "0 0 16px", fontSize: 12, color: "var(--ds-color-danger, #e5484d)" },
   actions: { display: "flex", justifyContent: "flex-end", gap: 8 },
   button: {
     border: "1px solid var(--ds-color-border, #d9dce1)",
@@ -166,17 +167,28 @@ const modalStyles: Record<string, CSSProperties> = {
 }
 
 /** shell.overlay 首次运行弹窗：store 有 view 时自绘 modal，null 时渲染空（浮层常驻挂载）。
- *  用 createElement 而非 JSX —— 本文件是 .ts（build.mjs esbuild .ts loader 不支持 JSX）。 */
-function FirstRunPromptOverlay(props: {
+ *  用 createElement 而非 JSX —— 本文件是 .ts（build.mjs esbuild .ts loader 不支持 JSX）。
+ *  创建失败时正文显示服务端错误原因（review Finding：错误曾被吞——prompt.ts 的
+ *  onDone result 已带 error 字段但此前未渲染；设计 §8"显示明确原因，含缺失文件路径"）。 */
+export function FirstRunPromptOverlay(props: {
   store: PromptStore
-  t: (key: string) => string
+  t: (key: string, params?: Record<string, unknown>) => string
   createShortcut: () => Promise<PromptResult>
 }): JSX.Element | null {
   const { store, t, createShortcut } = props
   const [view, setView] = useState(store.getSnapshot())
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => store.subscribe(() => setView(store.getSnapshot())), [store])
+  // 视图切换（重新弹出/关闭）时清除上次的错误残留
+  useEffect(() => setError(null), [view])
   if (!view) return null
   const act = (result: PromptResult): void => view.onDone(result)
+  const onCreate = (): void => {
+    void createShortcut().then((result) => {
+      setError(result.ok ? null : result.error ?? null)
+      act(result)
+    })
+  }
   return createElement(
     "div",
     { style: modalStyles.mask },
@@ -185,22 +197,15 @@ function FirstRunPromptOverlay(props: {
       { style: modalStyles.panel, role: "dialog", "aria-modal": true, "aria-label": t("promptTitle") },
       createElement("p", { style: modalStyles.title }, t("promptTitle")),
       createElement("p", { style: modalStyles.body }, t("promptBody")),
+      error === null
+        ? null
+        : createElement("p", { style: modalStyles.error, role: "alert" }, t("createFailed", { reason: error })),
       createElement(
         "div",
         { style: modalStyles.actions },
         createElement("button", { type: "button", style: modalStyles.button, onClick: () => act({ ok: true }) }, t("promptLater")),
         createElement("button", { type: "button", style: modalStyles.button, onClick: () => act({ ok: true }) }, t("promptNever")),
-        createElement(
-          "button",
-          {
-            type: "button",
-            style: modalStyles.primary,
-            onClick: () => {
-              void createShortcut().then(act)
-            },
-          },
-          t("btnCreate"),
-        ),
+        createElement("button", { type: "button", style: modalStyles.primary, onClick: onCreate }, t("btnCreate")),
       ),
     ),
   )
@@ -209,7 +214,8 @@ function FirstRunPromptOverlay(props: {
 export function apply(ctx: ClientCtx): void {
   ctx.locale.register(NS, dictionaries())
   const bound = ctx.locale.bind(NS)
-  const t = (key: string): string => bound(key.startsWith(NS + ".") ? key.slice(NS.length + 1) : key)
+  const t = (key: string, params?: Record<string, unknown>): string =>
+    bound(key.startsWith(NS + ".") ? key.slice(NS.length + 1) : key, params)
 
   // ---- 配置快照缓存：桥 config() / 弹窗 promptedOnce() 需要同步读面 ----
   // 服务端 PUT 回显 normalizeConfig 后的完整配置（routes.ts），GET/PUT 后刷新缓存。
@@ -301,11 +307,13 @@ export function apply(ctx: ClientCtx): void {
   })
   ctx.effect(() => bridge.start(), "dsh-desktop: notify bridge")
 
-  // ---- 首次运行弹窗（Task 5）：promptedOnce=false 且壳存在时 maybeShow ----
+  // ---- 首次运行弹窗（Task 5）：promptedOnce=false 时 maybeShow ----
+  // 任何环境（浏览器或壳内）都展示（设计 §5.1 浏览器优先流程：装插件 → 打开
+  // Web 版 → 弹窗 → 创建快捷方式 → 之后才用壳；浏览器里创建快捷方式同样有意义）。
   const promptStore = createPromptStore()
   const createShortcutImpl = async (): Promise<PromptResult> => {
     const r = await shortcutAction("create")
-    return r.ok && r.value ? r.value : { ok: false, error: r.error?.message ?? "shortcut create failed" }
+    return r.ok && r.value ? r.value : { ok: false, error: r.error?.message ?? t("shortcutCreateFailed") }
   }
   const prompt = createPrompt({
     promptedOnce: () => configCache?.ui.promptedOnce ?? false,
@@ -334,9 +342,12 @@ export function apply(ctx: ClientCtx): void {
     ),
   )
 
-  // 配置异步到达后判定：壳环境（window.__dshDesktop 存在）且 promptedOnce=false 才询问。
+  // 配置异步到达后判定：无环境 gate（review Finding：曾被 window.__dshDesktop 条件
+  // 挡住，浏览器用户永远看不到弹窗，与 README E2E 步骤 2 自相矛盾——设计 §5.1 是
+  // 浏览器优先流程）。promptedOnce 状态机不变；弹窗与 notify 桥的 gate 相互独立：
+  // 通知仍按 channel 配置在壳桥与浏览器 Notification 之间降级（createNotifyImpl）。
   void model.getSnapshot().then((cfg) => {
-    if (cfg && !cfg.ui.promptedOnce && typeof window !== "undefined" && window.__dshDesktop) {
+    if (cfg && !cfg.ui.promptedOnce && typeof window !== "undefined") {
       prompt.maybeShow()
     }
   })

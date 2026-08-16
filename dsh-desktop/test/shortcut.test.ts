@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { linuxShortcutPaths, resolveShellBinary, shortcutStatus, removeShortcut } from "../src/shortcut"
+import { linuxShortcutPaths, win32ShortcutPaths, resolveShellBinary, shortcutStatus, removeShortcut } from "../src/shortcut"
 
 describe("resolveShellBinary", () => {
   let dir: string
@@ -42,6 +42,40 @@ describe("linuxShortcutPaths", () => {
     expect(linuxShortcutPaths("both", "X")).toEqual([
       join(homedir(), "Desktop", "X.desktop"),
       join(homedir(), ".local", "share", "applications", "X.desktop"),
+    ])
+  })
+})
+
+// Windows 路径收集纯函数：与 createShortcut 的落盘位置一致（review Finding：
+// remove 曾无条件删除桌面+开始菜单两个 .lnk，status/remove 曾用 APPDATA ?? ""
+// 产生相对路径——开始菜单经 startMenuDir()，APPDATA 未设回落 homedir/AppData/Roaming）
+describe("win32ShortcutPaths", () => {
+  it("desktop → 仅桌面 <name>.lnk（默认 ~/Desktop）", () => {
+    expect(win32ShortcutPaths("desktop", "X")).toEqual([join(homedir(), "Desktop", "X.lnk")])
+  })
+  it("start-menu → 仅开始菜单 Programs\\<name>.lnk", () => {
+    const menu = join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs")
+    expect(win32ShortcutPaths("start-menu", "X")).toEqual([join(menu, "X.lnk")])
+  })
+  it("both → 两个路径", () => {
+    const menu = join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs")
+    expect(win32ShortcutPaths("both", "X")).toEqual([join(homedir(), "Desktop", "X.lnk"), join(menu, "X.lnk")])
+  })
+  it("APPDATA 未设时开始菜单回落 homedir()/AppData/Roaming", () => {
+    const prev = process.env.APPDATA
+    try {
+      delete process.env.APPDATA
+      expect(win32ShortcutPaths("start-menu", "X")).toEqual([
+        join(homedir(), "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "X.lnk"),
+      ])
+    } finally {
+      if (prev === undefined) delete process.env.APPDATA
+      else process.env.APPDATA = prev
+    }
+  })
+  it("desktop 参数可覆盖桌面路径（OneDrive 重定向解析结果）", () => {
+    expect(win32ShortcutPaths("desktop", "X", join(homedir(), "OneDrive", "Desktop"))).toEqual([
+      join(homedir(), "OneDrive", "Desktop", "X.lnk"),
     ])
   })
 })

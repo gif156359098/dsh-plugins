@@ -59,6 +59,69 @@ export function buildLauncherSnapshot(input: LauncherInput): LauncherSnapshot {
   }
 }
 
+/** 端口钳制为 u16：仅接受 0 < p <= 65535 的整数；越界（NaN/0/负数/小数/超上限）
+ *  视为无端口（review Finding：DSH_WEB_PORT=99999 之类越界值会写出不可用的快照）。 */
+function clampPort(p: number): number {
+  return Number.isInteger(p) && p > 0 && p <= 65535 ? p : 0
+}
+
+export interface LauncherSnapshotSource {
+  /** 服务端 options（来自 DesktopConfig.server，随 setConfig 变化） */
+  options: { autoStart: boolean; stopOnWindowClose: boolean }
+  /** webServer 实际监听端口（OS 分配值；未就绪/不可用时 0） */
+  webPort: number
+  /** 环境变量 DSH_WEB_PORT（原始字符串；缺失/解析失败视为无端口） */
+  envPort?: string
+  /** 环境变量 DSH_WEB_URL（原始字符串；缺失视为无 URL） */
+  envUrl?: string
+  /** 当前进程 argv 快照（Task 2 spike 结论，见文件头注释） */
+  argv: string[]
+  execPath: string
+  cwd: string
+  /** 关键环境变量 DSH_HOME 的值 */
+  home: string
+}
+
+/** 由配置 + 运行时环境构造启动快照（review Finding：launcher.json 只在 apply 时写
+ *  一次，setConfig 改 autoStart/stopOnWindowClose 后壳（每次启动读 launcher.json）
+ *  看不到变化——把 apply 内的构造逻辑（port/url 解析 + 钳制 + command/env/cwd/
+ *  options 映射）收成可复用函数，apply 与 setConfig 成功后都调用它。
+ *  解析失败（无可用端口/URL，或空 command）返回 null，调用方跳过写入（壳错误态
+ *  兜底："未找到启动配置"）。 */
+export function buildLauncherSnapshotFrom(source: LauncherSnapshotSource): LauncherSnapshot | null {
+  let port = clampPort(source.webPort)
+  if (port === 0) port = clampPort(Number(source.envPort))
+  let url = ""
+  if (port > 0) {
+    url = `http://127.0.0.1:${port}`
+  } else if (source.envUrl !== undefined && source.envUrl.length > 0) {
+    try {
+      const parsed = new URL(source.envUrl)
+      const p = Number(parsed.port)
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && p > 0) {
+        const cp = clampPort(p)
+        if (cp > 0) {
+          port = cp
+          url = source.envUrl
+        }
+      }
+    } catch {
+      // 非法 URL：放弃（不写文件，壳错误态兜底）
+    }
+  }
+  if (port === 0 || url.length === 0) return null
+  const command = buildCommand(source.argv, source.execPath)
+  if (command.length === 0) return null
+  return buildLauncherSnapshot({
+    command,
+    cwd: source.cwd,
+    env: { DSH_HOME: source.home },
+    port,
+    url,
+    options: { autoStart: source.options.autoStart, stopOnWindowClose: source.options.stopOnWindowClose },
+  })
+}
+
 /** 构造可执行 command：node 解释器 + dsh 入口 + 启动参数。
  *  dsh 的 npm bin 是 .js 文件（lib/bin.js），CreateProcess/execve 无法直接执行
  *  .js——必须显式带 node。process.argv[0] 即 node（可用 process.execPath 兜底），
