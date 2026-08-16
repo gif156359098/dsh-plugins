@@ -2,7 +2,7 @@ import { Context } from "@deepseek-ai/cordis"
 import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
 import { ConfigStore, normalizeConfig, type DesktopConfig } from "./config-store"
 import { routeConfig, type DesktopRoutes } from "./routes"
-import { buildLauncherSnapshot, writeLauncherSnapshot } from "./launcher-writer"
+import { buildCommand, buildLauncherSnapshot, writeLauncherSnapshot } from "./launcher-writer"
 
 export const name = "dsh-desktop"
 
@@ -62,7 +62,7 @@ export async function apply(ctx: Context): Promise<void> {
     }
   }
   if (port > 0 && url.length > 0) {
-    const command = process.argv.slice(1)
+    const command = buildCommand(process.argv, process.execPath)
     if (command.length > 0) {
       const snapshot = buildLauncherSnapshot({
         command,

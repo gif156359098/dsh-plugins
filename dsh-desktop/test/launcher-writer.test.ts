@@ -3,6 +3,7 @@ import { mkdtemp, rm, readFile, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  buildCommand,
   buildLauncherSnapshot,
   writeLauncherSnapshot,
   type LauncherInput,
@@ -36,6 +37,17 @@ function sampleInput(): LauncherInput {
     options: { autoStart: true, stopOnWindowClose: false },
   }
 }
+
+describe("buildCommand", () => {
+  it("node + dsh 入口 + 参数", () => {
+    expect(buildCommand(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"], "C:\\node\\node.exe"))
+      .toEqual(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"])
+  })
+  it("execPath 兜底 argv[0]", () => {
+    expect(buildCommand(["/usr/bin/node", "/dsh/bin.js", "--profile", "web"], "/usr/bin/node"))
+      .toEqual(["/usr/bin/node", "/dsh/bin.js", "--profile", "web"])
+  })
+})
 
 describe("buildLauncherSnapshot", () => {
   it("扁平输入映射为嵌套快照（深拷贝，防外部突变）", () => {
