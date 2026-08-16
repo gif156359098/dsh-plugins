@@ -82,3 +82,20 @@ describe("ConfigStore", () => {
     expect(loaded.retentionDays).toBe(0)
   })
 })
+describe("normalizeConfig ui", () => {
+  it("keeps valid ui prefs", () => {
+    const cfg = normalizeConfig({ ui: { metric: "tokens", unit: "cn", chart: "line" } })
+    expect(cfg.ui).toEqual({ metric: "tokens", unit: "cn", chart: "line" })
+  })
+  it("falls back per-field for invalid or missing ui values", () => {
+    expect(normalizeConfig({ ui: { metric: "bogus", unit: 3, chart: null } }).ui).toEqual({ metric: "cost", unit: "km", chart: "bar" })
+    expect(normalizeConfig({ ui: "junk" }).ui).toEqual({ metric: "cost", unit: "km", chart: "bar" })
+    expect(normalizeConfig({}).ui).toEqual({ metric: "cost", unit: "km", chart: "bar" })
+  })
+  it("keeps other fields when ui is present", () => {
+    const cfg = normalizeConfig({ ui: { metric: "tokens", unit: "cn", chart: "line" }, refreshSeconds: 30 })
+    expect(cfg.refreshSeconds).toBe(30)
+    expect(cfg.ui.chart).toBe("line")
+  })
+})
+

@@ -2,6 +2,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { DEFAULT_PEAK_WINDOWS, DEFAULT_PRICES, parsePeakWindows, type PriceRow } from "./pricing"
 
+export interface UiPrefs {
+  metric: "cost" | "tokens"
+  unit: "km" | "cn"
+  chart: "bar" | "line"
+}
+
 export interface UsageStatsConfig {
   enabled: boolean
   sidebarCost: boolean
@@ -9,6 +15,7 @@ export interface UsageStatsConfig {
   prices: PriceRow[]
   retentionDays: number
   refreshSeconds: number
+  ui: UiPrefs
 }
 
 export const DEFAULT_CONFIG: UsageStatsConfig = {
@@ -18,6 +25,7 @@ export const DEFAULT_CONFIG: UsageStatsConfig = {
   prices: DEFAULT_PRICES,
   retentionDays: 0,
   refreshSeconds: 15,
+  ui: { metric: "cost", unit: "km", chart: "bar" },
 }
 
 function intIn(value: unknown, max: number, fallback: number): number {
@@ -42,6 +50,16 @@ function priceRow(value: unknown): PriceRow | null {
   }
 }
 
+
+function uiPrefs(value: unknown): UiPrefs {
+  const p = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>
+  return {
+    metric: p.metric === "tokens" ? "tokens" : "cost",
+    unit: p.unit === "cn" ? "cn" : "km",
+    chart: p.chart === "line" ? "line" : "bar",
+  }
+}
+
 /** Coerce arbitrary (possibly hand-edited) input into a valid config. */
 export function normalizeConfig(partial: unknown): UsageStatsConfig {
   const p = (typeof partial === "object" && partial !== null ? partial : {}) as Record<string, unknown>
@@ -58,6 +76,7 @@ export function normalizeConfig(partial: unknown): UsageStatsConfig {
     prices: prices.length > 0 ? prices : DEFAULT_CONFIG.prices,
     retentionDays: intIn(p.retentionDays, 3650, DEFAULT_CONFIG.retentionDays),
     refreshSeconds: intIn(p.refreshSeconds, 3600, DEFAULT_CONFIG.refreshSeconds),
+    ui: uiPrefs(p.ui),
   }
 }
 
