@@ -9,7 +9,7 @@ import { createBridge, type BridgeConfig, type BridgeDep, type SessionRow, type 
 function makeDeps(over: Partial<BridgeDep> = {}) {
   const calls: Array<{ type: string; sessionId?: string; title?: string; body?: string }> = []
   // 行状态：id → 摘要字段（模拟 SessionSummary 子集）
-  const rows = new Map<string, { pendingInteraction?: string; completed?: boolean }>()
+  const rows = new Map<string, { pendingInteraction?: string; completed?: boolean; running?: boolean }>()
   // 单会话快照状态：id → 快照字段（模拟 ConversationSnapshot 子集）
   const snaps = new Map<string, { lastAgentError?: string | null }>()
   let subscriber: (() => void) | null = null
@@ -21,7 +21,7 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
           ([id, r]): SessionRow => ({
             id,
             title: `会话${id}`,
-            running: false,
+            running: r.running ?? false,
             pendingInteraction: r.pendingInteraction as SessionRow["pendingInteraction"],
             completed: r.completed,
           }),
@@ -82,6 +82,61 @@ describe("createBridge", () => {
     rows.set("s3", { completed: true })
     bridge.start()
     expect(calls.some((c) => c.type === "task-done" && c.sessionId === "s3")).toBe(true)
+  })
+
+  // bug 修复回归：当前（选中）会话内 AI 答完时 completed 恒为 false（官方只在
+  // 非选中会话置位，service.d.ts:49-50），task-done 必须靠 running 下降沿触发。
+  it("选中会话：running 下降沿触发 task-done（completed 恒 false 也通知）", () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s5", { running: true })
+    bridge.start()
+    expect(calls.filter((c) => c.type === "task-done")).toHaveLength(0)
+    // AI 答完：running true→false，completed 从未置位
+    rows.set("s5", { running: false })
+    emitChange()
+    expect(calls.some((c) => c.type === "task-done" && c.sessionId === "s5")).toBe(true)
+    // 下一回合：重新 running → 完成，再次通知（每回合一次）
+    rows.set("s5", { running: true })
+    emitChange()
+    expect(calls.filter((c) => c.type === "task-done")).toHaveLength(1)
+    rows.set("s5", { running: false })
+    emitChange()
+    expect(calls.filter((c) => c.type === "task-done")).toHaveLength(2)
+  })
+
+  it("基线 pass 不因已 idle 会话误报 task-done（prev.running 未见过）", () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    // 页面加载时会话已处于 idle（如上次用完的会话）→ 不通知
+    rows.set("s6", { running: false })
+    bridge.start()
+    expect(calls.filter((c) => c.type === "task-done")).toHaveLength(0)
+  })
+
+  it("running 下降沿 + pendingInteraction 挡路：等待审批不误报 task-done", () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s7", { running: true })
+    bridge.start()
+    // 宿主版本差异：等待审批时若置 idle + pendingInteraction → 只发 approval
+    rows.set("s7", { running: false, pendingInteraction: "approval" })
+    emitChange()
+    expect(calls.some((c) => c.type === "approval" && c.sessionId === "s7")).toBe(true)
+    expect(calls.some((c) => c.type === "task-done" && c.sessionId === "s7")).toBe(false)
+  })
+
+  it("running 下降沿 + lastAgentError：只发 task-fail 不发 task-done", () => {
+    const { deps, calls, rows, snaps, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s8", { running: true })
+    snaps.set("s8", { lastAgentError: null })
+    bridge.start()
+    rows.set("s8", { running: false })
+    snaps.set("s8", { lastAgentError: "boom" })
+    emitChange()
+    expect(calls.some((c) => c.type === "task-fail" && c.sessionId === "s8")).toBe(true)
+    expect(calls.some((c) => c.type === "task-done" && c.sessionId === "s8")).toBe(false)
   })
 
   it("lastAgentError 升沿触发 task-fail", () => {

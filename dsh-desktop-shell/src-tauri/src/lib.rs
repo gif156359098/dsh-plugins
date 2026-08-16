@@ -381,6 +381,83 @@ fn is_dev_exe_path() -> bool {
         || dir.ends_with(&format!("{sep}target{sep}release"))
 }
 
+// ---- Windows 品牌 AUMID 注册检测（bug 修复：toast 静默丢弃）----
+// unpackaged Win32 应用注册 AUMID 的唯一途径是 Start Menu（或桌面）快捷方式
+// 的 System.AppUserModel.ID 属性（安装器/插件快捷方式创建时写入）。未注册时
+// 用该 AUMID 调 CreateToastNotifierWithId + Show() 会返回 Ok 但 toast 被
+// Win10/11 静默丢弃——npm 平台包形态无安装器，必须检测后回退 notify-rust
+// 默认的 PowerShell AUMID（系统自带注册，必显示，与开发态行为一致）。
+//
+// 检测实现：.lnk 的 ExtraData PropertyStore 以 UTF-16LE 原样存储该属性值，
+// 扫描 .lnk 字节即可；AUMID 字符串不会以其他形式出现在 .lnk 中（TargetPath
+// 等路径不含它），无注册即无匹配。
+
+/// .lnk 字节里是否含 AUMID 的 UTF-16LE 编码（纯函数，可单测）。
+#[cfg(windows)]
+fn lnk_contains_aumid(bytes: &[u8], aumid: &str) -> bool {
+    let needle: Vec<u8> = aumid
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    if needle.is_empty() {
+        return false;
+    }
+    bytes.windows(needle.len()).any(|w| w == needle)
+}
+
+/// 递归收集目录下的 .lnk 文件。
+#[cfg(windows)]
+fn lnk_files_under(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            lnk_files_under(&path, out);
+        } else if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
+            out.push(path);
+        }
+    }
+}
+
+/// 品牌 AUMID 是否已注册：用户级/机器级开始菜单 + 桌面（含 OneDrive 重定向）
+/// 任一 .lnk 携带该 AUMID 属性即视为已注册。
+#[cfg(windows)]
+fn aumid_registered(aumid: &str) -> bool {
+    let mut lnks = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        lnk_files_under(
+            &std::path::PathBuf::from(&appdata).join("Microsoft/Windows/Start Menu/Programs"),
+            &mut lnks,
+        );
+    }
+    if let Some(progdata) = std::env::var_os("PROGRAMDATA") {
+        lnk_files_under(
+            &std::path::PathBuf::from(&progdata).join("Microsoft/Windows/Start Menu/Programs"),
+            &mut lnks,
+        );
+    }
+    if let Some(userprofile) = std::env::var_os("USERPROFILE") {
+        lnk_files_under(&std::path::PathBuf::from(&userprofile).join("Desktop"), &mut lnks);
+        lnk_files_under(
+            &std::path::PathBuf::from(&userprofile).join("OneDrive/Desktop"),
+            &mut lnks,
+        );
+    }
+    for lnk in &lnks {
+        if let Ok(bytes) = std::fs::read(lnk) {
+            if lnk_contains_aumid(&bytes, aumid) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[tauri::command]
 fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     if let Err(e) = validate_notify_payload(&payload) {
@@ -410,12 +487,14 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
                 n.id(session_id_to_u32(sid));
             }
         }
-        // Windows 品牌标识（审查 I-2）：镜像 tauri-plugin-notification 的 desktop 处理
-        // ——exe 不在 target/{debug,release}（发布/安装形态）时设置 AppUserModelID，
-        // toast 以应用标识弹窗；开发态保持默认 powershell AUMID（未注册 AUMID 可能
-        // 导致 toast 不显示，插件同策略）。
+        // Windows 品牌标识（审查 I-2 + bug 修复）：发布/安装形态（exe 不在
+        // target/{debug,release}）且品牌 AUMID 已注册（Start Menu/桌面快捷方式
+        // 带 System.AppUserModel.ID 属性，aumid_registered）时设置 AppUserModelID；
+        // 否则回退 notify-rust 默认的 PowerShell AUMID（系统自带注册，必显示）。
+        // 未注册 AUMID 的 toast 会被 Win10/11 静默丢弃（Show() 返回 Ok 但不显示）——
+        // npm 平台包形态没有安装器注册 AUMID，此前通知全部不可见。
         #[cfg(windows)]
-        if !is_dev_exe_path() {
+        if !is_dev_exe_path() && aumid_registered(&app.config().identifier) {
             n.app_id(&app.config().identifier);
         }
         match n.show() {
@@ -688,5 +767,39 @@ mod notify_tests {
         let b = session_id_to_u32("session-abc-123");
         assert_eq!(a, b);
         assert_ne!(a, session_id_to_u32("session-abc-124"));
+    }
+
+    // bug 修复回归：AUMID UTF-16LE 扫描（.lnk PropertyStore 存储格式）。
+    #[cfg(windows)]
+    #[test]
+    fn lnk_aumid_scan_detects_registered_property() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&[0x4C, 0x00, 0x00, 0x00]); // 前置任意字节（类型头）
+        for u in "com.dsh-plugins.dsh-desktop-shell".encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        assert!(lnk_contains_aumid(&bytes, "com.dsh-plugins.dsh-desktop-shell"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lnk_aumid_scan_absent_for_other_content() {
+        // 普通文本字节（非 UTF-16）不误报
+        assert!(!lnk_contains_aumid(
+            b"some other lnk content without aumid".as_slice(),
+            "com.dsh-plugins.dsh-desktop-shell"
+        ));
+        // 其他 AUMID 的 UTF-16 不误报
+        let mut bytes = Vec::new();
+        for u in "com.other.app".encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        assert!(!lnk_contains_aumid(&bytes, "com.dsh-plugins.dsh-desktop-shell"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lnk_aumid_scan_empty_needle_never_matches() {
+        assert!(!lnk_contains_aumid(&[0u8; 16], ""));
     }
 }

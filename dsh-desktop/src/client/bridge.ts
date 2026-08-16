@@ -3,7 +3,9 @@
 // 快照做状态 diff：list（ObservableSnapshot<SessionListState>，service.d.ts:158）
 // + per-session binding(id).session（SessionFace = ISession &
 // ObservableSnapshot<ConversationSnapshot>，contract/session.d.ts:96），
-// 检测 pendingInteraction / completed / lastAgentError 的升沿，映射为壳通知 payload。
+// 检测 pendingInteraction / completed / lastAgentError / running 的升沿，
+// 映射为壳通知 payload。task-done 双信号：completed 升沿（非选中会话语义）或
+// running 下降沿（选中会话——官方 completed 恒不置位，见 checkSession 注释）。
 //
 // 与 brief Step 1 草稿字段的差异（以调研报告 §2 + 已安装 0.1.0-rc.6 类型为准）：
 //  - deps.list.getSnapshot() 在真实 API 上返回 SessionListState
@@ -106,6 +108,7 @@ export interface BridgeDep {
 export interface SessionState {
   pendingInteraction?: PendingInteractionStatus
   completed?: boolean
+  running?: boolean
   lastTurnError?: boolean
 }
 
@@ -138,13 +141,24 @@ export function createBridge(deps: BridgeDep) {
     if (lastError && prev.lastTurnError !== true) {
       emit("task-fail", t("notif.taskFailTitle"), t("notif.taskFailBody", { title }), id)
     }
-    // 任务完成：completed 升沿（非 error 路径）
-    if (summary.completed && prev.completed !== true && !lastError) {
+    // 任务完成：completed 升沿（官方"完成提醒"语义，service.d.ts:49-50 —— 只在
+    // 非选中会话置位，侧边栏绿点）或 running 下降沿（选中会话场景）。修复：
+    // 官方 syncCompletedNotifications 用 running true→false 判定"完成"（client.js
+    // prevRunning），但仅给非选中会话置 completed —— 当前会话内 AI 答完时
+    // completed 恒为 false，原实现 task-done 永不触发（用户最小化等回答的场景）。
+    // 宿主侧（dsh-agent-loop）整个回合 phase 保持 running（含审批/提问等待），
+    // 下降沿只发生在回合结束（完成/出错/取消）；基线 pass 时 prev.running 为
+    // undefined，已 idle 的会话不误报。排除 lastError（失败走 task-fail 分支）
+    // 与 pendingInteraction（等待交互另有通知；防宿主版本差异把等待期置 idle）。
+    const completedEdge = summary.completed === true && prev.completed !== true
+    const runningEdge = prev.running === true && summary.running === false
+    if (!lastError && !summary.pendingInteraction && (completedEdge || runningEdge)) {
       emit("task-done", t("notif.taskDoneTitle"), t("notif.taskDoneBody", { title }), id)
     }
     seen.set(id, {
       pendingInteraction: summary.pendingInteraction,
       completed: summary.completed,
+      running: summary.running,
       lastTurnError: lastError,
     })
   }
