@@ -968,5 +968,8 @@ mod titlebar_script_tests {
         assert!(s.contains("close"), "关闭");
         assert!(s.contains("is_maximized"), "最大化状态查询");
         assert!(s.contains("padding-right"), "顶部条避让注入");
+        assert!(s.contains("data-scheme"), "主题属性（跟随文档 color-scheme）");
+        assert!(s.contains("MutationObserver"), "主题切换监听");
+        assert!(s.contains("colorScheme"), "读取文档实际 color-scheme");
     }
 }

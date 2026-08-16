@@ -19,7 +19,7 @@
   // （Session log 按钮 y12、面包屑 y14、子代理计数 y14）；取 11 留 1px 余量。
   // 拖拽条覆盖 y 0..11，所有可交互元素保持可点；侧边栏折叠态下主区加宽，但交互
   // 元素仍始于 y≥12，静态常量安全，无需动态测量。
-  var DRAG_H = 11
+  var DRAG_H = 15
   // 拖拽条水平范围：侧边栏右缘 ~ 按钮块左缘（Task 2 避让结论可收窄）
   var DRAG_LEFT = SIDEBAR_W
   var DRAG_RIGHT = BUTTONS_W
@@ -45,19 +45,38 @@
     return n
   }
 
+  // 主题检测：官方 Web UI 通过 <html style="color-scheme: …"> 切换主题（React 渲染时
+  // 写入内联 style，与系统设置无关）；prefers-color-scheme 媒体查询只跟随系统、不反映
+  // UI 自己的主题 → 直接读取文档实际使用的 color-scheme（getComputedStyle）。未声明时
+  // （骨架页等本地页，计算值为 normal）回退 prefers-color-scheme。
+  function usedScheme() {
+    var cs = ''
+    try {
+      cs = getComputedStyle(document.documentElement).colorScheme || ''
+    } catch (e) { /* 兜底走 fallback */ }
+    if (cs === 'light' || cs === 'dark') return cs
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  }
+
+  function applyScheme() {
+    var bar = document.getElementById('dsh-titlebar')
+    if (bar) bar.setAttribute('data-scheme', usedScheme())
+  }
+
   function boot() {
     if (document.getElementById('dsh-titlebar')) return
 
     // 样式：关键属性 !important 防 Web UI 全局样式覆盖；深浅色经 CSS 变量动态跟随
     var style = el('style', { id: 'dsh-titlebar-style' })
     style.textContent = [
+      // 主题经 data-scheme 属性控制（usedScheme() 按文档实际 color-scheme 计算后写入）：
+      // 暗色（默认）fg #ccc / hover #3a3a3a；亮色（用户指定）fg #2c2d2d / hover #e6e8e9。
+      // 关闭按钮 hover 仍为红色（见 .dsh-tb-close:hover 规则）。
       '#dsh-titlebar{--dsh-tb-fg:#ccc;--dsh-tb-hover:#3a3a3a;}',
-      // 亮色模式按钮配色（用户指定）：默认 #2c2d2d、hover 背景 #e6e8e9；
-      // 关闭按钮 hover 仍为红色（见 .dsh-tb-close:hover 规则）。暗色模式不动。
-      '@media (prefers-color-scheme: light){#dsh-titlebar{--dsh-tb-fg:#2c2d2d;--dsh-tb-hover:#e6e8e9;}}',
+      '#dsh-titlebar[data-scheme="light"]{--dsh-tb-fg:#2c2d2d;--dsh-tb-hover:#e6e8e9;}',
       '#dsh-titlebar{position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:40px !important;z-index:2147483647 !important;pointer-events:none !important;user-select:none !important;font:13px/1 system-ui,sans-serif !important;margin:0 !important;padding:0 !important;box-sizing:border-box !important;background:transparent !important;}',
       '#dsh-titlebar .dsh-tb-strip{position:absolute !important;top:0 !important;left:' + DRAG_LEFT + 'px !important;right:' + DRAG_RIGHT + 'px !important;height:' + DRAG_H + 'px !important;pointer-events:auto !important;margin:0 !important;}',
-      '#dsh-titlebar .dsh-tb-btns{position:absolute !important;top:0 !important;right:0 !important;height:40px !important;display:flex !important;align-items:center !important;gap:' + BTN_GAP + 'px !important;padding-right:' + RIGHT_PAD + 'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
+      '#dsh-titlebar .dsh-tb-btns{position:absolute !important;top:6px !important;right:0 !important;height:40px !important;display:flex !important;align-items:center !important;gap:' + BTN_GAP + 'px !important;padding-right:' + RIGHT_PAD + 'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
       '#dsh-titlebar .dsh-tb-btn{width:' + BTN_W + 'px !important;height:' + BTN_W + 'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;}',
       '#dsh-titlebar .dsh-tb-btn:hover{background:var(--dsh-tb-hover) !important;}',
       '#dsh-titlebar .dsh-tb-btn.dsh-tb-close:hover{background:#e81123 !important;color:#fff !important;}',
@@ -115,6 +134,13 @@
     bar.appendChild(strip)
     bar.appendChild(btns)
     document.body.appendChild(bar)
+    // 主题初始化 + 动态跟随：初始按文档 color-scheme 写入 data-scheme；
+    // MutationObserver 监听 <html> 的 style/class 变化（Web UI 切换主题时 React
+    // 改写内联 style），matchMedia 监听系统主题变化（骨架页等无 color-scheme 声明页）。
+    applyScheme()
+    var schemeMo = new MutationObserver(applyScheme)
+    schemeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyScheme)
 
     // 主区顶部条右缘避让（Task 9）：会话日志按钮被推出按钮块覆盖区，视觉与点击双恢复。
     // 选择器/数值来自 Task 2 实测（Web UI 会话视图主区顶部条 <header class="wSkVaW_header">，
