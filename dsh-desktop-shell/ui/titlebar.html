@@ -188,6 +188,8 @@
   </div>
   <script>
     const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
+    // 禁用浏览器原生右键菜单（Task 8，与内容 webview 的 CONTEXT_MENU_SCRIPT 一致）
+    document.addEventListener('contextmenu', (e) => e.preventDefault(), true)
     // 平台检测（UA 三引擎差异可靠；不用 Rust eval 注入，规避 SPIKE ③ 竞态）：
     // WKWebView 含 Macintosh / WebView2 含 Windows NT / WebKitGTK 兜底 linux
     const ua = navigator.userAgent

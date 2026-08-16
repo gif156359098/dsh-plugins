@@ -120,3 +120,29 @@
 - [ ] 页面内 `window.addEventListener('dsh-desktop:focus', e => console.log(e.detail))` 收到事件
 - [ ] 空 title/body → invoke 返回错误"title/body 不能为空"，无通知
 - [ ] `~/.dsh/plugins/dsh-desktop/logs/shell.log` 记录 展示/抑制/点击 各事件
+
+## Task 8 骨架屏渐变与右键菜单（2026-08-16）
+
+### 骨架屏：官方布局复刻 + 淡出→导航握手
+
+- **背景**：原 skeleton.html 为居中一行文字，端口就绪后 Rust 直接 `navigate` 硬切，体验割裂。
+- **布局复刻**：skeleton.html 重写为官方 Web UI 布局（左 260px 侧边栏 + 主消息区 + 底部输入框），颜色全部取自 dsh-web-frontend 发布包 index CSS 的实色 token（深色 bg-base `rgb(21,21,23)` / sidebar-fill `rgb(27,27,28)` / 骨架色 `rgba(255,255,255,.08)`；浅色对应 bluish-00/50 与 `rgba(0,0,0,.04)`），跟随系统深浅色；骨架块带扫光动画（`prefers-reduced-motion` 时禁用）。
+- **过渡机制（就绪握手）**：`navigate_content` 不再直接导航——改为推送 `{phase:"ready", url}`；骨架页收到后整体淡出（300ms 过渡）→ invoke 新命令 `shell_navigate(url)` → Rust 导航 content webview。竞态兜底：骨架页加载时 `shell_get_state` 主动拉取（拉到 ready 同样淡出导航）+ 页面内 `navigated` 防重入标志；`prefers-reduced-motion` 跳过淡出直接导航。
+- **视觉连续性**：淡出只作用于 #app 内容容器，html/body 背景保持官方底色（深 `#151517` / 浅 `#fff`），导航间隙与真实 UI 首帧底色一致，无白闪。
+- **命令注册三处同步**：`invoke_handler` 加 `shell_navigate`；`build.rs` AppManifest::commands 加 `"shell_navigate"`；`capabilities/default.json` 加 `"allow-shell-navigate"`（漏任何一处即构建失败/调用被拒）。
+- **单测**：`startup_tests` 3 例——ready 状态携带规范化 url（补全 `/`）、保留路径、非法 URL 报错。
+
+### 右键菜单抑制
+
+- **结论**：wry 0.55.1 有 Windows 原生开关 `WebViewBuilderExtWindows::with_default_context_menus(false)`（WebView2 `AreDefaultContextMenusEnabled`），但 tauri 2.11.5 的 `WebviewBuilder` 未透传，无法在 tauri 层使用；改 JS 方案三平台统一。
+- **实现**：新增 `CONTEXT_MENU_SCRIPT` 初始化脚本（`contextmenu` capture 阶段 preventDefault），content webview 创建时链式注入（与 BRIDGE_SCRIPT 同语义，骨架页与远程页每文档生效）；titlebar.html 内嵌同款一行。应用自身的自定义菜单不受影响。
+
+### Task 8 手动验证清单（⚠️ 待人工执行）
+
+- [ ] 冷启动（先关服务）：骨架屏完整显示（侧边栏/消息区/输入框 + 扫光），状态小字随启动阶段变化；端口就绪后整体淡出 → 平滑过渡到真实 UI
+- [ ] 已启动服务时启动客户端：骨架屏短暂出现后淡出进入应用（不重复拉起服务）
+- [ ] 骨架屏与真实 UI 上右键 → 无浏览器原生菜单；Ctrl+C/V 快捷键不受影响
+- [ ] 标题栏右键 → 无菜单
+- [ ] 错误路径回归：坏端口/autoStart:false → 错误卡片 + 重试按钮；重试后骨架屏恢复并走正常流程
+- [ ] 系统开启"减少动态效果" → 骨架无扫光、就绪后直接切换不淡出
+- [ ] shell.log 出现 `navigate: 已导航 http://127.0.0.1:3080`

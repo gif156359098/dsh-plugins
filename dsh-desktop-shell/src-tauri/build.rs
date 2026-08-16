@@ -7,6 +7,7 @@ fn main() {
                 "titlebar_action",
                 "shell_retry",
                 "shell_get_state",
+                "shell_navigate",
                 "notify",
             ])),
     )

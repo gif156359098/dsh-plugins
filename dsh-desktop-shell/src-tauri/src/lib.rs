@@ -272,24 +272,41 @@ fn run_startup(app: AppHandle) {
     });
 }
 
+// 就绪握手（Task 8 骨架屏渐变）：端口就绪后不再由 Rust 直接导航（文档硬切），
+// 而是推送 ready 状态（含规范化 url）；骨架页收到后淡出（~300ms）并 invoke
+// shell_navigate 完成导航。竞态兜底：骨架页加载完成时经 shell_get_state 主动
+// 拉取，拉到 ready 同样淡出导航；页面内防重入标志保证只导航一次。
+fn ready_state_for_url(url: &str) -> Result<serde_json::Value, String> {
+    let u: tauri::Url = url
+        .parse()
+        .map_err(|e| format!("无效的服务 URL：{url}（{e}）"))?;
+    Ok(serde_json::json!({ "phase": "ready", "url": u.to_string() }))
+}
+
 fn navigate_content(app: &AppHandle, url: &str) {
-    match url.parse() {
-        Ok(u) => {
-            if let Some(wv) = app.get_webview("content") {
-                let _ = wv.navigate(u);
-            }
-            // 导航后推送 ready，覆盖骨架页残留的 loading 状态（审查 M1）。
-            push_state(app, serde_json::json!({ "phase": "ready" }));
-        }
-        Err(e) => {
-            append_log(&format!("navigate: 无效 URL {url}: {e}"));
+    match ready_state_for_url(url) {
+        Ok(state) => push_state(app, state),
+        Err(reason) => {
+            append_log(&format!("navigate: 无效 URL {url}"));
             push_state(app, serde_json::json!({
                 "phase": "error",
-                "reason": format!("无效的服务 URL：{url}"),
+                "reason": reason,
                 "logPath": log_path().display().to_string(),
             }));
         }
     }
+}
+
+// 骨架页淡出完成后调用：导航 content webview 到目标服务 URL（Task 8 就绪握手）。
+#[tauri::command]
+fn shell_navigate(app: AppHandle, url: String) -> Result<(), String> {
+    let u: tauri::Url = url.parse().map_err(|e| format!("无效 URL {url}: {e}"))?;
+    let Some(wv) = app.get_webview("content") else {
+        return Err("content webview 不存在".into());
+    };
+    wv.navigate(u).map_err(|e| e.to_string())?;
+    append_log(&format!("navigate: 已导航 {url}"));
+    Ok(())
 }
 
 #[tauri::command]
@@ -327,6 +344,16 @@ const BRIDGE_SCRIPT: &str = r#"
     version: 1,
     notify: (payload) => window.__TAURI_INTERNALS__.invoke('notify', { payload })
   });
+"#;
+
+// 禁用浏览器原生右键菜单（Task 8）：WebView2 / WKWebView 的默认上下文菜单均由
+// DOM contextmenu 事件驱动，capture 阶段 preventDefault 即可抑制；应用自身的
+// 自定义右键菜单（若官方 UI 实现）不受影响。Linux webkit2gtk 本无默认菜单，
+// 此脚本为空操作。注：wry 0.55 提供 Windows 专用原生开关
+// with_default_context_menus(false)，但 tauri 2.11 的 WebviewBuilder 未透传，
+// JS 方案为三平台统一的最小实现（titlebar.html 内同样内置一行，见该文件）。
+const CONTEXT_MENU_SCRIPT: &str = r#"
+  document.addEventListener('contextmenu', (e) => e.preventDefault(), true);
 "#;
 
 /// 通知负载（桥 `window.__dshDesktop.notify(payload)` 传入）。
@@ -556,6 +583,7 @@ pub fn run() {
             titlebar_action,
             shell_retry,
             shell_get_state,
+            shell_navigate,
             notify
         ])
         .setup(|app| {
@@ -642,7 +670,8 @@ pub fn run() {
                         "content",
                         tauri::WebviewUrl::App("skeleton.html".into()),
                     )
-                    .initialization_script(BRIDGE_SCRIPT),
+                    .initialization_script(BRIDGE_SCRIPT)
+                    .initialization_script(CONTEXT_MENU_SCRIPT),
                     content_bounds.position,
                     content_bounds.size,
                 )?;
@@ -809,5 +838,34 @@ mod notify_tests {
     #[test]
     fn lnk_aumid_scan_empty_needle_never_matches() {
         assert!(!lnk_contains_aumid(&[0u8; 16], ""));
+    }
+}
+
+// ---- 启动握手单测（Task 8）----
+// ready_state_for_url 是纯逻辑（URL 校验 + ready 状态构造），可在无窗口环境验证。
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    #[test]
+    fn ready_state_has_normalized_url() {
+        let v = ready_state_for_url("http://127.0.0.1:3080").unwrap();
+        assert_eq!(v["phase"], "ready");
+        // url crate 规范化：补全路径 "/"
+        assert_eq!(v["url"], "http://127.0.0.1:3080/");
+    }
+
+    #[test]
+    fn ready_state_keeps_url_path() {
+        let v = ready_state_for_url("http://localhost:3080/sub").unwrap();
+        assert_eq!(v["url"], "http://localhost:3080/sub");
+    }
+
+    #[test]
+    fn ready_state_rejects_invalid_url() {
+        let err = ready_state_for_url("不是 URL").unwrap_err();
+        assert!(err.contains("无效的服务 URL"));
+        assert!(ready_state_for_url("").is_err());
+        assert!(ready_state_for_url("http://").is_err());
     }
 }

@@ -4,17 +4,35 @@
 <head>
   <meta charset="utf-8" />
   <style>
+    /* ===== 骨架屏（Task 8）=====
+       复刻官方 Web UI 布局与设计 token（取自 dsh-web-frontend 发布包，深/浅色
+       跟随系统）：左 260px 侧边栏（sidebar-fill）+ 主消息区 + 底部输入框。
+       就绪过渡：收到 phase=ready 后整体淡出（300ms 过渡），随后 invoke
+       shell_navigate 由 Rust 完成导航；prefers-reduced-motion 时跳过淡出直接导航。 */
     :root {
-      --skel-bg: #151517;
-      --skel-fg: #ccc;
-      --skel-dim: #888;
+      color-scheme: light dark;
+      /* 官方深色 token（dsh-web-frontend dist 的 index CSS 实色值） */
+      --skel-bg: rgb(21, 21, 23); /* bg-base (bluish-950) */
+      --skel-sidebar: rgb(27, 27, 28); /* sidebar-fill (bluish-900) */
+      --skel-layer-2: rgb(44, 44, 46); /* bg-layer-2 (bluish-850) */
+      --skel-border: rgba(255, 255, 255, .08);
+      --skel-shimmer-base: rgba(255, 255, 255, .08); /* --dsw-alias-bg-skeleton */
+      --skel-shimmer-hi: rgba(255, 255, 255, .18);
+      --skel-fg: rgb(249, 250, 251); /* label-primary (bluish-50) */
+      --skel-dim: rgb(173, 178, 184); /* label-tertiary (bluish-400) */
+      --skel-brand: #4d6bfe; /* DeepSeek 品牌蓝 */
     }
 
     @media (prefers-color-scheme: light) {
       :root {
-        --skel-bg: #f6f5f4;
-        --skel-fg: #1a1a1a;
-        --skel-dim: #666;
+        --skel-bg: #fff; /* bg-base (bluish-00) */
+        --skel-sidebar: rgb(249, 250, 251); /* sidebar-fill (bluish-50) */
+        --skel-layer-2: #fff;
+        --skel-border: rgba(0, 0, 0, .08);
+        --skel-shimmer-base: rgba(0, 0, 0, .04); /* --dsw-alias-bg-skeleton */
+        --skel-shimmer-hi: rgba(0, 0, 0, .10);
+        --skel-fg: rgb(15, 17, 21); /* label-primary (bluish-1000) */
+        --skel-dim: rgb(129, 133, 140); /* label-tertiary (bluish-600) */
       }
     }
 
@@ -23,62 +41,459 @@
       margin: 0;
       height: 100%;
       background: var(--skel-bg);
-      color: var(--skel-fg);
+    }
+
+    body {
       font: 14px/1.5 system-ui, sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      color: var(--skel-dim);
+      overflow: hidden;
+      user-select: none;
+      cursor: default;
     }
 
     .hidden {
       display: none !important;
     }
 
-    #error {
-      text-align: center;
-      max-width: 520px;
+    /* ===== 布局 ===== */
+    #app {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      transition: opacity 300ms ease;
     }
 
-    button {
-      padding: 8px 16px;
-      margin-top: 12px;
+    #app.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #skel-sidebar {
+      flex: none;
+      width: 260px;
+      box-sizing: border-box;
+      background: var(--skel-sidebar);
+      border-right: 1px solid var(--skel-border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 16px 12px;
+    }
+
+    #skel-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--skel-bg);
+    }
+
+    /* ===== 骨架块与扫光 ===== */
+    .skel-block {
+      border-radius: 6px;
+      background: linear-gradient(90deg,
+          var(--skel-shimmer-base) 25%,
+          var(--skel-shimmer-hi) 37%,
+          var(--skel-shimmer-base) 63%);
+      background-size: 400% 100%;
+      animation: skel-sweep 1.6s ease-in-out infinite;
+    }
+
+    @keyframes skel-sweep {
+      0% {
+        background-position: 100% 0;
+      }
+      100% {
+        background-position: 0 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .skel-block {
+        animation: none;
+      }
+    }
+
+    .line {
+      height: 12px;
+    }
+
+    .w40 {
+      width: 40%;
+    }
+    .w45 {
+      width: 45%;
+    }
+    .w50 {
+      width: 50%;
+    }
+    .w55 {
+      width: 55%;
+    }
+    .w60 {
+      width: 60%;
+    }
+    .w70 {
+      width: 70%;
+    }
+    .w75 {
+      width: 75%;
+    }
+    .w80 {
+      width: 80%;
+    }
+    .w85 {
+      width: 85%;
+    }
+    .w90 {
+      width: 90%;
+    }
+
+    .round {
+      border-radius: 50%;
+    }
+
+    .cols {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .skel-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* ===== 侧边栏 ===== */
+    .logo-row {
+      padding: 4px 6px 16px;
+    }
+
+    .logo-mark {
+      flex: none;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+    }
+
+    .logo-title {
+      height: 14px;
+      width: 45%;
+    }
+
+    .nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-bottom: 14px;
+    }
+
+    .nav-item {
+      padding: 7px 8px;
+      border-radius: 8px;
+    }
+
+    .nav-item.active {
+      background: var(--skel-shimmer-base);
+    }
+
+    .nav-icon {
+      flex: none;
+      width: 16px;
+      height: 16px;
+    }
+
+    .section-label {
+      padding: 10px 8px 6px;
+    }
+
+    .sessions {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .session {
+      padding: 2px 8px;
+    }
+
+    .avatar {
+      flex: none;
+      width: 28px;
+      height: 28px;
+    }
+
+    /* ===== 主区 ===== */
+    .head {
+      padding: 14px 24px 0;
+    }
+
+    .msgs {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      padding: 28px 24px;
+      overflow: hidden;
+    }
+
+    .msg {
+      display: flex;
+      gap: 10px;
+    }
+
+    .msg.user {
+      justify-content: flex-end;
+    }
+
+    .bubble {
+      width: 46%;
+      height: 44px;
+      border-radius: 12px;
+    }
+
+    .ai-avatar {
+      flex: none;
+      width: 28px;
+      height: 28px;
+      margin-top: 2px;
+    }
+
+    .composer {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 4px 24px 20px;
+    }
+
+    .composer-input {
+      flex: 1;
+      height: 44px;
+      border-radius: 12px;
+    }
+
+    .composer-send {
+      flex: none;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--skel-brand);
+      opacity: .85;
+    }
+
+    /* ===== 状态行（左下角弱化小字） ===== */
+    #status {
+      position: fixed;
+      left: calc(260px + 20px);
+      bottom: 10px;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--skel-dim);
+    }
+
+    #status .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--skel-brand);
+      animation: skel-pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes skel-pulse {
+      0%,
+      100% {
+        opacity: .35;
+      }
+      50% {
+        opacity: 1;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #status .dot {
+        animation: none;
+        opacity: 1;
+      }
+    }
+
+    /* ===== 错误态 ===== */
+    #error {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--skel-bg);
+    }
+
+    .err-card {
+      box-sizing: border-box;
+      width: min(420px, calc(100vw - 48px));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 24px;
+      border: 1px solid var(--skel-border);
+      border-radius: 16px;
+      background: var(--skel-layer-2);
+    }
+
+    .err-card h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--skel-fg);
+    }
+
+    .err-card p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 20px;
+    }
+
+    #error-log-path {
+      font: 12px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      opacity: .7;
+      word-break: break-all;
+    }
+
+    #retry {
+      align-self: flex-start;
+      margin-top: 6px;
+      padding: 8px 20px;
+      border: none;
+      border-radius: 10px;
+      background: var(--skel-brand);
+      color: #fff;
+      font-size: 14px;
       cursor: pointer;
+    }
+
+    #retry:hover {
+      filter: brightness(1.1);
     }
   </style>
 </head>
 
 <body>
-  <div id="loading">
-    <p>正在启动 DeepSeek Harness…</p>
-    <p style="color:var(--skel-dim);font-size:12px" id="loading-detail"></p>
+  <div id="app">
+    <aside id="skel-sidebar">
+      <div class="skel-row logo-row">
+        <span class="skel-block logo-mark"></span>
+        <span class="skel-block logo-title"></span>
+      </div>
+      <nav class="nav">
+        <div class="skel-row nav-item active">
+          <span class="skel-block nav-icon round"></span><span class="skel-block line w70"></span>
+        </div>
+        <div class="skel-row nav-item">
+          <span class="skel-block nav-icon round"></span><span class="skel-block line w60"></span>
+        </div>
+        <div class="skel-row nav-item">
+          <span class="skel-block nav-icon round"></span><span class="skel-block line w50"></span>
+        </div>
+      </nav>
+      <div class="section-label"><span class="skel-block line w40"></span></div>
+      <div class="sessions">
+        <div class="skel-row session">
+          <span class="skel-block avatar round"></span>
+          <div class="cols"><span class="skel-block line w80"></span><span class="skel-block line w45"></span></div>
+        </div>
+        <div class="skel-row session">
+          <span class="skel-block avatar round"></span>
+          <div class="cols"><span class="skel-block line w75"></span><span class="skel-block line w40"></span></div>
+        </div>
+        <div class="skel-row session">
+          <span class="skel-block avatar round"></span>
+          <div class="cols"><span class="skel-block line w85"></span><span class="skel-block line w55"></span></div>
+        </div>
+        <div class="skel-row session">
+          <span class="skel-block avatar round"></span>
+          <div class="cols"><span class="skel-block line w70"></span><span class="skel-block line w45"></span></div>
+        </div>
+      </div>
+    </aside>
+    <main id="skel-main">
+      <header class="head"><span class="skel-block line w30"></span></header>
+      <div class="msgs">
+        <div class="msg user"><span class="skel-block bubble"></span></div>
+        <div class="msg">
+          <span class="skel-block ai-avatar round"></span>
+          <div class="cols">
+            <span class="skel-block line w90"></span><span class="skel-block line w70"></span><span class="skel-block line w55"></span>
+          </div>
+        </div>
+        <div class="msg user"><span class="skel-block bubble" style="width:34%"></span></div>
+        <div class="msg">
+          <span class="skel-block ai-avatar round"></span>
+          <div class="cols">
+            <span class="skel-block line w85"></span><span class="skel-block line w60"></span>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <span class="skel-block composer-input"></span>
+        <span class="skel-block composer-send"></span>
+      </div>
+    </main>
   </div>
+  <div id="status"><span class="dot"></span><span id="status-text">正在启动…</span></div>
   <div id="error" class="hidden">
-    <h2>启动失败</h2>
-    <p id="error-reason"></p>
-    <p style="color:var(--skel-dim);font-size:12px" id="error-log-path"></p>
-    <button id="retry">重试</button>
+    <div class="err-card">
+      <h2>启动失败</h2>
+      <p id="error-reason"></p>
+      <p id="error-log-path"></p>
+      <button id="retry">重试</button>
+    </div>
   </div>
   <script>
+    const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
+
+    // 就绪握手（Task 8）：收到 phase=ready（含目标 url）→ 整体淡出（300ms 过渡）
+    // → invoke shell_navigate 由 Rust 完成导航。防重入标志保证只导航一次；
+    // prefers-reduced-motion 时跳过淡出直接导航（视觉无障碍）。
+    let navigated = false
+    const go = (url) => {
+      if (navigated) return
+      navigated = true
+      const finish = () => { invoke('shell_navigate', { url }).catch(() => { }) }
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const app = document.getElementById('app')
+      if (!app || reduce) return finish()
+      app.classList.add('fade-out')
+      setTimeout(finish, 340)
+    }
+
     window.__onShellState = (state) => {
-      const loading = document.getElementById('loading')
+      const app = document.getElementById('app')
+      const status = document.getElementById('status')
       const error = document.getElementById('error')
       if (state.phase === 'loading') {
-        loading.classList.remove('hidden'); error.classList.add('hidden')
-        document.getElementById('loading-detail').textContent = state.detail || ''
+        status.classList.remove('hidden')
+        document.getElementById('status-text').textContent = state.detail || '正在启动…'
       } else if (state.phase === 'error') {
-        loading.classList.add('hidden'); error.classList.remove('hidden')
+        app.classList.add('hidden')
+        status.classList.add('hidden')
+        error.classList.remove('hidden')
         document.getElementById('error-reason').textContent = state.reason || ''
         document.getElementById('error-log-path').textContent = state.logPath || ''
+      } else if (state.phase === 'ready' && state.url) {
+        go(state.url)
       }
     }
-    document.getElementById('retry').onclick = () =>
-      window.__TAURI_INTERNALS__.invoke('shell_retry')
-    // 主动拉取最近一次启动状态（修复轮 1）：run_startup 的首次 eval 推送可能落在
-    // 页面加载完成之前而丢失（SPIKE ③ 竞态），此处兜底——有状态（含错误态）则渲染，
-    // 无状态则保持默认 loading，后续推送走 eval 时页面已加载、无竞态。
-    window.__TAURI_INTERNALS__.invoke('shell_get_state').then((state) => {
+    // 主动拉取最近一次启动状态（修复轮 1 竞态兜底）：有状态（含 ready/error）则处理，
+    // 无状态则保持默认骨架，后续推送走 eval 时页面已加载、无竞态。
+    invoke('shell_get_state').then((state) => {
       if (state && state.phase) window.__onShellState(state)
     }).catch(() => { })
+    document.getElementById('retry').onclick = () => invoke('shell_retry')
   </script>
 </body>
 
