@@ -94,7 +94,8 @@ export function routeConfig(routes: UsageRoutes) {
     if (req.method !== "PUT" && req.method !== "POST") return sendMethodNotAllowed(res)
     const body = await parseBody(req, res)
     if (body === undefined) return
-    const next = normalizeConfig(body)
+    const patch = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>
+    const next = normalizeConfig({ ...routes.getConfig(), ...patch })
     try {
       const saved = await routes.setConfig(next)
       if (!saved) {

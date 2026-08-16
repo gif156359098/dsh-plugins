@@ -137,4 +137,27 @@ describe("routeConfig", () => {
     expect(body.ok).toBe(false)
     expect(body.error.code).toBe("internal")
   })
+  it("merges a partial PUT with the current config (preserves other fields)", async () => {
+    const saved: unknown[] = []
+    const h = routeConfig(routes({
+      getConfig: () => ({ ...DEFAULT_CONFIG, enabled: false, peakWindows: "8-10" }),
+      setConfig: async (cfg) => { saved.push(cfg); return true },
+    }))
+    const res = await call(h, fakeReq("PUT", JSON.stringify({ ui: { metric: "tokens", unit: "cn", chart: "line" } })))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(true)
+    expect(body.value.enabled).toBe(false) // 部分写不覆盖其他字段
+    expect(body.value.peakWindows).toBe("8-10")
+    expect(body.value.ui).toEqual({ metric: "tokens", unit: "cn", chart: "line" })
+    expect((saved[0] as { enabled: boolean }).enabled).toBe(false)
+  })
+  it("full PUT still replaces the written fields", async () => {
+    const h = routeConfig(routes({
+      getConfig: () => ({ ...DEFAULT_CONFIG, enabled: false }),
+    }))
+    const res = await call(h, fakeReq("PUT", JSON.stringify({ enabled: true, refreshSeconds: 30 })))
+    const body = JSON.parse(res.body)
+    expect(body.value.enabled).toBe(true)
+    expect(body.value.refreshSeconds).toBe(30)
+  })
 })
