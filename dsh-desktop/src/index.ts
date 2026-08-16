@@ -1,12 +1,44 @@
+import { rm } from "node:fs/promises"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Context } from "@deepseek-ai/cordis"
 import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
 import { ConfigStore, normalizeConfig, type DesktopConfig } from "./config-store"
 import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from "./routes"
-import { createShortcut, removeShortcut, shortcutStatus } from "./shortcut"
+import { createShortcut, removeShortcut, shortcutStatus, type ShortcutLocation, type ShortcutResult } from "./shortcut"
 import { buildCommand, buildLauncherSnapshot, writeLauncherSnapshot } from "./launcher-writer"
 
 export const name = "dsh-desktop"
+
+// FiberState.ACTIVE 的 const enum 值（fiber.d.ts：ACTIVE = 2）。const enum 编译期
+// 内联、cordis 无运行时导出（lib/index.js 不导出 FiberState），esbuild 无法 import，
+// 故用字面量常量代替并注明来源。
+const ROOT_FIBER_ACTIVE = 2
+
+/**
+ * 卸载清理（设计 §8）：移除快捷方式（按配置 location）+ 删除插件数据目录
+ * plugins/dsh-desktop/ 下的 config.json / launcher.json / logs。
+ *
+ * 尽力而为：任何一步失败仅 console.warn，不抛错（卸载/停用流程不受影响）。
+ * `remove` 可注入以便测试（默认走真实 removeShortcut，win32 下会触碰用户桌面）。
+ */
+export async function cleanupDesktopData(
+  dir: string,
+  location: ShortcutLocation,
+  remove: (location: ShortcutLocation) => Promise<ShortcutResult> = removeShortcut,
+): Promise<void> {
+  const shortcut = await remove(location)
+  if (!shortcut.ok) {
+    console.warn(`[dsh-desktop] cleanup: shortcut removal failed: ${shortcut.error ?? "unknown error"}`)
+  }
+  for (const name of ["config.json", "launcher.json", "logs"]) {
+    try {
+      await rm(join(dir, name), { recursive: true, force: true })
+    } catch (e) {
+      console.warn(`[dsh-desktop] cleanup: failed to remove ${name}: ${String(e)}`)
+    }
+  }
+}
 
 interface WebServerLike {
   /** 实际监听端口（OS 分配值；未就绪时 undefined）——Task 2 spike 结论，见 launcher-writer.ts 注释 */
@@ -18,7 +50,7 @@ interface WebServerLike {
   }): () => void
 }
 
-export async function apply(ctx: Context): Promise<void> {
+export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const home = resolveDshHome()
   const dir = home + "/plugins/dsh-desktop"
   const store = new ConfigStore(dir + "/config.json")
@@ -86,4 +118,29 @@ export async function apply(ctx: Context): Promise<void> {
       if (result === "error") console.warn("[dsh-desktop] launcher.json write failed")
     }
   }
+
+  // ── 卸载/停用清理（设计 §8）──────────────────────────────────────────────
+  // Cordis 4.0.1 生命周期探索结论（以 node_modules/@deepseek-ai/cordis 类型与
+  // 实现为准；dsh-usage-stats 等既有插件均未用 dispose 钩子）：
+  //  • apply() 的返回值会被收集为 fiber disposer（fiber.ts _execute：函数或
+  //    Promise<函数> 均注册），在 fiber 卸载时逆序执行并 await。
+  //  • 宿主没有 "dispose" 事件可订阅（Events 接口无此事件，宿主也无处 emit）。
+  //  • `dsh plugin remove` 是独立进程里的纯 pnpm 操作（dsh CLI plugin-*.js：
+  //    spawnSync pnpm remove），插件根本不会被加载——任何插件代码（含 pnpm 的
+  //    pre/postuninstall 脚本，已实测 pnpm 11 不执行）都不可能在该路径运行。
+  //    因此"卸载零残留"无法全自动：README「卸载」一节给出手动清理命令兜底。
+  //  • 本钩子覆盖"宿主运行中本插件被停用"的场景（如手工从 cordis.patch.yml
+  //    移除条目触发 HMR 卸载）。进程退出（SIGINT/SIGTERM → root fiber 卸载，
+  //    profile-boot 的 createProcessShutdown 会 await root fiber.dispose()）
+  //    时跳过清理：root fiber 状态在子 disposer 体运行前已同步置为非 ACTIVE
+  //    （fiber.ts _updateState 同步写 state），若不加守卫，每次优雅退出都会
+  //    删掉用户配置、launcher.json 与桌面快捷方式。
+  //  • 已知边界：同宿主内的插件重启与停用无法区分，重启路径也会执行清理。
+  //    本插件无配置驱动重启（设置经 HTTP 路由自管，loader 条目无 config），
+  //    仅手工编辑 patch 条目才会触发重启，接受该边界。
+  const dispose = async () => {
+    if (ctx.root.fiber.state !== ROOT_FIBER_ACTIVE) return
+    await cleanupDesktopData(dir, config.shortcut.location)
+  }
+  return dispose
 }
