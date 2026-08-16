@@ -17,7 +17,6 @@
 //  lib/types/client/index.d.ts），声明方随 web 应用内置；dsh-usage-stats 已有同款
 //  注册先例（ctx.slots.inject('shell.overlay', ...)）。详见 task-5-report.md。
 import { createElement, useEffect, useState } from "react"
-import type { CSSProperties } from "react"
 import { createCardModel, CardView } from "./card"
 import { getConfig, putConfig, shortcutStatus, shortcutAction } from "./config-api"
 import { NS, dictionaries } from "./locales"
@@ -26,6 +25,8 @@ import type { NotifyPayload, SessionRow } from "./bridge"
 import { createPrompt } from "./prompt"
 import type { PromptResult, PromptView } from "./prompt"
 import type { DesktopConfig } from "../config-store"
+// 官方 UI 样式（dsd-* 类 + dsw 令牌），apply 时注入一次
+import { injectUiCss } from "./official"
 
 // settings.plugin.item 槽位契约要求的注入集（与 dsh-turn-status 一致）+ sessions
 // （ctx.sessions 由 client-runtime 以 provide("sessions", ...) 挂载，client.js:8953；
@@ -124,52 +125,14 @@ export function createPromptStore(): PromptStore {
   }
 }
 
-const modalStyles: Record<string, CSSProperties> = {
-  mask: {
-    position: "fixed",
-    inset: 0,
-    background: "rgba(0, 0, 0, 0.45)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 1000,
-  },
-  panel: {
-    background: "var(--ds-color-surface, #ffffff)",
-    border: "1px solid var(--ds-color-border, #d9dce1)",
-    borderRadius: 10,
-    boxShadow: "0 8px 30px rgba(0, 0, 0, 0.18)",
-    padding: "20px 22px",
-    width: 360,
-    maxWidth: "calc(100vw - 32px)",
-  },
-  title: { margin: 0, fontSize: 15, fontWeight: 600, color: "var(--ds-color-text-primary, #1f2329)" },
-  body: { margin: "10px 0 16px", fontSize: 13, lineHeight: 1.6, color: "var(--ds-color-text-secondary, #6b7280)" },
-  error: { margin: "0 0 16px", fontSize: 12, color: "var(--ds-color-danger, #e5484d)" },
-  actions: { display: "flex", justifyContent: "flex-end", gap: 8 },
-  button: {
-    border: "1px solid var(--ds-color-border, #d9dce1)",
-    borderRadius: 6,
-    background: "var(--ds-color-surface-2, #f5f6f8)",
-    padding: "6px 12px",
-    fontSize: 12,
-    cursor: "pointer",
-  },
-  primary: {
-    border: "1px solid var(--ds-color-primary, #4c6ef5)",
-    borderRadius: 6,
-    background: "var(--ds-color-primary, #4c6ef5)",
-    color: "#ffffff",
-    padding: "6px 12px",
-    fontSize: 12,
-    cursor: "pointer",
-  },
-}
-
-/** shell.overlay 首次运行弹窗：store 有 view 时自绘 modal，null 时渲染空（浮层常驻挂载）。
+/**
+ * shell.overlay 首次运行弹窗：store 有 view 时自绘 modal，null 时渲染空（浮层常驻挂载）。
  *  用 createElement 而非 JSX —— 本文件是 .ts（build.mjs esbuild .ts loader 不支持 JSX）。
+ *  视觉 = 官方 primitives Modal（official.ts dsd-* 类）：遮罩模糊 + layer-2 圆角对话框
+ *  + 头部标题/关闭钮 + 底部按钮组（outline/ghost/primary 对应官方 Button 变体）。
  *  创建失败时正文显示服务端错误原因（review Finding：错误曾被吞——prompt.ts 的
- *  onDone result 已带 error 字段但此前未渲染；设计 §8"显示明确原因，含缺失文件路径"）。 */
+ *  onDone result 已带 error 字段但此前未渲染；设计 §8"显示明确原因，含缺失文件路径"）。
+ */
 export function FirstRunPromptOverlay(props: {
   store: PromptStore
   t: (key: string, params?: Record<string, unknown>) => string
@@ -183,6 +146,9 @@ export function FirstRunPromptOverlay(props: {
   useEffect(() => setError(null), [view])
   if (!view) return null
   const act = (result: PromptResult): void => view.onDone(result)
+  // 头部关闭钮 = [暂不] 语义（置位 promptedOnce；不绑定 Escape——一次性询问，
+  // 避免误触后永久不再提示，行为与设计 §5.1 保持一致）
+  const close = (): void => act({ ok: true })
   const onCreate = (): void => {
     void createShortcut().then((result) => {
       setError(result.ok ? null : result.error ?? null)
@@ -191,21 +157,57 @@ export function FirstRunPromptOverlay(props: {
   }
   return createElement(
     "div",
-    { style: modalStyles.mask },
+    { className: "dsd-overlay" },
+    createElement("div", { className: "dsd-mask", "aria-hidden": true }),
     createElement(
       "div",
-      { style: modalStyles.panel, role: "dialog", "aria-modal": true, "aria-label": t("promptTitle") },
-      createElement("p", { style: modalStyles.title }, t("promptTitle")),
-      createElement("p", { style: modalStyles.body }, t("promptBody")),
-      error === null
-        ? null
-        : createElement("p", { style: modalStyles.error, role: "alert" }, t("createFailed", { reason: error })),
+      { className: "dsd-dialog", role: "dialog", "aria-modal": true, "aria-label": t("promptTitle") },
       createElement(
         "div",
-        { style: modalStyles.actions },
-        createElement("button", { type: "button", style: modalStyles.button, onClick: () => act({ ok: true }) }, t("promptLater")),
-        createElement("button", { type: "button", style: modalStyles.button, onClick: () => act({ ok: true }) }, t("promptNever")),
-        createElement("button", { type: "button", style: modalStyles.primary, onClick: onCreate }, t("btnCreate")),
+        { className: "dsd-dialogHeader" },
+        createElement("h2", { className: "dsd-dialogTitle" }, t("promptTitle")),
+        createElement(
+          "button",
+          {
+            type: "button",
+            className: "dsd-dialogClose",
+            "aria-label": t("promptClose"),
+            onClick: close,
+          },
+          createElement(
+            "svg",
+            { width: 14, height: 14, viewBox: "0 0 14 14", fill: "none", "aria-hidden": true },
+            createElement("path", {
+              d: "M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5",
+              stroke: "currentColor",
+              strokeWidth: 1.5,
+              strokeLinecap: "round",
+            }),
+          ),
+        ),
+      ),
+      createElement("p", { className: "dsd-dialogBody" }, t("promptBody")),
+      error === null
+        ? null
+        : createElement("p", { className: "dsd-dialogError", role: "alert" }, t("createFailed", { reason: error })),
+      createElement(
+        "div",
+        { className: "dsd-dialogFooter" },
+        createElement(
+          "button",
+          { type: "button", className: "dsd-dialogBtn dsd-dialogBtnOutline", onClick: () => act({ ok: true }) },
+          t("promptLater"),
+        ),
+        createElement(
+          "button",
+          { type: "button", className: "dsd-dialogBtn dsd-dialogBtnGhost", onClick: () => act({ ok: true }) },
+          t("promptNever"),
+        ),
+        createElement(
+          "button",
+          { type: "button", className: "dsd-dialogBtn dsd-dialogBtnPrimary", onClick: onCreate },
+          t("btnCreate"),
+        ),
       ),
     ),
   )
@@ -213,6 +215,7 @@ export function FirstRunPromptOverlay(props: {
 
 export function apply(ctx: ClientCtx): void {
   ctx.locale.register(NS, dictionaries())
+  injectUiCss()
   const bound = ctx.locale.bind(NS)
   const t = (key: string, params?: Record<string, unknown>): string =>
     bound(key.startsWith(NS + ".") ? key.slice(NS.length + 1) : key, params)

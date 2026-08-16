@@ -2,8 +2,11 @@
 // 组件与模型同文件（brief Step 3/4 要求：createCardModel 从 card 导出以便纯逻辑单测）。
 // 注意：这里只 `import type` config-store —— 它运行时有 node:fs 依赖，绝不能被打进
 // client bundle（esbuild 会擦除 type-only import）。
+//
+// 视觉 = 官方 settings.plugin.item 卡片（PluginCard.module.css 逐条对照）：
+// 边框/背景/圆角/悬停/展开态、字段行分隔线、徽标、按钮全部用官方 dsw 令牌
+// （见 official.ts）。展开时卡片底色升一层（layer-3 → layer-2），与官方一致。
 import { useEffect, useRef, useState } from "react"
-import type { CSSProperties } from "react"
 import type { DesktopConfig } from "../config-store"
 import type { ApiResult, ShortcutActionResult, ShortcutStatus } from "./config-api"
 
@@ -46,69 +49,52 @@ interface Hint {
   detail?: string
 }
 
-const styles: Record<string, CSSProperties> = {
-  card: { listStyle: "none", margin: 0, padding: 0 },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    width: "100%",
-    border: 0,
-    background: "transparent",
-    padding: "12px 4px",
-    cursor: "pointer",
-    textAlign: "left",
-  },
-  headText: { flex: 1, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
-  name: { fontSize: 14, fontWeight: 600, color: "var(--ds-color-text-primary, #1f2329)" },
-  description: { fontSize: 12, color: "var(--ds-color-text-secondary, #6b7280)" },
-  chevron: { flexShrink: 0, color: "var(--ds-color-text-secondary, #6b7280)", transition: "transform 0.15s ease" },
-  body: { display: "flex", flexDirection: "column", gap: 10, padding: "4px 4px 12px" },
-  row: { display: "flex", alignItems: "center", gap: 8, fontSize: 13, minHeight: 28 },
-  rowLabel: { flex: 1, color: "var(--ds-color-text-primary, #1f2329)" },
-  shortcutState: { color: "var(--ds-color-text-secondary, #6b7280)" },
-  button: {
-    border: "1px solid var(--ds-color-border, #d9dce1)",
-    borderRadius: 6,
-    background: "var(--ds-color-surface-2, #f5f6f8)",
-    padding: "4px 10px",
-    fontSize: 12,
-    cursor: "pointer",
-  },
-  group: { fontSize: 12, fontWeight: 600, color: "var(--ds-color-text-secondary, #6b7280)", marginTop: 4 },
-  select: {
-    border: "1px solid var(--ds-color-border, #d9dce1)",
-    borderRadius: 6,
-    background: "var(--ds-color-surface-2, #f5f6f8)",
-    padding: "4px 8px",
-    fontSize: 12,
-  },
-  saved: { margin: 0, fontSize: 12, color: "var(--ds-color-success, #2f9e44)" },
-  error: { margin: 0, fontSize: 12, color: "var(--ds-color-danger, #e5484d)" },
-  loading: { margin: 0, fontSize: 12, color: "var(--ds-color-text-secondary, #6b7280)" },
+/** 官方 chevron 图标（PluginCard 同款 14px 描边）。 */
+function Chevron(): JSX.Element {
+  return (
+    <svg
+      className="dsd-chevron"
+      width={14}
+      height={14}
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M11.8486 5.5L7.42429 9.92429C7.18997 10.1586 6.81003 10.1586 6.57571 9.92429L2.15142 5.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+    </svg>
+  )
 }
 
 function ToggleRow(props: {
   id: string
   label: string
   checked: boolean
+  disabled?: boolean
   onChange: (value: boolean) => void
 }): JSX.Element {
   return (
-    <label style={styles.row} htmlFor={props.id}>
+    <label className="dsd-row" htmlFor={props.id}>
+      <span className="dsd-rowLabel">{props.label}</span>
       <input
         id={props.id}
+        className="dsd-toggle"
         type="checkbox"
         checked={props.checked}
+        disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.checked)}
       />
-      <span style={styles.rowLabel}>{props.label}</span>
     </label>
   )
 }
 
 /**
- * settings.plugin.item 设置卡片（官方 <li> 卡片外观）：折叠头 + 快捷方式行 +
+ * settings.plugin.item 设置卡片（官方 PluginCard 外观）：折叠头 + 快捷方式行 +
  * 服务/通知两组开关（改动即保存，成功提示 t("saved")；失败等保存链排空后重读服务端快照）。
  */
 export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewProps): JSX.Element {
@@ -195,51 +181,37 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
   }
 
   const created = shortcutCreated === true
+  const tone = hint.key === "saveFailed" || hint.key === "actionFailed" ? "error" : hint.key === "saved" ? "success" : "muted"
 
   return (
-    <li style={styles.card}>
+    <li className="dsd-card" data-open={open || undefined}>
       <button
         type="button"
-        style={styles.header}
+        className="dsd-header"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span style={styles.headText}>
-          <span style={styles.name}>{t("cardTitle")}</span>
-          <span style={styles.description}>{t("cardDesc")}</span>
+        <span className="dsd-headText">
+          <span className="dsd-name">{t("cardTitle")}</span>
+          <span className="dsd-description">{t("cardDesc")}</span>
         </span>
-        <svg
-          style={{ ...styles.chevron, transform: open ? "rotate(180deg)" : "none" }}
-          width={14}
-          height={14}
-          viewBox="0 0 14 14"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M11.8486 5.5L7.42429 9.92429C7.18997 10.1586 6.81003 10.1586 6.57571 9.92429L2.15142 5.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-          />
-        </svg>
+        <Chevron />
       </button>
       {open && (
-        <div style={styles.body}>
+        <div className="dsd-body">
           {config === null ? (
-            <p style={styles.loading}>…</p>
+            <p className="dsd-status" data-tone="muted">…</p>
           ) : (
             <>
-              <div style={styles.row}>
-                <span style={styles.rowLabel}>{t("shortcutStatus")}</span>
-                <span style={styles.shortcutState}>
+              <div className="dsd-row">
+                <span className="dsd-rowLabel">{t("shortcutStatus")}</span>
+                <span className="dsd-chip" data-state={created ? "success" : undefined}>
                   {shortcutCreated === null ? "…" : created ? t("shortcutCreated") : t("shortcutMissing")}
                 </span>
                 {created ? (
                   <button
                     type="button"
-                    style={styles.button}
+                    className="dsd-btn dsd-btnSecondary"
                     disabled={busy}
                     onClick={() => void runShortcutAction("remove")}
                   >
@@ -248,7 +220,7 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                 ) : (
                   <button
                     type="button"
-                    style={styles.button}
+                    className="dsd-btn dsd-btnPrimary"
                     disabled={busy}
                     onClick={() => void runShortcutAction("create")}
                   >
@@ -257,7 +229,9 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                 )}
               </div>
 
-              <div style={styles.group}>{t("groupServer")}</div>
+              <div className="dsd-group">
+                <p className="dsd-groupTitle">{t("groupServer")}</p>
+              </div>
               <ToggleRow
                 id="dsh-desktop-server-auto-start"
                 label={t("autoStart")}
@@ -271,7 +245,9 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                 onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, stopOnWindowClose: v } }))}
               />
 
-              <div style={styles.group}>{t("groupNotify")}</div>
+              <div className="dsd-group">
+                <p className="dsd-groupTitle">{t("groupNotify")}</p>
+              </div>
               <ToggleRow
                 id="dsh-desktop-notify-enabled"
                 label={t("notifyEnabled")}
@@ -302,25 +278,43 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                 checked={config.notifications.taskFail}
                 onChange={(v) => patch((c) => ({ ...c, notifications: { ...c.notifications, taskFail: v } }))}
               />
-              <div style={styles.row}>
-                <span style={styles.rowLabel}>{t("notifyChannel")}</span>
-                <select
-                  style={styles.select}
-                  value={config.notifications.channel}
-                  onChange={(e) =>
-                    patch((c) => ({
-                      ...c,
-                      notifications: { ...c.notifications, channel: e.target.value as "shell" | "shell+browser" },
-                    }))
-                  }
-                >
-                  <option value="shell">{t("channelShell")}</option>
-                  <option value="shell+browser">{t("channelBoth")}</option>
-                </select>
+              <div className="dsd-row">
+                <span className="dsd-rowLabel">{t("notifyChannel")}</span>
+                <span className="dsd-selectWrap">
+                  <select
+                    className="dsd-select"
+                    value={config.notifications.channel}
+                    onChange={(e) =>
+                      patch((c) => ({
+                        ...c,
+                        notifications: { ...c.notifications, channel: e.target.value as "shell" | "shell+browser" },
+                      }))
+                    }
+                  >
+                    <option value="shell">{t("channelShell")}</option>
+                    <option value="shell+browser">{t("channelBoth")}</option>
+                  </select>
+                  <svg
+                    className="dsd-selectChevron"
+                    width={12}
+                    height={12}
+                    viewBox="0 0 14 14"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M11.8486 5.5L7.42429 9.92429C7.18997 10.1586 6.81003 10.1586 6.57571 9.92429L2.15142 5.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.5}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
               </div>
 
               {hint.key !== "" && (
-                <p role="status" style={hint.key === "saveFailed" || hint.key === "actionFailed" ? styles.error : styles.saved}>
+                <p role="status" className="dsd-status" data-tone={tone}>
                   {hint.key === "actionFailed" && hint.detail
                     ? t("actionFailedReason", { reason: hint.detail })
                     : t(hint.key)}
