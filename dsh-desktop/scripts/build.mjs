@@ -1,11 +1,15 @@
-// 与 dsh-usage-stats/scripts/build.mjs 同构：server 入口 src/index.ts → lib/index.js；
-// client 入口 src/client/index.ts → lib/client.js；platform web 默认 external react。
-// Task 1 偏差：src/client/index.ts 尚未创建（Task 4+），缺失的入口跳过并警告，
-// 保证 pnpm build 现在与后续任务均可独立运行。
+// server 入口 src/index.ts → lib/index.js（node ESM，options 保持 Task 1 原样）；
+// client 入口 src/client/index.ts → lib/client.js：CJS bundle 包装进
+// window.__ModuleLoader__.load({ id, factory }) —— dsh web 宿主加载 client 插件的
+// 契约（与 dsh-turn-status/dsh-usage-stats 同构；裸 ESM 不会被加载，apply 永不执行）。
+// Fix round 1：Task 4 已创建 src/client/index.ts，两个入口都无条件构建。
 import { build } from "esbuild"
-import { existsSync } from "node:fs"
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 
-const common = {
+const pkg = JSON.parse(readFileSync("package.json", "utf8"))
+
+// host half: node ESM（保持 as-is）
+await build({
   bundle: true,
   format: "esm",
   platform: "node",
@@ -13,15 +17,29 @@ const common = {
   sourcemap: true,
   external: ["react", "react-dom"],
   logLevel: "info",
-}
+  entryPoints: ["src/index.ts"],
+  outfile: "lib/index.js",
+})
 
-if (existsSync("src/index.ts")) {
-  await build({ ...common, entryPoints: ["src/index.ts"], outfile: "lib/index.js" })
-} else {
-  console.warn("[build] skip missing entry src/index.ts — lib/index.js not built")
-}
-if (existsSync("src/client/index.ts")) {
-  await build({ ...common, entryPoints: ["src/client/index.ts"], outfile: "lib/client.js" })
-} else {
-  console.warn("[build] skip missing entry src/client/index.ts — lib/client.js not built")
-}
+// client half: CJS bundle wrapped into the module-loader format
+//（react / react/jsx-runtime 由 loader 的静态表解析，全部 external）
+const raw = "lib/client.raw.js"
+await build({
+  bundle: true,
+  format: "cjs",
+  platform: "browser",
+  target: "es2022",
+  jsx: "automatic",
+  sourcemap: true,
+  external: ["@deepseek-ai/*", "react", "react/*", "react-dom", "react-dom/*"],
+  logLevel: "info",
+  entryPoints: ["src/client/index.ts"],
+  outfile: raw,
+})
+const code = readFileSync(raw, "utf8")
+const map = readFileSync(raw + ".map", "utf8")
+unlinkSync(raw)
+renameSync(raw + ".map", "lib/client.js.map")
+const wrapped = "window.__ModuleLoader__.load({\n\tid: " + JSON.stringify(pkg.name) + ",\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;\n" + code + "\n\t\treturn module.exports;\n\t}\n});\n"
+writeFileSync("lib/client.js", wrapped + "//# sourceMappingURL=client.js.map\n")
+console.log("built lib/index.js + lib/client.js")
