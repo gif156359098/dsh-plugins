@@ -62,7 +62,6 @@ const CSS = [
   ".ust-banner{border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--dsw-alias-label-secondary);margin-bottom:12px;display:flex;gap:12px;align-items:center}",
   ".ust-error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}",
   ".ust-retry{border:1px solid var(--dsw-alias-border-l2);background:none;cursor:pointer;font-size:12px;color:var(--dsw-alias-label-primary);border-radius:6px;padding:2px 10px;font-family:inherit}",
-  ".ust-empty{padding:80px 0;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:14px}",
   ".ust-content{display:flex;flex-direction:column;gap:16px;max-width:clamp(920px,62vw,1240px);margin:0 auto;width:100%}",
   ".ust-pills{display:flex;gap:8px}",
   ".ust-pill{font-size:12px;border-radius:999px;padding:2px 10px}",

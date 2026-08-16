@@ -211,52 +211,53 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
           children: [
             !data.meta.enabled && jsx("div", { className: "ust-banner", children: t("usage-stats.meta.disabled") }),
             snap.error !== null && errorBanner,
-            data.totals.requests === 0
-              ? jsx("div", { className: "ust-empty", children: t("usage-stats.meta.empty") })
-              : jsxs("div", {
-                  className: "ust-content",
+            // 无数据也渲染完整 UI（数值为 0），仅保留一行轻量提示
+            data.totals.requests === 0 &&
+              jsx("div", { className: "ust-hint", children: t("usage-stats.meta.empty") }),
+            jsxs("div", {
+              className: "ust-content",
+              children: [
+                jsxs("div", {
+                  className: "ust-pills",
                   children: [
-                    jsxs("div", {
-                      className: "ust-pills",
-                      children: [
-                        jsx("span", { className: "ust-pill ust-pillPeak", children: t("usage-stats.cost.peak") + " " + formatYuan(data.totals.costPeak) }),
-                        jsx("span", { className: "ust-pill ust-pillOff", children: t("usage-stats.cost.off") + " " + formatYuan(data.totals.costOff) }),
-                      ],
-                    }),
-                    jsx(StatsCards, { t, data, unit }),
-                    jsxs("div", {
-                      className: "ust-toolbar",
-                      children: [
-                        jsxs("div", {
-                          className: "ust-seg",
-                          children: (["cost", "tokens"] as ChartMetric[]).map((m) =>
-                            jsx("button", {
-                              type: "button",
-                              className: "ust-segItem" + (m === metric ? " ust-segActive" : ""),
-                              onClick: () => setMetric(m),
-                              children: t("usage-stats.metric." + m),
-                            }, m),
-                          ),
-                        }),
-                        jsxs("div", {
-                          className: "ust-seg ust-segAuto",
-                          children: (["km", "cn"] as TokenUnit[]).map((u) =>
-                            jsx("button", {
-                              type: "button",
-                              className: "ust-segItem" + (u === unit ? " ust-segActive" : ""),
-                              onClick: () => setUnit(u),
-                              children: t("usage-stats.unit." + u),
-                            }, u),
-                          ),
-                        }),
-                      ],
-                    }),
-                    jsx(ChartPanel, { t, range: snap.range, hourly: data.hourly, daily: data.daily, windows: wins, metric, unit }),
-                    jsx(ModelTable, { t, byModel: data.byModel, unit }),
-                    jsx(MetaBanners, { t, meta: data.meta }),
-                    jsx(UsageCard, { t, model }),
+                    jsx("span", { className: "ust-pill ust-pillPeak", children: t("usage-stats.cost.peak") + " " + formatYuan(data.totals.costPeak) }),
+                    jsx("span", { className: "ust-pill ust-pillOff", children: t("usage-stats.cost.off") + " " + formatYuan(data.totals.costOff) }),
                   ],
                 }),
+                jsx(StatsCards, { t, data, unit }),
+                jsxs("div", {
+                  className: "ust-toolbar",
+                  children: [
+                    jsxs("div", {
+                      className: "ust-seg",
+                      children: (["cost", "tokens"] as ChartMetric[]).map((m) =>
+                        jsx("button", {
+                          type: "button",
+                          className: "ust-segItem" + (m === metric ? " ust-segActive" : ""),
+                          onClick: () => setMetric(m),
+                          children: t("usage-stats.metric." + m),
+                        }, m),
+                      ),
+                    }),
+                    jsxs("div", {
+                      className: "ust-seg ust-segAuto",
+                      children: (["km", "cn"] as TokenUnit[]).map((u) =>
+                        jsx("button", {
+                          type: "button",
+                          className: "ust-segItem" + (u === unit ? " ust-segActive" : ""),
+                          onClick: () => setUnit(u),
+                          children: t("usage-stats.unit." + u),
+                        }, u),
+                      ),
+                    }),
+                  ],
+                }),
+                jsx(ChartPanel, { t, range: snap.range, hourly: data.hourly, daily: data.daily, windows: wins, metric, unit }),
+                jsx(ModelTable, { t, byModel: data.byModel, unit }),
+                jsx(MetaBanners, { t, meta: data.meta }),
+                jsx(UsageCard, { t, model }),
+              ],
+            }),
           ],
         }),
     ],

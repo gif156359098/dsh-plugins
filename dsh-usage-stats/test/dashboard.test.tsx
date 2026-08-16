@@ -99,11 +99,20 @@ describe("Dashboard", () => {
     })
     root.unmount()
   })
-  it("shows the empty state when there are no records", async () => {
+  it("renders the full UI with zero values and a hint when there are no records", async () => {
     const { host, root } = render({})
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("usage-stats.meta.empty")
+      expect(host.querySelectorAll(".ust-statCard").length).toBe(4)
     })
+    // 轻量提示保留
+    expect(host.textContent).toContain("usage-stats.meta.empty")
+    // 图表与表格照常渲染（数值为 0）
+    expect(host.querySelector(".ust-chart svg")).toBeTruthy()
+    expect(host.querySelector(".ust-table thead")).toBeTruthy()
+    expect(host.querySelectorAll(".ust-table tbody tr").length).toBe(0)
+    // 统计卡为 0 值
+    const tokensCard = Array.from(host.querySelectorAll(".ust-statCard")).find((c) => c.querySelector("i")?.textContent === "usage-stats.tokens")
+    expect(tokensCard?.querySelector("b")?.textContent).toBe("0")
     root.unmount()
   })
   it("shows the disabled banner when meta.enabled is false", async () => {
@@ -150,6 +159,9 @@ describe("Dashboard", () => {
     await vi.waitFor(() => {
       expect(host.textContent).toContain("usage-stats.meta.empty")
     })
+    // 空数据也渲染完整 UI（数值为 0）
+    expect(host.querySelectorAll(".ust-statCard").length).toBe(4)
+    expect(host.querySelector(".ust-chart svg")).toBeTruthy()
     // one initial today call + one fresh 7d call (the bailed effect call never
     // reached summary)
     expect(summary).toHaveBeenCalledTimes(2)
