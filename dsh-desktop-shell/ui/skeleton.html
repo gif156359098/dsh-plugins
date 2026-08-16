@@ -284,44 +284,6 @@
       opacity: .85;
     }
 
-    /* ===== 状态行（左下角弱化小字） ===== */
-    #status {
-      position: fixed;
-      left: calc(260px + 20px);
-      bottom: 10px;
-      z-index: 2;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--skel-dim);
-    }
-
-    #status .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--skel-brand);
-      animation: skel-pulse 1.2s ease-in-out infinite;
-    }
-
-    @keyframes skel-pulse {
-      0%,
-      100% {
-        opacity: .35;
-      }
-      50% {
-        opacity: 1;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      #status .dot {
-        animation: none;
-        opacity: 1;
-      }
-    }
-
     /* ===== 错误态 ===== */
     #error {
       position: fixed;
@@ -444,7 +406,6 @@
       </div>
     </main>
   </div>
-  <div id="status"><span class="dot"></span><span id="status-text">正在启动…</span></div>
   <div id="error" class="hidden">
     <div class="err-card">
       <h2>启动失败</h2>
@@ -473,14 +434,11 @@
 
     window.__onShellState = (state) => {
       const app = document.getElementById('app')
-      const status = document.getElementById('status')
       const error = document.getElementById('error')
       if (state.phase === 'loading') {
-        status.classList.remove('hidden')
-        document.getElementById('status-text').textContent = state.detail || '正在启动…'
+        // 骨架屏本身即加载指示，不再叠加状态文字（用户反馈：与骨架屏格格不入）
       } else if (state.phase === 'error') {
         app.classList.add('hidden')
-        status.classList.add('hidden')
         error.classList.remove('hidden')
         document.getElementById('error-reason').textContent = state.reason || ''
         document.getElementById('error-log-path').textContent = state.logPath || ''
