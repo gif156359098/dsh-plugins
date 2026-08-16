@@ -21,7 +21,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | 目录 | 说明 |
 |---|---|
 | `docs/superpowers/` | 各功能设计文档（`specs/`）与实现计划（`plans/`） |
-| `scripts/` | 环境补丁脚本 `patch-cli-settings-allowlist.mjs` 及其测试 |
+| `scripts/` | 环境补丁脚本 `patch-cli-settings-allowlist.mjs` 及其测试（用途/用法见「环境补丁」节，**保留**） |
 
 ## 包骨架约定
 
@@ -79,11 +79,26 @@ dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-at-file
 dsh web --port 3080
 ```
 
+## 环境补丁（scripts/）
+
+Web 设置页只显示 `dsh-host-apiproxy` 的 `WEB_SETTINGS_NAMESPACES` 白名单内的
+settings namespace；不在名单里的 namespace（即使插件已注册）会回答
+`settings-not-exposed`。`scripts/patch-cli-settings-allowlist.mjs` 把
+`at-file`、`turn-status` 两个 namespace 写入**已安装的 dsh CLI**
+（`@deepseek-ai/dsh-host-apiproxy/lib/index.js`，仓库外），幂等、带形状校验
+（遇到无法识别的数组格式直接中止，绝不改写）。
+
+- **重跑时机**：每次升级/修复 dsh CLI 之后（补丁只改安装目录文件，升级会覆盖），
+  重跑后需重启 `dsh web`
+- **适用范围**：仅 at-file / turn-status；usage-stats 走自有 config 路由、
+  desktop 走 `config.json`，均不涉及设置白名单
+- **保留原因**：删除脚本不影响已打过的补丁，但会丢失升级后重打的能力；
+  建议保留（无依赖，成本极低）
+
 ## 开源计划
 
 改发 npm：插件包加 `prepare` 脚本（构建），发布到 npm 后 `dsh plugin add` 直接装；
 npm 未发布前保持 link 方式。桌面壳已按 npm 平台包发布
 （`@dsh-plugins/dsh-desktop-shell-<platform>`，win32-x64 已就绪）。
-> **环境补丁（必需）**：Web 设置页只显示 dsh-host-apiproxy 白名单内的 namespace。
-> at-file / turn-status 已通过 scripts/patch-cli-settings-allowlist.mjs 打入已安装 CLI；
-> 升级 dsh 后重跑该脚本并重启 dsh web。
+> **环境补丁（必需）**：见上文「环境补丁（scripts/）」——at-file / turn-status
+> 依赖该脚本打入已安装 CLI，升级 dsh 后需重跑并重启 dsh web。
