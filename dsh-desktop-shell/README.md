@@ -100,7 +100,7 @@ iOS / Android）。标题栏当前不渲染 logo（跨平台标题栏改造移�
 | 平台 | 风格 | 机制 |
 |---|---|---|
 | macOS | 系统原生红黄绿交通灯（Overlay 模式）、标题居中 | `tauri.macos.conf.json`（titleBarStyle/hiddenTitle/trafficLightPosition） |
-| Windows | 仿 Mac：左侧红黄绿圆点、标题居中、毛玻璃半透明 | `tauri.windows.conf.json`（transparent）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
+| Windows | Fluent：右侧方形按钮、标题靠左、毛玻璃半透明 | `tauri.windows.conf.json`（transparent）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
 | Linux | GNOME Adwaita：右上角方形按钮、标题靠左 | 纯 HTML/CSS（UA 检测 `data-platform`） |
 
 Windows 透明窗口失去 DWM 阴影（透明窗口固有限制，spec §7.1 已确认）。

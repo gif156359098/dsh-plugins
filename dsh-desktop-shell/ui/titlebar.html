@@ -34,42 +34,23 @@
   /* attr 存在时由 Tauri 原生拖拽机制（drag.js）接管，禁用 CSS 拖拽避免双重处理 */
   #bar[data-tauri-drag-region] { -webkit-app-region: no-drag; }
 
-  /* 标题：darwin/win32 绝对居中；linux 靠左（flex:1） */
+  /* 标题：darwin 绝对居中（交通灯布局）；win32/linux 靠左（flex:1） */
   #title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  html[data-platform="darwin"] #title,
-  html[data-platform="win32"] #title {
+  html[data-platform="darwin"] #title {
     position: absolute; left: 50%; transform: translateX(-50%); max-width: 60%;
   }
 
   .side { display: flex; align-items: center; }
   .side.right { margin-left: auto; }
-  html[data-platform="darwin"] .side.right,
-  html[data-platform="win32"] .side.right { display: none; }
+  html[data-platform="darwin"] .side.right { display: none; }
 
-  /* macOS：左侧 72px 交通灯留白（系统非客户端区），自制按钮全隐藏 */
+  /* macOS：左侧 72px 交通灯留白（系统非客户端区）；win32/linux 左侧无内容 */
   html[data-platform="darwin"] .side.left { width: 72px; }
-  html[data-platform="darwin"] .dots { display: none; }
-  /* Linux：左侧无内容 */
+  html[data-platform="win32"] .side.left,
   html[data-platform="linux"] .side.left { display: none; }
 
-  /* Windows：红黄绿圆点（仿 Mac，仅 win32 显示） */
-  .dots { display: none; gap: 8px; padding-left: 12px; }
-  html[data-platform="win32"] .dots { display: flex; }
-  .dot {
-    width: 14px; height: 14px; border-radius: 50%; border: 0; padding: 0;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 10px; line-height: 1; cursor: pointer; color: rgba(0, 0, 0, 0.55);
-  }
-  .dot.close { background: #ff5f57; }
-  .dot.min { background: #febc2e; }
-  .dot.max { background: #28c840; }
-  .dot span { opacity: 0; }          /* 悬停才显示符号 */
-  .dot:hover span { opacity: 1; }
-  .dot:active { filter: brightness(0.92); }
-
-  /* Linux：右上角 Adwaita 方形按钮（仅 linux 显示） */
-  html[data-platform="darwin"] .winbtn,
-  html[data-platform="win32"] .winbtn { display: none; }
+  /* win32/linux：右侧方形按钮（darwin 由系统交通灯接管） */
+  html[data-platform="darwin"] .winbtn { display: none; }
   .winbtn {
     width: 44px; height: 28px; border: 0; background: transparent;
     color: var(--bar-fg); font-size: 12px; cursor: pointer;
@@ -80,16 +61,10 @@
 </head>
 <body>
   <!-- data-tauri-drag-region="deep"：整条标题栏可拖；按钮为 clickable 元素，
-       drag.js 自动屏蔽拖拽（含圆点按钮）。darwin 下交通灯区域是系统非客户端区，
+       drag.js 自动屏蔽拖拽。darwin 下交通灯区域是系统非客户端区，
        webview 收不到 mousedown，不会误触发拖拽。 -->
   <div id="bar" data-tauri-drag-region="deep">
-    <div class="side left">
-      <div class="dots">
-        <button class="dot close" data-action="close" title="关闭" aria-label="关闭"><span>&#x2715;</span></button>
-        <button class="dot min" data-action="minimize" title="最小化" aria-label="最小化"><span>&#x2013;</span></button>
-        <button class="dot max" data-action="toggle_maximize" title="最大化" aria-label="最大化"><span>+</span></button>
-      </div>
-    </div>
+    <div class="side left"></div>
     <span id="title">DeepSeek Harness</span>
     <div class="side right">
       <button class="winbtn" data-action="minimize" aria-label="最小化">&#x2013;</button>
@@ -105,7 +80,7 @@
     const platform = /Macintosh/.test(ua) ? 'darwin'
       : /Windows NT/.test(ua) ? 'win32' : 'linux'
     document.documentElement.dataset.platform = platform
-    // 事件委托：两套按钮统一走 titlebar_action（darwin 无 HTML 按钮，交通灯系统处理）
+    // 事件委托：按钮统一走 titlebar_action（darwin 无 HTML 按钮，交通灯系统处理）
     document.getElementById('bar').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-action]')
       if (btn) invoke('titlebar_action', { action: btn.dataset.action })
