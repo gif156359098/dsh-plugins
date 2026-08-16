@@ -103,7 +103,7 @@ function ToggleRow(props: {
 
 /**
  * settings.plugin.item 设置卡片（官方 <li> 卡片外观）：折叠头 + 快捷方式行 +
- * 服务/通知两组开关（改动即保存，成功提示 t("saved")，失败回读服务端快照）。
+ * 服务/通知两组开关（改动即保存，成功提示 t("saved")；失败等保存链排空后重读服务端快照）。
  */
 export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewProps): JSX.Element {
   const [open, setOpen] = useState(false)
@@ -111,8 +111,13 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
   const [shortcutCreated, setShortcutCreated] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [hint, setHint] = useState<HintKey>("")
-  // 改动即保存（无显式保存按钮）：PUT 串行化，避免并发请求乱序
+  // 改动即保存（无显式保存按钮）：PUT 串行化，避免并发请求乱序。
+  // 失败时不在链内重读（重读快照早于后续排队 PUT，会把新保存的设置从 UI 覆盖掉，
+  // 之后的全量 PUT 基于陈旧 UI 构造 → 服务端被静默回退，review Finding）；只标记
+  // "需重同步"，等整条保存链排空后重读一次最新权威状态。
   const saveChain = useRef<Promise<void>>(Promise.resolve())
+  const pendingRef = useRef(0)
+  const needsResyncRef = useRef(false)
   const hintTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -134,16 +139,25 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
     hintTimer.current = window.setTimeout(() => setHint(""), 2000)
   }
 
-  // 保存成功不写回 config（UI 已是乐观值）；失败回读服务端快照作权威值
+  // 保存成功不写回 config（UI 已是乐观值）；失败标记"需重同步"，等保存链排空后
+  // 重读一次：成功用服务器快照刷新 UI，失败保留错误提示、不覆盖 UI
   const save = (next: DesktopConfig): void => {
+    pendingRef.current += 1
     saveChain.current = saveChain.current.then(async () => {
       const ok = await model.set(next)
       if (ok) {
         flash("saved")
       } else {
         flash("saveFailed")
+        needsResyncRef.current = true
+      }
+      pendingRef.current -= 1
+      // 链尾守卫：所有排队 PUT 都已结算时才重读（重读发生在最后一次 PUT 之后）
+      if (pendingRef.current === 0 && needsResyncRef.current) {
+        needsResyncRef.current = false
         const fresh = await model.getSnapshot()
-        if (fresh) setConfig(fresh)
+        // 重读期间又有新保存入队：丢弃本次结果（新链的守卫会负责重读）
+        if (fresh !== null && pendingRef.current === 0) setConfig(fresh)
       }
     })
   }
