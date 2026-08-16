@@ -1,0 +1,77 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { dirname } from "node:path"
+
+// Task 2 spike 结论（2026-08-16，实测于 dsh 0.1.0-rc.6 / Windows）：
+// - argv：dsh 为 node ESM 包，插件经 cordis loader 在 dsh 进程内加载（profile-boot 无
+//   child_process/spawn），故插件内 process.argv 即 dsh 进程完整 argv。npm shim
+//   （dsh.cmd / dsh.ps1）以 `node <npm-global>\node_modules\@deepseek-ai\dsh\lib\bin.js %*`
+//   启动，因此 `process.argv[1]` 恒为 dsh 入口（lib/bin.js）绝对路径，
+//   `process.argv.slice(2)` 为用户参数（含 `--profile web` 或 `web` 别名）。
+//   结论：command = process.argv.slice(1)（入口 + 原样参数）；argv[1] 由 shim 构造保证
+//   可靠定位 dsh 入口，无需 process.execPath 推断退路。
+// - port/url：webServer 服务（@deepseek-ai/dsh-host-webserver 的 WebServer）暴露
+//   `port` getter（实际监听端口；config.port=0 时取 OS 分配值）与 `host`，无 `url` 字段，
+//   url 需自行构造 http://127.0.0.1:<port>。webServer 不可用时退路
+//   DSH_WEB_PORT / DSH_WEB_URL 环境变量（实测本机运行态 DSH_WEB_URL=http://127.0.0.1:3080）。
+//   两者皆缺 → 不写文件（壳错误态兜底："未找到启动配置"）。
+
+export interface LauncherSnapshot {
+  version: 1
+  server: {
+    command: string[]
+    cwd: string
+    env: Record<string, string>
+    port: number
+    url: string
+  }
+  options: {
+    autoStart: boolean
+    stopOnWindowClose: boolean
+  }
+}
+
+export interface LauncherInput {
+  /** 当前进程 argv 快照（Task 2 spike 结论决定如何取 dsh 入口与参数） */
+  command: string[]
+  cwd: string
+  /** 关键环境变量（仅明确列出的键；其余继承壳环境） */
+  env: Record<string, string>
+  port: number
+  url: string
+  options: { autoStart: boolean; stopOnWindowClose: boolean }
+}
+
+export function buildLauncherSnapshot(input: LauncherInput): LauncherSnapshot {
+  return {
+    version: 1,
+    server: {
+      command: [...input.command],
+      cwd: input.cwd,
+      env: { ...input.env },
+      port: input.port,
+      url: input.url,
+    },
+    options: { ...input.options },
+  }
+}
+
+export async function writeLauncherSnapshot(
+  snapshot: LauncherSnapshot,
+  path: string,
+): Promise<"written" | "skipped" | "error"> {
+  try {
+    let prev: string | undefined
+    try {
+      prev = await readFile(path, "utf8")
+    } catch {
+      prev = undefined
+    }
+    const next = JSON.stringify(snapshot, null, 2) + "\n"
+    if (prev === next) return "skipped" // 幂等：内容一致跳过写入（设计 §6）
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, next, "utf8")
+    return "written"
+  } catch {
+    return "error"
+  }
+}

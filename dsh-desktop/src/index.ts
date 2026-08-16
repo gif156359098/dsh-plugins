@@ -2,10 +2,13 @@ import { Context } from "@deepseek-ai/cordis"
 import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
 import { ConfigStore, normalizeConfig, type DesktopConfig } from "./config-store"
 import { routeConfig, type DesktopRoutes } from "./routes"
+import { buildLauncherSnapshot, writeLauncherSnapshot } from "./launcher-writer"
 
 export const name = "dsh-desktop"
 
 interface WebServerLike {
+  /** 实际监听端口（OS 分配值；未就绪时 undefined）——Task 2 spike 结论，见 launcher-writer.ts 注释 */
+  port?: unknown
   register(route: {
     kind: "exact"
     path: string
@@ -32,5 +35,45 @@ export async function apply(ctx: Context): Promise<void> {
     webServer.register({ kind: "exact", path: "/api/dsh-desktop/config", handler: routeConfig(routes) })
   } else {
     console.warn("[dsh-desktop] webServer service missing — HTTP routes not registered")
+  }
+
+  // launcher.json 启动快照（设计 §6）：每次激活幂等重写；内容与当前进程一致则跳过。
+  // command/env 构造依据 Task 2 spike 结论（见 launcher-writer.ts 注释）；解析失败时
+  // 不写文件（壳错误态兜底："未找到启动配置"）。
+  const wsPort = typeof webServer?.port === "number" && webServer.port > 0 ? webServer.port : 0
+  const envPort = Number(process.env.DSH_WEB_PORT)
+  let port = wsPort > 0 ? wsPort : envPort > 0 ? envPort : 0
+  let url = ""
+  if (port > 0) {
+    url = `http://127.0.0.1:${port}`
+  } else {
+    const envUrl = process.env.DSH_WEB_URL
+    if (envUrl !== undefined && envUrl.length > 0) {
+      try {
+        const parsed = new URL(envUrl)
+        const p = Number(parsed.port)
+        if ((parsed.protocol === "http:" || parsed.protocol === "https:") && p > 0) {
+          port = p
+          url = envUrl
+        }
+      } catch {
+        // 非法 URL：放弃（不写文件，壳错误态兜底）
+      }
+    }
+  }
+  if (port > 0 && url.length > 0) {
+    const command = process.argv.slice(1)
+    if (command.length > 0) {
+      const snapshot = buildLauncherSnapshot({
+        command,
+        cwd: process.cwd(),
+        env: { DSH_HOME: home },
+        port,
+        url,
+        options: { autoStart: config.server.autoStart, stopOnWindowClose: config.server.stopOnWindowClose },
+      })
+      const result = await writeLauncherSnapshot(snapshot, dir + "/launcher.json")
+      if (result === "error") console.warn("[dsh-desktop] launcher.json write failed")
+    }
   }
 }
