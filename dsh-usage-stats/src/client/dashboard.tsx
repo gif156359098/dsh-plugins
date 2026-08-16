@@ -1,10 +1,11 @@
-import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { memo, useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
 import { DailyBars, DailyLines, HourlyBars, HourlyLines, fmtTokens, formatYuan } from "./charts"
 import type { ChartMetric, ChartType, TokenUnit } from "./charts"
 import type { OpenStore } from "./open-store"
 import type { Range, UsageDayRow, UsageHourRow, UsageSummary } from "./usage-api"
 import type { SummaryStore } from "./summary-store"
+import type { PrefsStore } from "./prefs-store"
 import { UsageCard } from "./usage-card"
 import type { CardModel } from "./card-model"
 
@@ -14,6 +15,7 @@ export interface DashboardDeps {
   summaryStore: SummaryStore
   windows: () => Array<[number, number]>
   model: CardModel
+  prefs: PrefsStore
 }
 
 const RANGES: Range[] = ["today", "7d", "30d", "all"]
@@ -151,7 +153,7 @@ const MetaBanners = memo(function MetaBanners(props: { t: (k: string) => string;
 // ---------- Dashboard：纯视图（订阅 store，不持有数据生命周期） ----------
 
 export function Dashboard(props: DashboardDeps): JSX.Element | null {
-  const { t, store, summaryStore, windows, model } = props
+  const { t, store, summaryStore, windows, model, prefs } = props
   const open = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.getSnapshot(),
@@ -164,9 +166,10 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
     (l) => model.subscribe(l),
     () => model.getSnapshot(),
   )
-  const [metric, setMetric] = useState<ChartMetric>("cost")
-  const [unit, setUnit] = useState<TokenUnit>("km")
-  const [chart, setChart] = useState<ChartType>("bar")
+  const prefsSnap = useSyncExternalStore(
+    (l) => props.prefs.subscribe(l),
+    () => props.prefs.getSnapshot(),
+  )
 
   const close = useCallback(() => store.set(false), [store])
   const onRange = useCallback((r: Range) => summaryStore.setRange(r), [summaryStore])
@@ -218,6 +221,14 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
           children: [
             !data.meta.enabled && jsx("div", { className: "ust-banner", children: t("usage-stats.meta.disabled") }),
             snap.error !== null && errorBanner,
+            prefsSnap.saveFailed &&
+              jsxs("div", {
+                className: "ust-banner ust-error",
+                children: [
+                  jsx("span", { children: t("usage-stats.prefs.saveFailed") }),
+                  jsx("button", { type: "button", className: "ust-retry", onClick: () => prefs.save(), children: t("usage-stats.error.retry") }),
+                ],
+              }),
             // 无数据也渲染完整 UI（数值为 0），仅保留一行轻量提示
             data.totals.requests === 0 &&
               jsx("div", { className: "ust-hint", children: t("usage-stats.meta.empty") }),
@@ -231,7 +242,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                     jsx("span", { className: "ust-pill ust-pillOff", children: t("usage-stats.cost.off") + " " + formatYuan(data.totals.costOff) }),
                   ],
                 }),
-                jsx(StatsCards, { t, data, unit }),
+                jsx(StatsCards, { t, data, unit: prefsSnap.unit }),
                 jsxs("div", {
                   className: "ust-toolbar",
                   children: [
@@ -240,8 +251,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                       children: (["cost", "tokens"] as ChartMetric[]).map((m) =>
                         jsx("button", {
                           type: "button",
-                          className: "ust-segItem" + (m === metric ? " ust-segActive" : ""),
-                          onClick: () => setMetric(m),
+                          className: "ust-segItem" + (m === prefsSnap.metric ? " ust-segActive" : ""),
+                          onClick: () => prefs.setMetric(m),
                           children: t("usage-stats.metric." + m),
                         }, m),
                       ),
@@ -251,8 +262,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                       children: (["bar", "line"] as ChartType[]).map((c) =>
                         jsx("button", {
                           type: "button",
-                          className: "ust-segItem" + (c === chart ? " ust-segActive" : ""),
-                          onClick: () => setChart(c),
+                          className: "ust-segItem" + (c === prefsSnap.chart ? " ust-segActive" : ""),
+                          onClick: () => prefs.setChart(c),
                           children: t("usage-stats.chart." + c),
                         }, c),
                       ),
@@ -262,16 +273,16 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                       children: (["km", "cn"] as TokenUnit[]).map((u) =>
                         jsx("button", {
                           type: "button",
-                          className: "ust-segItem" + (u === unit ? " ust-segActive" : ""),
-                          onClick: () => setUnit(u),
+                          className: "ust-segItem" + (u === prefsSnap.unit ? " ust-segActive" : ""),
+                          onClick: () => prefs.setUnit(u),
                           children: t("usage-stats.unit." + u),
                         }, u),
                       ),
                     }),
                   ],
                 }),
-                jsx(ChartPanel, { t, range: snap.range, hourly: data.hourly, daily: data.daily, windows: wins, metric, unit, type: chart }),
-                jsx(ModelTable, { t, byModel: data.byModel, unit }),
+                jsx(ChartPanel, { t, range: snap.range, hourly: data.hourly, daily: data.daily, windows: wins, metric: prefsSnap.metric, unit: prefsSnap.unit, type: prefsSnap.chart }),
+                jsx(ModelTable, { t, byModel: data.byModel, unit: prefsSnap.unit }),
                 jsx(MetaBanners, { t, meta: data.meta }),
                 jsx(UsageCard, { t, model }),
               ],

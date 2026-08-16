@@ -8,6 +8,7 @@ import { NS } from "./locales"
 import { dictionaries } from "./locales"
 import { createCardModel, parseWindowsText } from "./card-model"
 import { createSummaryStore } from "./summary-store"
+import { createPrefsStore } from "./prefs-store"
 import { ensureCardStyles } from "./card-styles"
 import { UsageTrigger } from "./trigger"
 import { Dashboard } from "./dashboard"
@@ -56,6 +57,17 @@ export function apply(ctx: {
     },
   })
 
+  const prefsStore = createPrefsStore({
+    get: async () => {
+      const r = await getConfig()
+      return r.ok ? r.value : null
+    },
+    set: async (ui) => {
+      const r = await putConfig({ ui })
+      return r.ok
+    },
+  })
+
 
   ctx.slots.inject("sidebar.footer.action", () =>
     ctx.slots.register(
@@ -85,6 +97,7 @@ export function apply(ctx: {
           store,
           summaryStore,
           model,
+          prefs: prefsStore,
           windows: () => parseWindowsText(model.getSnapshot().peakWindowsText) ?? [[9, 12], [14, 18]] as Array<[number, number]>,
         }),
       },

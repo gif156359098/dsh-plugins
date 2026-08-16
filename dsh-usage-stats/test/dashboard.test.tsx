@@ -6,6 +6,7 @@ import { Dashboard } from "../src/client/dashboard"
 import { createOpenStore } from "../src/client/open-store"
 import { createCardModel, type CardModel, type ConfigBackend } from "../src/client/card-model"
 import { createSummaryStore } from "../src/client/summary-store"
+import { createPrefsStore, type PrefsStore } from "../src/client/prefs-store"
 import type { Range, UsageApiResult, UsageSummary } from "../src/client/usage-api"
 
 const t = (k: string) => k
@@ -31,6 +32,7 @@ const sample: UsageSummary = {
 interface RenderOpts {
   summary?: (range: Range) => Promise<UsageApiResult>
   model?: CardModel
+  prefs?: PrefsStore
 }
 
 function render(opts: RenderOpts = {}) {
@@ -49,6 +51,10 @@ function render(opts: RenderOpts = {}) {
     summaryStore: createSummaryStore({ summary }),
     windows: () => [[9, 12], [14, 18]] as Array<[number, number]>,
     model: opts.model ?? createCardModel(backend),
+    prefs: opts.prefs ?? createPrefsStore({
+      get: async () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }),
+      set: async () => true,
+    }),
   }
   root.render(jsx(Dashboard, props))
   store.set(true)
@@ -352,4 +358,58 @@ describe("Dashboard chart toolbar", () => {
     })
     root.unmount()
   })
+
+  it("restores persisted prefs (metric/unit/chart) from the store", async () => {
+    const prefs = createPrefsStore({
+      get: async () => ({ ui: { metric: "tokens", unit: "cn", chart: "line" } }),
+      set: async () => true,
+    })
+    const { host, root } = render({ prefs, summary: async () => ({ ok: true as const, value: sample }) })
+    await vi.waitFor(() => {
+      const active = Array.from(host.querySelectorAll(".ust-toolbar button.ust-segActive")).map((b) => b.textContent)
+      expect(active).toContain("usage-stats.metric.tokens")
+      expect(active).toContain("usage-stats.unit.cn")
+      expect(active).toContain("usage-stats.chart.line")
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll(".ust-chart svg .recharts-line-curve").length).toBe(2)
+    })
+    root.unmount()
+  })
+
+  it("persists a toggle change back through the store", async () => {
+    const set = vi.fn(async () => true)
+    const prefs = createPrefsStore({
+      get: async () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }),
+      set,
+    })
+    const { host, root } = render({ prefs, summary: async () => ({ ok: true as const, value: big }) })
+    await vi.waitFor(() => expect(host.querySelector(".ust-toolbar")).toBeTruthy())
+    const cnBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.unit.cn") as HTMLButtonElement
+    cnBtn.click()
+    await vi.waitFor(() => expect(set).toHaveBeenCalled())
+    expect(set).toHaveBeenCalledWith({ metric: "cost", unit: "cn", chart: "bar" })
+    expect(prefs.getSnapshot().unit).toBe("cn")
+    root.unmount()
+  })
+
+  it("shows a save-failed banner and retries persistence", async () => {
+    let ok = false
+    const set = vi.fn(async () => ok)
+    const prefs = createPrefsStore({
+      get: async () => ({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }),
+      set,
+    })
+    const { host, root } = render({ prefs, summary: async () => ({ ok: true as const, value: sample }) })
+    await vi.waitFor(() => expect(host.querySelector(".ust-toolbar")).toBeTruthy())
+    const lineBtn = Array.from(host.querySelectorAll(".ust-toolbar button")).find((b) => b.textContent === "usage-stats.chart.line") as HTMLButtonElement
+    lineBtn.click()
+    await vi.waitFor(() => expect(host.textContent).toContain("usage-stats.prefs.saveFailed"))
+    ok = true
+    const retry = host.querySelector(".ust-retry") as HTMLButtonElement
+    retry.click()
+    await vi.waitFor(() => expect(host.textContent).not.toContain("usage-stats.prefs.saveFailed"))
+    root.unmount()
+  })
+
 })
