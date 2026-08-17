@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createCardModel, DEFAULT_EXCLUDE } from '../src/client/card-model.js'
+import { FAST_REJECT_PRESET } from '../src/client/fast-reject.js'
 
 interface FakeScopeOptions {
   status?: string
@@ -67,7 +68,7 @@ describe('createCardModel (at-file)', () => {
     model.setExcludeText(' node_modules \n\n dist ')
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(f.calls).toEqual([['enabled', false], ['includeDirs', true], ['exclude', ['node_modules', 'dist']]])
+    expect(f.calls).toEqual([['enabled', false], ['includeDirs', true], ['exclude', ['node_modules', 'dist']], ['fastReject', FAST_REJECT_PRESET]])
     const snap = model.getSnapshot()
     expect(snap.status).toBe('saved')
     expect(snap.excludeText).toBe('node_modules\ndist')
@@ -113,7 +114,7 @@ describe('createCardModel (at-file)', () => {
     model.setIncludeDirs(false)
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(f.calls).toEqual([['enabled', true], ['includeDirs', false], ['exclude', []]])
+    expect(f.calls).toEqual([['enabled', true], ['includeDirs', false], ['exclude', []], ['fastReject', FAST_REJECT_PRESET]])
     expect(model.getSnapshot().includeDirs).toBe(false)
     expect(model.getSnapshot().dirty).toBe(false)
   })
@@ -165,3 +166,52 @@ describe('createCardModel (at-file)', () => {
     expect(snap.dirty).toBe(false)
   })
 })
+
+describe('card model fastReject', () => {
+  const FR_VALUE = {
+    enabled: true,
+    includeDirs: true,
+    exclude: ['node_modules'],
+    fastReject: {
+      cjkProse: { enabled: true, minLength: 12, dotExempt: true, slashExempt: true },
+      invalidChar: { enabled: true },
+      indexFastMiss: { enabled: true },
+    },
+  }
+
+  it('falls back to preset when fastReject missing', () => {
+    const f = fakeScope({ value: { enabled: true, includeDirs: true, exclude: [] } })
+    const model = createCardModel(f.scope)
+    expect(model.getSnapshot().fastReject).toEqual(FAST_REJECT_PRESET)
+  })
+
+  it('stages partial patches and marks dirty', () => {
+    const f = fakeScope({ value: FR_VALUE })
+    const model = createCardModel(f.scope)
+    expect(model.getSnapshot().dirty).toBe(false)
+    model.setFastReject({ cjkProse: { minLength: 20 } })
+    const snap = model.getSnapshot()
+    expect(snap.fastReject.cjkProse.minLength).toBe(20)
+    expect(snap.fastReject.cjkProse.enabled).toBe(true)
+    expect(snap.fastRejectOverridden).toBe(false)   // user 未覆盖
+    expect(snap.dirty).toBe(true)
+  })
+
+  it('resetFastReject restores the preset', () => {
+    const f = fakeScope({ value: FR_VALUE, user: { fastReject: true } })
+    const model = createCardModel(f.scope)
+    model.setFastReject({ indexFastMiss: { enabled: false } })
+    model.resetFastReject()
+    expect(model.getSnapshot().fastReject).toEqual(FAST_REJECT_PRESET)
+  })
+
+  it('save writes the whole fastReject object', async () => {
+    const f = fakeScope({ value: FR_VALUE })
+    const model = createCardModel(f.scope)
+    model.setFastReject({ invalidChar: { enabled: false } })
+    await model.save()
+    const write = f.calls.find(([field]) => field === 'fastReject')
+    expect(write?.[1]).toEqual({ ...FR_VALUE.fastReject, invalidChar: { enabled: false } })
+  })
+})
+

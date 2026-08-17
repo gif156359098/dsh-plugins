@@ -17,6 +17,14 @@ export const zh = {
   'card.save': '保存',
   'card.saving': '保存中…',
   'card.discard': '放弃修改',
+  'card.fastReject': '快速过滤（非文件文本）',
+  'card.fastRejectHint': '无匹配的 @ 文本（如 npm 包名）在菜单打开前被快速过滤，避免候选框闪烁',
+  'card.fastRejectCjk': '过滤自然语言长句（含中文且达长度阈值）',
+  'card.fastRejectMinLength': '长度阈值（字符数）',
+  'card.fastRejectDotExempt': '含 . 的输入豁免（如 年度报告.docx）',
+  'card.fastRejectSlashExempt': '含 / 或 \\ 的输入豁免',
+  'card.fastRejectInvalidChar': '过滤含非法路径字符的输入',
+  'card.fastRejectIndex': '索引无匹配时直接关闭（索引就绪后生效）',
 }
 
 export const en = {
@@ -36,6 +44,14 @@ export const en = {
   'card.save': 'Save',
   'card.saving': 'Saving…',
   'card.discard': 'Discard',
+  'card.fastReject': 'Fast reject (non-file text)',
+  'card.fastRejectHint': 'Non-matching @ text (e.g. npm package names) is filtered before the menu opens, preventing flicker',
+  'card.fastRejectCjk': 'Filter CJK prose (contains Han and meets min length)',
+  'card.fastRejectMinLength': 'Min length (chars)',
+  'card.fastRejectDotExempt': 'Exempt inputs containing "." (e.g. 年度报告.docx)',
+  'card.fastRejectSlashExempt': 'Exempt inputs containing "/" or "\\"',
+  'card.fastRejectInvalidChar': 'Filter inputs containing invalid path chars',
+  'card.fastRejectIndex': 'Close directly when the index has no match (once ready)',
 }
 
 /** Dictionary key union of the `dsh-at-file` namespace (kept in sync with zh). */

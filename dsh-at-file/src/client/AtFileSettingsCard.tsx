@@ -106,6 +106,82 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
           </div>
           <div className="atf-field">
             <div className="atf-head">
+              <span className="atf-label">{t('card.fastReject')}</span>
+              {state.fastRejectOverridden && (
+                <span className="atf-badges">
+                  <span className="atf-badge">{t('card.overridden')}</span>
+                  <button type="button" className="atf-reset" disabled={!state.writable} onClick={model.resetFastReject}>
+                    {t('card.reset')}
+                  </button>
+                </span>
+              )}
+            </div>
+            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-cjk">
+              <input
+                id="dsh-at-file-fr-cjk"
+                type="checkbox"
+                checked={state.fastReject.cjkProse.enabled}
+                disabled={!state.writable}
+                onChange={(e) => model.setFastReject({ cjkProse: { enabled: e.target.checked } })}
+              />
+              {t('card.fastRejectCjk')}
+            </label>
+            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-minlen">
+              <span className="atf-label">{t('card.fastRejectMinLength')}</span>
+              <input
+                id="dsh-at-file-fr-minlen"
+                type="number"
+                min={1}
+                max={200}
+                value={state.fastReject.cjkProse.minLength}
+                disabled={!state.writable}
+                onChange={(e) => model.setFastReject({ cjkProse: { minLength: Number(e.target.value) } })}
+              />
+            </label>
+            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-dot">
+              <input
+                id="dsh-at-file-fr-dot"
+                type="checkbox"
+                checked={state.fastReject.cjkProse.dotExempt}
+                disabled={!state.writable}
+                onChange={(e) => model.setFastReject({ cjkProse: { dotExempt: e.target.checked } })}
+              />
+              {t('card.fastRejectDotExempt')}
+            </label>
+            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-slash">
+              <input
+                id="dsh-at-file-fr-slash"
+                type="checkbox"
+                checked={state.fastReject.cjkProse.slashExempt}
+                disabled={!state.writable}
+                onChange={(e) => model.setFastReject({ cjkProse: { slashExempt: e.target.checked } })}
+              />
+              {t('card.fastRejectSlashExempt')}
+            </label>
+            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-invalid">
+              <input
+                id="dsh-at-file-fr-invalid"
+                type="checkbox"
+                checked={state.fastReject.invalidChar.enabled}
+                disabled={!state.writable}
+                onChange={(e) => model.setFastReject({ invalidChar: { enabled: e.target.checked } })}
+              />
+              {t('card.fastRejectInvalidChar')}
+            </label>
+            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-index">
+              <input
+                id="dsh-at-file-fr-index"
+                type="checkbox"
+                checked={state.fastReject.indexFastMiss.enabled}
+                disabled={!state.writable}
+                onChange={(e) => model.setFastReject({ indexFastMiss: { enabled: e.target.checked } })}
+              />
+              {t('card.fastRejectIndex')}
+            </label>
+            <p className="atf-hint">{t('card.fastRejectHint')}</p>
+          </div>
+          <div className="atf-field">
+            <div className="atf-head">
               <label className="atf-label" htmlFor="dsh-at-file-exclude">{t('card.exclude')}</label>
               {state.excludeOverridden && (
                 <span className="atf-badges">

@@ -1,4 +1,14 @@
 import { parseExclude } from './exclude.js'
+import { FAST_REJECT_PRESET, normalizeFastReject, type CjkProseRule, type FastRejectConfig, type InvalidCharRule } from './fast-reject.js'
+
+export interface FastRejectPatch {
+  cjkProse?: Partial<CjkProseRule>;
+  invalidChar?: Partial<InvalidCharRule>;
+  indexFastMiss?: Partial<InvalidCharRule>;
+}
+
+const sameFastReject = (a: FastRejectConfig, b: FastRejectConfig): boolean =>
+  JSON.stringify(a) === JSON.stringify(b)
 
 export type CardStatus = '' | 'saving' | 'saved' | 'error'
 
@@ -20,6 +30,8 @@ export interface CardModelSnapshot {
   enabledOverridden: boolean
   includeDirsOverridden: boolean
   excludeOverridden: boolean
+  fastReject: FastRejectConfig
+  fastRejectOverridden: boolean
   /** True when staged edits diverge from the committed settings. */
   dirty: boolean
   status: CardStatus
@@ -31,6 +43,8 @@ export interface CardModel {
   setEnabled(value: boolean): void
   setIncludeDirs(value: boolean): void
   setExcludeText(value: string): void
+  setFastReject(patch: FastRejectPatch): void
+  resetFastReject(): void
   save(): Promise<void>
   /** Stage defaults for both fields (enabled=true, includeDirs=true, exclude=默认清单). */
   reset(): void
@@ -55,6 +69,7 @@ interface Baseline {
   enabled: boolean
   includeDirs: boolean
   excludeText: string
+  fastReject: FastRejectConfig
 }
 
 /**
@@ -72,18 +87,19 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   let previousStatus = scope.getSnapshot().status
 
   const readBaseline = (s: { value?: unknown }): Baseline => {
-    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[] }
+    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[]; fastReject?: unknown }
     return {
       enabled: value.enabled ?? true,
       includeDirs: value.includeDirs ?? true,
       excludeText: (value.exclude ?? []).join('\n'),
+      fastReject: normalizeFastReject(value.fastReject),
     }
   }
 
   const read = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
     const ready = s.status === 'ready'
-    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[] }
+    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[]; fastReject?: unknown }
     const user = (s.user ?? {}) as Record<string, unknown>
     return {
       ready,
@@ -91,9 +107,11 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       enabled: value.enabled ?? true,
       includeDirs: value.includeDirs ?? true,
       excludeText: (value.exclude ?? []).join('\n'),
+      fastReject: normalizeFastReject(value.fastReject),
       enabledOverridden: Object.hasOwn(user, 'enabled'),
       includeDirsOverridden: Object.hasOwn(user, 'includeDirs'),
       excludeOverridden: Object.hasOwn(user, 'exclude'),
+      fastRejectOverridden: Object.hasOwn(user, 'fastReject'),
       dirty: false,
       status: '',
     }
@@ -107,7 +125,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   const syncDirty = (): void => {
     snapshot = {
       ...snapshot,
-      dirty: snapshot.enabled !== baseline.enabled || snapshot.includeDirs !== baseline.includeDirs || snapshot.excludeText !== baseline.excludeText,
+      dirty: snapshot.enabled !== baseline.enabled || snapshot.includeDirs !== baseline.includeDirs || snapshot.excludeText !== baseline.excludeText || !sameFastReject(snapshot.fastReject, baseline.fastReject),
     }
   }
 
@@ -138,6 +156,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
           enabledOverridden: Object.hasOwn(s.user ?? {}, 'enabled'),
           includeDirsOverridden: Object.hasOwn(s.user ?? {}, 'includeDirs'),
           excludeOverridden: Object.hasOwn(s.user ?? {}, 'exclude'),
+          fastRejectOverridden: Object.hasOwn(s.user ?? {}, 'fastReject'),
         }
         baseline = readBaseline(s)
         syncDirty()
@@ -148,6 +167,23 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
     setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
     setIncludeDirs: (value) => { snapshot = { ...snapshot, includeDirs: value, status: '' }; syncDirty(); publish() },
     setExcludeText: (value) => { snapshot = { ...snapshot, excludeText: value, status: '' }; syncDirty(); publish() },
+    setFastReject: (patch) => {
+      const cur = snapshot.fastReject
+      snapshot = {
+        ...snapshot,
+        fastReject: {
+          cjkProse: { ...cur.cjkProse, ...patch.cjkProse },
+          invalidChar: { ...cur.invalidChar, ...patch.invalidChar },
+          indexFastMiss: { ...cur.indexFastMiss, ...patch.indexFastMiss },
+        },
+        status: '',
+      }
+      syncDirty(); publish()
+    },
+    resetFastReject: () => {
+      snapshot = { ...snapshot, fastReject: FAST_REJECT_PRESET, status: '' }
+      syncDirty(); publish()
+    },
     save: async () => {
       if (snapshot.status === 'saving') return
       // Capture the full write set before the first await (inputs stay enabled
@@ -155,14 +191,16 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       const enabled = snapshot.enabled
       const includeDirs = snapshot.includeDirs
       const exclude = parseExclude(snapshot.excludeText)
+      const fastReject = snapshot.fastReject
       snapshot = { ...snapshot, status: 'saving' }; publish()
       try {
         await scope.set('enabled', enabled)
         await scope.set('includeDirs', includeDirs)
         await scope.set('exclude', exclude)
+        await scope.set('fastReject', fastReject)
         const excludeText = exclude.join('\n')
-        snapshot = { ...snapshot, enabled, includeDirs, excludeText, status: 'saved' }
-        baseline = { enabled, includeDirs, excludeText }
+        snapshot = { ...snapshot, enabled, includeDirs, excludeText, fastReject, status: 'saved' }
+        baseline = { enabled, includeDirs, excludeText, fastReject }
         syncDirty()
         publish()
       } catch {
