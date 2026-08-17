@@ -62,7 +62,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const store = new ConfigStore(dir + "/config.json")
   let config: DesktopConfig = normalizeConfig(await store.load())
   // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
-  // 到 @dsh-plugins 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
+  // 到 @gif156359098 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
   const pluginModulePath = fileURLToPath(import.meta.url)
 
   const routes: DesktopRoutes = {

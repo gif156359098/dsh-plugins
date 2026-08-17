@@ -6,13 +6,13 @@
 //  - 组件令牌（按钮/弹窗/卡片）直接引用这些语义令牌，随主题自动适配。
 //
 // 本包 UI 用与官方插件相同的方式注入 CSS：apply() 时挂一个
-// <style data-plugin-css="@dsh-plugins/dsh-desktop/dsh-desktop.css">，
+// <style data-plugin-css="@gif156359098/dsh-desktop/dsh-desktop.css">，
 // 类名统一 dsd- 前缀。规则逐条对照官方组件 CSS：
 //  - 设置卡片 = 官方 settings.plugin.item 的 PluginCard.module.css
 //  - 字段行/按钮/徽标 = PluginCard + ValueField 字段样式
 //  - 首次弹窗 = 官方 primitives Modal.module.css + Button.module.css
 
-export const UI_CSS_TAG = "@dsh-plugins/dsh-desktop/dsh-desktop.css"
+export const UI_CSS_TAG = "@gif156359098/dsh-desktop/dsh-desktop.css"
 
 export const uiCss = `
 /* ===== 设置卡片（官方 PluginCard.module.css 1:1） ===== */
@@ -80,7 +80,7 @@ export function injectUiCss(): void {
   if (typeof document === "undefined") return
   if (document.querySelector(`style[data-plugin-css="${UI_CSS_TAG}"]`) !== null) return
   const tag = document.createElement("style")
-  tag.dataset.plugin = "@dsh-plugins/dsh-desktop"
+  tag.dataset.plugin = "@gif156359098/dsh-desktop"
   tag.dataset.pluginCss = UI_CSS_TAG
   tag.textContent = uiCss
   document.head.appendChild(tag)

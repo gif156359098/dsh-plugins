@@ -18,7 +18,7 @@ export function ensureCardStyles(): void {
   if (document.getElementById('dsh-at-file-card-css') === null) {
     const tag = document.createElement('style')
     tag.id = 'dsh-at-file-card-css'
-    tag.dataset.plugin = '@dsh-plugins/dsh-at-file'
+    tag.dataset.plugin = '@gif156359098/dsh-at-file'
     tag.textContent = CARD_CSS
     document.head.appendChild(tag)
   }

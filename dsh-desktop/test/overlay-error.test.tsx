@@ -48,13 +48,13 @@ describe("FirstRunPromptOverlay 错误透出", () => {
   }
 
   it("创建失败：正文显示错误原因，onDone 收到失败结果（弹窗保持打开）", async () => {
-    const view = await mount(async () => ({ ok: false, error: "壳二进制未找到（请先安装 @dsh-plugins/dsh-desktop-shell）" }))
+    const view = await mount(async () => ({ ok: false, error: "壳二进制未找到（请先安装 @gif156359098/dsh-desktop-shell）" }))
     await act(async () => {
       findButton(container, "btnCreate").click()
       await new Promise((r) => setTimeout(r, 0))
     })
     expect(container.textContent).toContain("壳二进制未找到")
-    expect(view.onDone).toHaveBeenCalledWith({ ok: false, error: "壳二进制未找到（请先安装 @dsh-plugins/dsh-desktop-shell）" })
+    expect(view.onDone).toHaveBeenCalledWith({ ok: false, error: "壳二进制未找到（请先安装 @gif156359098/dsh-desktop-shell）" })
   })
 
   it("创建成功：不显示错误", async () => {

@@ -58,7 +58,7 @@ node scripts/patch-cli-settings-allowlist.test.mjs
 ## 接入 profile（web）
 
 方式一（同机 workspace）：profile 的 `pnpm-workspace.yaml` 加入 `packages/*`，然后
-`dsh plugin --profile web add @dsh-plugins/dsh-at-file`（依赖与 `dsh.profile.bundles`
+`dsh plugin --profile web add @gif156359098/dsh-at-file`（依赖与 `dsh.profile.bundles`
 自动 reconcile）。
 
 方式二（跨电脑/跨盘，私有期推荐）：仓库在任意位置，
@@ -99,6 +99,6 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
 
 改发 npm：插件包加 `prepare` 脚本（构建），发布到 npm 后 `dsh plugin add` 直接装；
 npm 未发布前保持 link 方式。桌面壳已按 npm 平台包发布
-（`@dsh-plugins/dsh-desktop-shell-<platform>`，win32-x64 已就绪）。
+（`@gif156359098/dsh-desktop-shell-<platform>`，win32-x64 已就绪）。
 > **环境补丁（必需）**：见上文「环境补丁（scripts/）」——at-file / turn-status
 > 依赖该脚本打入已安装 CLI，升级 dsh 后需重跑并重启 dsh web。

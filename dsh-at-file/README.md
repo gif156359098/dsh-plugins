@@ -1,4 +1,4 @@
-# @dsh-plugins/dsh-at-file
+# @gif156359098/dsh-at-file
 
 DSH web 插件：在输入框输入 `@` 快捷引用工作区文件与目录。
 
@@ -33,7 +33,7 @@ pnpm typecheck
 ```bash
 # 仓库与 profile 同机、走 workspace（office 布局）：
 #   profile 的 pnpm-workspace.yaml 加 packages/*，然后：
-dsh plugin --profile web add @dsh-plugins/dsh-at-file
+dsh plugin --profile web add @gif156359098/dsh-at-file
 
 # 跨电脑/跨盘（home 布局）：直接用 link 绝对路径
 dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-at-file

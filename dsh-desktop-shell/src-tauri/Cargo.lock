@@ -837,6 +837,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
  "tempfile",
+ "windows",
 ]
 
 [[package]]

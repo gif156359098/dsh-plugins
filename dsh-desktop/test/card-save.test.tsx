@@ -212,7 +212,7 @@ describe("CardView 保存链竞态（review Finding）", () => {
   })
 
   it("快捷方式创建失败：提示渲染具体错误原因（review Finding）", async () => {
-    shortcutResult = { ok: true, result: { ok: false, error: "壳二进制未找到（请先安装 @dsh-plugins/dsh-desktop-shell）" } }
+    shortcutResult = { ok: true, result: { ok: false, error: "壳二进制未找到（请先安装 @gif156359098/dsh-desktop-shell）" } }
     await mountCard()
     await openCard()
     const createBtn = Array.from(container.querySelectorAll("button")).find(

@@ -28,7 +28,7 @@ export function apply(ctx: ClientContext): void {
     if (document.getElementById(id)) return () => {}
     const tag = document.createElement('style')
     tag.id = id
-    tag.dataset.plugin = '@dsh-plugins/dsh-at-file'
+    tag.dataset.plugin = '@gif156359098/dsh-at-file'
     tag.textContent = `@font-face{font-family:DshChipCell;src:url(${WIDE_CHIP_FONT})format("truetype")}`
     document.head.appendChild(tag)
     return () => { document.getElementById(id)?.remove() }

@@ -1,4 +1,4 @@
-# @dsh-plugins/dsh-desktop
+# @gif156359098/dsh-desktop
 
 DeepSeek Harness 桌面客户端插件：安装后可在桌面创建客户端快捷方式，获得
 自定义标题栏 + 原生通知的桌面体验（壳为独立二进制，见 dsh-desktop-shell/）。
@@ -11,7 +11,7 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 ```
 
 壳二进制（独立 Tauri 程序）是插件的 `optionalDependencies`（npm 平台包
-`@dsh-plugins/dsh-desktop-shell-<platform>`，带 `os`/`cpu` 字段）——
+`@gif156359098/dsh-desktop-shell-<platform>`，带 `os`/`cpu` 字段）——
 安装插件时 pnpm 自动装好当前平台对应的壳，无需手动安装第二步。
 
 > 平台包发布状态：`win32-x64` 已就绪；`darwin-universal` / `linux-x64`
@@ -19,7 +19,7 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 > 未发布前，macOS/Linux 上创建快捷方式会提示"壳二进制未找到"。
 >
 > 本地开发（`dsh plugin add <路径>` 的 link 安装）：把平台包放进
-> 插件目录的 `node_modules/@dsh-plugins/` 即可被解析（当前开发机已挂载
+> 插件目录的 `node_modules/@gif156359098/` 即可被解析（当前开发机已挂载
 > `dsh-desktop-shell/dist/win32-x64/pkg` 的 junction）。
 
 安装后打开 Web 版，首次会询问是否创建桌面快捷方式；也可在
@@ -48,7 +48,7 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 ## 卸载
 
 ```bash
-dsh plugin --profile web remove @dsh-plugins/dsh-desktop
+dsh plugin --profile web remove @gif156359098/dsh-desktop
 ```
 
 `remove` 只移除包本身，壳二进制随依赖一并删除。注意：卸载命令在独立进程中
@@ -87,6 +87,6 @@ rm -rf "$HOME/.dsh/plugins/dsh-desktop"
 5. 设置卡片：状态显示"已创建"；[移除] → 桌面快捷方式消失
 6. 通知：让 AI 触发权限申请/问题/任务完成/失败（或临时把窗口最小化）→ 系统通知出现
 7. 点击通知 → 壳窗口聚焦
-8. `dsh plugin --profile web remove @dsh-plugins/dsh-desktop` → 包与壳二进制移除；
+8. `dsh plugin --profile web remove @gif156359098/dsh-desktop` → 包与壳二进制移除；
    按上方「卸载」手动清理快捷方式与数据文件（卸载命令不会加载插件，无法自动清理）
 9. 官方功能全程无影响（浏览器版正常）

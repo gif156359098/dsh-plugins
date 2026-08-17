@@ -1,7 +1,6 @@
 {
-  "name": "@dsh-plugins/dsh-at-file",
+  "name": "@gif156359098/dsh-at-file",
   "version": "0.1.0",
-  "description": "DSH web: @ 快捷引用工作区文件与目录（原子 chip）",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -17,7 +16,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "node scripts/build.mjs"
   },
   "dsh": {
     "bundle": {
@@ -43,5 +43,10 @@
     "esbuild": "^0.25.0",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
+  },
+  "description": "DSH web: @ 快捷引用工作区文件与目录（原子 chip）",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gif156359098/dsh-plugins.git"
   }
 }

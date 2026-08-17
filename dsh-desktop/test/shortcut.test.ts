@@ -12,21 +12,21 @@ describe("resolveShellBinary", () => {
 
   const platform = process.platform === "win32" ? "win32-x64" : process.platform === "darwin" ? "darwin-universal" : "linux-x64"
   const exe = process.platform === "win32" ? "dsh-desktop-shell.exe" : "dsh-desktop-shell"
-  const pkgRel = join("@dsh-plugins", `dsh-desktop-shell-${platform}`, "bin", exe)
+  const pkgRel = join("@gif156359098", `dsh-desktop-shell-${platform}`, "bin", exe)
 
-  it("布局 1（正式发布安装）：@dsh-plugins 作用域 sibling 平台包", async () => {
-    const binDir = join(dir, "node_modules", "@dsh-plugins", `dsh-desktop-shell-${platform}`, "bin")
+  it("布局 1（正式发布安装）：@gif156359098 作用域 sibling 平台包", async () => {
+    const binDir = join(dir, "node_modules", "@gif156359098", `dsh-desktop-shell-${platform}`, "bin")
     await mkdir(binDir, { recursive: true })
     await writeFile(join(binDir, exe), "")
-    const found = await resolveShellBinary(join(dir, "node_modules", "@dsh-plugins", "dsh-desktop", "lib", "index.js"))
+    const found = await resolveShellBinary(join(dir, "node_modules", "@gif156359098", "dsh-desktop", "lib", "index.js"))
     expect(found).toBe(join(binDir, exe))
   })
 
   it("布局 2（本地 link 开发安装）：插件包自身 node_modules", async () => {
-    const binDir = join(dir, "node_modules", "@dsh-plugins", "dsh-desktop", "node_modules", "@dsh-plugins", `dsh-desktop-shell-${platform}`, "bin")
+    const binDir = join(dir, "node_modules", "@gif156359098", "dsh-desktop", "node_modules", "@gif156359098", `dsh-desktop-shell-${platform}`, "bin")
     await mkdir(binDir, { recursive: true })
     await writeFile(join(binDir, exe), "")
-    const found = await resolveShellBinary(join(dir, "node_modules", "@dsh-plugins", "dsh-desktop", "lib", "index.js"))
+    const found = await resolveShellBinary(join(dir, "node_modules", "@gif156359098", "dsh-desktop", "lib", "index.js"))
     expect(found).toBe(join(binDir, exe))
   })
 

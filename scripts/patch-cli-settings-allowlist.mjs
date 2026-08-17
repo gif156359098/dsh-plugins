@@ -2,7 +2,7 @@
 // The dsh-host-apiproxy package hard-codes which settings namespaces the Web
 // client may read/write (settings.describe/mutate); namespaces absent from the
 // list answer settings-not-exposed even though the owning plugin registered
-// them. This script adds @dsh-plugins namespaces to that list. It is
+// them. This script adds @gif156359098 namespaces to that list. It is
 // idempotent: run again after any dsh CLI update/repair.
 //
 // Safety: the canonical rebuild rewrites the whole array, so it must never run

@@ -1,7 +1,6 @@
 {
-  "name": "@dsh-plugins/dsh-input-history",
+  "name": "@gif156359098/dsh-input-history",
   "version": "0.1.0",
-  "description": "DSH web: 键盘上下键切换历史输入记录",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -9,15 +8,24 @@
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "src", "cordis.patch.yml"],
+  "files": [
+    "lib",
+    "src",
+    "cordis.patch.yml"
+  ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "node scripts/build.mjs"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "platform": "web" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.1",
@@ -31,5 +39,10 @@
     "esbuild": "^0.25.0",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
+  },
+  "description": "DSH web: 键盘上下键切换历史输入记录",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gif156359098/dsh-plugins.git"
   }
 }

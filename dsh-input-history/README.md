@@ -1,4 +1,4 @@
-# @dsh-plugins/dsh-input-history
+# @gif156359098/dsh-input-history
 
 DSH profile web 输入框的键盘历史导航插件：↑/↓ 切换当前会话的历史输入记录，
 与 @ 候选菜单、IME、多行光标移动互不冲突。

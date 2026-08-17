@@ -13,7 +13,7 @@ if (!platform || !version) throw new Error('usage: node scripts/publish.mjs <pla
 const binSrc = join(root, 'dist', platform, 'bin')
 if (!existsSync(binSrc)) throw new Error(`bin 目录缺失: ${binSrc}（先执行对应平台 npm run build:<platform>）`)
 
-const pkgName = `@dsh-plugins/dsh-desktop-shell-${platform}`
+const pkgName = `@gif156359098/dsh-desktop-shell-${platform}`
 const pkgDir = join(root, 'dist', platform, 'pkg')
 mkdirSync(pkgDir, { recursive: true })
 // 把 bin/ 复制进 pkg/（重复执行会覆盖旧产物）

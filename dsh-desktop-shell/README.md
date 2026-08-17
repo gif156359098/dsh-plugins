@@ -1,6 +1,6 @@
 # dsh-desktop-shell — DSH 桌面客户端壳（Tauri 2）
 
-`@dsh-plugins/dsh-desktop` 插件的**独立二进制**：跨平台 Tauri 2 壳应用，无边框窗口（双
+`@gif156359098/dsh-desktop` 插件的**独立二进制**：跨平台 Tauri 2 壳应用，无边框窗口（双
 WebView：40px 标题栏 + 内容区）、骨架页加载体验、自动拉起 dsh 服务、原生系统通知桥。
 壳与 DSH 零耦合，唯一输入是插件写入的 `~/.dsh/plugins/dsh-desktop/launcher.json`。
 
@@ -66,11 +66,11 @@ node scripts/publish.mjs linux-x64 0.1.0
 cd dist/<platform>/pkg && npm publish --access public   # 按需手动发布（scoped 包必须 --access public）
 ```
 
-- 平台包命名：`@dsh-plugins/dsh-desktop-shell-win32-x64` /
+- 平台包命名：`@gif156359098/dsh-desktop-shell-win32-x64` /
   `-darwin-universal` / `-linux-x64`（`package.json` 含 `os`/`cpu` 约束）。
 - `publish.mjs` 会把 `dist/<platform>/bin/` 复制进 `pkg/bin/`（bin 目录缺失直接报错），
   即 **发布前必须先执行对应平台 `npm run build:<platform>`**。
-- Plan 2 的 `@dsh-plugins/dsh-desktop` 插件通过 `optionalDependencies` 按平台引用
+- Plan 2 的 `@gif156359098/dsh-desktop` 插件通过 `optionalDependencies` 按平台引用
   对应包，运行时解出 `bin/` 下的壳可执行文件写入 launcher.json。
 - scoped 包默认私有，发布须 `npm publish --access public`（或 `package.json` 加
   `"publishConfig": { "access": "public" }` 免每次传参）。

@@ -1,4 +1,4 @@
 # cordis.patch.yml
 - insert:
     - id: dsh-desktop
-      name: "@dsh-plugins/dsh-desktop"
+      name: "@gif156359098/dsh-desktop"

@@ -27,3 +27,8 @@ tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# 前台判定（bug 修复）：GetForegroundWindow() == hwnd 才是"窗口在前台"的真实判定。
+# windows crate 已是 tauri/tao/wry 的传递依赖（Cargo.lock 0.61.3），此处仅按需开两个 feature。
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

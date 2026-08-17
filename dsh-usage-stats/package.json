@@ -1,7 +1,6 @@
 {
-  "name": "@dsh-plugins/dsh-usage-stats",
+  "name": "@gif156359098/dsh-usage-stats",
   "version": "0.1.0",
-  "description": "DSH web: token/花费统计（每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘）",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -17,7 +16,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "node scripts/build.mjs"
   },
   "dsh": {
     "bundle": {
@@ -50,5 +50,10 @@
     "recharts": "3.10.1",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
+  },
+  "description": "DSH web: token/花费统计（每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘）",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gif156359098/dsh-plugins.git"
   }
 }
