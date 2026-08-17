@@ -364,7 +364,14 @@ fn shell_get_state(app: AppHandle) -> Result<Option<serde_json::Value>, String> 
 const BRIDGE_SCRIPT: &str = r#"
   window.__dshDesktop = Object.freeze({
     version: 1,
-    notify: (payload) => window.__TAURI_INTERNALS__.invoke('notify', { payload })
+    notify: (payload) => window.__TAURI_INTERNALS__.invoke('notify', { payload }),
+    // 沉浸状态（shell.overlay 沉浸条目联动，Task 2）：核心聚合后经此通知壳。
+    // 纯文档属性驱动：写在文档根元素上，注入 CSS 选择器延迟匹配，
+    // 与悬浮标题栏元素的注入时序无关；浏览器/旧壳下无调用方即无效果。
+    setOverlay: (open) => {
+      if (open) document.documentElement.setAttribute('data-dsh-overlay', 'true')
+      else document.documentElement.removeAttribute('data-dsh-overlay')
+    }
   });
 "#;
 
@@ -513,6 +520,38 @@ fn aumid_registered(aumid: &str) -> bool {
     false
 }
 
+// 前台判定（bug 修复：Windows 聚焦抑制失效）。tao 的 is_focused 在 Windows 上
+// 是 is_active && is_focused，其中 is_focused 只由顶层窗口的 WM_SETFOCUS /
+// WM_KILLFOCUS 置位——本壳的内容 webview 是顶层窗口的 WS_CHILD 子窗口（wry
+// create_container_hwnd），用户点击页面后键盘焦点落在 WebView2 子窗口上，顶层
+// 窗口收到 WM_KILLFOCUS 后 is_focused 恒为 false（即使窗口正处前台），原
+// is_focused() 判定导致前台抑制永不生效（前台后台都弹通知）。Windows 改用
+// GetForegroundWindow() == hwnd 的真实前台判定，语义与 Codex Desktop 的
+// "Only when unfocused"（app/window 焦点）一致；macOS（keyWindow）/ Linux
+// （GTK active）的 is_focused 不受子窗口影响，继续沿用。
+#[cfg(windows)]
+fn is_foreground_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    // SAFETY: GetForegroundWindow 无副作用、无先决条件；hwnd 取自当前窗口句柄。
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() == hwnd }
+}
+
+fn window_in_foreground(app: &AppHandle) -> bool {
+    let Some(w) = app.get_window("main") else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        let Ok(hwnd) = w.hwnd() else {
+            return false;
+        };
+        is_foreground_window(hwnd)
+    }
+    #[cfg(not(windows))]
+    {
+        w.is_focused().unwrap_or(false)
+    }
+}
+
 #[tauri::command]
 fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     if let Err(e) = validate_notify_payload(&payload) {
@@ -522,11 +561,9 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     // 聚焦抑制：窗口在前台时不弹系统通知。
     // 注意：add_child 后窗口含多 webview，get_webview_window("main") 恒为 None
     // （SPIKE ②），必须用 get_window("main") 取窗口判断焦点。
-    if let Some(w) = app.get_window("main") {
-        if w.is_focused().unwrap_or(false) {
-            append_log("notify: 窗口已聚焦，抑制通知");
-            return Ok(());
-        }
+    if window_in_foreground(&app) {
+        append_log("notify: 窗口已聚焦，抑制通知");
+        return Ok(());
     }
     // 展示与点击监听放后台线程。tauri-plugin-notification 2.3.3（crates.io 最新）
     // 无 on_notification_received，点击事件只有 notify-rust 的 NotificationHandle 能
@@ -870,6 +907,18 @@ mod notify_tests {
     fn lnk_aumid_scan_empty_needle_never_matches() {
         assert!(!lnk_contains_aumid(&[0u8; 16], ""));
     }
+
+    // bug 修复回归：Windows 前台判定（GetForegroundWindow == hwnd）。
+    // 内容 webview 是子窗口，tao is_focused 在点击页面后恒为 false，
+    // 前台判定必须基于 GetForegroundWindow 而非 is_focused（见 window_in_foreground）。
+    #[cfg(windows)]
+    #[test]
+    fn foreground_check_matches_real_foreground_window() {
+        let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        assert!(is_foreground_window(fg));
+        // 伪造句柄不可能等于真实前台窗口（无窗口环境前台为 null 同样不匹配）
+        assert!(!is_foreground_window(windows::Win32::Foundation::HWND(0x1234 as _)));
+    }
 }
 
 // ---- 启动握手单测（Task 8）----
@@ -971,5 +1020,23 @@ mod titlebar_script_tests {
         assert!(s.contains("data-scheme"), "主题属性（跟随文档 color-scheme）");
         assert!(s.contains("MutationObserver"), "主题切换监听");
         assert!(s.contains("colorScheme"), "读取文档实际 color-scheme");
+        assert!(s.contains("data-dsh-overlay"), "immersive 隐藏按钮规则");
+    }
+}
+
+// ---- 桥注入脚本健全性单测（沉浸状态联动）----
+#[cfg(test)]
+mod bridge_script_tests {
+    use super::*;
+
+    #[test]
+    fn bridge_script_contains_required_parts() {
+        let s = BRIDGE_SCRIPT;
+        assert!(s.contains("__dshDesktop"), "桥对象");
+        assert!(s.contains("version"), "版本号");
+        assert!(s.contains("notify"), "通知方法");
+        assert!(s.contains("setOverlay"), "沉浸状态方法");
+        assert!(s.contains("data-dsh-overlay"), "沉浸状态属性");
+        assert!(s.contains("removeAttribute"), "退出沉浸时移除属性");
     }
 }

@@ -81,7 +81,9 @@
       '#dsh-titlebar .dsh-tb-btn:hover{background:var(--dsh-tb-hover) !important;}',
       '#dsh-titlebar .dsh-tb-btn.dsh-tb-close:hover{background:#e81123 !important;color:#fff !important;}',
       '#dsh-titlebar .dsh-tb-ic{width:14px !important;height:14px !important;display:block !important;}',
-      '#dsh-titlebar .dsh-tb-ic svg{display:block !important;}'
+      '#dsh-titlebar .dsh-tb-ic svg{display:block !important;}',
+      // immersive（shell.overlay 沉浸条目）：隐藏窗口按钮块，拖拽条不受影响
+      'html[data-dsh-overlay="true"] #dsh-titlebar .dsh-tb-btns{display:none !important;}'
     ].join('\n')
     document.head.appendChild(style)
 
