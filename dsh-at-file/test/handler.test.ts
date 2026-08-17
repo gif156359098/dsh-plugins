@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createSearchHandler, type SearchDeps } from '../src/handler.js'
 
 function fakeRes() {
@@ -101,4 +101,46 @@ describe("createSearchHandler", () => {
     await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj" }, res);
     expect(deps.calls[0].options).toEqual({ exclude: [], includeDirs: false, maxResults: 50 });
   });
+
+describe("search route index=1 mode", () => {
+  it("returns all entries with truncated flag when index=1", async () => {
+    const entries = [
+      { rel: "src/a.ts", name: "a.ts", kind: "file" as const },
+      { rel: "src", name: "src", kind: "dir" as const },
+    ];
+    const search = vi.fn(async () => entries);
+    const deps = depsWith({ search });
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj&index=1" }, res);
+    expect(res.result().status).toBe(200);
+    expect(JSON.parse(res.result().body)).toEqual({ entries, truncated: false });
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith("C:\\proj", "", { exclude: ["node_modules"], includeDirs: true, maxResults: 50000, maxEntries: 200000 });
+  });
+
+  it("marks truncated at the cap", async () => {
+    const many = Array.from({ length: 50000 }, (_, i) => ({ rel: "f" + i, name: "f" + i, kind: "file" as const }));
+    const deps = depsWith({ search: async () => many });
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj&index=1" }, res);
+    expect(JSON.parse(res.result().body).truncated).toBe(true);
+  });
+
+  it("returns empty entries when disabled", async () => {
+    const deps = depsWith({ getConfig: () => ({ enabled: false, includeDirs: true, exclude: [] }) });
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=C%3A%5Cproj&index=1" }, res);
+    expect(JSON.parse(res.result().body)).toEqual({ entries: [], truncated: false });
+    expect(deps.calls).toHaveLength(0);
+  });
+
+  it("still rejects a missing or relative cwd in index mode", async () => {
+    const deps = depsWith();
+    const res = fakeRes();
+    await createSearchHandler(deps)({ method: "GET", url: "/dsh-at-file/search?cwd=relative&index=1" }, res);
+    expect(res.result().status).toBe(400);
+    expect(deps.calls).toHaveLength(0);
+  });
 });
+});
+
