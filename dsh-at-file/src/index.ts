@@ -13,6 +13,26 @@ export const Config = z.object({
   enabled: z.boolean().default(true),
   includeDirs: z.boolean().default(true),
   exclude: z.array(z.string()).default([...DEFAULT_EXCLUDE]),
+  // 快速过滤（v1.2）：字段名与 client FastRejectConfig / normalizeFastReject 严格一致，
+  // 改动需同步 src/client/fast-reject.ts（沿用 DEFAULT_EXCLUDE 两处副本模式）。
+  fastReject: z.object({
+    cjkProse: z.object({
+      enabled: z.boolean().default(true),
+      minLength: z.number().default(12),
+      dotExempt: z.boolean().default(true),
+      slashExempt: z.boolean().default(true),
+    }),
+    invalidChar: z.object({
+      enabled: z.boolean().default(true),
+    }),
+    indexFastMiss: z.object({
+      enabled: z.boolean().default(true),
+    }),
+  }).default({
+    cjkProse: { enabled: true, minLength: 12, dotExempt: true, slashExempt: true },
+    invalidChar: { enabled: true },
+    indexFastMiss: { enabled: true },
+  }),
 });
 
 export function apply(ctx: Context, config: AtFileConfig): void {
