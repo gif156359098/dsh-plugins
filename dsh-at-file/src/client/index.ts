@@ -5,7 +5,7 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
-import { createFileSource } from './source.js'
+import { configFromScope, createFileSource } from './source.js'
 import { WIDE_CHIP_FONT } from './chipFont.js'
 import { AtFileSettingsCard } from './AtFileSettingsCard.js'
 import { NS, en, zh } from './locales.js'
@@ -17,7 +17,7 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS) as (key: string) => string
   const scope = ctx.settingsScope.bind({ namespace: 'at-file' })
   const inputTriggers = ctx.inputTriggers
-  const source = createFileSource({ sessions: ctx.sessions })
+  const source = createFileSource({ sessions: ctx.sessions, getConfig: () => configFromScope(scope) })
   ctx.effect(() => inputTriggers.registerSource(source), 'dsh-at-file: @ source')
   // 加宽官方 chip 单元格（DshChipCell 同名 @font-face 后声明者生效）：
   // 本插件 client 在 conversation 之后加载，注入的 style 位于官方之后；
