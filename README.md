@@ -15,7 +15,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | `dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标） |
 | `dsh-turn-status/` | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗） |
 | `dsh-usage-stats/` | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化） |
-| `dsh-desktop/` | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下） |
+| `dsh-desktop/` | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制平台包 `@gif156359098/dsh-desktop-shell-<platform>`，插件经 `optionalDependencies` 按版本 spec 引用；⚠️ 发布分支的 spec 必须是版本号，`link:` 本地路径只在仓库内开发时可用） |
 | `dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 npm 平台包发布 |
 
 | 目录 | 说明 |
@@ -95,13 +95,17 @@ dsh plugin --profile web add 'github:gif156359098/dsh-plugins#release/dsh-at-fil
 ```
 
 - **首次安装** pnpm 会拦截 git 依赖的 prepare 构建脚本（`dsh` 会自动提示写法）：把
-  报错打印的 key 加进 profile 的 `pnpm-workspace.yaml` 后重跑 add 即可
-  （同仓库各包大概率共用同一个 key，只需批准一次）：
+  报错打印的 key 加进 profile 的 `pnpm-workspace.yaml` 后重跑 add 即可：
 
   ```yaml
   allowBuilds:
     <pnpm 打印的 key>: true
   ```
+
+  ⚠️ pnpm ≥ 11 的 allowBuilds 对 git 包**必须带精确 commit hash**（包名/分支名都不匹配，
+  见 pnpm/pnpm#12367），所以**每次发布新版本（新 commit）都要换成报错里新打印的 key**
+  （删旧粘新即可，`dsh` 每次失败都会打印完整写法）。若报错还提到其他包的构建脚本
+  （如 esbuild 的 postinstall），一并 `: true`。
 
 - **更新**：重新发布后 `dsh plugin --profile web remove @gif156359098/dsh-at-file`
   再 add（最稳）；`pnpm update` 对 git 分支依赖可能不会重新解析

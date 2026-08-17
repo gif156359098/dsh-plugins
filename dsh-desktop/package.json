@@ -46,7 +46,7 @@
     "vitest": "^3.0.0"
   },
   "optionalDependencies": {
-    "@gif156359098/dsh-desktop-shell-win32-x64": "link:../dsh-desktop-shell/dist/win32-x64/pkg"
+    "@gif156359098/dsh-desktop-shell-win32-x64": "0.1.0"
   },
   "description": "DSH desktop: 桌面客户端壳（快捷方式管理 + launcher 快照 + 会话通知桥）",
   "repository": {
