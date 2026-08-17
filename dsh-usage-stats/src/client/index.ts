@@ -92,6 +92,7 @@ export function apply(ctx: {
         name: "shell.overlay",
         id: "dsh-usage-stats",
         locale: NS,
+        immersive: true, // 全屏沉浸页：客户端壳隐藏窗口按钮，页面获得完整右上角
         inject: () => ({
           t,
           store,

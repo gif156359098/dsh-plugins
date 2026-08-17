@@ -46,7 +46,7 @@ const CSS = [
   ".ust-sidebarCostText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
   ".ust-sidebarCostMuted{flex:none;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary);cursor:default}",
   ".ust-dashboard{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-base);display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);overflow:hidden}",
-  ".ust-head{display:flex;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--dsw-alias-border-l2);flex:none;padding-right: 160px;}",
+  ".ust-head{display:flex;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--dsw-alias-border-l2);flex:none}",
   ".ust-title{font-size:16px;font-weight:500;margin:0;flex:none}",
   ".ust-seg{display:flex;gap:2px;background:var(--dsw-alias-interactive-bg-hover);border-radius:8px;padding:2px;margin-left:auto}",
   ".ust-segItem{border:none;background:none;cursor:pointer;font-size:13px;color:var(--dsw-alias-label-secondary);padding:4px 12px;border-radius:6px;font-family:inherit}",
@@ -97,7 +97,7 @@ export function ensureCardStyles(): void {
   const tagId = "dsh-usage-stats-card-css"
   if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]") === null) {
     const tag = document.createElement("style")
-    tag.dataset.plugin = "@dsh-plugins/dsh-usage-stats"
+    tag.dataset.plugin = "@gif156359098/dsh-usage-stats"
     tag.dataset.pluginCss = tagId
     tag.textContent = CSS
     document.head.appendChild(tag)
