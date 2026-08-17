@@ -21,7 +21,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | 目录 | 说明 |
 |---|---|
 | `docs/superpowers/` | 各功能设计文档（`specs/`）与实现计划（`plans/`） |
-| `scripts/` | 环境补丁脚本 `patch-cli-settings-allowlist.mjs` 及其测试（用途/用法见「环境补丁」节，**保留**） |
+| `scripts/` | 环境补丁脚本 `patch-cli-settings-allowlist.mjs` 及其测试（用途/用法见「环境补丁」节，**保留**）；git 直装发布脚本 `publish-git.mjs`（见「跨电脑私有使用」） |
 
 ## 包骨架约定
 
@@ -72,12 +72,47 @@ host 改动 → 重启 `dsh web`；client 改动 → `pnpm build` 自动热更�
 
 ## 跨电脑私有使用
 
+### git 直装（推荐，私有仓库 + 分支发布）
+
+pnpm 的 git 依赖不支持 monorepo 子目录（pnpm/pnpm#7483），因此用 `git subtree split`
+把每个插件包生成一条「包内容位于分支根」的发布分支（`release/<pkg>`，与代码同仓、
+无需公开）。`scripts/publish-git.mjs` 一键完成全部包的 split + 推送（subtree 不可用时
+自动回退纯 git 管道快照分支，产物等价）。
+
+发布（在 monorepo 根目录，改完代码并 commit 后）：
+
 ```bash
-git clone <仓库> F:\workspace\dsh-plugins
-cd <profile 目录>   # 如 C:\Users\<用户>\.dsh\profiles\web
-dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-at-file
-dsh web --port 3080
+node scripts/publish-git.mjs                 # 全部插件包 → release/<pkg> 并推送
+node scripts/publish-git.mjs dsh-at-file     # 只发布一个包
+node scripts/publish-git.mjs --tag           # 额外打 <pkg>@<version> 标签（固定版本用）
 ```
+
+安装（目标机器；spec 含 `#`，PowerShell 中请用单引号包裹）：
+
+```bash
+dsh plugin --profile web add 'github:gif156359098/dsh-plugins#release/dsh-at-file'
+# 固定版本：dsh plugin --profile web add 'github:gif156359098/dsh-plugins#dsh-at-file@0.1.0'
+```
+
+- **首次安装** pnpm 会拦截 git 依赖的 prepare 构建脚本（`dsh` 会自动提示写法）：把
+  报错打印的 key 加进 profile 的 `pnpm-workspace.yaml` 后重跑 add 即可
+  （同仓库各包大概率共用同一个 key，只需批准一次）：
+
+  ```yaml
+  allowBuilds:
+    <pnpm 打印的 key>: true
+  ```
+
+- **更新**：重新发布后 `dsh plugin --profile web remove @gif156359098/dsh-at-file`
+  再 add（最稳）；`pnpm update` 对 git 分支依赖可能不会重新解析
+- **认证**：GitHub 私有仓库——本机 Git Credential Manager 缓存可直接用；新机器配
+  fine-grained PAT（contents: read）或 SSH key
+- 装完仍需按「环境补丁」节跑 `patch-cli-settings-allowlist.mjs`（每台机器一次）
+
+### 兜底：link 直连（跨电脑/跨盘）
+
+仓库在任意位置，`dsh plugin --profile web add link:<仓库绝对路径>/dsh-at-file`，
+然后 `dsh web --port 3080`。
 
 ## 环境补丁（scripts/）
 
