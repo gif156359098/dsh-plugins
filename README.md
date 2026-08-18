@@ -30,7 +30,11 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 - `cordis.patch.yml`：`- insert: [{ id, name }]`
 - `scripts/build.mjs`：esbuild 双端构建 → `lib/index.js`（ESM）+ `lib/client.js`（loader 包装）
 - `lib/`、`node_modules/` 不入库（.gitignore）；独立安装锁文件 `pnpm-lock.yaml` 入库
-- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.6、cordis 4.0.1、schemastery 3.18.1
+- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.7、cordis 4.0.1、schemastery 3.18.1
+- rc.7 槽位契约：`settings.plugin.item` 为 **keyed** 槽位，client 注册用 `key`
+  （= settings namespace，如 `at-file`），不再用 `id`；host 侧经
+  `installSettingsSection` 注册的 namespace 自动被 settings.describe serve
+  （rc.7 已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
 
 > `dsh-desktop-shell/` 不适用插件骨架：它是 npm 工程（`package-lock.json`），
 > Rust/Tauri 源码在 `src-tauri/`，详见其 `README.md`；`dsh-desktop/` 通过
@@ -114,7 +118,50 @@ dsh plugin --profile web add 'github:gif156359098/dsh-plugins#release/dsh-at-fil
 仓库在任意位置，`dsh plugin --profile web add link:<仓库绝对路径>/dsh-at-file`，
 然后 `dsh web --port 3080`。
 
+## 本地模拟 npm 发布/安装（scripts/publish-local.mjs）
+
+插件未上 npm 前，用 `scripts/publish-local.mjs` 在本地完整模拟
+「打包 → 发布 → 下载 → 安装」流程。原理：`dsh plugin add` 是 pnpm 转发器
+（profile 目录跑 pnpm add + reconcile bundles），只要把 pnpm 的下载来源指向
+本地 registry，就能以与 npm 完全相同的路径验证发布内容（files 白名单、
+exports 解析、bundle patch 声明）与安装行为（HTTP 拉取、integrity 校验、
+版本解析）——这些是 link/git 方式永远测不到的。
+
+```bash
+# 路线 A：只打包（npm pack 会自动跑 prepare 构建），本地 tarball 安装
+node scripts/publish-local.mjs --pack-only   # 插件 + dsh-desktop-shell 平台包
+node scripts/install-local.mjs               # 一键安装 dist-tgz/ 下全部插件
+# 等价手写命令（逐个）：
+dsh plugin --profile web add "C:\...\dsh-plugins\dist-tgz\gif156359098-dsh-at-file-0.1.0.tgz"
+
+# 路线 C：完整模拟（需先装并启动 verdaccio，见脚本头注释）
+npm install -g verdaccio && verdaccio      # http://localhost:4873
+npm adduser --registry http://localhost:4873   # 任意账号密码（首次）
+node scripts/publish-local.mjs              # pack + publish + 写 profile .npmrc + 打印命令
+dsh plugin --profile web add @gif156359098/dsh-at-file
+
+# 演练：bump 版本 → 重跑脚本 → dsh plugin --profile web add <pkg>@<version>
+# 回退：删除 profile .npmrc 中 @gif156359098:registry= 一行即恢复走 npmjs
+```
+
+说明：tarball 统一输出到仓库根 `dist-tgz/`（已 gitignore）；脚本只增改 profile
+.npmrc 中 `<scope>:registry=` 这一行，不动其他配置；registry 安装**不需要**
+allowBuilds 批准（prepare 只在 git 依赖安装时触发）。
+
+**dsh-desktop 的壳**：`optionalDependencies` 保持 npm 上架形态（版本号 spec，
+如 `"@gif156359098/dsh-desktop-shell-win32-x64": "0.1.0"`）。`publish-local.mjs`
+把 `dsh-desktop-shell/dist/<platform>/pkg` 打成平台包 tarball（并校验与
+dsh-desktop 声明的版本一致）；`install-local.mjs` 在 profile 的
+`pnpm-workspace.yaml` 写入 overrides 把该 spec 重定向到本地壳 tarball——本地与
+npm 同为一条 `dsh plugin add <dsh-desktop>` 命令，壳自动随依赖解析装入
+（`node_modules/@gif156359098/dsh-desktop-shell-<platform>/bin/`，运行时
+`resolveShellBinary` 上溯 scope 命中）。`--no-shell` 可跳过壳打包。
+
 ## 环境补丁（scripts/）
+
+> **rc.7 起已不需要**：`WEB_SETTINGS_NAMESPACES` 白名单在 0.1.0-rc.7 中被移除，
+> settings.describe 直接 serve 所有 host 侧注册的 namespace；本补丁脚本对 rc.7
+> CLI 安全无操作（找不到常量即中止）。以下说明适用于 rc.6 及更早版本：
 
 Web 设置页只显示 `dsh-host-apiproxy` 的 `WEB_SETTINGS_NAMESPACES` 白名单内的
 settings namespace；不在名单里的 namespace（即使插件已注册）会回答
@@ -135,5 +182,4 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
 改发 npm：插件包加 `prepare` 脚本（构建），发布到 npm 后 `dsh plugin add` 直接装；
 npm 未发布前保持 link 方式。桌面壳已按 npm 平台包发布
 （`@gif156359098/dsh-desktop-shell-<platform>`，win32-x64 已就绪）。
-> **环境补丁（必需）**：见上文「环境补丁（scripts/）」——at-file / turn-status
-> 依赖该脚本打入已安装 CLI，升级 dsh 后需重跑并重启 dsh web。
+> **环境补丁**：rc.7 起无需（白名单已移除），见上文「环境补丁（scripts/）」。
