@@ -251,10 +251,10 @@ export function apply(ctx: ClientCtx): void {
     ctx.slots.register(
       {
         name: "settings.plugin.item",
-        id: "dsh-desktop",
-        order: 40,
+        // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
+        // keyed 无 order/label（list 专属）
+        key: "desktop",
         locale: NS,
-        label: () => t("card.title"),
         inject: () => ({ t, model, shortcutStatus, shortcutAction }),
       },
       CardView,

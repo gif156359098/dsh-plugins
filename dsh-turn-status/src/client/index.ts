@@ -51,10 +51,10 @@ export function apply(ctx: ClientContext): void {
 
   ctx.slots.inject('settings.plugin.item', () => ctx.slots.register({
     name: 'settings.plugin.item',
-    id: 'dsh-turn-status',
-    order: 30,
+    // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
+    // keyed 无 order/label（list 专属），t 由 locale seat 提供
+    key: 'turn-status',
     locale: NS,
-    label: () => t('card.title'),
     // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
     // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。
     inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string; locale: 'zh' | 'en' } => ({

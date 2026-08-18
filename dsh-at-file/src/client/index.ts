@@ -35,10 +35,10 @@ export function apply(ctx: ClientContext): void {
   }, 'dsh-at-file: chip font override')
   ctx.slots.inject('settings.plugin.item', () => ctx.slots.register({
     name: 'settings.plugin.item',
-    id: 'dsh-at-file',
-    order: 10,
+    // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
+    // keyed 无 order/label（list 专属），t 由 locale seat 提供
+    key: 'at-file',
     locale: NS,
-    label: () => t('card.title'),
     inject: () => ({ scope, t }),
   }, AtFileSettingsCard))
 }
