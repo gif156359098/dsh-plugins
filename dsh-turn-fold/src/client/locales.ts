@@ -2,7 +2,7 @@
 // `declare module` augmentation below is legal (without it TS2664 is raised:
 // nothing else imports this package yet). Type-only imports are erased by
 // esbuild, so there is no runtime dependency.
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type { SlotMap } from '@deepseek-ai/dsh-client-ui-slots'
 
 export const NS = 'turn-fold'
 
