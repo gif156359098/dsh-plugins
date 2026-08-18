@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
 # 通知展示/点击监听（Task 5）：tauri-plugin-notification 2.3.3 无 on_notification_received，
 # 点击事件只能经 notify-rust 的 NotificationHandle 拿到；该 crate 已是插件的传递依赖
 # （Cargo.lock 已锁定 4.18.0），此处提升为直接依赖，不引入新下载。见 SPIKE.md Task 5 决策。
@@ -32,3 +33,4 @@ libc = "0.2"
 # 前台判定（bug 修复）：GetForegroundWindow() == hwnd 才是"窗口在前台"的真实判定。
 # windows crate 已是 tauri/tao/wry 的传递依赖（Cargo.lock 0.61.3），此处仅按需开两个 feature。
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+

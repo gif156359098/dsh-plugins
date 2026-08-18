@@ -328,6 +328,50 @@ fn navigate_content(app: &AppHandle, url: &str) {
     }
 }
 
+// ---- 外部链接处理（bug 修复：壳内点击 AI 回复中的链接无反应）----
+// 背景：内容 webview 构建时未注册 on_navigation/on_new_window，wry/WebView2 对未
+// 处理的 NewWindowRequested 一律 SetHandled(true) 静默拒绝；官方 UI 的 markdown
+// 外部链接全部带 target="_blank"（dsh-client-ui-primitives renderSafeLink 只对
+// http/https 加 target），点击时 window.open 返回 null、什么都不发生（普通浏览器
+// 里是新标签页）。修复：本地 URL（tauri 自定义协议页 + launcher.json server.url
+// 同源）放行；其余 URL 交给系统默认浏览器打开并取消导航/拒绝新窗口。
+
+/// 导航放行判定（纯函数，可单测）：骨架页（tauri 自定义协议，macOS/Linux 为
+/// tauri://localhost，Windows 上表现为 http(s)://tauri.localhost）与 DSH 服务
+/// origin（launcher.json server.url 同源）放行；其余一律视为外部。
+fn is_allowed_local(url: &tauri::Url, server_url: &Option<tauri::Url>) -> bool {
+    if url.scheme() == "tauri" || url.domain() == Some("tauri.localhost") {
+        return true;
+    }
+    match server_url {
+        Some(server) => {
+            url.scheme() == server.scheme()
+                && url.host_str() == server.host_str()
+                && url.port() == server.port()
+        }
+        None => false,
+    }
+}
+
+/// 系统浏览器打开外部 URL（跨平台经 tauri-plugin-opener）；失败仅记日志，
+/// 不影响页面（导航已取消/新窗口已拒绝，页面状态不变）。
+fn open_in_browser(app: &AppHandle, url: &tauri::Url) {
+    use tauri_plugin_opener::OpenerExt;
+    match app.opener().open_url(url.as_str(), None::<&str>) {
+        Ok(()) => append_log(&format!("link: 已交给系统浏览器 {url}")),
+        Err(e) => append_log(&format!("link: 系统浏览器打开失败 {url}: {e}")),
+    }
+}
+
+/// 外部 URL 处理：仅 http/https/mailto/tel 交给系统默认程序；其余 scheme
+/// （about:/data:/file: 等）静默取消，不交给系统（防未知 scheme 被错误关联）。
+fn handle_external(app: &AppHandle, url: &tauri::Url) {
+    match url.scheme() {
+        "http" | "https" | "mailto" | "tel" => open_in_browser(app, url),
+        _ => append_log(&format!("link: 已阻止非浏览器 scheme 的外部导航 {url}")),
+    }
+}
+
 // 骨架页淡出完成后调用：导航 content webview 到目标服务 URL（Task 8 就绪握手）。
 #[tauri::command]
 fn shell_navigate(app: AppHandle, url: String) -> Result<(), String> {
@@ -731,6 +775,12 @@ pub fn run() {
                     None
                 }
             };
+            // 外部链接处理：捕获 server.url 的 origin（config 即将移入 ShellState，
+            // 内容 webview 的导航/新窗口判定需要它；解析失败 = 无放行清单，所有
+            // 非本地 URL 一律视为外部）。
+            let server_url: Option<tauri::Url> = config
+                .as_ref()
+                .and_then(|c| tauri::Url::parse(&c.server.url).ok());
             app.manage(Mutex::new(ShellState {
                 config,
                 launcher_path,
@@ -799,6 +849,28 @@ pub fn run() {
             {
                 builder = builder.initialization_script(TITLEBAR_SCRIPT);
             }
+            // 外部链接处理（bug 修复）：本地 URL 放行；外部 URL 交给系统浏览器。
+            // on_navigation 拦"原地导航"（无 target 的 <a>、服务端 redirect），
+            // on_new_window 拦 target="_blank" / window.open —— 后者不注册时 wry
+            // 默认 SetHandled(true) 静默拒绝，即"点击无反应"的根因。
+            let link_app = app.handle().clone();
+            let link_server_url = server_url.clone();
+            builder = builder.on_navigation(move |url| {
+                if is_allowed_local(url, &link_server_url) {
+                    return true;
+                }
+                handle_external(&link_app, url);
+                false
+            });
+            let link_app = app.handle().clone();
+            let link_server_url = server_url.clone();
+            builder = builder.on_new_window(move |url, _features| {
+                if is_allowed_local(&url, &link_server_url) {
+                    return tauri::webview::NewWindowResponse::Allow;
+                }
+                handle_external(&link_app, &url);
+                tauri::webview::NewWindowResponse::Deny
+            });
             let content = app
                 .get_window("main")
                 .expect("main window missing")
@@ -877,8 +949,10 @@ pub fn run() {
             run_startup(app.handle().clone());
             Ok(())
         })
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            // add_child 之后窗口含多 webview（is_webview_window=false），get_webview_window("main")
+        // 外部链接处理（bug 修复）：opener 插件提供跨平台"系统浏览器打开"，
+        // app.opener() 依赖此注册（未注册会 panic）。
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {            // add_child 之后窗口含多 webview（is_webview_window=false），get_webview_window("main")
             // 恒为 None；改经 get_webview("main") 取 Window 句柄激活既有窗口。见修复轮 1（I2）。
             // 第二实例完整激活序列（Task 6 补全）：show（最小化/隐藏态恢复）+ unminimize + set_focus。
             let _ = app.get_webview("main").map(|w| {
@@ -1014,6 +1088,55 @@ mod notify_tests {
         // 前台 + 长期（超出宽限期）：抑制（任务在前台完成，用户已看到结果）
         assert!(should_suppress_notification(true, Some(ago(60)), now, grace));
         assert!(should_suppress_notification(true, Some(ago(3600)), now, grace));
+    }
+}
+
+// ---- 外部链接判定单测（bug 修复回归）----
+// is_allowed_local 是纯逻辑：本地（tauri 协议 + 服务同源）放行，外部拒绝。
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+
+    fn server_url() -> Option<tauri::Url> {
+        Some("http://127.0.0.1:3080".parse().unwrap())
+    }
+
+    #[test]
+    fn allows_tauri_protocol_pages() {
+        // macOS/Linux 形态
+        assert!(is_allowed_local(&"tauri://localhost/skeleton.html".parse().unwrap(), &None));
+        // Windows 形态（tauri 自定义协议走 http(s)://tauri.localhost）
+        assert!(is_allowed_local(&"http://tauri.localhost/skeleton.html".parse().unwrap(), &None));
+        assert!(is_allowed_local(&"https://tauri.localhost/x".parse().unwrap(), &None));
+    }
+
+    #[test]
+    fn allows_server_origin_only() {
+        let s = server_url();
+        assert!(is_allowed_local(&"http://127.0.0.1:3080/".parse().unwrap(), &s));
+        assert!(is_allowed_local(&"http://127.0.0.1:3080/some/path?q=1".parse().unwrap(), &s));
+        // 同 host 不同端口：外部
+        assert!(!is_allowed_local(&"http://127.0.0.1:3081/".parse().unwrap(), &s));
+        // 不同 host（含 localhost 别名）：外部
+        assert!(!is_allowed_local(&"http://localhost:3080/".parse().unwrap(), &s));
+        assert!(!is_allowed_local(&"http://127.0.0.2:3080/".parse().unwrap(), &s));
+        // https 同 host：协议不同即外部
+        assert!(!is_allowed_local(&"https://127.0.0.1:3080/".parse().unwrap(), &s));
+    }
+
+    #[test]
+    fn rejects_external_urls() {
+        let s = server_url();
+        assert!(!is_allowed_local(&"https://example.com/".parse().unwrap(), &s));
+        assert!(!is_allowed_local(&"https://example.com/docs".parse().unwrap(), &s));
+    }
+
+    #[test]
+    fn rejects_non_http_schemes() {
+        // 无服务配置时 file:/mailto: 等一律外部（含 tauri.localhost 之外的域）
+        assert!(!is_allowed_local(&"file:///C:/x.html".parse().unwrap(), &None));
+        assert!(!is_allowed_local(&"mailto:a@b.c".parse().unwrap(), &server_url()));
+        assert!(!is_allowed_local(&"https://evil-tauri.localhost/".parse().unwrap(), &None));
     }
 }
 

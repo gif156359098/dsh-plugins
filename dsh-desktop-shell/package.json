@@ -1,5 +1,5 @@
 {
-  "name": "dsh-desktop-shell",
+  "name": "@gif156359098/dsh-desktop-shell",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -14,5 +14,9 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gif156359098/dsh-plugins.git"
   }
 }

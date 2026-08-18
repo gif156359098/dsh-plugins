@@ -201,7 +201,13 @@ if (flags.shell) {
     const pkgDir = join(shellRoot, platform, 'pkg')
     const shellJson = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
     const spec = desktopDeps[shellJson.name]
-    if (spec !== undefined && spec !== shellJson.version) {
+    if (spec === undefined) {
+      // name 不在 dsh-desktop optionalDependencies 中（典型：scope 前缀不一致），
+      // 若不拦下，pnpm 侧 optionalDependencies 找不到对应包、本地 overrides 也失效
+      console.warn('publish-local: 名字不匹配！dsh-desktop 未声明依赖 ' + shellJson.name +
+        '（已声明: ' + Object.keys(desktopDeps).join(', ') + '）——' +
+        '请检查壳平台包 name 的 scope 前缀是否与 dsh-desktop 一致（应统一为 @gif156359098/）')
+    } else if (spec !== shellJson.version) {
       console.warn('publish-local: 版本不一致！dsh-desktop 声明 ' + shellJson.name + '@' + spec + '，' +
         '壳实际 ' + shellJson.version + '——安装端可能拿到不匹配的壳（发布前请对齐）')
     }
