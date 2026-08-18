@@ -3,3 +3,5 @@
 .superpowers/
 # git worktree 隔离目录
 .worktrees/
+dist-tgz/
+
