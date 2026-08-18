@@ -37,7 +37,11 @@
 declare global {
   interface Window {
     /** 壳注入桥（dsh-desktop-shell，Tauri webview initialization script）。 */
-    __dshDesktop?: { notify(payload: NotifyPayload): void }
+    __dshDesktop?: {
+      notify(payload: NotifyPayload): void
+      /** 沉浸状态通知壳（shell.overlay 联动）：true 隐藏悬浮标题栏窗口按钮。 */
+      setOverlay?(open: boolean): void
+    }
   }
 }
 

@@ -7,6 +7,11 @@ use server::{kill_process_tree, port_open, spawn_server};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WindowEvent};
 
+/// 窗口恢复前台后的宽限期：宽限期内的 notify 视为"后台期间排队事件的延迟处理"，
+/// 放行展示（任务在后台完成，用户需要提醒）；超出宽限期且窗口在前台则抑制
+/// （任务在前台完成，用户已看到结果，切到后台后不应再补弹）。见 notify 注释（8/18 修复）。
+const FOREGROUND_RESTORE_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
 pub struct ShellState {
     pub config: Option<LauncherConfig>,
     pub launcher_path: std::path::PathBuf,
@@ -19,6 +24,10 @@ pub struct ShellState {
     // 最近一次成功展示的系统通知原始 payload（Task 5）：点击回调派发
     // dsh-desktop:focus 事件时携带原始会话信息；同时作为可观测性留存。
     pub last_notify_payload: Option<serde_json::Value>,
+    // 窗口前台时间线（8/18 修复）：WindowEvent::Focused 维护"最近一次进入前台"
+    // 时刻。notify 抑制判定用它区分"任务在前台完成"（长期前台 → 抑制）与
+    // "任务在后台完成、通知延迟到窗口恢复后处理"（宽限期内 → 放行展示）。
+    pub last_focus_enter: Option<std::time::SystemTime>,
     // 壳拉起的服务进程句柄（Task 6）：关闭窗口按配置停服时 take 出来
     // kill_process_tree；run_startup 超时分支 kill 成功后同样 take 置空，
     // 避免对已终止进程重复 taskkill（审查 M4）。
@@ -552,6 +561,40 @@ fn window_in_foreground(app: &AppHandle) -> bool {
     }
 }
 
+/// 通知抑制判定（8/18 修复）：返回 true = 抑制系统通知。
+///
+/// 背景：notify 的抑制原本只看"执行时刻"的窗口前台状态，但当窗口在任务完成前
+/// 已切到后台（最小化/遮挡）时，WebView2 可能挂起或延迟页面 JS，宿主
+/// host/session-status 帧被排队到窗口恢复可见后才处理，notify 也在恢复后才执行。
+/// 此时"执行时刻"已不是"任务完成时刻"：任务在前台完成 → 通知延迟到后台执行 →
+/// 误弹出（用户已看到完成结果）；任务在后台完成 → 通知延迟到窗口恢复后执行 →
+/// 被误抑制（用户没看到完成提醒）。
+///
+/// 修复：以窗口前台时间线（WindowEvent::Focused 维护的最近进入前台时刻）判定——
+/// - 窗口当前不在前台 → 不抑制（任务在后台完成，立即/照常展示）。
+/// - 窗口在前台且"最近进入前台"在宽限期（FOREGROUND_RESTORE_GRACE）内 →
+///   窗口刚从后台恢复，本通知是后台期间排队事件的延迟处理 → 放行展示。
+/// - 窗口在前台且非宽限期（长期前台，含从未记录过进入时刻的保守分支）→
+///   任务在前台完成，用户已看到结果 → 抑制，切到后台后不补弹。
+fn should_suppress_notification(
+    foreground: bool,
+    last_focus_enter: Option<std::time::SystemTime>,
+    now: std::time::SystemTime,
+    grace: std::time::Duration,
+) -> bool {
+    if !foreground {
+        return false;
+    }
+    match last_focus_enter {
+        // 无恢复记录（如焦点事件缺失）：保守按长期前台处理（与旧行为一致）
+        None => true,
+        Some(enter) => !now
+            .duration_since(enter)
+            .map(|elapsed| elapsed <= grace)
+            .unwrap_or(false),
+    }
+}
+
 #[tauri::command]
 fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     if let Err(e) = validate_notify_payload(&payload) {
@@ -561,9 +604,25 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     // 聚焦抑制：窗口在前台时不弹系统通知。
     // 注意：add_child 后窗口含多 webview，get_webview_window("main") 恒为 None
     // （SPIKE ②），必须用 get_window("main") 取窗口判断焦点。
-    if window_in_foreground(&app) {
+    // 8/18 修复：抑制判定从"执行时刻前台"升级为"完成时刻前台"——窗口不可见时
+    // WebView2 会挂起/延迟页面 JS，host/session-status 帧排队到窗口恢复后才处理，
+    // 导致 notify 在恢复后执行。若窗口长期前台（任务在前台完成，用户已看到结果），
+    // 即使之后切到后台也不应补弹（用户报告的"切后台后弹出"）；若窗口刚从后台恢复
+    // （宽限期内），该通知是后台期间完成任务的延迟处理，应放行展示。见
+    // should_suppress_notification 注释。
+    let now = std::time::SystemTime::now();
+    let foreground = window_in_foreground(&app);
+    if should_suppress_notification(
+        foreground,
+        app.state::<Mutex<ShellState>>().lock().unwrap().last_focus_enter,
+        now,
+        FOREGROUND_RESTORE_GRACE,
+    ) {
         append_log("notify: 窗口已聚焦，抑制通知");
         return Ok(());
+    }
+    if foreground {
+        append_log("notify: 窗口刚恢复前台，放行后台完成的通知");
     }
     // 展示与点击监听放后台线程。tauri-plugin-notification 2.3.3（crates.io 最新）
     // 无 on_notification_received，点击事件只有 notify-rust 的 NotificationHandle 能
@@ -679,6 +738,7 @@ pub fn run() {
                 current_state: None,
                 retry_in_flight: false,
                 last_notify_payload: None,
+                last_focus_enter: None,
                 child: None,
             }));
 
@@ -751,6 +811,20 @@ pub fn run() {
             let app_handle = app.handle().clone();
             let win = app.get_window("main").expect("main window missing");
             win.on_window_event(move |event| {
+                // 前台时间线（8/18 修复）：Focused 事件维护 last_focus_enter，
+                // notify 抑制据此区分"任务前台完成"与"后台完成延迟处理"。日志供
+                // 现场核对（shell.log 时间线：窗口何时切走/恢复，通知何时到达）。
+                if let WindowEvent::Focused(focused) = event {
+                    let now = std::time::SystemTime::now();
+                    let state = app_handle.state::<Mutex<ShellState>>();
+                    let mut guard = state.lock().unwrap();
+                    if *focused {
+                        guard.last_focus_enter = Some(now);
+                        append_log("window: 获得焦点（前台）");
+                    } else {
+                        append_log("window: 失去焦点（后台）");
+                    }
+                }
                 // 关闭时按配置停服（Task 6）：壳拉起的服务（started_by_shell）且
                 // stop_on_window_close=true → take 出 child 句柄，锁外 kill_process_tree
                 // （阻塞 taskkill，避免持锁；句柄取走后即使超时分支同时触发也不会重复
@@ -918,6 +992,28 @@ mod notify_tests {
         assert!(is_foreground_window(fg));
         // 伪造句柄不可能等于真实前台窗口（无窗口环境前台为 null 同样不匹配）
         assert!(!is_foreground_window(windows::Win32::Foundation::HWND(0x1234 as _)));
+    }
+
+    // 8/18 修复回归：抑制判定区分"任务前台完成"（长期前台 → 抑制）与
+    // "后台完成、窗口恢复后延迟处理"（宽限期内 → 放行），修复"前台完成任务、
+    // 切到后台后补弹通知"与"后台完成任务、恢复窗口后通知被误抑制"两类问题。
+    #[test]
+    fn suppression_judges_foreground_and_restore_grace() {
+        let now = std::time::SystemTime::now();
+        let grace = std::time::Duration::from_secs(3);
+        let ago = |secs: u64| now.checked_sub(std::time::Duration::from_secs(secs)).unwrap();
+        // 后台：不抑制（任务在后台完成，应展示）
+        assert!(!should_suppress_notification(false, None, now, grace));
+        assert!(!should_suppress_notification(false, Some(now), now, grace));
+        // 前台 + 无恢复记录：保守按长期前台处理（与旧行为一致，抑制）
+        assert!(should_suppress_notification(true, None, now, grace));
+        // 前台 + 刚恢复（宽限期内）：放行（后台完成任务的通知延迟到恢复后处理）
+        assert!(!should_suppress_notification(true, Some(ago(1)), now, grace));
+        // 恰好边界（== grace）：放行（<= 语义）
+        assert!(!should_suppress_notification(true, Some(now.checked_sub(grace).unwrap()), now, grace));
+        // 前台 + 长期（超出宽限期）：抑制（任务在前台完成，用户已看到结果）
+        assert!(should_suppress_notification(true, Some(ago(60)), now, grace));
+        assert!(should_suppress_notification(true, Some(ago(3600)), now, grace));
     }
 }
 

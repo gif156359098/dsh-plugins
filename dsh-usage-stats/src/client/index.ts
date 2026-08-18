@@ -12,7 +12,10 @@ import { createPrefsStore } from "./prefs-store"
 import { ensureCardStyles } from "./card-styles"
 import { UsageTrigger } from "./trigger"
 import { Dashboard } from "./dashboard"
+import { UsageCard } from "./usage-card"
 import type { Range, UsageApiResult } from "./usage-api"
+// SlotMap['settings.plugin.item'] 声明方（rc.7 keyed 契约由声明方包提供；同 dsh-at-file 模式）
+import type { SettingsPluginItemOwnerProps } from "@deepseek-ai/dsh-client-ui-settings-plugins/client"
 
 ensureCardStyles()
 
@@ -103,6 +106,19 @@ export function apply(ctx: {
         }),
       },
       Dashboard,
+    ),
+  )
+  ctx.slots.inject("settings.plugin.item", () =>
+    ctx.slots.register(
+      {
+        name: "settings.plugin.item",
+        // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
+        // keyed 无 order/label（list 专属），t 由 locale seat 提供
+        key: "usage-stats",
+        locale: NS,
+        inject: () => ({ t, model }),
+      },
+      UsageCard,
     ),
   )
 }
