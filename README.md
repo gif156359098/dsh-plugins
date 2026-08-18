@@ -14,7 +14,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | `dsh-at-file/` | 输入框 `@` 快捷引用工作区文件/目录（原子 chip；目录候选 📁，发送为 `src/`） |
 | `dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标） |
 | `dsh-turn-status/` | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗） |
-| `dsh-usage-stats/` | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化） |
+| `dsh-usage-stats/` | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌） |
 | `dsh-desktop/` | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下） |
 | `dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 npm 平台包发布 |
 
@@ -172,8 +172,8 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
 
 - **重跑时机**：每次升级/修复 dsh CLI 之后（补丁只改安装目录文件，升级会覆盖），
   重跑后需重启 `dsh web`
-- **适用范围**：仅 at-file / turn-status；usage-stats 走自有 config 路由、
-  desktop 走 `config.json`，均不涉及设置白名单
+- **适用范围**：仅 at-file / turn-status（rc.7 起白名单已移除，全部插件无需补丁）；
+  usage-stats / desktop 配置走自有 config 路由，namespace 仅用于设置页派发卡片
 - **保留原因**：删除脚本不影响已打过的补丁，但会丢失升级后重打的能力；
   建议保留（无依赖，成本极低）
 
