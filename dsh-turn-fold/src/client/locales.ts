@@ -1,3 +1,9 @@
+// Force the slots package's type declarations into the TS program so the
+// `declare module` augmentation below is legal (without it TS2664 is raised:
+// nothing else imports this package yet). Type-only imports are erased by
+// esbuild, so there is no runtime dependency.
+import type {} from '@deepseek-ai/dsh-client-ui-slots'
+
 export const NS = 'turn-fold'
 
 export const zh = {
