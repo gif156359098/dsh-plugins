@@ -78,6 +78,25 @@ rm -rf "$HOME/.dsh/plugins/dsh-desktop"
 - 壳二进制：Windows (WebView2 Runtime，Win11 自带) / macOS / Linux (WebKitGTK)
 - 快捷方式：Windows .lnk（PowerShell）/ Linux .desktop / macOS .app
 
+## 沉浸联动（shell.overlay → 壳隐藏窗口按钮）
+
+设计（`docs/superpowers/specs/2026-08-17-overlay-immersive-window-controls-design.md`）
+为三层：插件声明 `immersive: true` → 核心（harness）聚合 → 壳桥
+`window.__dshDesktop.setOverlay`。核心改动仅以 PR-ready 文档交付
+（`docs/superpowers/patches/2026-08-17-overlay-immersive-core-change.md`），
+rc.7 运行时 register() 白名单仍丢弃 `immersive` 字段、layout 无聚合代码——
+声明式路径在已发布 DSH 上不可用，且不依赖其它插件配合（用户可能安装第三方插件）。
+
+本插件在 `src/client/overlay-observer.ts` 自包含实现过渡期兜底（DOM 探测路线）：
+
+- 观察壳渲染层 `[data-shell-overlay]`（rc.7 dsh-client-ui-layout AppFrame
+  overlayLayer 的稳定属性）；层内存在铺满视口（≥90%）的条目（或其全屏子孙，
+  如 modal mask）即视为沉浸打开，调壳桥 `setOverlay(true)` 隐藏悬浮标题栏
+  窗口按钮（拖拽条保留）；条目卸载/消失即恢复。
+- 与插件是否声明 `immersive` 无关（第三方全屏 overlay 同样生效）；小悬浮件
+  不覆盖视口 → 不触发；浏览器/旧壳无桥 no-op。
+- 核心发版后可删本模块回归声明式（详见 overlay-observer.ts 头注释）。
+
 ## 端到端手动验证清单
 
 1. `dsh plugin --profile web add F:\workspace\dsh-plugins\dsh-desktop`（安装）

@@ -27,6 +27,7 @@ import { getConfig, putConfig, shortcutStatus, shortcutAction } from "./config-a
 import { NS, zh, en } from "./locales"
 import { createBridge } from "./bridge"
 import type { NotifyPayload, SessionRow } from "./bridge"
+import { watchOverlay } from "./overlay-observer"
 import { createPrompt } from "./prompt"
 import type { PromptResult, PromptView } from "./prompt"
 import type { DesktopConfig } from "../config-store"
@@ -318,6 +319,27 @@ export function apply(ctx: ClientCtx): void {
     t: (key, params) => t(key, params),
   })
   ctx.effect(() => bridge.start(), "dsh-desktop: notify bridge")
+
+  // ---- shell.overlay 沉浸联动（过渡期自包含实现，见 overlay-observer.ts）----
+  // 核心（harness dsh-client-ui-slots/layout）未发版聚合时，由本插件 DOM 探测
+  // [data-shell-overlay] 层内全屏条目并调壳桥 setOverlay；浏览器/旧壳无桥 no-op。
+  ctx.effect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return
+    return watchOverlay(document, {
+      viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
+      measure: (el) => el.getBoundingClientRect(),
+      setOverlay: (open) => {
+        const shell = window.__dshDesktop
+        if (shell && typeof shell.setOverlay === "function") {
+          try {
+            shell.setOverlay(open)
+          } catch {
+            // 壳侧异常不影响页面
+          }
+        }
+      },
+    })
+  }, "dsh-desktop: shell.overlay 沉浸联动 → setOverlay")
 
   // ---- 首次运行弹窗（Task 5）：promptedOnce=false 时 maybeShow ----
   // 任何环境（浏览器或壳内）都展示（设计 §5.1 浏览器优先流程：装插件 → 打开
