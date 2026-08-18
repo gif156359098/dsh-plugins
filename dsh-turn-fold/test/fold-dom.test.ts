@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   applyExpand, applyFold, collectStats, createFoldDom, findFoldBar, insertFoldBar,
   isSearchRow, isThinkOnlyRow, readToolName, readTurnNumber, removeFoldBar, scanFlow,
-  type TurnWork, type WorkRow,
+  type FoldDom, type FoldDomDeps, type TurnWork, type WorkRow,
 } from '../src/client/fold-dom.js'
 
 afterEach(() => {
@@ -189,5 +189,90 @@ describe('createFoldDom', () => {
     expect(dom.scan()).toEqual([])
     flow(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     expect(dom.scan()).toHaveLength(1)
+  })
+})
+
+describe('createFoldDom · insertBar / barExists / removeBar', () => {
+  /** 与 fold-bar 测试同款的插值 t，用于断言折叠条文本；makeLabel 带可读文案。 */
+  function foldDeps(): FoldDomDeps {
+    const t = (key: string, params?: Record<string, unknown>) => {
+      const map: Record<string, string> = {
+        'fold.tools': '{n} 次工具调用',
+        'fold.searches': '{n} 次搜索',
+        'fold.sep': ' · ',
+      }
+      const tmpl = map[key] ?? key
+      return tmpl.replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ''))
+    }
+    return {
+      t,
+      makeLabel: (turn: number, expanded: boolean) => `${expanded ? '展开' : '收起'}第 ${turn} 回合`,
+    }
+  }
+
+  /** 构造完整回合 flow 并扫描出工作项。 */
+  function fullTurn(): { dom: FoldDom; work: TurnWork } {
+    const dom = createFoldDom(document, foldDeps())
+    flow(row('user'), toolRow('bash', 'terminal'), turnTail(1))
+    const works = dom.scan()
+    expect(works).toHaveLength(1)
+    return { dom, work: works[0] }
+  }
+
+  it('insertBar：插到 firstTarget 之前，data/aria/文本 正确', () => {
+    const { dom, work } = fullTurn()
+    expect(work.firstTarget).not.toBeNull()
+    dom.insertBar(work, false)
+
+    const f = document.querySelector('[data-chat-flow]')!
+    const bar = f.querySelector('[data-turn-fold-bar="1"]')
+    expect(bar).not.toBeNull()
+    expect(f.children[1]).toBe(bar) // user / bar / tool / tail
+    expect(f.children[2]).toBe(work.firstTarget)
+    expect(bar!.getAttribute('aria-expanded')).toBe('false')
+    expect(bar!.getAttribute('aria-label')).toBe('收起第 1 回合')
+    expect(bar!.querySelector('.dtf-text')?.textContent).toBe('1 次工具调用')
+  })
+
+  it('insertBar：重复插入替换旧条，flow 中始终只有一条', () => {
+    const { dom, work } = fullTurn()
+    dom.insertBar(work, false)
+    dom.insertBar(work, true)
+
+    const f = document.querySelector('[data-chat-flow]')!
+    const bars = f.querySelectorAll('[data-turn-fold-bar="1"]')
+    expect(bars).toHaveLength(1)
+    expect(bars[0].getAttribute('aria-expanded')).toBe('true')
+    expect(f.children[1]).toBe(bars[0])
+    expect(f.children[2]).toBe(work.firstTarget)
+  })
+
+  it('barExists / removeBar', () => {
+    const { dom, work } = fullTurn()
+    expect(dom.barExists(1)).toBe(false)
+    dom.insertBar(work, false)
+    expect(dom.barExists(1)).toBe(true)
+    dom.removeBar(1)
+    expect(dom.barExists(1)).toBe(false)
+    expect(document.querySelector('[data-turn-fold-bar]')).toBeNull()
+  })
+
+  it('静默 no-op：turn<0、空 rows、无 flow、firstTarget=null 均不插入不抛错', () => {
+    const { dom, work } = fullTurn()
+    const f = document.querySelector('[data-chat-flow]')!
+
+    dom.insertBar({ ...work, turn: -1 }, false)
+    dom.insertBar({ ...work, rows: [], firstTarget: null }, false)
+    expect(f.querySelector('[data-turn-fold-bar]')).toBeNull()
+
+    document.body.innerHTML = ''
+    dom.insertBar(work, false)
+    expect(document.querySelector('[data-turn-fold-bar]')).toBeNull()
+
+    // flow 重新出现：firstTarget=null 分支走到 insertFoldBar 内部再返回
+    const noTarget: TurnWork = { turn: 1, rows: work.rows, firstTarget: null, tailRow: null }
+    flow(row('user'), toolRow('bash', 'terminal'), turnTail(1))
+    dom.insertBar(noTarget, false)
+    expect(document.querySelector('[data-turn-fold-bar]')).toBeNull()
   })
 })
