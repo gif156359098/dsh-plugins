@@ -11,6 +11,18 @@
 // overrides，把该 spec 重定向到 dist-tgz 的本地壳 tarball——这样
 // "dsh plugin add dsh-desktop" 一条命令自动把壳装进来，与 npm 行为一致。
 //
+// pnpm 10 兼容（2026-08-18 修订）：
+//   1. store 不匹配：pnpm 10 的默认 store 在 ~/.pnpm/store（随版本迁移），而
+//      profile 既有 node_modules 链接在旧 store（%LOCALAPPDATA%\pnpm\store）。
+//      pnpm 发现链接与本次 store 不一致会直接 ERR_PNPM_UNEXPECTED_STORE。
+//      本脚本从 profile 的 node_modules/.modules.yaml 读出既有的 storeDir
+//      （含 v<major> 子目录），取 dirname 得到 store 根，注入环境变量
+//      npm_config_store_dir 后再调 dsh（pnpm 原生读取该变量，经转发器透传）。
+//      新 profile（无 .modules.yaml）不注入，用 pnpm 默认 store。
+//   2. 同版本 tarball 跳过：pnpm 对已安装的同 spec 本地 tarball 报
+//      "Already up to date" 直接退出，内容不更新。add 前先删除该包在
+//      node_modules 下的顶层目录，强制 pnpm 重新解析链接。
+//
 // 用法：
 //   node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
 //     pkg...      只安装匹配的包（按 tarball 文件名或包名匹配，如 at-file 或 dsh-at-file）
@@ -21,9 +33,10 @@
 // 回退：dsh plugin --profile web remove <pkg>（逐个卸载）
 
 import { spawnSync } from 'node:child_process'
-import { readdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { join, dirname, resolve } from 'node:path'
 import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 
 const USAGE = `用法:
   node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
@@ -34,6 +47,83 @@ const USAGE = `用法:
 
 生成 tarball: node scripts/publish-local.mjs --pack-only`
 
+// 从 profile 的 node_modules/.modules.yaml 反推 pnpm store 根目录。
+// .modules.yaml 是 pnpm 安装时写入的事实来源，其 storeDir 记录最终 store 路径
+// （形如 <根>/v10，含版本子目录）；pnpm 的 npm_config_store_dir / --store-dir
+// 期望的是 store 根（自动拼 v<major>），故取 dirname。返回正斜杠路径，
+// 解析不到（全新 profile / 文件缺失）返回 undefined，调用方回退 pnpm 默认。
+export function resolvePnpmStoreDir(profileDir) {
+  const modulesYaml = join(profileDir, 'node_modules', '.modules.yaml')
+  if (!existsSync(modulesYaml)) return undefined
+  const text = readFileSync(modulesYaml, 'utf8')
+  // pnpm 10 的 .modules.yaml 是 JSON（key 带引号）；老版本为宽松 YAML —— 两者都兼容
+  let storeDir
+  try {
+    storeDir = JSON.parse(text).storeDir
+  } catch {
+    // lookbehind 防止匹配到 virtualStoreDir 里的 storeDir 子串
+    const m = text.match(/(?<![\w])["']?storeDir["']?\s*:\s*(?:"([^"]*)"|(\S+))/)
+    if (!m) return undefined
+    if (m[1] !== undefined) {
+      if (m[1].includes('\\\\')) {
+        // JSON 风格转义（pnpm 10 写法：\\ -> \）
+        try {
+          storeDir = JSON.parse('"' + m[1] + '"')
+        } catch {
+          return undefined
+        }
+      } else {
+        // 宽松 YAML 字面量（\ 后跟普通字符不是转义），原样使用
+        storeDir = m[1]
+      }
+    } else {
+      storeDir = m[2]
+    }
+  }
+  if (typeof storeDir !== 'string' || storeDir === '') return undefined
+  return dirname(storeDir).replace(/\\/g, '/')
+}
+
+// 扫描仓库根下各包目录，建立 tarball 文件名 -> 包信息的映射，
+// 命名规则与 publish-local.mjs 一致：@scope/name -> scope-name-<version>.tgz。
+// 用于 add 前定位 node_modules 里的顶层包目录（同版本跳过保护）。
+export function collectPackages(rootDir) {
+  const out = new Map()
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    if (entry.name === 'node_modules' || entry.name === 'dist-tgz' || entry.name.startsWith('.')) continue
+    const pkgJsonPath = join(rootDir, entry.name, 'package.json')
+    if (!existsSync(pkgJsonPath)) continue
+    let pkgJson
+    try {
+      pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'))
+    } catch {
+      continue
+    }
+    if (!pkgJson.name || !pkgJson.version) continue
+    const flat = pkgJson.name.replace(/^@/, '').replace('/', '-')
+    const scoped = pkgJson.name.startsWith('@')
+    out.set(flat + '-' + pkgJson.version + '.tgz', {
+      scope: scoped ? pkgJson.name.split('/')[0] : null,
+      name: pkgJson.name.split('/').pop(),
+    })
+  }
+  return out
+}
+
+// 定位某 tarball 在 profile node_modules 下的顶层包目录（可能不存在）。
+export function profilePackageDir(profileDir, tarball, pkgByName) {
+  const info = pkgByName.get(tarball)
+  if (!info) return null
+  return info.scope
+    ? join(profileDir, 'node_modules', info.scope, info.name)
+    : join(profileDir, 'node_modules', info.name)
+}
+
+// 主流程只在作为脚本直接执行时运行（被 import 时不触发任何安装副作用）
+const isMain = process.argv[1] !== undefined &&
+  resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
+if (isMain) {
 const args = process.argv.slice(2)
 const flags = { dryRun: false, profile: 'web' }
 const wanted = []
@@ -129,16 +219,39 @@ if (needsShell && shellPlatform) {
       '请先运行 node scripts/publish-local.mjs --pack-only（且已构建壳），否则 dsh-desktop 的壳会缺失')
   }
 }
+
+// ---- pnpm 10 兼容：store 根探测 + 同版本 tarball 跳过保护 ----
+const profileDir = join(homedir(), '.dsh', 'profiles', flags.profile)
+const storeRoot = resolvePnpmStoreDir(profileDir)
+if (storeRoot) {
+  if (flags.dryRun) console.log('  [store] npm_config_store_dir=' + storeRoot)
+} else if (existsSync(join(profileDir, 'node_modules'))) {
+  console.warn('install-local: 未能从 ' + join(profileDir, 'node_modules', '.modules.yaml') +
+    ' 解析 storeDir —— 若 pnpm 报 ERR_PNPM_UNEXPECTED_STORE，请手动加 npm_config_store_dir')
+}
+const pkgByName = collectPackages(ROOT)
+
 const onWin = process.platform === 'win32'
 console.log(`== 安装 ${targets.length} 个包到 profile "${flags.profile}" ==`)
 for (const tarball of targets) {
   const spec = join(stageDir, tarball)
+  const pkgDir = profilePackageDir(profileDir, tarball, pkgByName)
+  if (pkgDir && existsSync(pkgDir)) {
+    if (flags.dryRun) {
+      console.log('  [清理] 将删除 ' + pkgDir + '（同版本 tarball 重装保护）')
+    } else {
+      rmSync(pkgDir, { recursive: true, force: true })
+      console.log('  [清理] 已删除 ' + pkgDir + '（同版本 tarball 重装保护）')
+    }
+  }
   const cmdArgs = ['plugin', '--profile', flags.profile, 'add', spec]
   if (flags.dryRun) {
     console.log(`  dsh ${cmdArgs.join(' ')}`)
     continue
   }
-  const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin })
+  const env = { ...process.env }
+  if (storeRoot) env.npm_config_store_dir = storeRoot
+  const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin, env })
   if (res.status !== 0) {
     console.error(`install-local: ${tarball} 安装失败（dsh plugin add 退出码 ${res.status}）`)
     process.exit(1)
@@ -148,3 +261,4 @@ for (const tarball of targets) {
 
 console.log(`\n完成。验证: dsh plugin --profile ${flags.profile} ls  （或重启 dsh web 看插件生效）`)
 console.log('卸载: dsh plugin --profile ' + flags.profile + ' remove <包名>（逐个）')
+}
