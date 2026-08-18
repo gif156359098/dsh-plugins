@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { FoldEngine, type FoldEngineConfig } from '../src/client/fold-engine.js'
 import type { FoldDom, TurnWork } from '../src/client/fold-dom.js'
 

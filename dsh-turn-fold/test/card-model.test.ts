@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createFoldCardModel, type SettingsScopeLike } from '../src/client/card-model.js'
 
 /** 可编程 fake scope：外部可 publish 快照。 */

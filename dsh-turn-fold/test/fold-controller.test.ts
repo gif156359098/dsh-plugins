@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { FoldController, type FoldControllerOptions } from '../src/client/fold-controller.js'
 import { createFoldDom } from '../src/client/fold-dom.js'
-import { buildFoldBar, ensureFoldBarStyles } from '../src/client/fold-bar.js'
+import { ensureFoldBarStyles } from '../src/client/fold-bar.js'
 import { FoldEngine } from '../src/client/fold-engine.js'
 
 afterEach(() => {
@@ -118,6 +118,23 @@ describe('FoldController', () => {
     flow.innerHTML = ''
     await settle()
     expect(engine.stateOf(1)).toBeUndefined()
+  })
+
+  it('resetTurns → 状态与 seenTails 清空；同号新 tail 重新触发完成处理', async () => {
+    const flow = flowEl()
+    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    const { controller, engine } = setup()
+    await settle()
+    expect(engine.stateOf(1)).toBe('folded')
+    controller.resetTurns()
+    expect(engine.stateOf(1)).toBeUndefined()
+    // 新会话流：同号回合重新完成 → 重新折叠（seenTails 已清空，handleTurnCompleted 再次触发）
+    flow.innerHTML = ''
+    flow.append(row('user'), toolRow('read', 'read'), row('turn-tail', { 'data-turn-tail': '1' }))
+    await settle()
+    expect(engine.stateOf(1)).toBe('folded')
+    const tool = flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement
+    expect(tool.style.display).toBe('none')
   })
 
   it('分页加载旧回合 → 同样折叠', async () => {

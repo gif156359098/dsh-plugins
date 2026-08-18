@@ -22,6 +22,8 @@ export interface FoldWiringDeps {
   settingsScope: SettingsScope<unknown>
   t: (key: string, params?: Record<string, unknown>) => string
   sessionId(): string | undefined
+  /** Subscribe to session-list changes (会话切换信号，用于主动重置回合引擎)。 */
+  subscribeSessions(listener: () => void): () => void
 }
 
 export interface FoldWiring {
@@ -63,6 +65,9 @@ export function createFoldWiring(deps: FoldWiringDeps): FoldWiring {
     enabled = next.enabled
   }
   const unsubscribeSettings = deps.settingsScope.subscribe(refreshSettings)
+  // 会话切换（list 快照变更）主动重置引擎：不依赖"空流"可观测时序，
+  // 覆盖渲染器原子"清空+载入新会话"的 commit。
+  const unsubscribeSessions = deps.subscribeSessions(() => controller.resetTurns())
 
   let started = false
   return {
@@ -74,6 +79,7 @@ export function createFoldWiring(deps: FoldWiringDeps): FoldWiring {
     dispose() {
       started = false
       unsubscribeSettings()
+      unsubscribeSessions()
       controller.dispose()
     },
   }
@@ -93,6 +99,7 @@ export function apply(ctx: ClientContext): void {
       settingsScope: scope,
       t,
       sessionId: () => ctx.sessions.list.getSnapshot().current,
+      subscribeSessions: (listener) => ctx.sessions.list.subscribe(listener),
     })
     wiring.start()
     return () => wiring.dispose()

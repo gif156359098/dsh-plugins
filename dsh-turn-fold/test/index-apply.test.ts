@@ -68,6 +68,7 @@ describe('createFoldWiring', () => {
       settingsScope: scope,
       t,
       sessionId: () => 's1',
+      subscribeSessions: () => () => {},
     })
     wiring.start()
 
@@ -103,6 +104,7 @@ describe('createFoldWiring', () => {
       settingsScope: scope,
       t,
       sessionId: () => 's1',
+      subscribeSessions: () => () => {},
     })
     wiring.start()
 
@@ -119,6 +121,59 @@ describe('createFoldWiring', () => {
     expect(flow.querySelector('[data-turn-fold-bar="1"]')).toBeNull()
 
     wiring.dispose()
+    document.body.innerHTML = ''
+    window.localStorage.clear()
+  })
+
+  it('会话切换（sessions 订阅重置）→ 旧会话状态清除、新会话记忆被咨询、新回合仍折叠', async () => {
+    ensureFoldBarStyles(document)
+    const scope = fakeScope()
+    let sid = 's1'
+    let sessionListener: (() => void) | null = null
+    const wiring = createFoldWiring({
+      root: document,
+      storage: window.localStorage,
+      settingsScope: scope,
+      t,
+      sessionId: () => sid,
+      subscribeSessions: (l) => { sessionListener = l; return () => { sessionListener = null } },
+    })
+    wiring.start()
+
+    // 旧会话 s1：turn 1 完成并折叠
+    const flow = document.createElement('div')
+    flow.setAttribute('data-chat-flow', '')
+    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    document.body.append(flow)
+    await settle()
+    expect(flow.querySelector('[data-turn-fold-bar="1"]')).not.toBeNull()
+
+    // 新会话 s2 的记忆：turn 1 曾被手动展开
+    window.localStorage.setItem('dsh-turn-fold:expanded:s2', JSON.stringify([1]))
+
+    // 会话切换：同一同步块内原子替换为新会话流（无空批），随后订阅回调重置引擎
+    expect(sessionListener).not.toBeNull()
+    sid = 's2'
+    flow.innerHTML = ''
+    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    sessionListener!()
+    await settle()
+
+    // 旧会话折叠态不泄漏：新会话 turn 1 按 s2 记忆展开（而非沿用 s1 的折叠态）
+    const bar1 = flow.querySelector('[data-turn-fold-bar="1"]') as HTMLButtonElement
+    expect(bar1).not.toBeNull()
+    expect(bar1.getAttribute('aria-expanded')).toBe('true')
+    expect((flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display).toBe('')
+
+    // 新会话后续回合（无记忆）仍正常折叠
+    flow.append(row('user'), toolRow('read', 'read'), row('turn-tail', { 'data-turn-tail': '2' }))
+    await settle()
+    const tool2 = flow.querySelectorAll('[data-chat-flow-kind="tool-call"]')[1] as HTMLElement
+    expect(tool2.style.display).toBe('none')
+    expect(flow.querySelector('[data-turn-fold-bar="2"]')).not.toBeNull()
+
+    wiring.dispose()
+    expect(sessionListener).toBeNull()
     document.body.innerHTML = ''
     window.localStorage.clear()
   })

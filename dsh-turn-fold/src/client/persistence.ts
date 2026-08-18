@@ -35,7 +35,11 @@ export function createExpandedStore(storage: StorageLike, prefix: string): Expan
       const set = read(sessionId)
       if (expanded) set.add(turn)
       else set.delete(turn)
-      storage.setItem(key(sessionId), JSON.stringify([...set].sort((a, b) => a - b)))
+      try {
+        storage.setItem(key(sessionId), JSON.stringify([...set].sort((a, b) => a - b)))
+      } catch {
+        // 写回失败（配额/隐私模式）静默忽略：读侧已有 catch，写侧对齐。
+      }
     },
   }
 }

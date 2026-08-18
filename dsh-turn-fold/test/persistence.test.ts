@@ -49,4 +49,12 @@ describe('createExpandedStore', () => {
     store.remember(undefined, 1, true)
     expect(storage.data.size).toBe(0)
   })
+
+  it('storage.setItem 抛错 → remember 不抛，后续读写不受影响', () => {
+    const storage = fakeStorage()
+    storage.setItem = () => { throw new Error('QuotaExceededError') }
+    const store = createExpandedStore(storage, 'p')
+    expect(() => store.remember('s1', 1, true)).not.toThrow()
+    expect(store.load('s1')).toEqual(new Set())
+  })
 })

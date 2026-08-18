@@ -1,8 +1,11 @@
+// value import from fold-bar：真正的循环规避来自 fold-bar.ts 对本文件的 type-only
+// 反向导入（构建时被 esbuild 完全擦除）；value import 因 import 提升而位置无关，置顶保持惯例。
+import { buildFoldBar, FOLD_BAR_ATTR, foldBarText } from './fold-bar.js'
+
 export const FLOW_SELECTOR = '[data-chat-flow]'
 export const THINK_SELECTOR = '[data-variant="think"]'
 export const TOOL_SELECTOR = '[data-tool]'
 export const TURN_TAIL_ATTR = 'data-turn-tail'
-export const FOLD_BAR_ATTR = 'data-turn-fold-bar'
 
 export type WorkRowKind = 'tool' | 'context' | 'think' | 'think-only'
 
@@ -179,9 +182,6 @@ export function createFoldDom(root: Document, deps: FoldDomDeps): FoldDom {
     },
   }
 }
-
-// buildBar 实现在 Task 6（fold-bar.ts）；此处仅声明导入以避免循环依赖。
-import { buildFoldBar, foldBarText } from './fold-bar.js'
 
 function buildBar(work: TurnWork, expanded: boolean, deps: FoldDomDeps): HTMLButtonElement {
   const stats = collectStats(work.rows)

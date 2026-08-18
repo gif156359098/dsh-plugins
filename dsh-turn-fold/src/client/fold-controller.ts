@@ -66,8 +66,7 @@ export class FoldController {
     const works = this.opts.dom.scan()
     // 流被整体清空（切会话/未打开）：重置引擎；持久化记忆保留。
     if (works.length === 0 && this.seenTails.size > 0) {
-      this.seenTails.clear()
-      this.opts.engine.reset()
+      this.resetTurns()
       return
     }
     for (const work of works) {
@@ -81,6 +80,16 @@ export class FoldController {
     // 形成"处理→替换→再处理"的微任务循环（真实浏览器与 jsdom 均如此）。
     const stale = works.some((work) => !this.isApplied(work))
     if (stale) this.opts.engine.reconcile(works)
+  }
+
+  /**
+   * 重置当前会话的回合折叠状态（seenTails + 引擎 states/works）。会话切换时由
+   * wiring 层通过 sessions 订阅主动调用，不依赖"空流可观测"时序；持久化的展开
+   * 记忆保留，新会话按新 sessionId 重新咨询。
+   */
+  resetTurns(): void {
+    this.seenTails.clear()
+    this.opts.engine.reset()
   }
 
   /** 该回合的折叠状态是否已反映到 DOM（bar 在位 + 各行显隐正确）。 */
