@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createRoot } from "react-dom/client"
-import { jsx } from "react/jsx-runtime"
 import { Dashboard } from "../src/client/dashboard"
 import { createOpenStore } from "../src/client/open-store"
 import { createCardModel, type CardModel, type ConfigBackend } from "../src/client/card-model"
@@ -56,7 +55,7 @@ function render(opts: RenderOpts = {}) {
       set: async () => true,
     }),
   }
-  root.render(jsx(Dashboard, props))
+  root.render(<Dashboard {...props} />)
   store.set(true)
   return { host, root, store }
 }

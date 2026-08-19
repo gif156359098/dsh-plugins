@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react"
-import { jsx, jsxs } from "react/jsx-runtime"
 import { formatCompactYuan } from "./charts"
 import type { OpenStore } from "./open-store"
 import type { Range, UsageApiResult } from "./usage-api"
@@ -63,75 +62,51 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
     }
   }, [])
 
-  const icon = jsx("svg", {
-    className: "ust-triggerIcon",
-    width: 16,
-    height: 16,
-    viewBox: "0 0 1024 1024",
-    fill: "none",
-    "aria-hidden": true,
-    children: jsx("path", { fillRule: "evenodd", clipRule: "evenodd", d: ICON_BAR_CHART, fill: "currentColor" }),
-  })
+  const icon = (
+    <svg className="ust-triggerIcon" width={16} height={16} viewBox="0 0 1024 1024" fill="none" aria-hidden="true">
+      <path fillRule="evenodd" clipRule="evenodd" d={ICON_BAR_CHART} fill="currentColor" />
+    </svg>
+  )
   const open = (): void => store.toggle()
 
   if (wide === false) {
     // 收起窄轨：单个可点按钮（无 row、无金额）
-    return jsx("button", {
-      type: "button",
-      className: "ust-trigger ust-triggerRail",
-      "aria-label": label,
-      title: label,
-      onClick: open,
-      children: [icon],
-    })
+    return (
+      <button type="button" className="ust-trigger ust-triggerRail" aria-label={label} title={label} onClick={open}>
+        {icon}
+      </button>
+    )
   }
 
-  const triggerBody = jsx("div", {
-    className: "ust-trigger",
-    children: [
-      icon,
-      jsx("span", { className: "ust-triggerLabel", children: label }),
-    ],
-  })
+  const triggerBody = (
+    <div className="ust-trigger">
+      {icon}
+      <span className="ust-triggerLabel">{label}</span>
+    </div>
+  )
 
   const costEl =
     cost.kind === "ok"
-      ? jsx("div", {
-          className: "ust-sidebarCost",
-          title: t("usage-stats.sidebar.costTooltip", { value: cost.cost.toFixed(2) }),
-          children: [
-            jsx("svg", {
-              className: "ust-sidebarCostIcon",
-              width: 14,
-              height: 14,
-              viewBox: "0 0 16 16",
-              "aria-hidden": true,
-              children: jsx("path", {
-                d: "M2 12L6 8L9 10.5L14 4.5",
-                fill: "none",
-                stroke: "currentColor",
-                "stroke-width": 1.5,
-                "stroke-linecap": "round",
-                "stroke-linejoin": "round",
-              }),
-            }),
-            jsx("span", { className: "ust-sidebarCostText", children: formatCompactYuan(cost.cost) }),
-          ],
-        })
+      ? (
+        <div className="ust-sidebarCost" title={t("usage-stats.sidebar.costTooltip", { value: cost.cost.toFixed(2) })}>
+          <svg className="ust-sidebarCostIcon" width={14} height={14} viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 12L6 8L9 10.5L14 4.5" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="ust-sidebarCostText">{formatCompactYuan(cost.cost)}</span>
+        </div>
+      )
       : cost.kind === "hidden"
         ? null
-        : jsx("span", {
-            className: "ust-sidebarCostMuted",
-            title: cost.kind === "error" ? t("usage-stats.sidebar.costUnavailable") : undefined,
-            children: "—",
-          })
+        : (
+          <span className="ust-sidebarCostMuted" title={cost.kind === "error" ? t("usage-stats.sidebar.costUnavailable") : undefined}>
+            —
+          </span>
+        )
 
-  return jsxs("button", {
-    type: "button",
-    "aria-label": label,
-    title: label,
-    onClick: open,
-    className: "ust-triggerRow",
-    children: [triggerBody, costEl],
-  })
+  return (
+    <button type="button" aria-label={label} title={label} onClick={open} className="ust-triggerRow">
+      {triggerBody}
+      {costEl}
+    </button>
+  )
 }

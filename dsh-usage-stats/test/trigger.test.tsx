@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
 import { createRoot } from "react-dom/client"
-import { jsx } from "react/jsx-runtime"
 import { createOpenStore } from "../src/client/open-store"
 import { UsageTrigger } from "../src/client/trigger"
 import type { UsageApiResult } from "../src/client/usage-api"
@@ -31,7 +30,7 @@ const render = async (props: Record<string, unknown>) => {
   document.body.appendChild(host)
   const store = createOpenStore()
   const root = createRoot(host)
-  root.render(jsx(UsageTrigger, { t, store, wide: true, summary: okSummary(0), sidebarCost: () => true, refreshSeconds: () => 0, ...props } as never))
+  root.render(<UsageTrigger t={t} store={store} wide summary={okSummary(0)} sidebarCost={() => true} refreshSeconds={() => 0} {...props} />)
   return { host, root, store }
 }
 
@@ -99,7 +98,7 @@ describe("UsageTrigger", () => {
     const host2 = document.createElement("div")
     document.body.appendChild(host2)
     const root2 = createRoot(host2)
-    root2.render(jsx(UsageTrigger, { t, store: createOpenStore(), wide: true, summary: okSummary(5, false), sidebarCost: () => true, refreshSeconds: () => 0 } as never))
+    root2.render(<UsageTrigger t={t} store={createOpenStore()} wide summary={okSummary(5, false)} sidebarCost={() => true} refreshSeconds={() => 0} />)
     await new Promise((resolve) => setTimeout(resolve, 0))
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(host2.querySelector(".ust-sidebarCost")).toBeNull()

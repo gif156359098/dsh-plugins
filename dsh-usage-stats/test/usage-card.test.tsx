@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
 import { createRoot } from "react-dom/client"
-import { jsx } from "react/jsx-runtime"
 import { createCardModel, type ConfigBackend, type UsageStatsConfigLike } from "../src/client/card-model"
 import { UsageCard } from "../src/client/usage-card"
 import { ensureCardStyles } from "../src/client/card-styles"
@@ -31,7 +30,7 @@ describe("UsageCard", () => {
     document.body.appendChild(host)
     const root = createRoot(host)
     const model = createCardModel(backend({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 }))
-    root.render(jsx(UsageCard, { t, model }) as never)
+    root.render(<UsageCard t={t} model={model} />)
     await settle()
     const card = host.querySelector("li.ust-card")!
     expect(card).toBeTruthy()
@@ -53,7 +52,7 @@ describe("UsageCard", () => {
     const root = createRoot(host)
     const b = backend({ enabled: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 })
     const model = createCardModel(b)
-    root.render(jsx(UsageCard, { t, model }) as never)
+    root.render(<UsageCard t={t} model={model} />)
     await settle()
     ;(host.querySelector(".ust-cardHead") as HTMLButtonElement).click()
     await settle()
@@ -77,7 +76,7 @@ describe("UsageCard", () => {
     const root = createRoot(host)
     const b = backend({ enabled: true, sidebarCost: true, peakWindows: "9-12,14-18", prices: [], retentionDays: 0, refreshSeconds: 15 })
     const model = createCardModel(b)
-    root.render(jsx(UsageCard, { t, model }) as never)
+    root.render(<UsageCard t={t} model={model} />)
     await settle()
     ;(host.querySelector(".ust-cardHead") as HTMLButtonElement).click()
     await settle()

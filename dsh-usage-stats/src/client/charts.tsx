@@ -1,4 +1,3 @@
-import { jsx, jsxs } from "react/jsx-runtime"
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import type { TooltipContentProps } from "recharts"
 import type { UsageDayRow, UsageHourRow } from "./usage-api"
@@ -81,40 +80,35 @@ function CostTooltip(props: CostTipProps): JSX.Element | null {
   const tokens = first?.payload?.tokens
   const when = typeof label === "number" ? label + ":00" : String(label ?? "")
   const fmt = metric === "tokens" ? (v: number) => fmtTokens(v, unit) : formatYuan
-  return jsxs("div", {
-    className: "ust-tooltip",
-    children: [
-      jsx("div", { className: "ust-tooltipTitle", children: when }),
-      rows.map((r) =>
-        jsxs("div", {
-          className: "ust-tooltipRow",
-          children: [
-            jsx("span", { className: "ust-tooltipDot", style: { background: r.dataKey === "costPeak" || r.dataKey === "tokenPeak" ? PEAK_FILL : OFF_FILL } }),
-            jsx("span", { children: r.name ?? "" }),
-            jsx("span", { className: "ust-tooltipVal", children: fmt(r.value as number) }),
-          ],
-        }, String(r.dataKey)),
-      ),
-      jsxs("div", {
-        className: "ust-tooltipTotal",
-        children: [
-          jsx("span", { children: metric === "tokens" ? t("usage-stats.tokens") : t("usage-stats.cost.total") }),
-          jsx("span", { children: fmt(total) }),
-        ],
-      }),
-      typeof tokens === "number" &&
-        jsx("div", {
-          className: "ust-tooltipTokens",
-          children: metric === "tokens"
+  return (
+    <div className="ust-tooltip">
+      <div className="ust-tooltipTitle">{when}</div>
+      {rows.map((r) => (
+        <div key={String(r.dataKey)} className="ust-tooltipRow">
+          <span className="ust-tooltipDot" style={{ background: r.dataKey === "costPeak" || r.dataKey === "tokenPeak" ? PEAK_FILL : OFF_FILL }} />
+          <span>{r.name ?? ""}</span>
+          <span className="ust-tooltipVal">{fmt(r.value as number)}</span>
+        </div>
+      ))}
+      <div className="ust-tooltipTotal">
+        <span>{metric === "tokens" ? t("usage-stats.tokens") : t("usage-stats.cost.total")}</span>
+        <span>{fmt(total)}</span>
+      </div>
+      {typeof tokens === "number" && (
+        <div className="ust-tooltipTokens">
+          {metric === "tokens"
             ? t("usage-stats.cost.total") + " " + formatYuan((first?.payload?.costPeak ?? 0) + (first?.payload?.costOff ?? 0))
-            : t("usage-stats.tokens") + " " + fmtTokens(tokens, unit),
-        }),
-    ],
-  })
+            : t("usage-stats.tokens") + " " + fmtTokens(tokens, unit)}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function renderTooltip(t: (key: string) => string, metric: ChartMetric, unit: TokenUnit) {
-  return (props: TooltipContentProps<number, string>) => jsx(CostTooltip, { ...(props as unknown as CostTipProps), t, metric, unit })
+  // 参数用 recharts 默认泛型（ValueType/NameType），与 <Tooltip content> 的 ContentType 精确匹配；
+  // 内部再窄化为 CostTipProps（旧 jsx() 写法因 props: unknown 绕过了该检查）
+  return (props: TooltipContentProps) => <CostTooltip {...(props as unknown as CostTipProps)} t={t} metric={metric} unit={unit} />
 }
 
 export function HourlyBars(props: {
@@ -126,86 +120,75 @@ export function HourlyBars(props: {
 }): JSX.Element {
   const { rows, windows, t, metric, unit } = props
   const yFmt = metric === "tokens" ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
-  return jsx("div", {
-    className: "ust-chart",
-    style: { height: "50vh", minHeight: 220, },
-    role: "img",
-    "aria-label": t("usage-stats.chart.hourlyTitle"),
-    children: jsx(ResponsiveContainer, {
-      width: "100%",
-      height: "100%",
-      // jsdom/首帧无 ResizeObserver 时的初始尺寸
-      initialDimension: { width: 720, height: 220 },
-      children: jsx(BarChart, {
-        data: rows,
-        margin: { top: 4, right: 4, left: 0, bottom: 0 },
-        children: [
-          windows.map(([s, e]) => jsx(ReferenceArea, { x1: s, x2: e, fill: PEAK_STRIP, ifOverflow: "visible" }, "peak-" + s + "-" + e)),
-          jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
-          jsx(XAxis, {
-            dataKey: "hour",
-            tickLine: false,
-            axisLine: { stroke: AXIS_STROKE },
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: (h: number) => h + ":00",
-            interval: 0,
-          }),
-          jsx(YAxis, {
-            tickLine: false,
-            axisLine: false,
-            width: metric === "tokens" ? 56 : 48,
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: yFmt,
-          }),
-          jsx(Tooltip, { content: renderTooltip(t, metric, unit), cursor: { fill: "rgba(0,0,0,0.04)" } }),
-          jsx(Bar, { dataKey: metric === "tokens" ? "tokenPeak" : "costPeak", stackId: "cost", fill: PEAK_FILL, maxBarSize: 22, name: t("usage-stats.peak") }),
-          jsx(Bar, { dataKey: metric === "tokens" ? "tokenOff" : "costOff", stackId: "cost", fill: OFF_FILL, maxBarSize: 22, radius: [3, 3, 0, 0], name: t("usage-stats.off") }),
-        ],
-      }),
-    }),
-  })
+  return (
+    <div className="ust-chart" style={{ height: "50vh", minHeight: 220 }} role="img" aria-label={t("usage-stats.chart.hourlyTitle")}>
+      <ResponsiveContainer
+        width="100%"
+        height="100%"
+        // jsdom/首帧无 ResizeObserver 时的初始尺寸
+        initialDimension={{ width: 720, height: 220 }}
+      >
+        <BarChart data={rows} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+          {windows.map(([s, e]) => (
+            <ReferenceArea key={"peak-" + s + "-" + e} x1={s} x2={e} fill={PEAK_STRIP} ifOverflow="visible" />
+          ))}
+          <CartesianGrid vertical={false} stroke={GRID_STROKE} />
+          <XAxis
+            dataKey="hour"
+            tickLine={false}
+            axisLine={{ stroke: AXIS_STROKE }}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={(h: number) => h + ":00"}
+            interval={0}
+          />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            width={metric === "tokens" ? 56 : 48}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={yFmt}
+          />
+          <Tooltip content={renderTooltip(t, metric, unit)} cursor={{ fill: "rgba(0,0,0,0.04)" }} />
+          <Bar dataKey={metric === "tokens" ? "tokenPeak" : "costPeak"} stackId="cost" fill={PEAK_FILL} maxBarSize={22} name={t("usage-stats.peak")} />
+          <Bar dataKey={metric === "tokens" ? "tokenOff" : "costOff"} stackId="cost" fill={OFF_FILL} maxBarSize={22} radius={[3, 3, 0, 0]} name={t("usage-stats.off")} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
 }
 
 export function DailyBars(props: { rows: UsageDayRow[]; t: (key: string) => string; metric: ChartMetric; unit: TokenUnit }): JSX.Element {
   const { rows, t, metric, unit } = props
   const yFmt = metric === "tokens" ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
-  return jsx("div", {
-    className: "ust-chart",
-    style: { height: "50vh", minHeight: 220, },
-    role: "img",
-    "aria-label": t("usage-stats.chart.dailyTitle"),
-    children: jsx(ResponsiveContainer, {
-       width: "100%",
-      height: "100%",
-      initialDimension: { width: 720, height: 220 },
-      children: jsx(BarChart, {
-        data: rows,
-        margin: { top: 4, right: 4, left: 0, bottom: 0 },
-        children: [
-          jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
-          jsx(XAxis, {
-            dataKey: "day",
-            tickLine: false,
-            axisLine: { stroke: AXIS_STROKE },
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: (day: string) => day.slice(5),
-            interval: "preserveStartEnd",
-          }),
-          jsx(YAxis, {
-            tickLine: false,
-            axisLine: false,
-            width: metric === "tokens" ? 56 : 48,
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: yFmt,
-          }),
-          jsx(Tooltip, { content: renderTooltip(t, metric, unit), cursor: { fill: "rgba(0,0,0,0.04)" } }),
-          jsx(Bar, { dataKey: metric === "tokens" ? "tokenPeak" : "costPeak", stackId: "cost", fill: PEAK_FILL, maxBarSize: 28, name: t("usage-stats.peak") }),
-          jsx(Bar, { dataKey: metric === "tokens" ? "tokenOff" : "costOff", stackId: "cost", fill: OFF_FILL, maxBarSize: 28, radius: [3, 3, 0, 0], name: t("usage-stats.off") }),
-        ],
-      }),
-    }),
-  })
+  return (
+    <div className="ust-chart" style={{ height: "50vh", minHeight: 220 }} role="img" aria-label={t("usage-stats.chart.dailyTitle")}>
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 720, height: 220 }}>
+        <BarChart data={rows} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke={GRID_STROKE} />
+          <XAxis
+            dataKey="day"
+            tickLine={false}
+            axisLine={{ stroke: AXIS_STROKE }}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={(day: string) => day.slice(5)}
+            interval="preserveStartEnd"
+          />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            width={metric === "tokens" ? 56 : 48}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={yFmt}
+          />
+          <Tooltip content={renderTooltip(t, metric, unit)} cursor={{ fill: "rgba(0,0,0,0.04)" }} />
+          <Bar dataKey={metric === "tokens" ? "tokenPeak" : "costPeak"} stackId="cost" fill={PEAK_FILL} maxBarSize={28} name={t("usage-stats.peak")} />
+          <Bar dataKey={metric === "tokens" ? "tokenOff" : "costOff"} stackId="cost" fill={OFF_FILL} maxBarSize={28} radius={[3, 3, 0, 0]} name={t("usage-stats.off")} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
 }
+
 /** 折线图：高峰主色实线 + 闲时半透明淡线（颜色语义与柱状图一致）。 */
 export function HourlyLines(props: {
   rows: UsageHourRow[]
@@ -216,43 +199,36 @@ export function HourlyLines(props: {
 }): JSX.Element {
   const { rows, windows, t, metric, unit } = props
   const yFmt = metric === "tokens" ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
-  return jsx("div", {
-    className: "ust-chart",
-    style: { height: "50vh", minHeight: 220 },
-    role: "img",
-    "aria-label": t("usage-stats.chart.hourlyTitle"),
-    children: jsx(ResponsiveContainer, {
-      width: "100%",
-      height: "100%",
-      initialDimension: { width: 720, height: 220 },
-      children: jsx(LineChart, {
-        data: rows,
-        margin: { top: 4, right: 4, left: 0, bottom: 0 },
-        children: [
-          windows.map(([s, e]) => jsx(ReferenceArea, { x1: s, x2: e, fill: PEAK_STRIP, ifOverflow: "visible" }, "peak-" + s + "-" + e)),
-          jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
-          jsx(XAxis, {
-            dataKey: "hour",
-            tickLine: false,
-            axisLine: { stroke: AXIS_STROKE },
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: (h: number) => h + ":00",
-            interval: 0,
-          }),
-          jsx(YAxis, {
-            tickLine: false,
-            axisLine: false,
-            width: metric === "tokens" ? 56 : 48,
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: yFmt,
-          }),
-          jsx(Tooltip, { content: renderTooltip(t, metric, unit), cursor: { stroke: "rgba(0,0,0,0.15)" } }),
-          jsx(Line, { type: "monotone", dataKey: metric === "tokens" ? "tokenPeak" : "costPeak", stroke: PEAK_FILL, strokeWidth: 2, dot: false, activeDot: { r: 3 }, name: t("usage-stats.peak") }),
-          jsx(Line, { type: "monotone", dataKey: metric === "tokens" ? "tokenOff" : "costOff", stroke: OFF_FILL, strokeWidth: 2, dot: false, activeDot: { r: 3 }, name: t("usage-stats.off") }),
-        ],
-      }),
-    }),
-  })
+  return (
+    <div className="ust-chart" style={{ height: "50vh", minHeight: 220 }} role="img" aria-label={t("usage-stats.chart.hourlyTitle")}>
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 720, height: 220 }}>
+        <LineChart data={rows} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+          {windows.map(([s, e]) => (
+            <ReferenceArea key={"peak-" + s + "-" + e} x1={s} x2={e} fill={PEAK_STRIP} ifOverflow="visible" />
+          ))}
+          <CartesianGrid vertical={false} stroke={GRID_STROKE} />
+          <XAxis
+            dataKey="hour"
+            tickLine={false}
+            axisLine={{ stroke: AXIS_STROKE }}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={(h: number) => h + ":00"}
+            interval={0}
+          />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            width={metric === "tokens" ? 56 : 48}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={yFmt}
+          />
+          <Tooltip content={renderTooltip(t, metric, unit)} cursor={{ stroke: "rgba(0,0,0,0.15)" }} />
+          <Line type="monotone" dataKey={metric === "tokens" ? "tokenPeak" : "costPeak"} stroke={PEAK_FILL} strokeWidth={2} dot={false} activeDot={{ r: 3 }} name={t("usage-stats.peak")} />
+          <Line type="monotone" dataKey={metric === "tokens" ? "tokenOff" : "costOff"} stroke={OFF_FILL} strokeWidth={2} dot={false} activeDot={{ r: 3 }} name={t("usage-stats.off")} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  )
 }
 
 export function DailyLines(props: {
@@ -263,40 +239,31 @@ export function DailyLines(props: {
 }): JSX.Element {
   const { rows, t, metric, unit } = props
   const yFmt = metric === "tokens" ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
-  return jsx("div", {
-    className: "ust-chart",
-    style: { height: "50vh", minHeight: 220 },
-    role: "img",
-    "aria-label": t("usage-stats.chart.dailyTitle"),
-    children: jsx(ResponsiveContainer, {
-      width: "100%",
-      height: "100%",
-      initialDimension: { width: 720, height: 220 },
-      children: jsx(LineChart, {
-        data: rows,
-        margin: { top: 4, right: 4, left: 0, bottom: 0 },
-        children: [
-          jsx(CartesianGrid, { vertical: false, stroke: GRID_STROKE }),
-          jsx(XAxis, {
-            dataKey: "day",
-            tickLine: false,
-            axisLine: { stroke: AXIS_STROKE },
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: (day: string) => day.slice(5),
-            interval: "preserveStartEnd",
-          }),
-          jsx(YAxis, {
-            tickLine: false,
-            axisLine: false,
-            width: metric === "tokens" ? 56 : 48,
-            tick: { fontSize: 11, fill: TICK_FILL },
-            tickFormatter: yFmt,
-          }),
-          jsx(Tooltip, { content: renderTooltip(t, metric, unit), cursor: { stroke: "rgba(0,0,0,0.15)" } }),
-          jsx(Line, { type: "monotone", dataKey: metric === "tokens" ? "tokenPeak" : "costPeak", stroke: PEAK_FILL, strokeWidth: 2, dot: false, activeDot: { r: 3 }, name: t("usage-stats.peak") }),
-          jsx(Line, { type: "monotone", dataKey: metric === "tokens" ? "tokenOff" : "costOff", stroke: OFF_FILL, strokeWidth: 2, dot: false, activeDot: { r: 3 }, name: t("usage-stats.off") }),
-        ],
-      }),
-    }),
-  })
+  return (
+    <div className="ust-chart" style={{ height: "50vh", minHeight: 220 }} role="img" aria-label={t("usage-stats.chart.dailyTitle")}>
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 720, height: 220 }}>
+        <LineChart data={rows} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke={GRID_STROKE} />
+          <XAxis
+            dataKey="day"
+            tickLine={false}
+            axisLine={{ stroke: AXIS_STROKE }}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={(day: string) => day.slice(5)}
+            interval="preserveStartEnd"
+          />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            width={metric === "tokens" ? 56 : 48}
+            tick={{ fontSize: 11, fill: TICK_FILL }}
+            tickFormatter={yFmt}
+          />
+          <Tooltip content={renderTooltip(t, metric, unit)} cursor={{ stroke: "rgba(0,0,0,0.15)" }} />
+          <Line type="monotone" dataKey={metric === "tokens" ? "tokenPeak" : "costPeak"} stroke={PEAK_FILL} strokeWidth={2} dot={false} activeDot={{ r: 3 }} name={t("usage-stats.peak")} />
+          <Line type="monotone" dataKey={metric === "tokens" ? "tokenOff" : "costOff"} stroke={OFF_FILL} strokeWidth={2} dot={false} activeDot={{ r: 3 }} name={t("usage-stats.off")} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  )
 }
