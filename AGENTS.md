@@ -12,6 +12,16 @@
   fork/exec EPERM 无法运行，需在普通终端执行，但改动前先用 grep 确认测试不依赖被改符号。
 - 思考与注释默认使用简体中文，代码与专业名词保留原文。
 
+## UI 代码风格统一（React）
+
+- **所有插件 client 的 React UI 一律使用 JSX 语法糖，文件扩展名 `.tsx`**；禁止手写
+  `jsx()/jsxs()`（`react/jsx-runtime`）或 `createElement()`。构建已配置
+  `--jsx=automatic`，JSX 编译产物就是 jsx-runtime 调用，两种写法运行时完全等价，
+  但 `@types/react` 18 的 `jsx(type, props: unknown)` 签名会**绕过全部属性类型检查**，
+  只有 JSX 语法糖才能暴露真实类型错误（见教训记录：recharts Tooltip content）。
+- 判断是否已统一：grep `from "react/jsx-runtime"` 与 `\bjsxs?\(\s*["']`，命中即违规
+  （docs/ 下历史计划文档除外，不算代码）。
+
 ## UI 一致性（最高优先级，反复犯错项）
 
 **所有插件 UI（尤其是「设置 → 插件配置」里的设置卡片）必须与 DSH 官方 Web UI 风格一致**，
@@ -59,3 +69,9 @@
   PluginCard 不一致；此前 dsh-at-file、dsh-turn-status 也曾犯同样错误。已全部改为官方
   PluginCard.module.css + fields.module.css 镜像（`dtfc-` 前缀）。**新卡片一律以
   dsh-at-file/dsh-turn-status 的 card-styles.ts 为模板，禁止再自造样式。**
+- **2026-08（dsh-usage-stats / dsh-desktop）**：dsh-usage-stats 的 client UI 全部手写
+  `jsx/jsxs`（charts/usage-card/trigger/dashboard 及 3 个测试文件），dsh-desktop 的
+  client 入口 `index.ts` 手写 `createElement`（因 .ts 扩展名无 JSX）。手写 `jsx()`
+  的 `props: unknown` 签名绕过了类型检查，掩盖了 recharts `Tooltip` `content`
+  类型不匹配，改 JSX 语法糖后 typecheck 才暴露。已全部统一为 `.tsx` + JSX 语法糖。
+  **新插件/新 UI 一律写 `.tsx` + JSX，禁止手写 jsx/jsxs/createElement。**

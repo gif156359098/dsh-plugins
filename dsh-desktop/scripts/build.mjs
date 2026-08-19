@@ -1,8 +1,8 @@
 // server 入口 src/index.ts → lib/index.js（node ESM，options 保持 Task 1 原样）；
-// client 入口 src/client/index.ts → lib/client.js：CJS bundle 包装进
+// client 入口 src/client/index.tsx → lib/client.js：CJS bundle 包装进
 // window.__ModuleLoader__.load({ id, factory }) —— dsh web 宿主加载 client 插件的
 // 契约（与 dsh-turn-status/dsh-usage-stats 同构；裸 ESM 不会被加载，apply 永不执行）。
-// Fix round 1：Task 4 已创建 src/client/index.ts，两个入口都无条件构建。
+// Fix round 1：Task 4 已创建 src/client/index.tsx，两个入口都无条件构建。
 import { build } from "esbuild"
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 
@@ -33,7 +33,7 @@ await build({
   sourcemap: true,
   external: ["@deepseek-ai/*", "react", "react/*", "react-dom", "react-dom/*"],
   logLevel: "info",
-  entryPoints: ["src/client/index.ts"],
+  entryPoints: ["src/client/index.tsx"],
   outfile: raw,
 })
 const code = readFileSync(raw, "utf8")

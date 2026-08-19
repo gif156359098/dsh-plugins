@@ -16,7 +16,7 @@
 //  shell.overlay 是 list/root 无 owner props 的帧级浮层（dsh-client-ui-layout
 //  lib/types/client/index.d.ts），声明方随 web 应用内置；dsh-usage-stats 已有同款
 //  注册先例（ctx.slots.inject('shell.overlay', ...)）。详见 task-5-report.md。
-import { createElement, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 // 真实类型导入（非仅 declare module）：把 @deepseek-ai/dsh-client-ui-slots 载入编译
 // 程序 —— locales.ts 的 LocaleNamespaceMap 增强（declare module）在目标模块不在
 // 程序里时会报 TS2664（与 turn-status 的差别：它经 runtime/locale 类型传递导入）。
@@ -133,7 +133,6 @@ export function createPromptStore(): PromptStore {
 
 /**
  * shell.overlay 首次运行弹窗：store 有 view 时自绘 modal，null 时渲染空（浮层常驻挂载）。
- *  用 createElement 而非 JSX —— 本文件是 .ts（build.mjs esbuild .ts loader 不支持 JSX）。
  *  视觉 = 官方 primitives Modal（official.ts dsd-* 类）：遮罩模糊 + layer-2 圆角对话框
  *  + 头部标题/关闭钮 + 底部按钮组（outline/ghost/primary 对应官方 Button 变体）。
  *  创建失败时正文显示服务端错误原因（review Finding：错误曾被吞——prompt.ts 的
@@ -161,61 +160,29 @@ export function FirstRunPromptOverlay(props: {
       act(result)
     })
   }
-  return createElement(
-    "div",
-    { className: "dsd-overlay" },
-    createElement("div", { className: "dsd-mask", "aria-hidden": true }),
-    createElement(
-      "div",
-      { className: "dsd-dialog", role: "dialog", "aria-modal": true, "aria-label": t("prompt.title") },
-      createElement(
-        "div",
-        { className: "dsd-dialogHeader" },
-        createElement("h2", { className: "dsd-dialogTitle" }, t("prompt.title")),
-        createElement(
-          "button",
-          {
-            type: "button",
-            className: "dsd-dialogClose",
-            "aria-label": t("prompt.close"),
-            onClick: close,
-          },
-          createElement(
-            "svg",
-            { width: 14, height: 14, viewBox: "0 0 14 14", fill: "none", "aria-hidden": true },
-            createElement("path", {
-              d: "M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5",
-              stroke: "currentColor",
-              strokeWidth: 1.5,
-              strokeLinecap: "round",
-            }),
-          ),
-        ),
-      ),
-      createElement("p", { className: "dsd-dialogBody" }, t("prompt.body")),
-      error === null
-        ? null
-        : createElement("p", { className: "dsd-dialogError", role: "alert" }, t("card.createFailed", { reason: error })),
-      createElement(
-        "div",
-        { className: "dsd-dialogFooter" },
-        createElement(
-          "button",
-          { type: "button", className: "dsd-dialogBtn dsd-dialogBtnOutline", onClick: () => act({ ok: true }) },
-          t("prompt.later"),
-        ),
-        createElement(
-          "button",
-          { type: "button", className: "dsd-dialogBtn dsd-dialogBtnGhost", onClick: () => act({ ok: true }) },
-          t("prompt.never"),
-        ),
-        createElement(
-          "button",
-          { type: "button", className: "dsd-dialogBtn dsd-dialogBtnPrimary", onClick: onCreate },
-          t("card.btnCreate"),
-        ),
-      ),
-    ),
+  return (
+    <div className="dsd-overlay">
+      <div className="dsd-mask" aria-hidden="true" />
+      <div className="dsd-dialog" role="dialog" aria-modal="true" aria-label={t("prompt.title")}>
+        <div className="dsd-dialogHeader">
+          <h2 className="dsd-dialogTitle">{t("prompt.title")}</h2>
+          <button type="button" className="dsd-dialogClose" aria-label={t("prompt.close")} onClick={close}>
+            <svg width={14} height={14} viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        <p className="dsd-dialogBody">{t("prompt.body")}</p>
+        {error === null
+          ? null
+          : <p className="dsd-dialogError" role="alert">{t("card.createFailed", { reason: error })}</p>}
+        <div className="dsd-dialogFooter">
+          <button type="button" className="dsd-dialogBtn dsd-dialogBtnOutline" onClick={() => act({ ok: true })}>{t("prompt.later")}</button>
+          <button type="button" className="dsd-dialogBtn dsd-dialogBtnGhost" onClick={() => act({ ok: true })}>{t("prompt.never")}</button>
+          <button type="button" className="dsd-dialogBtn dsd-dialogBtnPrimary" onClick={onCreate}>{t("card.btnCreate")}</button>
+        </div>
+      </div>
+    </div>
   )
 }
 
