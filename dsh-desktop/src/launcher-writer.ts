@@ -30,7 +30,7 @@ export interface LauncherSnapshot {
   }
   options: {
     autoStart: boolean
-    stopOnWindowClose: boolean
+    closeToTray: boolean
   }
 }
 
@@ -42,7 +42,7 @@ export interface LauncherInput {
   env: Record<string, string>
   port: number
   url: string
-  options: { autoStart: boolean; stopOnWindowClose: boolean }
+  options: { autoStart: boolean; closeToTray: boolean }
 }
 
 export function buildLauncherSnapshot(input: LauncherInput): LauncherSnapshot {
@@ -67,7 +67,7 @@ function clampPort(p: number): number {
 
 export interface LauncherSnapshotSource {
   /** 服务端 options（来自 DesktopConfig.server，随 setConfig 变化） */
-  options: { autoStart: boolean; stopOnWindowClose: boolean }
+  options: { autoStart: boolean; closeToTray: boolean }
   /** webServer 实际监听端口（OS 分配值；未就绪/不可用时 0） */
   webPort: number
   /** 环境变量 DSH_WEB_PORT（原始字符串；缺失/解析失败视为无端口） */
@@ -83,7 +83,7 @@ export interface LauncherSnapshotSource {
 }
 
 /** 由配置 + 运行时环境构造启动快照（review Finding：launcher.json 只在 apply 时写
- *  一次，setConfig 改 autoStart/stopOnWindowClose 后壳（每次启动读 launcher.json）
+ *  一次，setConfig 改 autoStart/closeToTray 后壳（每次启动读 launcher.json）
  *  看不到变化——把 apply 内的构造逻辑（port/url 解析 + 钳制 + command/env/cwd/
  *  options 映射）收成可复用函数，apply 与 setConfig 成功后都调用它。
  *  解析失败（无可用端口/URL，或空 command）返回 null，调用方跳过写入（壳错误态
@@ -118,7 +118,7 @@ export function buildLauncherSnapshotFrom(source: LauncherSnapshotSource): Launc
     env: { DSH_HOME: source.home },
     port,
     url,
-    options: { autoStart: source.options.autoStart, stopOnWindowClose: source.options.stopOnWindowClose },
+    options: { autoStart: source.options.autoStart, closeToTray: source.options.closeToTray },
   })
 }
 

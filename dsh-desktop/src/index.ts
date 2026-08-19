@@ -84,7 +84,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       if (ok) {
         config = next
         // launcher.json 随配置变更重写（review Finding）：用户改 autoStart/
-        // stopOnWindowClose 后壳（每次启动读 launcher.json）即可看到新值，
+        // closeToTray 后壳（每次启动读 launcher.json）即可看到新值，
         // 无需等待 dsh 重启。幂等跳过保留；写入失败仅 console.warn。
         await refreshLauncherSnapshot(next)
       }
@@ -110,7 +110,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   async function refreshLauncherSnapshot(cfg: DesktopConfig): Promise<void> {
     const wsPort = typeof webServer?.port === "number" && webServer.port > 0 ? webServer.port : 0
     const snapshot = buildLauncherSnapshotFrom({
-      options: { autoStart: cfg.server.autoStart, stopOnWindowClose: cfg.server.stopOnWindowClose },
+      options: { autoStart: cfg.server.autoStart, closeToTray: cfg.server.closeToTray },
       webPort: wsPort,
       envPort: process.env.DSH_WEB_PORT,
       envUrl: process.env.DSH_WEB_URL,

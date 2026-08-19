@@ -23,7 +23,7 @@ function sample(): LauncherSnapshot {
       port: 3080,
       url: "http://127.0.0.1:3080",
     },
-    options: { autoStart: true, stopOnWindowClose: false },
+    options: { autoStart: true, closeToTray: false },
   }
 }
 
@@ -37,7 +37,7 @@ function sampleInput(): LauncherInput {
     env: { DSH_HOME: "C:/Users/tester\\.dsh" },
     port: 3080,
     url: "http://127.0.0.1:3080",
-    options: { autoStart: true, stopOnWindowClose: false },
+    options: { autoStart: true, closeToTray: false },
   }
 }
 
@@ -74,7 +74,7 @@ describe("buildLauncherSnapshot", () => {
 
 describe("buildLauncherSnapshotFrom", () => {
   const base: LauncherSnapshotSource = {
-    options: { autoStart: true, stopOnWindowClose: false },
+    options: { autoStart: true, closeToTray: false },
     webPort: 0,
     envPort: undefined,
     envUrl: undefined,
@@ -95,7 +95,7 @@ describe("buildLauncherSnapshotFrom", () => {
         port: 3080,
         url: "http://127.0.0.1:3080",
       },
-      options: { autoStart: true, stopOnWindowClose: false },
+      options: { autoStart: true, closeToTray: false },
     })
   })
 
@@ -128,10 +128,10 @@ describe("buildLauncherSnapshotFrom", () => {
     const b = buildLauncherSnapshotFrom({
       ...base,
       webPort: 3080,
-      options: { autoStart: false, stopOnWindowClose: true },
+      options: { autoStart: false, closeToTray: true },
     })!
-    expect(a.options).toEqual({ autoStart: true, stopOnWindowClose: false })
-    expect(b.options).toEqual({ autoStart: false, stopOnWindowClose: true })
+    expect(a.options).toEqual({ autoStart: true, closeToTray: false })
+    expect(b.options).toEqual({ autoStart: false, closeToTray: true })
     expect(b.server.port).toBe(3080) // 其余字段不受 options 影响
   })
 })
@@ -146,7 +146,7 @@ describe("launcher.json 配置变更后重写", () => {
 
   function sourceOf(cfg: DesktopConfig): LauncherSnapshotSource {
     return {
-      options: { autoStart: cfg.server.autoStart, stopOnWindowClose: cfg.server.stopOnWindowClose },
+      options: { autoStart: cfg.server.autoStart, closeToTray: cfg.server.closeToTray },
       webPort: 3080,
       argv: ["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"],
       execPath: "C:\\node\\node.exe",
@@ -157,7 +157,7 @@ describe("launcher.json 配置变更后重写", () => {
 
   it("ConfigStore 写 config.json → 快照 → launcher.json；配置变更后重写生效，无变化时幂等跳过", async () => {
     const store = new ConfigStore(join(dir, "config.json"))
-    const cfgA = normalizeConfig({ server: { autoStart: true, stopOnWindowClose: false } })
+    const cfgA = normalizeConfig({ server: { autoStart: true } }) // closeToTray 默认落为 true
     expect(await store.save(cfgA)).toBe(true)
 
     const p = join(dir, "launcher.json")
@@ -167,14 +167,14 @@ describe("launcher.json 配置变更后重写", () => {
     // 首次激活：写入
     expect(await writeFromStore()).toBe("written")
     let parsed = JSON.parse(await readFile(p, "utf8"))
-    expect(parsed.options).toEqual({ autoStart: true, stopOnWindowClose: false })
+    expect(parsed.options).toEqual({ autoStart: true, closeToTray: true })
 
-    // 配置变更（stopOnWindowClose=false → true）→ 重写，壳下次启动读到新值
-    const cfgB = normalizeConfig({ ...cfgA, server: { ...cfgA.server, stopOnWindowClose: true } })
+    // 配置变更（closeToTray=true → false）→ 重写，壳下次启动读到新值
+    const cfgB = normalizeConfig({ ...cfgA, server: { ...cfgA.server, closeToTray: false } })
     expect(await store.save(cfgB)).toBe(true)
     expect(await writeFromStore()).toBe("written")
     parsed = JSON.parse(await readFile(p, "utf8"))
-    expect(parsed.options).toEqual({ autoStart: true, stopOnWindowClose: true })
+    expect(parsed.options).toEqual({ autoStart: true, closeToTray: false })
     expect(parsed.server.port).toBe(3080)
 
     // 无变化 → skipped（幂等，不重复落盘）
@@ -193,12 +193,12 @@ describe("writeLauncherSnapshot", () => {
     expect(await writeLauncherSnapshot(s, p)).toBe("written")
     expect(await writeLauncherSnapshot(s, p)).toBe("skipped")
     const t = await stat(p)
-    const s2 = { ...s, options: { ...s.options, stopOnWindowClose: true } }
+    const s2 = { ...s, options: { ...s.options, closeToTray: true } }
     expect(await writeLauncherSnapshot(s2, p)).toBe("written")
     const after = await stat(p)
     expect(after.mtimeMs).toBeGreaterThan(t.mtimeMs)
     const parsed = JSON.parse(await readFile(p, "utf8"))
-    expect(parsed.options.stopOnWindowClose).toBe(true)
+    expect(parsed.options.closeToTray).toBe(true)
   })
 
   it("错误路径返回 error", async () => {
