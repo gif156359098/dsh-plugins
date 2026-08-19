@@ -3,7 +3,7 @@ import { dirname } from "node:path"
 
 export interface DesktopConfig {
   shortcut: { location: "desktop" | "start-menu" | "both" }
-  server: { autoStart: boolean; stopOnWindowClose: boolean }
+  server: { autoStart: boolean; closeToTray: boolean }
   notifications: {
     enabled: boolean
     approval: boolean
@@ -17,7 +17,7 @@ export interface DesktopConfig {
 
 export const DEFAULT_CONFIG: DesktopConfig = {
   shortcut: { location: "desktop" },
-  server: { autoStart: true, stopOnWindowClose: false },
+  server: { autoStart: true, closeToTray: true },   // 关闭到托盘默认开启
   notifications: {
     enabled: true,
     approval: true,
@@ -43,8 +43,8 @@ export function normalizeConfig(raw: unknown): DesktopConfig {
     },
     server: {
       autoStart: typeof server.autoStart === "boolean" ? server.autoStart : DEFAULT_CONFIG.server.autoStart,
-      stopOnWindowClose:
-        typeof server.stopOnWindowClose === "boolean" ? server.stopOnWindowClose : DEFAULT_CONFIG.server.stopOnWindowClose,
+      closeToTray:
+        typeof server.closeToTray === "boolean" ? server.closeToTray : DEFAULT_CONFIG.server.closeToTray,
     },
     notifications: {
       enabled: typeof notif.enabled === "boolean" ? notif.enabled : DEFAULT_CONFIG.notifications.enabled,

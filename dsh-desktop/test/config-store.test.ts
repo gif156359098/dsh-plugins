@@ -17,16 +17,21 @@ describe("normalizeConfig", () => {
   it("非布尔 server.autoStart 回落 true", () => {
     expect(normalizeConfig({ server: { autoStart: "yes" } }).server.autoStart).toBe(true)
   })
+  it("closeToTray 缺失/非法回落默认 true", () => {
+    expect(normalizeConfig({}).server.closeToTray).toBe(true)
+    expect(normalizeConfig({ server: {} }).server.closeToTray).toBe(true)
+    expect(normalizeConfig({ server: { closeToTray: "yes" } }).server.closeToTray).toBe(true)
+  })
   it("合法值保留", () => {
     const c = normalizeConfig({
       shortcut: { location: "both" },
-      server: { autoStart: false, stopOnWindowClose: true },
+      server: { autoStart: false, closeToTray: false },
       notifications: { enabled: false, taskDone: true, channel: "shell+browser" },
       ui: { promptedOnce: true },
     })
     expect(c.shortcut.location).toBe("both")
     expect(c.server.autoStart).toBe(false)
-    expect(c.server.stopOnWindowClose).toBe(true)
+    expect(c.server.closeToTray).toBe(false)
     expect(c.notifications.enabled).toBe(false)
     expect(c.notifications.channel).toBe("shell+browser")
     expect(c.ui.promptedOnce).toBe(true)
