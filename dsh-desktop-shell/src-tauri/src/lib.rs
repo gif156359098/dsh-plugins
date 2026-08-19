@@ -17,7 +17,6 @@ const FOREGROUND_RESTORE_GRACE: std::time::Duration = std::time::Duration::from_
 pub struct ShellState {
     pub config: Option<LauncherConfig>,
     pub launcher_path: std::path::PathBuf,
-    pub started_by_shell: bool,
     // 最近一次推送的启动状态：骨架页加载完成后经 shell_get_state 主动拉取，
     // 消除 setup 期 eval 首推竞态（修复轮 1，Task 4 review concern 2）。
     pub current_state: Option<serde_json::Value>,
@@ -45,12 +44,10 @@ pub struct ShellState {
 // （服务继续，托盘恢复）；false → 停止壳拉起的服务后放行关闭（直接退出）。
 // 托盘常驻：左键单击切换窗口显隐；右键菜单「显示窗口 / 退出」（退出同样停服）。
 
-fn close_to_tray_enabled(state: &ShellState) -> bool {
-    state
-        .config
-        .as_ref()
-        .map(|c| c.options.close_to_tray)
-        .unwrap_or(true)
+/// 关闭决策（纯函数，最终修复波 I-1 提纯，可单测）：closeToTray=true（config
+/// 缺失时缺省 true）且托盘可用（tray_ok）→ 隐藏到托盘；其余 → 停服放行关闭。
+fn should_hide_on_close(config: Option<&LauncherConfig>, tray_ok: bool) -> bool {
+    config.map(|c| c.options.close_to_tray).unwrap_or(true) && tray_ok
 }
 
 /// 窗口恢复统一序列（托盘单击/菜单/通知点击/单实例共用）：show + unminimize + set_focus。
@@ -270,12 +267,10 @@ fn run_startup(app: AppHandle) {
         );
         match spawn_server(&cfg.server) {
             Ok(child) => {
-                // 已由壳拉起：记录到共享状态（Task 6 关闭窗口时按配置停服）。
-                // 锁内仅短写（started_by_shell + child 句柄），push_state 在锁外
-                // （std Mutex 不可重入，见修复轮 2 锁重构模式）。
+                // 已由壳拉起：记录 child 句柄到共享状态（Task 6 关闭窗口时按配置停服）。
+                // 锁内仅短写，push_state 在锁外（std Mutex 不可重入，见修复轮 2 锁重构模式）。
                 {
                     let mut guard = state.lock().unwrap();
-                    guard.started_by_shell = true;
                     guard.child = Some(child);
                 }
                 push_state(
@@ -311,12 +306,10 @@ fn run_startup(app: AppHandle) {
                         }
                     };
                     if let Some(status) = exited {
-                        // 子进程已退出：句柄自 state 取走（关窗不再 taskkill 已退出进程）、
-                        // 解除"由壳拉起"标记（M4 语义一致）。
+                        // 子进程已退出：句柄自 state 取走（关窗不再 taskkill 已退出进程）。
                         {
                             let mut guard = state.lock().unwrap();
                             guard.child.take();
-                            guard.started_by_shell = false;
                         }
                         exited_status = Some(status);
                         break;
@@ -344,21 +337,18 @@ fn run_startup(app: AppHandle) {
                     );
                     navigate_content(&app, &cfg.server.url);
                 } else {
-                    // 超时：终止服务进程树；成功后解除"由壳拉起"标记，避免 Task 6
-                    // 关闭窗口时对已终止进程再 taskkill（审查 M4）。child 句柄自
-                    // state 取回（Task 6 起存于 ShellState.child）：锁内仅 take 并
-                    // 尽快释放，kill_process_tree（阻塞 taskkill）在锁外执行。
+                    // 超时：终止服务进程树，避免 Task 6 关闭窗口时对已终止进程再
+                    // taskkill（审查 M4）。child 句柄自 state 取回（Task 6 起存于
+                    // ShellState.child）：锁内仅 take 并尽快释放，kill_process_tree
+                    // （阻塞 taskkill）在锁外执行。
                     {
                         let mut guard = state.lock().unwrap();
                         if let Some(mut c) = guard.child.take() {
                             drop(guard);
                             match kill_process_tree(&mut c) {
-                                Ok(()) => {
-                                    state.lock().unwrap().started_by_shell = false;
-                                }
-                                // kill 失败（修复轮 1 M6）：句柄已 take、started_by_shell
-                                // 保持 true 但关窗时 child 为 None 不会重试——如实记日志，
-                                // 提示服务可能残留需手动清理。
+                                Ok(()) => {}
+                                // kill 失败（修复轮 1 M6）：句柄已 take、关窗时 child
+                                // 为 None 不会重试——如实记日志，提示服务可能残留需手动清理。
                                 Err(e) => append_log(&format!(
                                     "启动超时：终止服务进程树失败（{e}）；关闭窗口不会重试，服务可能残留，请手动清理"
                                 )),
@@ -874,7 +864,6 @@ pub fn run() {
             app.manage(Mutex::new(ShellState {
                 config,
                 launcher_path,
-                started_by_shell: false,
                 current_state: None,
                 retry_in_flight: false,
                 last_notify_payload: None,
@@ -992,12 +981,13 @@ pub fn run() {
                 // prevent_close + hide（服务不停，child 句柄保留，托盘退出时再停）；
                 // 其余情况（false / 托盘创建失败）→ 停服后放行关闭（Tauri 默认最后
                 // 窗口关闭即退出 run loop，符合"直接退出"语义）。修复轮 1：托盘失败
-                // 时不能隐藏（无托盘可恢复，应用看似死了服务还在跑）。
+                // 时不能隐藏（无托盘可恢复，应用看似死了服务还在跑）。最终修复波 I-1：
+                // 决策提纯为 should_hide_on_close，锁内读 config + tray_ok 后调用。
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let state = app_handle.state::<Mutex<ShellState>>();
                     let hide = {
                         let guard = state.lock().unwrap();
-                        close_to_tray_enabled(&guard) && guard.tray_ok
+                        should_hide_on_close(guard.config.as_ref(), guard.tray_ok)
                     };
                     if hide {
                         api.prevent_close();
@@ -1006,8 +996,11 @@ pub fn run() {
                         }
                         append_log("关闭请求：已隐藏到托盘（服务继续运行）");
                     } else {
+                        // 外层日志只反映决策本身；停服与否/成败由
+                        // stop_shell_started_service 内部日志体现（无壳拉起服务时
+                        // child=None，此处仅记退出决策，避免"停止壳拉起的服务"失真）。
                         stop_shell_started_service(&app_handle);
-                        append_log("关闭请求：退出并停止壳拉起的服务");
+                        append_log("关闭请求：直接退出（关闭到托盘未启用或托盘不可用）");
                     }
                 }
                 if let WindowEvent::Resized(size) = event {
@@ -1482,5 +1475,58 @@ mod bridge_script_tests {
         assert!(s.contains("setOverlay"), "沉浸状态方法");
         assert!(s.contains("data-dsh-overlay"), "沉浸状态属性");
         assert!(s.contains("removeAttribute"), "退出沉浸时移除属性");
+    }
+}
+
+// ---- 关闭决策单测（最终修复波 I-1）----
+// should_hide_on_close 是纯逻辑（closeToTray 缺省 true + 托盘可用性），
+// 可在无窗口环境验证三态契约：隐藏 / 托盘失败降级退出 / 关闭到托盘关闭退出。
+#[cfg(test)]
+mod close_behavior_tests {
+    use super::*;
+
+    fn config(close_to_tray: bool) -> LauncherConfig {
+        LauncherConfig {
+            version: 1,
+            server: launcher::ServerConfig {
+                command: vec!["dsh".into()],
+                cwd: "/".into(),
+                env: Default::default(),
+                port: 3080,
+                url: "http://127.0.0.1:3080".into(),
+            },
+            options: launcher::Options {
+                auto_start: true,
+                close_to_tray,
+            },
+        }
+    }
+
+    #[test]
+    fn hides_when_close_to_tray_enabled_and_tray_ok() {
+        // closeToTray=true + 托盘可用 → 隐藏（服务继续，托盘可恢复）
+        assert!(should_hide_on_close(Some(&config(true)), true));
+    }
+
+    #[test]
+    fn exits_when_tray_unavailable() {
+        // 托盘创建失败降级：closeToTray=true 也不隐藏（无托盘可恢复，
+        // 应用看似死了服务还在跑）→ 停服放行关闭
+        assert!(!should_hide_on_close(Some(&config(true)), false));
+    }
+
+    #[test]
+    fn exits_when_close_to_tray_disabled() {
+        // closeToTray=false → 无论托盘是否可用都直接退出
+        assert!(!should_hide_on_close(Some(&config(false)), true));
+        assert!(!should_hide_on_close(Some(&config(false)), false));
+    }
+
+    #[test]
+    fn defaults_to_hide_when_config_missing() {
+        // config 缺失（launcher.json 解析失败降级 None）：缺省 closeToTray=true
+        // 契约——托盘可用时仍隐藏
+        assert!(should_hide_on_close(None, true));
+        assert!(!should_hide_on_close(None, false));
     }
 }

@@ -119,13 +119,16 @@ window-restore-inward / window-close，线条风格 SVG）；最大化/还原图
 
 壳唯一耦合点：`~/.dsh/plugins/dsh-desktop/launcher.json`（`$DSH_HOME` 存在时替换
 `~`）。契约 v1 全文见[设计文档](../docs/superpowers/plans/2026-08-15-dsh-desktop-shell.md)
-（`server.command/cwd/env/port/url` + `options.autoStart/closeToTray`，字段缺失/类型
-错误 = 解析失败，禁止静默猜测）。
+（`server.command/cwd/port/url` 缺失/类型错误 = 解析失败（`server.env` 可缺省，
+缺省为空）；`options.*` 缺失 = 缺省值（autoStart/closeToTray 缺省 true），
+类型错误 = 解析失败）。
 
 - `options.closeToTray` 缺省 `true`：`true` = 关闭窗口隐藏到托盘（壳拉起的服务继续运行，
   托盘可恢复窗口）；`false` = 停止壳拉起的服务后直接退出。托盘初始化失败（不可用）时
   自动按 `false` 语义降级（关闭即停服退出）。
-- 托盘行为：左键单击切换窗口显隐；右键菜单「显示窗口 / 退出」（「退出」同样先停服）。
+- 托盘行为：左键单击切换窗口显隐为 Windows/macOS 行为；Linux（libappindicator
+  不派发单击事件）请使用右键菜单「显示窗口 / 退出」（「退出」同样先停服）。
+  关闭隐藏到托盘不受此平台差异影响。
 
 ## 测试
 
