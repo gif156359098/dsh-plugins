@@ -10,6 +10,8 @@
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
 - 修改后必须 `pnpm build && pnpm typecheck`；`pnpm test`（vitest）在 DSH 沙箱内会因
   fork/exec EPERM 无法运行，需在普通终端执行，但改动前先用 grep 确认测试不依赖被改符号。
+- 包管理器统一 pnpm：所有目录（含 dsh-desktop-shell）一律 pnpm install / pnpm-lock.yaml；
+  禁止提交 package-lock.json 或使用 npm 安装（dsh-desktop-shell 已于 2026-08 从 npm 迁移）。
 - 思考与注释默认使用简体中文，代码与专业名词保留原文。
 
 ## UI 代码风格统一（React）
@@ -75,3 +77,7 @@
   的 `props: unknown` 签名绕过了类型检查，掩盖了 recharts `Tooltip` `content`
   类型不匹配，改 JSX 语法糖后 typecheck 才暴露。已全部统一为 `.tsx` + JSX 语法糖。
   **新插件/新 UI 一律写 `.tsx` + JSX，禁止手写 jsx/jsxs/createElement。**
+- **2026-08（dsh-desktop-shell）**：Tauri shell 项目创建时沿用了脚手架默认的 npm
+  （package-lock.json + 平铺 node_modules），与其余插件的 pnpm 不一致。已迁移为 pnpm
+  （删除 package-lock.json/node_modules 重装，package.json、README、脚本命令同步），
+  **新目录/新项目一律 pnpm，禁止再引入 npm 锁文件。**

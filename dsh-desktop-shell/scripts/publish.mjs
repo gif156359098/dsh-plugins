@@ -11,7 +11,7 @@ if (!platform || !version) throw new Error('usage: node scripts/publish.mjs <pla
 
 // bin/ 必须已由 build.mjs 产出；files: ["bin"] 相对包根解析，不复制会发布空包
 const binSrc = join(root, 'dist', platform, 'bin')
-if (!existsSync(binSrc)) throw new Error(`bin 目录缺失: ${binSrc}（先执行对应平台 npm run build:<platform>）`)
+if (!existsSync(binSrc)) throw new Error(`bin 目录缺失: ${binSrc}（先执行对应平台 pnpm run build:<platform>）`)
 
 const pkgName = `@gif156359098/dsh-desktop-shell-${platform}`
 const pkgDir = join(root, 'dist', platform, 'pkg')

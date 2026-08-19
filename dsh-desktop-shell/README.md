@@ -31,8 +31,8 @@ dsh-desktop-shell/
 ## 开发
 
 ```bash
-npm install
-npm run tauri dev
+pnpm install
+pnpm tauri dev
 ```
 
 > 无前端 dev server 时（本项目 `beforeDevCommand` 为空），`tauri dev` 会等待 dev server
@@ -41,12 +41,12 @@ npm run tauri dev
 ## 构建（三平台）
 
 ```bash
-npm run build:win     # win32-x64  → dist/win32-x64/bin/     （安装包见下）
-npm run build:mac     # darwin-universal → dist/darwin-universal/bin/
-npm run build:linux   # linux-x64  → dist/linux-x64/bin/
+pnpm run build:win     # win32-x64  → dist/win32-x64/bin/     （安装包见下）
+pnpm run build:mac     # darwin-universal → dist/darwin-universal/bin/
+pnpm run build:linux   # linux-x64  → dist/linux-x64/bin/
 ```
 
-- 每个命令调用 `npx tauri build --target <target>`（首次构建耗时较长属正常），随后把
+- 每个命令调用 `pnpm exec tauri build --target <target>`（首次构建耗时较长属正常），随后把
   可执行文件（macOS 另有 `.app` bundle）复制到 `dist/<platform>/bin/`。
 - 各平台安装包（NSIS/MSI、DMG、AppImage/deb/rpm）由 tauri bundler 产出在
   `src-tauri/target/<target>/release/bundle/` 下。
@@ -69,7 +69,7 @@ cd dist/<platform>/pkg && npm publish --access public   # 按需手动发布（s
 - 平台包命名：`@gif156359098/dsh-desktop-shell-win32-x64` /
   `-darwin-universal` / `-linux-x64`（`package.json` 含 `os`/`cpu` 约束）。
 - `publish.mjs` 会把 `dist/<platform>/bin/` 复制进 `pkg/bin/`（bin 目录缺失直接报错），
-  即 **发布前必须先执行对应平台 `npm run build:<platform>`**。
+  即 **发布前必须先执行对应平台 `pnpm run build:<platform>`**。
 - Plan 2 的 `@gif156359098/dsh-desktop` 插件通过 `optionalDependencies` 按平台引用
   对应包，运行时解出 `bin/` 下的壳可执行文件写入 launcher.json。
 - scoped 包默认私有，发布须 `npm publish --access public`（或 `package.json` 加
