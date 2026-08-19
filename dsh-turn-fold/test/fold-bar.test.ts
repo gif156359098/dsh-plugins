@@ -39,6 +39,10 @@ describe('buildFoldBar', () => {
     expect(bar.getAttribute('aria-expanded')).toBe('false')
     expect(bar.getAttribute('aria-label')).toBe('展开第 2 回合的工作过程')
     expect(bar.querySelector('.dtf-text')?.textContent).toBe('6 次工具调用')
+    // leading 用官方 IconApiOutline14 同款内联 glyph（>_ 方框，3 path）
+    const leading = bar.querySelector('.dtf-leading svg')
+    expect(leading).not.toBeNull()
+    expect(leading!.querySelectorAll('path')).toHaveLength(3)
   })
 
   it('展开态 → aria-expanded=true', () => {

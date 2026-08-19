@@ -86,8 +86,11 @@ export class FoldController {
    * 重置当前会话的回合折叠状态（seenTails + 引擎 states/works）。会话切换时由
    * wiring 层通过 sessions 订阅主动调用，不依赖"空流可观测"时序；持久化的展开
    * 记忆保留，新会话按新 sessionId 重新咨询。
+   * 先把当前 DOM 中仍受控的折叠全部还原（防御 React 复用旧节点时内联
+   * display 残留导致"无状态但行仍隐藏"），再清空状态。
    */
   resetTurns(): void {
+    this.opts.engine.expandAll(this.opts.dom.scan())
     this.seenTails.clear()
     this.opts.engine.reset()
   }

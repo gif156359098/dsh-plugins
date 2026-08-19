@@ -56,6 +56,15 @@ function toolRow(toolName: string, variant: string): HTMLElement {
   return el
 }
 
+/** 官方 DOM 契约：data-turn-tail 在 flowItem 内部的 TurnTailNodeView root 上。 */
+function turnTail(n: number): HTMLElement {
+  const el = row('turn-tail')
+  const inner = document.createElement('div')
+  inner.setAttribute('data-turn-tail', String(n))
+  el.append(inner)
+  return el
+}
+
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 describe('createFoldWiring', () => {
@@ -74,7 +83,7 @@ describe('createFoldWiring', () => {
 
     const flow = document.createElement('div')
     flow.setAttribute('data-chat-flow', '')
-    flow.append(row('user'), toolRow('web_search', 'search'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('web_search', 'search'), toolRow('bash', 'terminal'), turnTail(1))
     document.body.append(flow)
     await settle()
 
@@ -110,7 +119,7 @@ describe('createFoldWiring', () => {
 
     const flow = document.createElement('div')
     flow.setAttribute('data-chat-flow', '')
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     document.body.append(flow)
     await settle()
     expect((flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display).toBe('none')
@@ -143,7 +152,7 @@ describe('createFoldWiring', () => {
     // 旧会话 s1：turn 1 完成并折叠
     const flow = document.createElement('div')
     flow.setAttribute('data-chat-flow', '')
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     document.body.append(flow)
     await settle()
     expect(flow.querySelector('[data-turn-fold-bar="1"]')).not.toBeNull()
@@ -155,7 +164,7 @@ describe('createFoldWiring', () => {
     expect(sessionListener).not.toBeNull()
     sid = 's2'
     flow.innerHTML = ''
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     sessionListener!()
     await settle()
 

@@ -36,15 +36,25 @@ function flow(...rows: HTMLElement[]): HTMLElement {
   return f
 }
 
+/** 官方 DOM 契约：data-turn-tail 在 flowItem 内部的 TurnTailNodeView root 上。 */
 function turnTail(n: number): HTMLElement {
-  return row('turn-tail', { 'data-turn-tail': String(n) })
+  const el = row('turn-tail')
+  const inner = document.createElement('div')
+  inner.setAttribute('data-turn-tail', String(n))
+  el.append(inner)
+  return el
 }
 
 describe('readTurnNumber / readToolName / isSearchRow', () => {
   it('data-turn-tail 解析：合法数字 → 数字；缺失/非法 → null', () => {
-    expect(readTurnNumber(turnTail(3))).toBe(3)
-    expect(readTurnNumber(row('turn-tail'))).toBe(null)
-    expect(readTurnNumber(row('turn-tail', { 'data-turn-tail': 'abc' }))).toBe(null)
+    const root = (n: string | number): HTMLElement => {
+      const el = document.createElement('div')
+      el.setAttribute('data-turn-tail', String(n))
+      return el
+    }
+    expect(readTurnNumber(root(3))).toBe(3)
+    expect(readTurnNumber(document.createElement('div'))).toBe(null)
+    expect(readTurnNumber(root('abc'))).toBe(null)
   })
 
   it('data-tool 读取；缺失 → null', () => {
@@ -109,6 +119,48 @@ describe('scanFlow', () => {
     expect(kinds).toEqual(['tool', 'context', 'think', 'think-only'])
     expect(w.rows[0].toolName).toBe('bash')
     expect(w.rows[0].isSearch).toBe(false)
+  })
+
+  it('官方结构 turn-tail（flowItem 内嵌 data-turn-tail root）正常提交', () => {
+    const f = flow(row('user'), toolRow('bash', 'terminal'), turnTail(3))
+    const works = scanFlow(f)
+    expect(works).toHaveLength(1)
+    expect(works[0].turn).toBe(3)
+    expect(works[0].tailRow).not.toBeNull()
+  })
+
+  it('正文行内多段思考（Think1-正文-Think2）全部折叠，正文保留', () => {
+    const step = row('assistant-step')
+    const t1 = document.createElement('div')
+    t1.setAttribute('data-variant', 'think')
+    t1.textContent = '思考一'
+    const t2 = document.createElement('div')
+    t2.setAttribute('data-variant', 'think')
+    t2.textContent = '思考二'
+    step.append(t1, document.createTextNode('正文回答'), t2)
+    const f = flow(row('user'), step, turnTail(1))
+    const works = scanFlow(f)
+    expect(works).toHaveLength(1)
+    const kinds = works[0].rows.map((r: WorkRow) => r.kind)
+    expect(kinds).toEqual(['think', 'think'])
+    expect(works[0].rows[0].element).toBe(t1)
+    expect(works[0].rows[1].element).toBe(t2)
+    // 折叠条锚点提升到 flow 直接子级（flowItem 本身，而非行内 think）
+    expect(works[0].firstTarget).toBe(step)
+  })
+
+  it('think-only 行：整行折叠且 firstTarget 为 flowItem 自身', () => {
+    const thinkOnly = row('assistant-step')
+    const think = document.createElement('div')
+    think.setAttribute('data-variant', 'think')
+    think.textContent = '纯思考'
+    thinkOnly.append(think)
+    const f = flow(row('user'), thinkOnly, turnTail(1))
+    const works = scanFlow(f)
+    expect(works[0].rows).toHaveLength(1)
+    expect(works[0].rows[0].kind).toBe('think-only')
+    expect(works[0].rows[0].element).toBe(thinkOnly)
+    expect(works[0].firstTarget).toBe(thinkOnly)
   })
 
   it('运行中回合（无 turn-tail）不入索引', () => {

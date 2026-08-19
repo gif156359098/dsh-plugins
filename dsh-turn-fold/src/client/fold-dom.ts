@@ -49,13 +49,33 @@ export function isSearchRow(row: Element, toolName: string | null): boolean {
   return toolName !== null && toolName.toLowerCase().includes('search')
 }
 
-/** True when an assistant-step row carries only a think disclosure (no prose). */
-export function isThinkOnlyRow(row: Element): boolean {
-  const think = row.querySelector(THINK_SELECTOR)
-  if (think === null) return false
+/**
+ * True when an assistant-step row carries only think disclosures (no prose).
+ * 官方一行内可能有多段思考（Think1-正文-Think2 分段），全部移除后仍无正文
+ * 才视为 think-only；thinks 为调用方已查好的列表，避免重复查询。
+ */
+export function isThinkOnlyRow(row: Element, thinks?: readonly Element[]): boolean {
+  const list = thinks ?? Array.from(row.querySelectorAll(THINK_SELECTOR))
+  if (list.length === 0) return false
   const clone = row.cloneNode(true) as Element
-  clone.querySelector(THINK_SELECTOR)?.remove()
+  for (const el of Array.from(clone.querySelectorAll(THINK_SELECTOR))) el.remove()
   return (clone.textContent ?? '').trim() === ''
+}
+
+/** 提升到 flow 的直接子级：行内元素（如 assistant-step 内的 think 披露）归位到所在 flowItem。 */
+export function flowAnchor(flow: Element, el: Element): Element {
+  let node: Element = el
+  while (node.parentElement !== null && node.parentElement !== flow) node = node.parentElement
+  return node
+}
+
+/**
+ * 读回合号。官方 DOM 契约：data-turn-tail 不在 flowItem 自身，而在其内部
+ * TurnTailNodeView root div（flowItem 的子元素）上——必须在子树内查找。
+ */
+function readTurnFrom(row: Element): number | null {
+  const el = row.querySelector('[' + TURN_TAIL_ATTR + ']') ?? row
+  return readTurnNumber(el)
 }
 
 /**
@@ -74,11 +94,14 @@ export function scanFlow(flow: Element): TurnWork[] {
       continue
     }
     if (kind === 'turn-tail') {
-      const turn = readTurnNumber(row)
+      const turn = readTurnFrom(row)
       if (current !== null && turn !== null) {
         current.turn = turn
         current.tailRow = row
-        current.firstTarget = current.rows[0]?.element ?? null
+        // 折叠条锚点提升到 flow 直接子级：think 披露等行内元素归位到所在
+        // flowItem，保证折叠条与官方行同级对齐（UI 一致性）。
+        const first = current.rows[0]?.element ?? null
+        current.firstTarget = first === null ? null : flowAnchor(flow, first)
         works.push(current)
       }
       current = null
@@ -91,12 +114,14 @@ export function scanFlow(flow: Element): TurnWork[] {
     } else if (kind === 'context') {
       current.rows.push({ element: row, kind: 'context', toolName: null, isSearch: false })
     } else if (kind === 'assistant-step') {
-      const think = row.querySelector(THINK_SELECTOR)
-      if (think !== null && isThinkOnlyRow(row)) {
+      const thinks = Array.from(row.querySelectorAll(THINK_SELECTOR))
+      if (thinks.length > 0 && isThinkOnlyRow(row, thinks)) {
         current.rows.push({ element: row, kind: 'think-only', toolName: null, isSearch: false })
-      } else if (think !== null) {
-        // 正文回答所在行：只藏 think 披露，正文永不折叠。
-        current.rows.push({ element: think, kind: 'think', toolName: null, isSearch: false })
+      } else {
+        // 正文回答所在行：只藏 think 披露（可能多段），正文永不折叠。
+        for (const think of thinks) {
+          current.rows.push({ element: think, kind: 'think', toolName: null, isSearch: false })
+        }
       }
     }
   }
@@ -158,7 +183,14 @@ export interface FoldDomDeps {
 
 /** DOM facade bound to one Document; the flow element is located live per call. */
 export function createFoldDom(root: Document, deps: FoldDomDeps): FoldDom {
-  const flow = (): Element | null => root.querySelector(FLOW_SELECTOR)
+  const flow = (): Element | null => {
+    const all = Array.from(root.querySelectorAll(FLOW_SELECTOR))
+    // 优先可见的会话流（offsetParent 非空）；jsdom 无布局时退化为第一个。
+    for (const candidate of all) {
+      if ((candidate as HTMLElement).offsetParent !== null) return candidate
+    }
+    return all[0] ?? null
+  }
   return {
     scan() {
       const f = flow()

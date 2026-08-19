@@ -67,6 +67,15 @@ function flowEl(): HTMLElement {
   return f
 }
 
+/** 官方 DOM 契约：data-turn-tail 在 flowItem 内部的 TurnTailNodeView root 上。 */
+function turnTail(n: number): HTMLElement {
+  const el = row('turn-tail')
+  const inner = document.createElement('div')
+  inner.setAttribute('data-turn-tail', String(n))
+  el.append(inner)
+  return el
+}
+
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 describe('FoldController', () => {
@@ -74,7 +83,7 @@ describe('FoldController', () => {
     const flow = flowEl()
     flow.append(row('user'), toolRow('bash', 'terminal'))
     const { engine } = setup()
-    flow.append(row('assistant-step'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('assistant-step'), turnTail(1))
     await settle()
     expect(engine.stateOf(1)).toBe('folded')
     const tool = flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement
@@ -84,7 +93,7 @@ describe('FoldController', () => {
 
   it('点击折叠条 → 展开 → 再点收起；并记录记忆', async () => {
     const flow = flowEl()
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     const { remembered, engine } = setup()
     await settle()
     // 点击后 bar 会被 replaceWith 刷新（aria-expanded/label 更新），需每次点击前重新查询当前 bar。
@@ -104,14 +113,14 @@ describe('FoldController', () => {
   it('isEnabled=false → 新回合不折叠', async () => {
     const flow = flowEl()
     const { engine } = setup({ isEnabled: () => false })
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     await settle()
     expect(engine.stateOf(1)).toBeUndefined()
   })
 
   it('流清空（切会话）→ 引擎重置', async () => {
     const flow = flowEl()
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     const { engine } = setup()
     await settle()
     expect(engine.stateOf(1)).toBe('folded')
@@ -122,7 +131,7 @@ describe('FoldController', () => {
 
   it('resetTurns → 状态与 seenTails 清空；同号新 tail 重新触发完成处理', async () => {
     const flow = flowEl()
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     const { controller, engine } = setup()
     await settle()
     expect(engine.stateOf(1)).toBe('folded')
@@ -130,7 +139,7 @@ describe('FoldController', () => {
     expect(engine.stateOf(1)).toBeUndefined()
     // 新会话流：同号回合重新完成 → 重新折叠（seenTails 已清空，handleTurnCompleted 再次触发）
     flow.innerHTML = ''
-    flow.append(row('user'), toolRow('read', 'read'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('read', 'read'), turnTail(1))
     await settle()
     expect(engine.stateOf(1)).toBe('folded')
     const tool = flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement
@@ -139,13 +148,13 @@ describe('FoldController', () => {
 
   it('分页加载旧回合 → 同样折叠', async () => {
     const flow = flowEl()
-    flow.append(row('user'), toolRow('bash', 'terminal'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     const { engine } = setup()
     await settle()
     expect(engine.stateOf(1)).toBe('folded')
     // 模拟分页：清空后重放旧行
     flow.innerHTML = ''
-    flow.append(row('user'), toolRow('read', 'read'), row('turn-tail', { 'data-turn-tail': '1' }))
+    flow.append(row('user'), toolRow('read', 'read'), turnTail(1))
     await settle()
     expect(engine.stateOf(1)).toBe('folded')
     const tool = flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement

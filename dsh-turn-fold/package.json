@@ -13,7 +13,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "node scripts/build.mjs"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

@@ -18,8 +18,11 @@ cd <profile 目录>
 dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-turn-fold
 ```
 
-> **环境补丁（必需）**：Web 设置页只显示 dsh-host-apiproxy 白名单内的 namespace。
-> 需重跑 `scripts/patch-cli-settings-allowlist.mjs` 加入 `turn-fold`，升级 dsh 后重跑并重启 `dsh web`。
+> **环境补丁（旧版 dsh 必需）**：旧版 dsh 的 Web 设置页只显示 dsh-host-apiproxy
+> 白名单（WEB_SETTINGS_NAMESPACES）内的 namespace，需重跑
+> `scripts/patch-cli-settings-allowlist.mjs` 加入 `turn-fold` 并重启 `dsh web`。
+> 当前安装的 dsh（rev 2ef2e38a08dc 起）已移除该白名单：namespace 注册即暴露，
+> 无需补丁（`settings.describe` 可直接查到 `turn-fold`）。
 
 ## 开发
 
