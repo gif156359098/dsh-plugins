@@ -34,6 +34,10 @@ pub struct ShellState {
     // kill_process_tree；run_startup 超时分支 kill 成功后同样 take 置空，
     // 避免对已终止进程重复 taskkill（审查 M4）。
     pub child: Option<std::process::Child>,
+    // 托盘是否创建成功（修复轮 1）：托盘不可用（创建/菜单失败）时关闭请求
+    // 不能走"隐藏"分支（无托盘可恢复，应用看似死了服务还在跑），按
+    // closeToTray=false 语义停服放行直接退出。
+    pub tray_ok: bool,
 }
 
 // ---- 关闭到托盘（2026-08-19）----
@@ -876,6 +880,7 @@ pub fn run() {
                 last_notify_payload: None,
                 last_focus_enter: None,
                 child: None,
+                tray_ok: false,
             }));
 
             let window = app.get_window("main").expect("main window missing");
@@ -983,14 +988,16 @@ pub fn run() {
                         append_log("window: 失去焦点（后台）");
                     }
                 }
-                // 关闭到托盘（2026-08-19）：closeToTray=true → prevent_close + hide
-                // （服务不停，child 句柄保留，托盘退出时再停）；false → 停服后放行
-                // 关闭（Tauri 默认最后窗口关闭即退出 run loop，符合"直接退出"语义）。
+                // 关闭到托盘（2026-08-19）：closeToTray=true 且托盘可用（tray_ok）→
+                // prevent_close + hide（服务不停，child 句柄保留，托盘退出时再停）；
+                // 其余情况（false / 托盘创建失败）→ 停服后放行关闭（Tauri 默认最后
+                // 窗口关闭即退出 run loop，符合"直接退出"语义）。修复轮 1：托盘失败
+                // 时不能隐藏（无托盘可恢复，应用看似死了服务还在跑）。
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let state = app_handle.state::<Mutex<ShellState>>();
                     let hide = {
                         let guard = state.lock().unwrap();
-                        close_to_tray_enabled(&guard)
+                        close_to_tray_enabled(&guard) && guard.tray_ok
                     };
                     if hide {
                         api.prevent_close();
@@ -1022,56 +1029,74 @@ pub fn run() {
             });
 
             // 托盘（2026-08-19 关闭到托盘）：常驻。左键单击切换窗口显隐；
-            // 右键菜单「显示窗口 / 退出」。创建失败仅记日志降级（关闭按
-            // closeToTray=false 语义直接退出，不崩溃）。图标优先应用默认图标，
-            // 兜底 include_image!（品牌 32x32；macOS 菜单栏 template 图标优化
+            // 右键菜单「显示窗口 / 退出」。图标优先应用默认图标，兜底
+            // include_image!（品牌 32x32；macOS 菜单栏 template 图标优化
             // 留待 darwin 构建验证，见设计 §5.2）。
-            let menu = MenuBuilder::new(app)
-                .item(&MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?)
-                .item(&MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?)
-                .build()?;
-            match TrayIconBuilder::with_id("main")
-                .icon(
-                    app.default_window_icon()
-                        .cloned()
-                        .unwrap_or_else(|| tauri::include_image!("icons/32x32.png")),
-                )
-                .tooltip("DeepSeek Harness")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => show_window(app),
-                    "quit" => {
-                        stop_shell_started_service(app);
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    // 只处理左键 Up（Down/Up 双事件若不区分会切换两次）
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle();
-                        let visible = app
-                            .get_window("main")
-                            .map(|w| w.is_visible().unwrap_or(false))
-                            .unwrap_or(false);
-                        if visible {
-                            let _ = app.get_window("main").map(|w| w.hide());
-                        } else {
-                            show_window(app);
+            // 修复轮 1（审查 Important + Minor）：菜单/托盘任一构建失败都记日志
+            // 降级不崩溃（不能 ? 传播——setup 错误会中止应用启动），并视为托盘
+            // 不可用（tray_ok=false → 关闭按 closeToTray=false 语义直接退出）。
+            let menu = (|| -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+                Ok(MenuBuilder::new(app)
+                    .item(&MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?)
+                    .item(&MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?)
+                    .build()?)
+            })();
+            let tray_ok = match menu {
+                Ok(menu) => match TrayIconBuilder::with_id("main")
+                    .icon(
+                        app.default_window_icon()
+                            .cloned()
+                            .unwrap_or_else(|| tauri::include_image!("icons/32x32.png")),
+                    )
+                    .tooltip("DeepSeek Harness")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id().as_ref() {
+                        "show" => show_window(app),
+                        "quit" => {
+                            stop_shell_started_service(app);
+                            app.exit(0);
                         }
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        // 只处理左键 Up（Down/Up 双事件若不区分会切换两次）
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            let app = tray.app_handle();
+                            let visible = app
+                                .get_window("main")
+                                .map(|w| w.is_visible().unwrap_or(false))
+                                .unwrap_or(false);
+                            if visible {
+                                let _ = app.get_window("main").map(|w| w.hide());
+                            } else {
+                                show_window(app);
+                            }
+                        }
+                    })
+                    .build(app)
+                {
+                    Ok(_) => {
+                        append_log("tray: 托盘图标已创建");
+                        true
                     }
-                })
-                .build(app)
-            {
-                Ok(_) => append_log("tray: 托盘图标已创建"),
-                Err(e) => append_log(&format!("tray: 托盘创建失败（关闭将直接退出）: {e}")),
-            }
+                    Err(e) => {
+                        append_log(&format!("tray: 托盘创建失败（关闭将直接退出）: {e}"));
+                        false
+                    }
+                },
+                Err(e) => {
+                    append_log(&format!("tray: 托盘菜单创建失败（关闭将直接退出）: {e}"));
+                    false
+                }
+            };
+            // 托盘可用性写回状态：CloseRequested 分支据此决定隐藏还是直接退出。
+            app.state::<Mutex<ShellState>>().lock().unwrap().tray_ok = tray_ok;
 
             // 启动状态机（后台线程）：探测端口 → 必要时拉起服务 → 就绪后导航内容 webview。
             run_startup(app.handle().clone());
