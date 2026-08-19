@@ -31,8 +31,10 @@ pub struct ServerConfig {
 pub struct Options {
     #[serde(default = "default_true")]
     pub auto_start: bool,
-    #[serde(default)]
-    pub stop_on_window_close: bool,
+    // 关闭到托盘（2026-08-19）：true = 关闭请求隐藏窗口（服务继续）；
+    // false = 停止壳拉起的服务后直接退出。缺省 true（与插件默认一致）。
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
 }
 
 // 注意：不能用 #[derive(Default)]——其默认值为 auto_start=false，
@@ -41,7 +43,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             auto_start: true,
-            stop_on_window_close: false,
+            close_to_tray: true,
         }
     }
 }
@@ -113,7 +115,7 @@ mod tests {
               "port": 3080,
               "url": "http://127.0.0.1:3080"
             },
-            "options": { "autoStart": false, "stopOnWindowClose": true }
+            "options": { "autoStart": false, "closeToTray": false }
         }"#);
         let cfg = load_launcher(f.path()).unwrap();
         assert_eq!(cfg.version, 1);
@@ -123,7 +125,7 @@ mod tests {
         env.insert("DSH_HOME".into(), "C:/Users/tester\\.dsh".into());
         assert_eq!(cfg.server.env, env);
         assert!(!cfg.options.auto_start);
-        assert!(cfg.options.stop_on_window_close);
+        assert!(!cfg.options.close_to_tray);
     }
 
     #[test]
@@ -140,7 +142,20 @@ mod tests {
         }"#);
         let cfg = load_launcher(f.path()).unwrap();
         assert!(cfg.options.auto_start);
-        assert!(!cfg.options.stop_on_window_close);
+        assert!(cfg.options.close_to_tray);
+    }
+
+    #[test]
+    fn close_to_tray_defaults_true_when_options_partial() {
+        // options 存在但 closeToTray 缺失：serde 字段级缺省 default_true
+        let f = write_temp(r#"{
+            "version": 1,
+            "server": { "command": ["dsh"], "cwd": "/", "env": {}, "port": 3080, "url": "http://x" },
+            "options": { "autoStart": false }
+        }"#);
+        let cfg = load_launcher(f.path()).unwrap();
+        assert!(!cfg.options.auto_start);
+        assert!(cfg.options.close_to_tray);
     }
 
     #[test]
