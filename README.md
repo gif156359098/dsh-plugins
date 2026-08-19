@@ -44,7 +44,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 ## 构建与测试（根目录统一，pnpm workspace）
 
 ```bash
-pnpm install                          # 一次性安装全部插件依赖（prepare 自动构建各插件 lib/）
+pnpm install / pnpm run install:pnpm                          # 一次性安装全部插件依赖（prepare 自动构建各插件 lib/）
 pnpm build && pnpm typecheck          # 全部插件构建 + 类型检查（自动排除 dsh-desktop-shell）
 pnpm test                             # 全部插件测试（vitest）
 

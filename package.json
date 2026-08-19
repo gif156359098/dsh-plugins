@@ -4,6 +4,7 @@
   "private": true,
   "description": "DSH 私有插件 monorepo（pnpm workspace，根目录统一安装/构建）",
   "scripts": {
+    "install:pnpm": "pnpm install",
     "build": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell build",
     "typecheck": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell typecheck",
     "test": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell test",
