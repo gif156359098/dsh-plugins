@@ -11,6 +11,10 @@
 //  - 设置卡片 = 官方 settings.plugin.item 的 PluginCard.module.css
 //  - 字段行/按钮/徽标 = PluginCard + ValueField 字段样式
 //  - 首次弹窗 = 官方 primitives Modal.module.css + Button.module.css
+//  - 错误文案（status/dialogError）用官方 PluginCard/fields 同款 label-error；
+//    成功态（chip/status success）用官方状态 token state-success-primary（官方
+//    primitives StateDot/Toast 同族；--dsw-alias-state-*-primary 与其余弹窗 token
+//    已在 @deepseek-ai/dsh-web-frontend@0.1.0-rc.7 dist/assets/index-*.css 中核实存在）
 
 export const UI_CSS_TAG = "@gif156359098/dsh-desktop/dsh-desktop.css"
 
@@ -50,7 +54,7 @@ export const uiCss = `
 .dsd-selectChevron{pointer-events:none;position:absolute;right:8px;color:var(--dsw-alias-label-tertiary);display:inline-flex}
 .dsd-status{margin:0;font-size:12px;line-height:1.5}
 .dsd-status[data-tone=success]{color:var(--dsw-alias-state-success-primary)}
-.dsd-status[data-tone=error]{color:var(--dsw-alias-state-error-primary)}
+.dsd-status[data-tone=error]{color:var(--dsw-alias-label-error)}
 .dsd-status[data-tone=muted]{color:var(--dsw-alias-label-tertiary)}
 
 /* ===== 首次运行弹窗（官方 primitives Modal.module.css 1:1） ===== */
@@ -62,7 +66,7 @@ export const uiCss = `
 .dsd-dialogClose{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:none;border-radius:8px;background:transparent;cursor:pointer;color:var(--dsw-alias-label-secondary)}
 .dsd-dialogClose:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dsd-dialogBody{margin:0;padding:0 24px;font-size:14px;line-height:22px;font-weight:400;color:var(--dsw-alias-label-primary)}
-.dsd-dialogError{margin:0;padding:0 24px;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-error-primary)}
+.dsd-dialogError{margin:0;padding:0 24px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-error)}
 .dsd-dialogFooter{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 24px}
 .dsd-dialogBtn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:none;border-radius:18px;height:36px;padding:0 14px;font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);background:transparent;cursor:pointer}
 .dsd-dialogBtn:disabled{opacity:.4;cursor:not-allowed}
