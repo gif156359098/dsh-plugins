@@ -223,6 +223,20 @@ if (needsShell && shellPlatform) {
 // ---- pnpm 10 兼容：store 根探测 + 同版本 tarball 跳过保护 ----
 const profileDir = join(homedir(), '.dsh', 'profiles', flags.profile)
 const storeRoot = resolvePnpmStoreDir(profileDir)
+
+// ---- 壳包目录清理（2026-08-19 事故修复）：pnpm 对同路径同版本 file: tarball
+// 判定 "Already up to date" 直接跳过重装（与上方插件包同版本保护同理），因此即使
+// dist-tgz 的壳 tarball 内容已更新（新壳二进制），不删壳包目录就不会重新解析——
+// 曾导致用户重装 dsh-desktop 后仍运行旧壳（托盘缺失、关闭不停服务）。重装前先删除。
+if (needsShell && shellPlatform && shellTarball) {
+  const shellPkgDir = join(profileDir, 'node_modules', '@gif156359098', 'dsh-desktop-shell-' + shellPlatform)
+  if (flags.dryRun) {
+    console.log('  [清理] 将删除 ' + shellPkgDir + '（壳包同版本跳过保护）')
+  } else if (existsSync(shellPkgDir)) {
+    rmSync(shellPkgDir, { recursive: true, force: true })
+    console.log('  [清理] 已删除 ' + shellPkgDir + '（壳包同版本跳过保护）')
+  }
+}
 if (storeRoot) {
   if (flags.dryRun) console.log('  [store] npm_config_store_dir=' + storeRoot)
 } else if (existsSync(join(profileDir, 'node_modules'))) {
