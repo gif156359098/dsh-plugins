@@ -14,7 +14,6 @@
     "cordis.patch.yml"
   ],
   "scripts": {
-    "install:pnpm": "pnpm install",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

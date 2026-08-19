@@ -4,4 +4,6 @@
 # git worktree 隔离目录
 .worktrees/
 dist-tgz/
-
+# pnpm workspace：依赖统一由根 pnpm-lock.yaml 管理
+node_modules/
+package-lock.json

@@ -29,32 +29,31 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
   `dsh.client.platform: web`；`exports` 暴露 `.`（host）与 `./client`
 - `cordis.patch.yml`：`- insert: [{ id, name }]`
 - `scripts/build.mjs`：esbuild 双端构建 → `lib/index.js`（ESM）+ `lib/client.js`（loader 包装）
-- `lib/`、`node_modules/` 不入库（.gitignore）；独立安装锁文件 `pnpm-lock.yaml` 入库
+- `lib/`、`node_modules/` 不入库（.gitignore）；依赖统一由根目录 `pnpm-lock.yaml`
+  管理（pnpm workspace，子目录无锁文件）
 - 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.7、cordis 4.0.1、schemastery 3.18.1
 - rc.7 槽位契约：`settings.plugin.item` 为 **keyed** 槽位，client 注册用 `key`
   （= settings namespace，如 `at-file`），不再用 `id`；host 侧经
   `installSettingsSection` 注册的 namespace 自动被 settings.describe serve
   （rc.7 已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
 
-> `dsh-desktop-shell/` 不适用插件骨架：它是 npm 工程（`package-lock.json`），
-> Rust/Tauri 源码在 `src-tauri/`，详见其 `README.md`；`dsh-desktop/` 通过
+> `dsh-desktop-shell/` 不适用插件骨架（Rust/Tauri 源码在 `src-tauri/`，详见其
+> `README.md`），但已纳入根 workspace 统一 pnpm 管理；`dsh-desktop/` 通过
 > `optionalDependencies` 按平台引用其发布的壳二进制。
 
-## 构建与测试
+## 构建与测试（根目录统一，pnpm workspace）
 
 ```bash
-# 插件包（pnpm，各自独立锁文件）
-cd dsh-at-file
-pnpm install
-pnpm build && pnpm typecheck && pnpm test
+pnpm install                          # 一次性安装全部插件依赖（prepare 自动构建各插件 lib/）
+pnpm build && pnpm typecheck          # 全部插件构建 + 类型检查（自动排除 dsh-desktop-shell）
+pnpm test                             # 全部插件测试（vitest）
 
-# 桌面壳（npm + Tauri 2，依赖与命令详见 dsh-desktop-shell/README.md）
-cd dsh-desktop-shell
-npm install
-npm run tauri dev                     # 开发（无 dev server，冒烟设 TAURI_CLI_NO_DEV_SERVER_WAIT=true）
-npm run build:win                     # win32-x64 → dist/win32-x64/bin/（另有 build:mac / build:linux）
-cd src-tauri && cargo test            # 壳纯逻辑单测
+# 桌面壳（Tauri 2；构建较重，单独命令；无 dev server，冒烟设 TAURI_CLI_NO_DEV_SERVER_WAIT=true）
+pnpm run build:shell                  # tauri build → src-tauri/target/release/bundle/
+pnpm run dev:shell                    # tauri dev
+cd dsh-desktop-shell/src-tauri && cargo test   # 壳纯逻辑单测
 
+# 单个插件：pnpm --filter @gif156359098/dsh-xxx build|typecheck|test
 # 环境补丁脚本测试
 node scripts/patch-cli-settings-allowlist.test.mjs
 ```

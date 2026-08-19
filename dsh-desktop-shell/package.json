@@ -3,7 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "install:pnpm": "pnpm install",
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",

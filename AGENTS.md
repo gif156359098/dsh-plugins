@@ -10,8 +10,11 @@
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
 - 修改后必须 `pnpm build && pnpm typecheck`；`pnpm test`（vitest）在 DSH 沙箱内会因
   fork/exec EPERM 无法运行，需在普通终端执行，但改动前先用 grep 确认测试不依赖被改符号。
-- 包管理器统一 pnpm：所有目录（含 dsh-desktop-shell）一律 pnpm install / pnpm-lock.yaml；
-  禁止提交 package-lock.json 或使用 npm 安装（dsh-desktop-shell 已于 2026-08 从 npm 迁移）。
+- 包管理器统一 pnpm，仓库为 pnpm workspace（根目录 pnpm-workspace.yaml）：
+  **依赖安装只需根目录一次 `pnpm install`**（单一 pnpm-lock.yaml，prepare 自动构建全部插件）；
+  根目录聚合命令 `pnpm build` / `pnpm typecheck` / `pnpm test`（自动排除 dsh-desktop-shell，
+  其 Tauri 构建单独 `pnpm run build:shell` / `pnpm run dev:shell`）。禁止子目录独立 install、
+  禁止提交 package-lock.json 或子目录 pnpm-lock.yaml（dsh-desktop-shell 已于 2026-08 从 npm 迁移）。
 - 思考与注释默认使用简体中文，代码与专业名词保留原文。
 
 ## UI 代码风格统一（React）
@@ -81,3 +84,8 @@
   （package-lock.json + 平铺 node_modules），与其余插件的 pnpm 不一致。已迁移为 pnpm
   （删除 package-lock.json/node_modules 重装，package.json、README、脚本命令同步），
   **新目录/新项目一律 pnpm，禁止再引入 npm 锁文件。**
+- **2026-08（仓库 pnpm workspace 化）**：此前 7 个目录各自独立安装（每个目录一份
+  pnpm-lock.yaml + node_modules），拉取/更新后需逐个安装。已收敛为根目录 pnpm workspace
+  （pnpm-workspace.yaml + 单一 lockfile + 聚合 build/typecheck/test 脚本），各插件目录的
+  install:pnpm 脚本删除。**新插件直接放根目录（dsh-* 自动纳入 workspace），一律根目录
+  pnpm install，禁止子目录独立安装/建锁文件。**
