@@ -5,6 +5,8 @@ use launcher::{default_launcher_path, load_launcher, LauncherConfig};
 use notify_rust::NotificationResponse;
 use server::{kill_process_tree, port_open, spawn_server};
 use std::sync::Mutex;
+use tauri::menu::{MenuBuilder, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
 
 /// 窗口恢复前台后的宽限期：宽限期内的 notify 视为"后台期间排队事件的延迟处理"，
@@ -32,6 +34,44 @@ pub struct ShellState {
     // kill_process_tree；run_startup 超时分支 kill 成功后同样 take 置空，
     // 避免对已终止进程重复 taskkill（审查 M4）。
     pub child: Option<std::process::Child>,
+}
+
+// ---- 关闭到托盘（2026-08-19）----
+// 配置：launcher.json options.closeToTray（缺省 true）。true → 关闭请求隐藏窗口
+// （服务继续，托盘恢复）；false → 停止壳拉起的服务后放行关闭（直接退出）。
+// 托盘常驻：左键单击切换窗口显隐；右键菜单「显示窗口 / 退出」（退出同样停服）。
+
+fn close_to_tray_enabled(state: &ShellState) -> bool {
+    state
+        .config
+        .as_ref()
+        .map(|c| c.options.close_to_tray)
+        .unwrap_or(true)
+}
+
+/// 窗口恢复统一序列（托盘单击/菜单/通知点击/单实例共用）：show + unminimize + set_focus。
+fn show_window(app: &AppHandle) {
+    if let Some(w) = app.get_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// 停止壳拉起的服务（Task 6 语义扩展）：take 出 child 句柄，锁外 kill_process_tree；
+/// 无句柄（非壳拉起/已退出）no-op。供 CloseRequested（closeToTray=false）与托盘退出共用。
+fn stop_shell_started_service(app: &AppHandle) {
+    let state = app.state::<Mutex<ShellState>>();
+    let child = {
+        let mut guard = state.lock().unwrap();
+        guard.child.take()
+    };
+    if let Some(mut c) = child {
+        match kill_process_tree(&mut c) {
+            Ok(()) => append_log("退出：已终止壳拉起的服务"),
+            Err(e) => append_log(&format!("退出：终止服务失败: {e}")),
+        }
+    }
 }
 
 #[tauri::command]
@@ -75,7 +115,11 @@ fn append_log(line: &str) {
         .append(true)
         .open(log_path())
     {
-        let _ = writeln!(f, "[{}] {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+        let _ = writeln!(
+            f,
+            "[{}] {line}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+        );
     }
 }
 
@@ -95,7 +139,10 @@ fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::
         };
         let content = tauri::Rect {
             position: tauri::Position::Logical(tauri::LogicalPosition::new(0.0, TITLEBAR_HEIGHT)),
-            size: tauri::Size::Logical(tauri::LogicalSize::new(window_width, window_height - TITLEBAR_HEIGHT)),
+            size: tauri::Size::Logical(tauri::LogicalSize::new(
+                window_width,
+                window_height - TITLEBAR_HEIGHT,
+            )),
         };
         (titlebar, content)
     }
@@ -160,42 +207,63 @@ fn run_startup(app: AppHandle) {
         let cfg = state.lock().unwrap().config.clone();
         let Some(cfg) = cfg else {
             append_log("launcher: 未找到启动配置");
-            push_state(&app, serde_json::json!({
-                "phase": "error",
-                "reason": "未找到启动配置，请先在 Web 版设置中创建快捷方式",
-                "logPath": log_path().display().to_string(),
-            }));
+            push_state(
+                &app,
+                serde_json::json!({
+                    "phase": "error",
+                    "reason": "未找到启动配置，请先在 Web 版设置中创建快捷方式",
+                    "logPath": log_path().display().to_string(),
+                }),
+            );
             return;
         };
         let port = cfg.server.port;
 
-        push_state(&app, serde_json::json!({ "phase": "loading", "detail": "探测端口…" }));
-        append_log(&format!("launcher: {}", serde_json::to_string(&cfg).unwrap_or_default()));
+        push_state(
+            &app,
+            serde_json::json!({ "phase": "loading", "detail": "探测端口…" }),
+        );
+        append_log(&format!(
+            "launcher: {}",
+            serde_json::to_string(&cfg).unwrap_or_default()
+        ));
         if port_open(port, std::time::Duration::from_millis(300)) {
-            push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
+            push_state(
+                &app,
+                serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }),
+            );
             navigate_content(&app, &cfg.server.url);
             return;
         }
         if !cfg.options.auto_start {
-            push_state(&app, serde_json::json!({
-                "phase": "error",
-                "reason": format!("服务未运行（端口 {port}），且已关闭自动启动"),
-                "logPath": log_path().display().to_string(),
-            }));
+            push_state(
+                &app,
+                serde_json::json!({
+                    "phase": "error",
+                    "reason": format!("服务未运行（端口 {port}），且已关闭自动启动"),
+                    "logPath": log_path().display().to_string(),
+                }),
+            );
             return;
         }
         // 防御：解析层已保证 command 非空（launcher.rs 校验），此处兜底避免
         // build_spawn_command 对空 command panic（Task 3 审查 M-2 指针）。
         if cfg.server.command.is_empty() {
-            push_state(&app, serde_json::json!({
-                "phase": "error",
-                "reason": "配置无效：server.command 不能为空",
-                "logPath": log_path().display().to_string(),
-            }));
+            push_state(
+                &app,
+                serde_json::json!({
+                    "phase": "error",
+                    "reason": "配置无效：server.command 不能为空",
+                    "logPath": log_path().display().to_string(),
+                }),
+            );
             return;
         }
 
-        push_state(&app, serde_json::json!({ "phase": "loading", "detail": "启动服务…" }));
+        push_state(
+            &app,
+            serde_json::json!({ "phase": "loading", "detail": "启动服务…" }),
+        );
         match spawn_server(&cfg.server) {
             Ok(child) => {
                 // 已由壳拉起：记录到共享状态（Task 6 关闭窗口时按配置停服）。
@@ -206,7 +274,10 @@ fn run_startup(app: AppHandle) {
                     guard.started_by_shell = true;
                     guard.child = Some(child);
                 }
-                push_state(&app, serde_json::json!({ "phase": "loading", "detail": "等待端口就绪…" }));
+                push_state(
+                    &app,
+                    serde_json::json!({ "phase": "loading", "detail": "等待端口就绪…" }),
+                );
                 // 最终修复波 I-2：等待端口期间监控子进程退出（设计规格 §8
                 // "拉起失败（退出码非零）→ 错误态显示退出码"）。手动轮询替代
                 // wait_for_port：每次间隔 try_wait——服务 spawn 成功但随即退出
@@ -254,13 +325,19 @@ fn run_startup(app: AppHandle) {
                         .map(|c| c.to_string())
                         .unwrap_or_else(|| "未知（可能被信号终止）".into());
                     append_log(&format!("launcher: 服务进程退出，退出码 {code}"));
-                    push_state(&app, serde_json::json!({
-                        "phase": "error",
-                        "reason": format!("服务启动后立即退出（退出码 {code}），请检查 server.command 与 cwd"),
-                        "logPath": log_path().display().to_string(),
-                    }));
+                    push_state(
+                        &app,
+                        serde_json::json!({
+                            "phase": "error",
+                            "reason": format!("服务启动后立即退出（退出码 {code}），请检查 server.command 与 cwd"),
+                            "logPath": log_path().display().to_string(),
+                        }),
+                    );
                 } else if ready {
-                    push_state(&app, serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }));
+                    push_state(
+                        &app,
+                        serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }),
+                    );
                     navigate_content(&app, &cfg.server.url);
                 } else {
                     // 超时：终止服务进程树；成功后解除"由壳拉起"标记，避免 Task 6
@@ -284,20 +361,26 @@ fn run_startup(app: AppHandle) {
                             }
                         }
                     }
-                    push_state(&app, serde_json::json!({
-                        "phase": "error",
-                        "reason": format!("等待端口 {port} 超时（{}s），服务可能启动失败", STARTUP_TIMEOUT.as_secs()),
-                        "logPath": log_path().display().to_string(),
-                    }));
+                    push_state(
+                        &app,
+                        serde_json::json!({
+                            "phase": "error",
+                            "reason": format!("等待端口 {port} 超时（{}s），服务可能启动失败", STARTUP_TIMEOUT.as_secs()),
+                            "logPath": log_path().display().to_string(),
+                        }),
+                    );
                 }
             }
             Err(e) => {
                 append_log(&e);
-                push_state(&app, serde_json::json!({
-                    "phase": "error",
-                    "reason": e,
-                    "logPath": log_path().display().to_string(),
-                }));
+                push_state(
+                    &app,
+                    serde_json::json!({
+                        "phase": "error",
+                        "reason": e,
+                        "logPath": log_path().display().to_string(),
+                    }),
+                );
             }
         }
     });
@@ -319,11 +402,14 @@ fn navigate_content(app: &AppHandle, url: &str) {
         Ok(state) => push_state(app, state),
         Err(reason) => {
             append_log(&format!("navigate: 无效 URL {url}"));
-            push_state(app, serde_json::json!({
-                "phase": "error",
-                "reason": reason,
-                "logPath": log_path().display().to_string(),
-            }));
+            push_state(
+                app,
+                serde_json::json!({
+                    "phase": "error",
+                    "reason": reason,
+                    "logPath": log_path().display().to_string(),
+                }),
+            );
         }
     }
 }
@@ -510,10 +596,7 @@ fn is_dev_exe_path() -> bool {
 /// .lnk 字节里是否含 AUMID 的 UTF-16LE 编码（纯函数，可单测）。
 #[cfg(windows)]
 fn lnk_contains_aumid(bytes: &[u8], aumid: &str) -> bool {
-    let needle: Vec<u8> = aumid
-        .encode_utf16()
-        .flat_map(|u| u.to_le_bytes())
-        .collect();
+    let needle: Vec<u8> = aumid.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     if needle.is_empty() {
         return false;
     }
@@ -557,7 +640,10 @@ fn aumid_registered(aumid: &str) -> bool {
         );
     }
     if let Some(userprofile) = std::env::var_os("USERPROFILE") {
-        lnk_files_under(&std::path::PathBuf::from(&userprofile).join("Desktop"), &mut lnks);
+        lnk_files_under(
+            &std::path::PathBuf::from(&userprofile).join("Desktop"),
+            &mut lnks,
+        );
         lnk_files_under(
             &std::path::PathBuf::from(&userprofile).join("OneDrive/Desktop"),
             &mut lnks,
@@ -658,7 +744,10 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     let foreground = window_in_foreground(&app);
     if should_suppress_notification(
         foreground,
-        app.state::<Mutex<ShellState>>().lock().unwrap().last_focus_enter,
+        app.state::<Mutex<ShellState>>()
+            .lock()
+            .unwrap()
+            .last_focus_enter,
         now,
         FOREGROUND_RESTORE_GRACE,
     ) {
@@ -730,10 +819,7 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
 // 派发 dsh-desktop:focus CustomEvent（detail 携带原始 payload）。
 fn on_notification_clicked(app: &AppHandle, payload: &NotifyPayload) {
     append_log(&format!("notify: 通知被点击 type={}", payload.kind));
-    if let Some(w) = app.get_window("main") {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
+    show_window(app);
     if let Some(wv) = app.get_webview("content") {
         // detail 为 camelCase 序列化的原始 payload（type/title/body/sessionId），
         // 页面侧按 sessionId 定位会话；缺失时按"当前会话"处理（Plan 2）。
@@ -897,34 +983,24 @@ pub fn run() {
                         append_log("window: 失去焦点（后台）");
                     }
                 }
-                // 关闭时按配置停服（Task 6）：壳拉起的服务（started_by_shell）且
-                // stop_on_window_close=true → take 出 child 句柄，锁外 kill_process_tree
-                // （阻塞 taskkill，避免持锁；句柄取走后即使超时分支同时触发也不会重复
-                // kill，见审查 M4）。窗口事件闭包捕获 app_handle（与 Resized 分支同源）。
-                if let WindowEvent::CloseRequested { .. } = event {
+                // 关闭到托盘（2026-08-19）：closeToTray=true → prevent_close + hide
+                // （服务不停，child 句柄保留，托盘退出时再停）；false → 停服后放行
+                // 关闭（Tauri 默认最后窗口关闭即退出 run loop，符合"直接退出"语义）。
+                if let WindowEvent::CloseRequested { api, .. } = event {
                     let state = app_handle.state::<Mutex<ShellState>>();
-                    let should_stop = {
+                    let hide = {
                         let guard = state.lock().unwrap();
-                        guard.started_by_shell
-                            && guard
-                                .config
-                                .as_ref()
-                                .map(|c| c.options.stop_on_window_close)
-                                .unwrap_or(false)
+                        close_to_tray_enabled(&guard)
                     };
-                    if should_stop {
-                        let child = {
-                            let mut guard = state.lock().unwrap();
-                            guard.child.take()
-                        };
-                        if let Some(mut c) = child {
-                            // kill 结果记日志（修复轮 1 M1）：此前该路径无日志，
-                            // headless 验证仅靠 WM_CLOSE 后进程检查；本行补可观测性。
-                            match kill_process_tree(&mut c) {
-                                Ok(()) => append_log("关闭窗口：已终止壳拉起的服务"),
-                                Err(e) => append_log(&format!("关闭窗口：终止服务失败: {e}")),
-                            }
+                    if hide {
+                        api.prevent_close();
+                        if let Some(w) = app_handle.get_window("main") {
+                            let _ = w.hide();
                         }
+                        append_log("关闭请求：已隐藏到托盘（服务继续运行）");
+                    } else {
+                        stop_shell_started_service(&app_handle);
+                        append_log("关闭请求：退出并停止壳拉起的服务");
                     }
                 }
                 if let WindowEvent::Resized(size) = event {
@@ -945,6 +1021,58 @@ pub fn run() {
                 }
             });
 
+            // 托盘（2026-08-19 关闭到托盘）：常驻。左键单击切换窗口显隐；
+            // 右键菜单「显示窗口 / 退出」。创建失败仅记日志降级（关闭按
+            // closeToTray=false 语义直接退出，不崩溃）。图标优先应用默认图标，
+            // 兜底 include_image!（品牌 32x32；macOS 菜单栏 template 图标优化
+            // 留待 darwin 构建验证，见设计 §5.2）。
+            let menu = MenuBuilder::new(app)
+                .item(&MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?)
+                .item(&MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?)
+                .build()?;
+            match TrayIconBuilder::with_id("main")
+                .icon(
+                    app.default_window_icon()
+                        .cloned()
+                        .unwrap_or_else(|| tauri::include_image!("icons/32x32.png")),
+                )
+                .tooltip("DeepSeek Harness")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show" => show_window(app),
+                    "quit" => {
+                        stop_shell_started_service(app);
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    // 只处理左键 Up（Down/Up 双事件若不区分会切换两次）
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        let visible = app
+                            .get_window("main")
+                            .map(|w| w.is_visible().unwrap_or(false))
+                            .unwrap_or(false);
+                        if visible {
+                            let _ = app.get_window("main").map(|w| w.hide());
+                        } else {
+                            show_window(app);
+                        }
+                    }
+                })
+                .build(app)
+            {
+                Ok(_) => append_log("tray: 托盘图标已创建"),
+                Err(e) => append_log(&format!("tray: 托盘创建失败（关闭将直接退出）: {e}")),
+            }
+
             // 启动状态机（后台线程）：探测端口 → 必要时拉起服务 → 就绪后导航内容 webview。
             run_startup(app.handle().clone());
             Ok(())
@@ -952,15 +1080,11 @@ pub fn run() {
         // 外部链接处理（bug 修复）：opener 插件提供跨平台"系统浏览器打开"，
         // app.opener() 依赖此注册（未注册会 panic）。
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {            // add_child 之后窗口含多 webview（is_webview_window=false），get_webview_window("main")
-            // 恒为 None；改经 get_webview("main") 取 Window 句柄激活既有窗口。见修复轮 1（I2）。
-            // 第二实例完整激活序列（Task 6 补全）：show（最小化/隐藏态恢复）+ unminimize + set_focus。
-            let _ = app.get_webview("main").map(|w| {
-                let window = w.window();
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            });
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            // add_child 之后窗口含多 webview（is_webview_window=false），get_webview_window("main")
+            // 恒为 None；窗口句柄经 get_window("main") 获取（lib.rs 各分支同款）。
+            // 完整激活序列（含隐藏到托盘态恢复）统一走 show_window（修复轮 1 I2 + 2026-08-19）。
+            show_window(app);
         }))
         .plugin(tauri_plugin_notification::init())
         .run(tauri::generate_context!())
@@ -1031,7 +1155,10 @@ mod notify_tests {
         for u in "com.dsh-plugins.dsh-desktop-shell".encode_utf16() {
             bytes.extend_from_slice(&u.to_le_bytes());
         }
-        assert!(lnk_contains_aumid(&bytes, "com.dsh-plugins.dsh-desktop-shell"));
+        assert!(lnk_contains_aumid(
+            &bytes,
+            "com.dsh-plugins.dsh-desktop-shell"
+        ));
     }
 
     #[cfg(windows)]
@@ -1047,7 +1174,10 @@ mod notify_tests {
         for u in "com.other.app".encode_utf16() {
             bytes.extend_from_slice(&u.to_le_bytes());
         }
-        assert!(!lnk_contains_aumid(&bytes, "com.dsh-plugins.dsh-desktop-shell"));
+        assert!(!lnk_contains_aumid(
+            &bytes,
+            "com.dsh-plugins.dsh-desktop-shell"
+        ));
     }
 
     #[cfg(windows)]
@@ -1065,7 +1195,9 @@ mod notify_tests {
         let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
         assert!(is_foreground_window(fg));
         // 伪造句柄不可能等于真实前台窗口（无窗口环境前台为 null 同样不匹配）
-        assert!(!is_foreground_window(windows::Win32::Foundation::HWND(0x1234 as _)));
+        assert!(!is_foreground_window(windows::Win32::Foundation::HWND(
+            0x1234 as _
+        )));
     }
 
     // 8/18 修复回归：抑制判定区分"任务前台完成"（长期前台 → 抑制）与
@@ -1075,19 +1207,42 @@ mod notify_tests {
     fn suppression_judges_foreground_and_restore_grace() {
         let now = std::time::SystemTime::now();
         let grace = std::time::Duration::from_secs(3);
-        let ago = |secs: u64| now.checked_sub(std::time::Duration::from_secs(secs)).unwrap();
+        let ago = |secs: u64| {
+            now.checked_sub(std::time::Duration::from_secs(secs))
+                .unwrap()
+        };
         // 后台：不抑制（任务在后台完成，应展示）
         assert!(!should_suppress_notification(false, None, now, grace));
         assert!(!should_suppress_notification(false, Some(now), now, grace));
         // 前台 + 无恢复记录：保守按长期前台处理（与旧行为一致，抑制）
         assert!(should_suppress_notification(true, None, now, grace));
         // 前台 + 刚恢复（宽限期内）：放行（后台完成任务的通知延迟到恢复后处理）
-        assert!(!should_suppress_notification(true, Some(ago(1)), now, grace));
+        assert!(!should_suppress_notification(
+            true,
+            Some(ago(1)),
+            now,
+            grace
+        ));
         // 恰好边界（== grace）：放行（<= 语义）
-        assert!(!should_suppress_notification(true, Some(now.checked_sub(grace).unwrap()), now, grace));
+        assert!(!should_suppress_notification(
+            true,
+            Some(now.checked_sub(grace).unwrap()),
+            now,
+            grace
+        ));
         // 前台 + 长期（超出宽限期）：抑制（任务在前台完成，用户已看到结果）
-        assert!(should_suppress_notification(true, Some(ago(60)), now, grace));
-        assert!(should_suppress_notification(true, Some(ago(3600)), now, grace));
+        assert!(should_suppress_notification(
+            true,
+            Some(ago(60)),
+            now,
+            grace
+        ));
+        assert!(should_suppress_notification(
+            true,
+            Some(ago(3600)),
+            now,
+            grace
+        ));
     }
 }
 
@@ -1104,39 +1259,81 @@ mod link_tests {
     #[test]
     fn allows_tauri_protocol_pages() {
         // macOS/Linux 形态
-        assert!(is_allowed_local(&"tauri://localhost/skeleton.html".parse().unwrap(), &None));
+        assert!(is_allowed_local(
+            &"tauri://localhost/skeleton.html".parse().unwrap(),
+            &None
+        ));
         // Windows 形态（tauri 自定义协议走 http(s)://tauri.localhost）
-        assert!(is_allowed_local(&"http://tauri.localhost/skeleton.html".parse().unwrap(), &None));
-        assert!(is_allowed_local(&"https://tauri.localhost/x".parse().unwrap(), &None));
+        assert!(is_allowed_local(
+            &"http://tauri.localhost/skeleton.html".parse().unwrap(),
+            &None
+        ));
+        assert!(is_allowed_local(
+            &"https://tauri.localhost/x".parse().unwrap(),
+            &None
+        ));
     }
 
     #[test]
     fn allows_server_origin_only() {
         let s = server_url();
-        assert!(is_allowed_local(&"http://127.0.0.1:3080/".parse().unwrap(), &s));
-        assert!(is_allowed_local(&"http://127.0.0.1:3080/some/path?q=1".parse().unwrap(), &s));
+        assert!(is_allowed_local(
+            &"http://127.0.0.1:3080/".parse().unwrap(),
+            &s
+        ));
+        assert!(is_allowed_local(
+            &"http://127.0.0.1:3080/some/path?q=1".parse().unwrap(),
+            &s
+        ));
         // 同 host 不同端口：外部
-        assert!(!is_allowed_local(&"http://127.0.0.1:3081/".parse().unwrap(), &s));
+        assert!(!is_allowed_local(
+            &"http://127.0.0.1:3081/".parse().unwrap(),
+            &s
+        ));
         // 不同 host（含 localhost 别名）：外部
-        assert!(!is_allowed_local(&"http://localhost:3080/".parse().unwrap(), &s));
-        assert!(!is_allowed_local(&"http://127.0.0.2:3080/".parse().unwrap(), &s));
+        assert!(!is_allowed_local(
+            &"http://localhost:3080/".parse().unwrap(),
+            &s
+        ));
+        assert!(!is_allowed_local(
+            &"http://127.0.0.2:3080/".parse().unwrap(),
+            &s
+        ));
         // https 同 host：协议不同即外部
-        assert!(!is_allowed_local(&"https://127.0.0.1:3080/".parse().unwrap(), &s));
+        assert!(!is_allowed_local(
+            &"https://127.0.0.1:3080/".parse().unwrap(),
+            &s
+        ));
     }
 
     #[test]
     fn rejects_external_urls() {
         let s = server_url();
-        assert!(!is_allowed_local(&"https://example.com/".parse().unwrap(), &s));
-        assert!(!is_allowed_local(&"https://example.com/docs".parse().unwrap(), &s));
+        assert!(!is_allowed_local(
+            &"https://example.com/".parse().unwrap(),
+            &s
+        ));
+        assert!(!is_allowed_local(
+            &"https://example.com/docs".parse().unwrap(),
+            &s
+        ));
     }
 
     #[test]
     fn rejects_non_http_schemes() {
         // 无服务配置时 file:/mailto: 等一律外部（含 tauri.localhost 之外的域）
-        assert!(!is_allowed_local(&"file:///C:/x.html".parse().unwrap(), &None));
-        assert!(!is_allowed_local(&"mailto:a@b.c".parse().unwrap(), &server_url()));
-        assert!(!is_allowed_local(&"https://evil-tauri.localhost/".parse().unwrap(), &None));
+        assert!(!is_allowed_local(
+            &"file:///C:/x.html".parse().unwrap(),
+            &None
+        ));
+        assert!(!is_allowed_local(
+            &"mailto:a@b.c".parse().unwrap(),
+            &server_url()
+        ));
+        assert!(!is_allowed_local(
+            &"https://evil-tauri.localhost/".parse().unwrap(),
+            &None
+        ));
     }
 }
 
@@ -1236,7 +1433,10 @@ mod titlebar_script_tests {
         assert!(s.contains("close"), "关闭");
         assert!(s.contains("is_maximized"), "最大化状态查询");
         assert!(s.contains("padding-right"), "顶部条避让注入");
-        assert!(s.contains("data-scheme"), "主题属性（跟随文档 color-scheme）");
+        assert!(
+            s.contains("data-scheme"),
+            "主题属性（跟随文档 color-scheme）"
+        );
         assert!(s.contains("MutationObserver"), "主题切换监听");
         assert!(s.contains("colorScheme"), "读取文档实际 color-scheme");
         assert!(s.contains("data-dsh-overlay"), "immersive 隐藏按钮规则");
