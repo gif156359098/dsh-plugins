@@ -23,7 +23,7 @@ describe("createCardModel", () => {
     expect(saved).toEqual({ a: 1 })
   })
   it("getSnapshot 透传服务端配置对象", async () => {
-    const cfg = { server: { autoStart: false, stopOnWindowClose: true } }
+    const cfg = { server: { autoStart: false, closeToTray: true } }
     const model = createCardModel({
       get: async () => cfg as never,
       set: async () => true,

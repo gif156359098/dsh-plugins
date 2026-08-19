@@ -16,7 +16,7 @@ import { getConfig, putConfig, shortcutStatus, shortcutAction } from "../src/cli
 
 const base: DesktopConfig = {
   shortcut: { location: "desktop" },
-  server: { autoStart: false, stopOnWindowClose: false },
+  server: { autoStart: false, closeToTray: false },
   notifications: { enabled: true, approval: true, question: true, taskDone: true, taskFail: true, channel: "shell" },
   ui: { promptedOnce: false },
 }
@@ -140,8 +140,8 @@ describe("CardView 保存链竞态（review Finding）", () => {
     // 切换 A（autoStart）→ PUT1 挂起（gate 未放行）
     await toggle("dsh-desktop-server-auto-start")
     expect(putCount).toBe(1)
-    // 切换 B（stopOnWindowClose）→ PUT2 排队（PUT1 尚未结算）
-    await toggle("dsh-desktop-server-stop-on-close")
+    // 切换 B（closeToTray）→ PUT2 排队（PUT1 尚未结算）
+    await toggle("dsh-desktop-server-close-to-tray")
     expect(putCount).toBe(1) // PUT2 还在队列里，未发出
     // 放行 PUT1：失败
     await act(async () => {
@@ -158,13 +158,13 @@ describe("CardView 保存链竞态（review Finding）", () => {
     ])
     // UI 反映 PUT2 后的服务端状态（A 开、B 开），服务端未被回退
     expect((container.querySelector("#dsh-desktop-server-auto-start") as HTMLInputElement).checked).toBe(true)
-    expect((container.querySelector("#dsh-desktop-server-stop-on-close") as HTMLInputElement).checked).toBe(true)
+    expect((container.querySelector("#dsh-desktop-server-close-to-tray") as HTMLInputElement).checked).toBe(true)
     expect(serverState.server.autoStart).toBe(true)
-    expect(serverState.server.stopOnWindowClose).toBe(true)
+    expect(serverState.server.closeToTray).toBe(true)
     // 再触发一次保存：payload 包含 PUT2 的设置（不回退）
     await toggle("dsh-desktop-notify-enabled")
     const lastBody = putBodies[putBodies.length - 1] as DesktopConfig
-    expect(lastBody.server.stopOnWindowClose).toBe(true)
+    expect(lastBody.server.closeToTray).toBe(true)
     expect(lastBody.server.autoStart).toBe(true)
     expect(lastBody.notifications.enabled).toBe(false)
   })

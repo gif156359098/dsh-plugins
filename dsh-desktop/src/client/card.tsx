@@ -236,10 +236,10 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                 onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, autoStart: v } }))}
               />
               <ToggleRow
-                id="dsh-desktop-server-stop-on-close"
-                label={t("card.stopOnWindowClose")}
-                checked={config.server.stopOnWindowClose}
-                onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, stopOnWindowClose: v } }))}
+                id="dsh-desktop-server-close-to-tray"
+                label={t("card.closeToTray")}
+                checked={config.server.closeToTray}
+                onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, closeToTray: v } }))}
               />
 
               <div className="dsd-group">
