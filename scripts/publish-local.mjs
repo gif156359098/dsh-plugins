@@ -267,7 +267,7 @@ if (!flags.packOnly && flags.writeNpmrc && scopes.size > 0) {
 }
 
 // 4) 汇总安装命令
-console.log('\n完成。安装：')
+console.log('\n完成，安装：')
 if (shellPacked.length > 0) {
   console.log('  壳平台包（经 profile overrides 随 dsh-desktop 自动安装，无需单独 add）:')
   for (const { name, tarball } of shellPacked) console.log('    ' + name + ' -> ' + tarball)
