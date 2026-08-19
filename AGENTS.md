@@ -89,3 +89,8 @@
   （pnpm-workspace.yaml + 单一 lockfile + 聚合 build/typecheck/test 脚本），各插件目录的
   install:pnpm 脚本删除。**新插件直接放根目录（dsh-* 自动纳入 workspace），一律根目录
   pnpm install，禁止子目录独立安装/建锁文件。**
+- **2026-08（pnpm workspace 构建回归）**：workspace 化后 prepare/构建报
+  `Cannot locate the esbuild binary package`——pnpm 虚拟存储 node_modules/.pnpm 在
+  **workspace 根**而非各插件目录内，build.mjs 的 fallback 只扫自身目录的 .pnpm。
+  已修复：findPnpmRoot() 从插件目录向上查找虚拟存储 + 按 esbuild 主包实际版本
+  精确匹配二进制。**改依赖布局/目录结构时注意构建脚本对 .pnpm 位置的假设。**

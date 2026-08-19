@@ -17,6 +17,20 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 // of esbuild). Resolving through require keeps working across nodeLinker
 // layouts (hoisted workspace root or the package's own node_modules).
 const require = createRequire(import.meta.url)
+
+// pnpm keeps the virtual store (node_modules/.pnpm) at the workspace root;
+// a standalone package has it inside its own node_modules. Walk up from ROOT.
+function findPnpmRoot() {
+  let dir = ROOT
+  for (;;) {
+    const candidate = join(dir, 'node_modules', '.pnpm')
+    if (existsSync(candidate)) return candidate
+    const parent = dirname(dir)
+    if (parent === dir) return null
+    dir = parent
+  }
+}
+
 function resolveEsbuildBinary() {
   const pkgName = `@esbuild/${process.platform}-${process.arch}`
   const rel = process.platform === 'win32' ? 'esbuild.exe' : join('bin', 'esbuild')
@@ -25,15 +39,22 @@ function resolveEsbuildBinary() {
   } catch (err) {
     // pnpm isolated layout (default nodeLinker): transitive optional deps are
     // not symlinked at the package's top-level node_modules — only inside
-    // node_modules/.pnpm. Fall back to scanning that directory.
-    const pnpmRoot = join(ROOT, 'node_modules', '.pnpm')
+    // node_modules/.pnpm. In a pnpm workspace the virtual store lives at the
+    // workspace root, so walk up from ROOT to find it.
+    const pnpmRoot = findPnpmRoot()
     const prefix = pkgName.replace('/', '+') + '@'
-    const want = pkg.devDependencies?.esbuild
+    // Prefer the binary matching the exact esbuild version this package
+    // resolves to (the optional platform package and the main esbuild package
+    // must stay in sync); fall back to the newest candidate otherwise.
+    let want = null
+    try {
+      want = '@' + JSON.parse(readFileSync(require.resolve('esbuild/package.json'), 'utf8')).version
+    } catch { /* esbuild not resolvable here: use the newest candidate */ }
     let candidates = []
     try {
       candidates = readdirSync(pnpmRoot).filter((name) => name.startsWith(prefix))
     } catch { /* pnpmRoot missing: fall through to the error below */ }
-    const pick = want ? candidates.find((name) => name === prefix + want) : undefined
+    const pick = want ? candidates.find((name) => name.endsWith(want)) : undefined
     const found = pick ?? [...candidates].sort().reverse()[0]
     if (found !== undefined) {
       const dir = join(pnpmRoot, found, 'node_modules', pkgName)
