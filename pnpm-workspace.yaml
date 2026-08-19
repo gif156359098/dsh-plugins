@@ -2,3 +2,5 @@
 # 所有插件目录（含 Tauri 壳 dsh-desktop-shell）纳入统一管理
 packages:
   - 'dsh-*'
+allowBuilds:
+  esbuild: false
