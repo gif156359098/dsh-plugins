@@ -1,7 +1,7 @@
 {
   "name": "@gif156359098/dsh-turn-fold",
   "version": "0.1.1",
-  "description": "DSH web: 回合完成后自动折叠工具调用与思考过程（Zcode 式）",
+  "description": "Auto-fold tool calls and reasoning after a turn completes (回合完成后自动折叠工具调用与思考过程)",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

@@ -48,7 +48,7 @@
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
   },
-  "description": "DSH web: AI 工作状态提示语替换为随机趣味短语（设置卡片自定义）",
+  "description": "Playful AI status phrases, customizable in the settings card (AI 工作状态提示语替换为随机趣味短语，设置卡片可自定义)",
   "repository": {
     "type": "git",
     "url": "https://github.com/gif156359098/dsh-plugins.git"

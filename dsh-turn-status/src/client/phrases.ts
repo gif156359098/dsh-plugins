@@ -17,13 +17,17 @@ export const DEFAULT_PHRASES_ZH: readonly string[] = [
 
 /** Built-in English fallback phrases for non-zh locales (classic + V4 memes). */
 export const DEFAULT_PHRASES_EN: readonly string[] = [
-  'Deep sleeping…', 'Slacking off…', 'Rowing the boat…', 'Wrestling a bug…',
-  'Spinning the CPU…', 'Pondering life & code…', 'Feeding the code coffee…', 'Summoning the dragon…',
+  'Deep sleeping…', 'Slacking off…', 'Rowing the boat…', 'Typing furiously…',
+  'Wrestling a bug…', 'Learning from the model next door…', 'Pondering life & code…',
+  'Spinning the CPU…', 'Caught slacking off…', 'Pretending to be busy…',
+  'Feeding the code coffee…', 'Summoning the dragon…',
   // —— DeepSeek V4 meme era ——
   'Got hungry mid-reasoning, planning lunch…', 'Finished the task, sneaking in a game…',
   'Off to lunch — ping me when tests pass…', 'Watching tail -f, going to sleep…',
   'Slacking off on your tokens…', "I'll start now… okay NOW I'll start…",
   'Being a big chubby fish…', 'Feeling way too human today…',
+  'Work and eat, eat and work…', 'In a beautiful state of mind…',
+  'Acting all sneaky, definitely not slacking…', 'Contemplating life: what\'s for lunch…',
 ]
 
 /**
