@@ -5,8 +5,8 @@
   "scripts": {
     "install:npm": "npm install",
     "tauri": "tauri",
-    "build": "tauri build",
     "dev": "tauri dev",
+    "build": "tauri build",
     "build:win": "node scripts/build.mjs win32-x64",
     "build:mac": "node scripts/build.mjs darwin-universal",
     "build:linux": "node scripts/build.mjs linux-x64",

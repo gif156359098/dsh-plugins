@@ -1,34 +1,27 @@
-/** Idempotent card stylesheet injection (same pattern as dsh-turn-status's card-styles). */
-export function ensureCardStyles(root: Document = document): void {
-  const tagId = 'dsh-turn-fold/card'
-  if (root.querySelector('style[data-plugin-css="' + tagId + '"]') !== null) return
-  const tag = root.createElement('style')
-  tag.dataset.pluginCss = tagId
-  tag.textContent = CSS
-  root.head.appendChild(tag)
-}
+/**
+ * Self-contained stylesheet for the dsh-turn-fold settings card.
+ *
+ * The official ui-plugin-config PluginCard chrome + fields.module.css are
+ * mirrored here because `@deepseek-ai/dsh-client-ui-settings-plugins` exports
+ * only types from its `./client` entry — the components are not importable
+ * at runtime. Same structure and the same design tokens, so the card reads as
+ * a native sibling of the built-in cards. (Same pattern as dsh-at-file's and
+ * dsh-turn-status's card-styles.)
+ */
 
-const CSS = [
-  '.dtfc-card{list-style:none;border:1px solid var(--dsw-alias-border-l1,#e6e6e6);border-radius:16px;background:var(--dsw-alias-bg-card,rgba(255,255,255,.5))}',
-  '.dtfc-header{display:flex;align-items:center;gap:8px;width:100%;padding:12px 16px;background:none;border:none;cursor:pointer;text-align:left;font:inherit;color:var(--dsw-alias-label-primary,#1a1a1a)}',
-  '.dtfc-headText{flex:auto;display:flex;flex-direction:column;gap:2px;min-width:0}',
-  '.dtfc-name{font:var(--dsw-font-m-strong-15,600 15px/22px system-ui)}',
-  '.dtfc-description{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
-  '.dtfc-chevron{flex:none;color:var(--dsw-alias-label-secondary,#3d3d3d);transition:transform .15s ease}',
-  '.dtfc-cardOpen .dtfc-chevron{transform:rotate(180deg)}',
-  '.dtfc-body{padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}',
-  '.dtfc-field{display:flex;flex-direction:column;gap:6px}',
-  '.dtfc-head{display:flex;align-items:center;justify-content:space-between;gap:8px}',
-  '.dtfc-checkRow{display:flex;align-items:center;gap:8px;font-size:14px;line-height:22px;cursor:pointer}',
-  '.dtfc-hint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#8a8a8a);margin:0}',
-  '.dtfc-badges{display:flex;align-items:center;gap:6px}',
-  '.dtfc-badge{font-size:11px;line-height:16px;padding:1px 8px;border-radius:99px;background:var(--dsw-alias-badge-bg,rgba(77,107,254,.1));color:var(--dsw-alias-state-focus,#4d6bfe)}',
-  '.dtfc-reset{font-size:12px;line-height:18px;padding:2px 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1,#e6e6e6);background:none;cursor:pointer}',
-  '.dtfc-reset:disabled{opacity:.5;cursor:default}',
-  '.dtfc-footer{display:flex;justify-content:flex-end;gap:8px;align-items:center}',
-  '.dtfc-failed{flex:auto;margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#e5484d)}',
-  '.dtfc-discard,.dtfc-save{font-size:13px;line-height:20px;padding:4px 14px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1,#e6e6e6);background:none;cursor:pointer}',
-  '.dtfc-discard:disabled,.dtfc-save:disabled{opacity:.5;cursor:default}',
-  '.dtfc-save{background:var(--dsw-alias-accent-solid,#4d6bfe);border-color:transparent;color:#fff}',
-  '.dtfc-readOnly{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-warning-primary,#f5a524)}',
-].join('\n')
+export const CARD_CSS = "/* dsh-turn-fold\n   PluginCard chrome + fields.module.css mirrored verbatim (official exports\n   only types at runtime), same tokens so the card reads as a native sibling. */\n.dtfc-card {\n  list-style: none;\n  border: 1px solid var(--dsw-alias-border-l2);\n  border-radius: 12px;\n  background: var(--dsw-alias-bg-layer-3);\n  overflow: hidden;\n  transition: border-color 0.16s, background 0.16s;\n}\n.dtfc-cardOpen {\n  background: var(--dsw-alias-bg-layer-2);\n  border-color: var(--dsw-alias-label-dimmed);\n}\n.dtfc-header {\n  appearance: none;\n  width: 100%;\n  font: inherit;\n  color: inherit;\n  text-align: left;\n  cursor: pointer;\n  background: transparent;\n  border: 0;\n  border-radius: 12px;\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  padding: 14px 16px;\n}\n.dtfc-header:focus-visible {\n  outline: 2px solid var(--dsw-alias-brand-primary);\n  outline-offset: -2px;\n}\n.dtfc-headText {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  flex: 1;\n  min-width: 0;\n}\n.dtfc-name {\n  color: var(--dsw-alias-label-primary);\n  font-size: 15px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n.dtfc-description {\n  color: var(--dsw-alias-label-tertiary);\n  font-size: 13px;\n  line-height: 1.5;\n}\n.dtfc-pending {\n  white-space: nowrap;\n  background: var(--dsw-alias-bg-module-platform);\n  color: var(--dsw-alias-label-secondary);\n  border-radius: 999px;\n  flex: none;\n  padding: 1px 8px;\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 17px;\n}\n.dtfc-chevron {\n  display: block;\n  color: var(--dsw-alias-label-tertiary);\n  flex: none;\n  transition: transform 0.16s;\n}\n.dtfc-chevronOpen {\n  transform: rotate(180deg);\n}\n.dtfc-body {\n  border-top: 1px solid var(--dsw-alias-border-l2);\n  margin: 0 16px;\n  padding: 0 0 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 0;\n}\n.dtfc-readOnly {\n  color: var(--dsw-alias-label-tertiary);\n  margin: 12px 0 0;\n  font-size: 12px;\n  line-height: 1.5;\n}\n/* fields — official fields.module.css verbatim */\n.dtfc-field {\n  flex-direction: column;\n  gap: 6px;\n  padding: 12px 0;\n  display: flex;\n}\n.dtfc-field + .dtfc-field {\n  border-top: 1px solid var(--dsw-alias-border-l2);\n}\n.dtfc-head {\n  align-items: center;\n  gap: 8px;\n  display: flex;\n}\n.dtfc-label {\n  min-width: 0;\n  color: var(--dsw-alias-label-primary);\n  flex: 1;\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 1.5;\n}\n.dtfc-badges {\n  align-items: center;\n  gap: 8px;\n  display: inline-flex;\n}\n.dtfc-badge {\n  white-space: nowrap;\n  background: var(--dsw-alias-bg-module-platform);\n  color: var(--dsw-alias-label-secondary);\n  border-radius: 999px;\n  padding: 1px 8px;\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 17px;\n}\n.dtfc-reset {\n  font: inherit;\n  color: var(--dsw-alias-label-secondary);\n  cursor: pointer;\n  background: transparent;\n  border: none;\n  padding: 0;\n  font-size: 12px;\n  line-height: 1.5;\n}\n.dtfc-reset:hover:not(:disabled) {\n  color: var(--dsw-alias-label-primary);\n}\n.dtfc-reset:disabled {\n  cursor: default;\n  opacity: 0.5;\n}\n.dtfc-checkRow {\n  min-width: 0;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: 1;\n  color: var(--dsw-alias-label-primary);\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 1.5;\n  cursor: pointer;\n  margin: 0;\n}\n.dtfc-checkRow input {\n  accent-color: var(--dsw-alias-button-info-fill);\n  margin: 0;\n  cursor: pointer;\n}\n.dtfc-checkRow input:disabled {\n  opacity: 0.6;\n  cursor: default;\n}\n.dtfc-hint {\n  color: var(--dsw-alias-label-tertiary);\n  margin: 0;\n  font-size: 12px;\n  line-height: 1.5;\n}\n.dtfc-footer {\n  border-top: 1px solid var(--dsw-alias-border-l2);\n  justify-content: flex-end;\n  align-items: center;\n  gap: 8px;\n  padding: 12px 0 4px;\n  display: flex;\n}\n.dtfc-failed {\n  min-width: 0;\n  color: var(--dsw-alias-label-error);\n  flex: 1;\n  margin: 0;\n  font-size: 12px;\n  line-height: 1.5;\n}\n.dtfc-discard,\n.dtfc-save {\n  appearance: none;\n  font: inherit;\n  cursor: pointer;\n  border: 1px solid transparent;\n  border-radius: 8px;\n  padding: 5px 14px;\n  font-size: 13px;\n  line-height: 1.5;\n}\n.dtfc-discard {\n  border-color: var(--dsw-alias-border-l2);\n  color: var(--dsw-alias-label-secondary);\n  background: transparent;\n}\n.dtfc-save {\n  background: var(--dsw-alias-label-primary);\n  color: var(--dsw-alias-bg-layer-3);\n}\n.dtfc-discard:hover:not(:disabled) {\n  color: var(--dsw-alias-label-primary);\n  border-color: var(--dsw-alias-label-dimmed);\n}\n.dtfc-discard:focus-visible,\n.dtfc-save:focus-visible {\n  outline: 2px solid var(--dsw-alias-brand-primary);\n  outline-offset: 1px;\n}\n.dtfc-discard:disabled,\n.dtfc-save:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n@media (prefers-reduced-motion: reduce) {\n  .dtfc-card,\n  .dtfc-header,\n  .dtfc-chevron,\n  .dtfc-chevronOpen {\n    transition: none;\n  }\n}\n"
+
+let injected = false
+
+/** Inject the card stylesheet once. No-op outside a browser. */
+export function ensureCardStyles(): void {
+  if (injected || typeof document === 'undefined') return
+  if (document.getElementById('dsh-turn-fold-card-css') === null) {
+    const tag = document.createElement('style')
+    tag.id = 'dsh-turn-fold-card-css'
+    tag.dataset.plugin = 'dsh-turn-fold'
+    tag.textContent = CARD_CSS
+    document.head.appendChild(tag)
+  }
+  injected = true
+}

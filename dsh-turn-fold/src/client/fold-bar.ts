@@ -51,11 +51,11 @@ export function ensureFoldBarStyles(root: Document): void {
 }
 
 const CSS = [
-  '.dtf-bar{display:flex;align-items:center;gap:6px;width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1,#e6e6e6);border-radius:12px;background:transparent;color:var(--dsw-alias-label-secondary,#3d3d3d);font:var(--dsw-font-s-14,14px/24px system-ui);padding:5px 12px;cursor:pointer;text-align:left}',
-  '.dtf-bar:hover{background:var(--dsw-alias-interactive-bg-hover-solid,rgba(0,0,0,.04))}',
-  '.dtf-bar:focus-visible{outline:2px solid var(--dsw-alias-state-focus,#4d6bfe);outline-offset:1px}',
+  '.dtf-bar{display:flex;align-items:center;gap:6px;width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:24px;font-family:inherit;padding:5px 12px;cursor:pointer;text-align:left}',
+  '.dtf-bar:hover{background:var(--dsw-alias-bg-module-platform)}',
+  '.dtf-bar:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
   '.dtf-leading{flex:none;font-size:13px;line-height:1}',
   '.dtf-text{flex:auto;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}',
-  '.dtf-chevron{flex:none;color:var(--dsw-alias-label-secondary,#3d3d3d);transition:transform .15s ease}',
+  '.dtf-chevron{flex:none;color:var(--dsw-alias-label-secondary);transition:transform .15s ease}',
   '.dtf-bar[aria-expanded="true"] .dtf-chevron{transform:rotate(180deg)}',
 ].join('\n')

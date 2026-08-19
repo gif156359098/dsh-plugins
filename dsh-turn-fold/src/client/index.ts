@@ -107,10 +107,11 @@ export function apply(ctx: ClientContext): void {
 
   ctx.slots.inject('settings.plugin.item', () => ctx.slots.register({
     name: 'settings.plugin.item',
-    id: 'dsh-turn-fold',
-    order: 30,
+    // rc.7 契约：settings.plugin.item 从 list 改为 keyed slot，注册键必须是
+    // 本插件在 Host 端注册的 settings namespace（owner 按 entryKey 派发卡片）；
+    // keyed 无 id/order/label（list 专属），卡片文案由 locale seat 提供。
+    key: NS,
     locale: NS,
-    label: () => t('card.title'),
     inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string } => ({
       scope,
       t,
