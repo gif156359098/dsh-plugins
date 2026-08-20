@@ -11,7 +11,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 
 | 包 | 说明 |
 |---|---|
-| `dsh-at-file/` | 输入框 `@` 快捷引用工作区文件/目录（原子 chip；目录候选 📁，发送为 `src/`） |
+| `dsh-at-file/` | 输入框 `@` 快捷引用工作区文件/目录（rc.8 非胶囊引用渲染，完整路径显示；目录逐级补全；快速索引过滤） |
 | `dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标） |
 | `dsh-turn-status/` | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗） |
 | `dsh-usage-stats/` | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌） |
@@ -31,11 +31,11 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 - `scripts/build.mjs`：esbuild 双端构建 → `lib/index.js`（ESM）+ `lib/client.js`（loader 包装）
 - `lib/`、`node_modules/` 不入库（.gitignore）；依赖统一由根目录 `pnpm-lock.yaml`
   管理（pnpm workspace，子目录无锁文件）
-- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.7、cordis 4.0.1、schemastery 3.18.1
-- rc.7 槽位契约：`settings.plugin.item` 为 **keyed** 槽位，client 注册用 `key`
+- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.8、cordis 4.0.1、schemastery 3.18.1
+- rc.8 槽位契约：`settings.plugin.item` 为 **keyed** 槽位，client 注册用 `key`
   （= settings namespace，如 `at-file`），不再用 `id`；host 侧经
   `installSettingsSection` 注册的 namespace 自动被 settings.describe serve
-  （rc.7 已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
+  （rc.7 起已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
 
 > `dsh-desktop-shell/` 不适用插件骨架（Rust/Tauri 源码在 `src-tauri/`，详见其
 > `README.md`），但已纳入根 workspace 统一 pnpm 管理；`dsh-desktop/` 通过
