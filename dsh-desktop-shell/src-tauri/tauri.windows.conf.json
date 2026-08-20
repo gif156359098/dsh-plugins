@@ -10,7 +10,7 @@
         "minHeight": 320,
         "decorations": false,
         "center": true,
-        "url": "titlebar.html",
+        "url": "about:blank",
         "transparent": true
       }
     ]
