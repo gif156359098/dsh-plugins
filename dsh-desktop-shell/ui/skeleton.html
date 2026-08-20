@@ -432,7 +432,9 @@
       const app = document.getElementById('app')
       if (!app || reduce) return finish()
       app.classList.add('fade-out')
-      setTimeout(finish, 340)
+      // A4（2026-08-20）：淡出过渡进行到一半（150ms）即导航——导航瞬间新文档显示
+      // 官方底色，与骨架底色一致（无白闪）；prefers-reduced-motion 路径直接 finish()。
+      setTimeout(finish, 150)
     }
 
     window.__onShellState = (state) => {
