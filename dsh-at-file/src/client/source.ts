@@ -154,22 +154,25 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
     onPick({ candidate }) {
       const isDir = candidate.name.endsWith('/');
       const ref = candidate.name;
-      const base = isDir
-        ? (candidate.name.slice(0, -1).split('/').pop() ?? ref)
-        : (ref.split('/').pop() ?? ref);
-      const label = isDir ? base + '/' : base;
+      // rc.8 渲染升级：目录跟随官方 text+continue（插入纯文本继续补全下一级，
+      // 不再生成目录引用）；文件 label 用完整相对路径（非胶囊渲染完整显示）。
+      if (isDir) {
+        return { text: '@' + ref, continue: true };
+      }
       return {
         insert: {
           source: 'file',
           ref,
-          label,
+          label: ref,
+          appearance: 'file',
           clipboardText: '@' + ref,
         },
       };
     },
     codec: {
       clipboardText: (ref) => `@${ref}`,
-      serialize: (ref) => Promise.resolve(ref),
+      // 模型侧对齐官方 FILE_REFERENCE_PROMPT 约定：@path 前缀显式文件引用
+      serialize: (ref) => Promise.resolve('@' + ref),
     },
   };
 }

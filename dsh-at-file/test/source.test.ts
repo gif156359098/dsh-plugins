@@ -48,13 +48,14 @@ describe("createFileSource", () => {
       insert: {
         source: "file",
         ref: "src/a.ts",
-        label: "a.ts",
+        label: "src/a.ts",
+        appearance: "file",
         clipboardText: "@src/a.ts",
       },
     });
   });
 
-  it("labels the chip with the basename but keeps the full ref", () => {
+  it("labels the reference with the full relative path", () => {
     const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never, getConfig: () => FAST_REJECT_PRESET });
     const outcome = source.onPick({
       candidate: { name: "docs/plans/2026-08-14-dsh-at-file.md" },
@@ -67,16 +68,17 @@ describe("createFileSource", () => {
       insert: {
         source: "file",
         ref: "docs/plans/2026-08-14-dsh-at-file.md",
-        label: "2026-08-14-dsh-at-file.md",
+        label: "docs/plans/2026-08-14-dsh-at-file.md",
+        appearance: "file",
         clipboardText: "@docs/plans/2026-08-14-dsh-at-file.md",
       },
     });
   });
 
-  it("codec projects clipboard text and serializes to the plain path", async () => {
+  it("codec projects clipboard text and serializes with the @ prefix", async () => {
     const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never, getConfig: () => FAST_REJECT_PRESET });
     expect(source.codec?.clipboardText("src/a.ts")).toBe("@src/a.ts");
-    await expect(source.codec?.serialize("src/a.ts", new AbortController().signal)).resolves.toBe("src/a.ts");
+    await expect(source.codec?.serialize("src/a.ts", new AbortController().signal)).resolves.toBe("@src/a.ts");
   });
 
   it("projects directory candidates with trailing slash and folder icon", async () => {
@@ -93,7 +95,7 @@ describe("createFileSource", () => {
     ]);
   });
 
-  it("returns dir insert with trailing-slash ref, label and clipboard", () => {
+  it("returns text+continue for a multi-segment directory pick", () => {
     const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never, getConfig: () => FAST_REJECT_PRESET });
     const outcome = source.onPick({
       candidate: { name: "docs/plans/" },
@@ -102,17 +104,10 @@ describe("createFileSource", () => {
       via: "enter",
       span: { start: 0, end: 3, draftRev: 1 },
     });
-    expect(outcome).toEqual({
-      insert: {
-        source: "file",
-        ref: "docs/plans/",
-        label: "plans/",
-        clipboardText: "@docs/plans/",
-      },
-    });
+    expect(outcome).toEqual({ text: "@docs/plans/", continue: true });
   });
 
-  it("labels a single-segment dir chip with the slash only", () => {
+  it("returns text+continue for a single-segment directory pick", () => {
     const source = createFileSource({ sessions: sessionsWith("C:\\proj") as never, getConfig: () => FAST_REJECT_PRESET });
     const outcome = source.onPick({
       candidate: { name: "src/" },
@@ -121,14 +116,7 @@ describe("createFileSource", () => {
       via: "enter",
       span: { start: 0, end: 3, draftRev: 1 },
     });
-    expect(outcome).toEqual({
-      insert: {
-        source: "file",
-        ref: "src/",
-        label: "src/",
-        clipboardText: "@src/",
-      },
-    });
+    expect(outcome).toEqual({ text: "@src/", continue: true });
   });
 });
 
