@@ -687,6 +687,77 @@ fn aumid_registered(aumid: &str) -> bool {
     false
 }
 
+// ---- C1 AUMID 检测缓存（2026-08-20）----
+// 现状：每次 notify 都全盘扫描 .lnk（aumid_registered），快捷方式多时 10-50ms+。
+// 方案：进程内缓存结果 + 目录 mtime 轻量失效——后续通知只重读四个根目录的
+// metadata.modified() 与上次快照比较（µs 级），变化才重新全盘扫描。
+// 权衡：同秒内增删快捷方式未被 mtime 捕获时，AUMID 判定延迟到下次 mtime 变化
+// ——影响仅为 toast 用 PowerShell AUMID 兜底显示（不静默丢失），可接受。
+
+#[cfg(windows)]
+struct AumidCache {
+    registered: bool,
+    dir_mtimes: Vec<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+}
+
+#[cfg(windows)]
+static AUMID_CACHE: std::sync::Mutex<Option<AumidCache>> = std::sync::Mutex::new(None);
+
+/// 四个 AUMID 注册根目录的 (路径, mtime) 快照（用户/机器开始菜单 + 桌面 + OneDrive 桌面）。
+#[cfg(windows)]
+fn scan_root_dirs() -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+    let mut dirs = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        dirs.push(
+            std::path::PathBuf::from(&appdata).join("Microsoft/Windows/Start Menu/Programs"),
+        );
+    }
+    if let Some(progdata) = std::env::var_os("PROGRAMDATA") {
+        dirs.push(
+            std::path::PathBuf::from(&progdata).join("Microsoft/Windows/Start Menu/Programs"),
+        );
+    }
+    if let Some(userprofile) = std::env::var_os("USERPROFILE") {
+        dirs.push(std::path::PathBuf::from(&userprofile).join("Desktop"));
+        dirs.push(std::path::PathBuf::from(&userprofile).join("OneDrive/Desktop"));
+    }
+    dirs.into_iter()
+        .map(|d| {
+            let mtime = std::fs::metadata(&d).and_then(|m| m.modified()).ok();
+            (d, mtime)
+        })
+        .collect()
+}
+
+/// 缓存失效判定（纯函数，可单测）：无缓存或目录 mtime 集合变化 → 需重扫。
+#[cfg(windows)]
+fn aumid_cache_stale(
+    cache: Option<&AumidCache>,
+    dirs: &[(std::path::PathBuf, Option<std::time::SystemTime>)],
+) -> bool {
+    match cache {
+        None => true,
+        Some(c) => c.dir_mtimes != dirs,
+    }
+}
+
+/// AUMID 注册检测（带进程内缓存）：首次全盘扫描，之后目录 mtime 无变化则复用。
+#[cfg(windows)]
+fn aumid_registered_cached(aumid: &str) -> bool {
+    let mut cache = AUMID_CACHE.lock().unwrap();
+    let dirs = scan_root_dirs();
+    if aumid_cache_stale(cache.as_ref(), &dirs) {
+        let registered = aumid_registered(aumid);
+        *cache = Some(AumidCache {
+            registered,
+            dir_mtimes: dirs,
+        });
+        registered
+    } else {
+        cache.as_ref().unwrap().registered
+    }
+}
+
 // 前台判定（bug 修复：Windows 聚焦抑制失效）。tao 的 is_focused 在 Windows 上
 // 是 is_active && is_focused，其中 is_focused 只由顶层窗口的 WM_SETFOCUS /
 // WM_KILLFOCUS 置位——本壳的内容 webview 是顶层窗口的 WS_CHILD 子窗口（wry
@@ -806,7 +877,7 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
         // 未注册 AUMID 的 toast 会被 Win10/11 静默丢弃（Show() 返回 Ok 但不显示）——
         // npm 平台包形态没有安装器注册 AUMID，此前通知全部不可见。
         #[cfg(windows)]
-        if !is_dev_exe_path() && aumid_registered(&app.config().identifier) {
+        if !is_dev_exe_path() && aumid_registered_cached(&app.config().identifier) {
             n.app_id(&app.config().identifier);
         }
         // Windows 通知铃声（bug 修复）：notify-rust 未设 sound_name 时 windows.rs
@@ -1252,6 +1323,37 @@ mod notify_tests {
         assert!(!is_foreground_window(windows::Win32::Foundation::HWND(
             0x1234 as _
         )));
+    }
+
+    // C1 回归（2026-08-20）：缓存失效判定——目录 mtime 集合变化才重扫（纯函数）。
+    #[cfg(windows)]
+    #[test]
+    fn aumid_cache_stale_compares_dir_mtimes() {
+        use std::path::PathBuf;
+        let dirs_a = vec![(
+            PathBuf::from("C:/x"),
+            Some(std::time::SystemTime::UNIX_EPOCH),
+        )];
+        let dirs_b = vec![(
+            PathBuf::from("C:/x"),
+            Some(
+                std::time::SystemTime::UNIX_EPOCH
+                    + std::time::Duration::from_secs(1),
+            ),
+        )];
+        let dirs_c = vec![];
+        let cache = AumidCache {
+            registered: true,
+            dir_mtimes: dirs_a.clone(),
+        };
+        // 相同目录 mtime 集合 → 不失效（复用缓存）
+        assert!(!aumid_cache_stale(Some(&cache), &dirs_a));
+        // mtime 变化 → 失效（快捷方式增删）
+        assert!(aumid_cache_stale(Some(&cache), &dirs_b));
+        // 目录集合变化（目录被删/新增）→ 失效
+        assert!(aumid_cache_stale(Some(&cache), &dirs_c));
+        // 无缓存 → 失效（首次）
+        assert!(aumid_cache_stale(None, &dirs_a));
     }
 
     // 8/18 修复回归：抑制判定区分"任务前台完成"（长期前台 → 抑制）与
