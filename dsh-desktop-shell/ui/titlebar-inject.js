@@ -139,10 +139,23 @@
     // 主题初始化 + 动态跟随：初始按文档 color-scheme 写入 data-scheme；
     // MutationObserver 监听 <html> 的 style/class 变化（Web UI 切换主题时 React
     // 改写内联 style），matchMedia 监听系统主题变化（骨架页等无 color-scheme 声明页）。
+    // B2（2026-08-20）：observer/matchMedia 回调经 rAF 节流合并高频 style/class
+    // 变化，避免每次变化同步 getComputedStyle 强制 reflow；data-scheme 更新至多
+    // 延迟一帧（~16ms，人不可感知）。初始 applyScheme 保持同步（首帧主题正确）。
     applyScheme()
-    var schemeMo = new MutationObserver(applyScheme)
+    var schemeDirty = false
+    var schemeRaf = 0
+    function scheduleScheme() {
+      if (schemeDirty) return
+      schemeDirty = true
+      schemeRaf = window.requestAnimationFrame(function () {
+        schemeDirty = false
+        applyScheme()
+      })
+    }
+    var schemeMo = new MutationObserver(scheduleScheme)
     schemeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyScheme)
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', scheduleScheme)
 
     // 主区顶部条右缘避让（Task 9）：会话日志按钮被推出按钮块覆盖区，视觉与点击双恢复。
     // 选择器/数值来自 Task 2 实测（Web UI 会话视图主区顶部条 <header class="wSkVaW_header">，
