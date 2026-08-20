@@ -42,13 +42,21 @@ function sampleInput(): LauncherInput {
 }
 
 describe("buildCommand", () => {
-  it("node + dsh 入口 + 参数", () => {
+  it("node + dsh 入口 + 参数（rc.8：自动追加 --no-open 禁用默认浏览器）", () => {
     expect(buildCommand(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"], "C:\\node\\node.exe"))
-      .toEqual(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"])
+      .toEqual(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web", "--no-open"])
   })
   it("execPath 兜底 argv[0]", () => {
     expect(buildCommand(["/usr/bin/node", "/dsh/bin.js", "--profile", "web"], "/usr/bin/node"))
-      .toEqual(["/usr/bin/node", "/dsh/bin.js", "--profile", "web"])
+      .toEqual(["/usr/bin/node", "/dsh/bin.js", "--profile", "web", "--no-open"])
+  })
+  it("已含 --no-open 时不重复追加", () => {
+    expect(buildCommand(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "web", "--no-open"], "C:\\node\\node.exe"))
+      .toEqual(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "web", "--no-open"])
+  })
+  it("存在 -- 分隔符时插入其前（分隔符后为 app 位置参数，web flag family 解析不到）", () => {
+    expect(buildCommand(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "web", "--", "--resume", "abc"], "C:\\node\\node.exe"))
+      .toEqual(["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "web", "--no-open", "--", "--resume", "abc"])
   })
 })
 
@@ -89,7 +97,7 @@ describe("buildLauncherSnapshotFrom", () => {
     expect(s).toEqual({
       version: 1,
       server: {
-        command: ["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web"],
+        command: ["C:\\node\\node.exe", "C:\\dsh\\lib\\bin.js", "--profile", "web", "--no-open"],
         cwd: "C:/Users/tester\\projects",
         env: { DSH_HOME: "C:/Users/tester\\.dsh" },
         port: 3080,

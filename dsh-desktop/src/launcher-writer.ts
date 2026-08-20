@@ -1,18 +1,25 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 
-// Task 2 spike 结论（2026-08-16，实测于 dsh 0.1.0-rc.6 / Windows）：
+// Task 2 spike 结论（2026-08-16，实测于 dsh 0.1.0-rc.6 / Windows；2026-08 更新至
+// dsh 0.1.0-rc.8：web 命令默认打开默认浏览器，见下）：
 // - argv：dsh 为 node ESM 包，插件经 cordis loader 在 dsh 进程内加载（profile-boot 无
 //   child_process/spawn），故插件内 process.argv 即 dsh 进程完整 argv。npm shim
 //   （dsh.cmd / dsh.ps1）以 `node <npm-global>\node_modules\@deepseek-ai\dsh\lib\bin.js %*`
 //   启动，因此 `process.argv[1]` 恒为 dsh 入口（lib/bin.js）绝对路径，
 //   `process.argv.slice(2)` 为用户参数（含 `--profile web` 或 `web` 别名）。
 //   结论：command = buildCommand(process.argv, process.execPath) = [node, dsh 入口,
-//   ...原样参数]。dsh 的 npm bin 是 .js 文件（lib/bin.js），Windows CreateProcess /
+//   ...参数 + --no-open]。dsh 的 npm bin 是 .js 文件（lib/bin.js），Windows CreateProcess /
 //   Unix execve 无法直接执行 .js（壳 build_spawn_command 仅对 .cmd/.bat 用 cmd /C
 //   包装，其余直接 Command::new(command[0]) → Windows 下 spawn 报错 193），故
 //   command[0] 必须是 node 解释器：取 process.execPath（argv[0] 可能被改写，execPath
 //   为可靠值）。argv[1] 由 shim 构造保证可靠定位 dsh 入口。
+// - rc.8 命令更新：`dsh web`（`--profile web`）的 web app 默认自动打开默认浏览器
+//   （`--no-open` 禁用，见 @deepseek-ai/dsh-web-app/startup 的 flag family 与
+//   dsh-web-app 的 openBrowser 配置）。壳内已有 webview 承载页面，浏览器拉起交互
+//   不必要——buildCommand 统一在拉起命令中追加 `--no-open`（用户已显式传入时
+//   不重复；存在 `--` 参数分隔符时插入其前，分隔符后的 token 属 app 位置参数，
+//   web flag family 解析不到）。
 // - port/url：webServer 服务（@deepseek-ai/dsh-host-webserver 的 WebServer）暴露
 //   `port` getter（实际监听端口；config.port=0 时取 OS 分配值）与 `host`，无 `url` 字段，
 //   url 需自行构造 http://127.0.0.1:<port>。webServer 不可用时退路
@@ -125,9 +132,19 @@ export function buildLauncherSnapshotFrom(source: LauncherSnapshotSource): Launc
 /** 构造可执行 command：node 解释器 + dsh 入口 + 启动参数。
  *  dsh 的 npm bin 是 .js 文件（lib/bin.js），CreateProcess/execve 无法直接执行
  *  .js——必须显式带 node。process.argv[0] 即 node（可用 process.execPath 兜底），
- *  argv[1] 为 dsh 入口。 */
+ *  argv[1] 为 dsh 入口。
+ *
+ *  rc.8 命令更新：`dsh web`（`--profile web`）默认自动打开默认浏览器
+ *  （`--no-open` 禁用）。壳内已有 webview 承载页面，浏览器拉起交互不必要——
+ *  统一追加 `--no-open`：用户已显式传入时不重复；存在 `--` 参数分隔符时
+ *  插入其前（分隔符后的 token 属 app 位置参数，web flag family 解析不到）。 */
 export function buildCommand(argv: string[], execPath: string): string[] {
-  return [execPath, ...argv.slice(1)]
+  const args = argv.slice(1)
+  if (!args.includes("--no-open")) {
+    const sep = args.indexOf("--")
+    args.splice(sep === -1 ? args.length : sep, 0, "--no-open")
+  }
+  return [execPath, ...args]
 }
 
 export async function writeLauncherSnapshot(
