@@ -11,6 +11,14 @@
 // overrides，把该 spec 重定向到 dist-tgz 的本地壳 tarball——这样
 // "dsh plugin add dsh-desktop" 一条命令自动把壳装进来，与 npm 行为一致。
 //
+// pnpm 11 兼容（2026-08-20 修订）：
+//   3. pnpm 11 起 ignore-workspace-root-check 不再从 .npmrc 读取（该键被列入 pnpm
+//      的 excludedPnpmKeys 过滤，settings: 嵌套段同样不生效），只能在
+//      pnpm-workspace.yaml 顶层以 camelCase 键 ignoreWorkspaceRootCheck 声明。
+//      profile 的 pnpm-workspace.yaml 由 dsh 生成且 packages 含 "." 与 "packages/*"
+//      （2 个 pattern），pnpm add 在 workspace 根会直接 ERR_PNPM_ADDING_TO_ROOT。
+//      本脚本在 add 前确保该键为 true（profile 根本来就是装插件的位置）。
+//
 // pnpm 10 兼容（2026-08-18 修订）：
 //   1. store 不匹配：pnpm 10 的默认 store 在 ~/.pnpm/store（随版本迁移），而
 //      profile 既有 node_modules 链接在旧 store（%LOCALAPPDATA%\pnpm\store）。
@@ -120,6 +128,48 @@ export function profilePackageDir(profileDir, tarball, pkgByName) {
     : join(profileDir, 'node_modules', info.name)
 }
 
+// pnpm 11 兼容：确保 profile 的 pnpm-workspace.yaml 顶层声明
+// ignoreWorkspaceRootCheck: true（camelCase 键）。pnpm 11 不再从 .npmrc 读取
+// ignore-workspace-root-check（该键被列入 pnpm 的 excludedPnpmKeys），
+// settings: 嵌套段也不生效；缺省时在 workspace 根执行 pnpm add 报
+// ERR_PNPM_ADDING_TO_ROOT（profile 的 pnpm-workspace.yaml 由 dsh 生成，
+// packages 含 "." 与 "packages/*" 两个 pattern）。行级幂等写入，
+// 已有 false 则更新为 true，已就绪则跳过。
+export function ensureRootAddSetting(wsPath, dryRun) {
+  const key = 'ignoreWorkspaceRootCheck'
+  const wanted = key + ': true'
+  const read = () => existsSync(wsPath) ? readFileSync(wsPath, 'utf8').split(/\r?\n/) : []
+  const cur = (lines) => lines.findIndex((l) => l.trim().startsWith(key + ':'))
+  const apply = (lines) => {
+    const idx = cur(lines)
+    if (idx === -1) {
+      // 顶层键，插在 overrides: 之前（保持 packages 段在顶部）
+      const ovIdx = lines.findIndex((l) => l.trim() === 'overrides:')
+      lines.splice(ovIdx === -1 ? lines.length : ovIdx, 0, wanted)
+      return '添加'
+    }
+    if (lines[idx].trim() === wanted) return null
+    const oldVal = lines[idx].trim()
+    lines[idx] = wanted
+    return '更新 ' + oldVal + ' -> true'
+  }
+  if (dryRun) {
+    const msg = apply(read())
+    if (msg) console.log('  [settings] 将' + msg + ': ' + wanted + ' -> ' + wsPath)
+    else console.log('  [settings] 已就绪: ' + wanted)
+    return
+  }
+  const lines = read()
+  const msg = apply(lines)
+  if (msg === null) {
+    console.log('  [settings] 已就绪: ' + wanted)
+    return
+  }
+  writeFileSync(wsPath, lines.filter((l, i) => !(l === '' && i === lines.length - 1)).join('\n') + '\n')
+  console.log('  [settings] ' + msg + ': ' + wanted)
+  console.log('  -> ' + wsPath)
+}
+
 // 主流程只在作为脚本直接执行时运行（被 import 时不触发任何安装副作用）
 const isMain = process.argv[1] !== undefined &&
   resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
@@ -174,8 +224,8 @@ const needsShell = targets.some((t) => t.includes('dsh-desktop')) || wanted.leng
 const shellTarball = needsShell && shellPlatform
   ? tarballs.find((t) => t.startsWith('gif156359098-dsh-desktop-shell-' + shellPlatform))
   : undefined
+const wsPath = join(homedir(), '.dsh', 'profiles', flags.profile, 'pnpm-workspace.yaml')
 if (needsShell && shellPlatform) {
-  const wsPath = join(homedir(), '.dsh', 'profiles', flags.profile, 'pnpm-workspace.yaml')
   if (shellTarball) {
     const spec = 'file:' + join(stageDir, shellTarball).replace(/\\/g, '/')
     if (flags.dryRun) {
@@ -219,6 +269,10 @@ if (needsShell && shellPlatform) {
       '请先运行 node scripts/publish-local.mjs --pack-only（且已构建壳），否则 dsh-desktop 的壳会缺失')
   }
 }
+
+// ---- pnpm 11 兼容：workspace 根 add 许可（与壳 overrides 无关，无条件执行）----
+// 不写该键时 pnpm add 在 profile（workspace 根）报 ERR_PNPM_ADDING_TO_ROOT
+ensureRootAddSetting(wsPath, flags.dryRun)
 
 // ---- pnpm 10 兼容：store 根探测 + 同版本 tarball 跳过保护 ----
 const profileDir = join(homedir(), '.dsh', 'profiles', flags.profile)
