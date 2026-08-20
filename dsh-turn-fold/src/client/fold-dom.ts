@@ -79,6 +79,34 @@ function readTurnFrom(row: Element): number | null {
 }
 
 /**
+ * Classify ONE flow row into work rows (tool/context rows whole-row, think
+ * disclosures of answer rows individually, think-only rows whole-row).
+ * Shared by the full index (scanFlow) and the incremental per-turn build
+ * (buildTurnWork) so both stay consistent.
+ */
+export function classifyRow(row: Element): WorkRow[] {
+  const kind = row.getAttribute('data-chat-flow-kind')
+  const out: WorkRow[] = []
+  if (kind === 'tool-call') {
+    const toolName = readToolName(row)
+    out.push({ element: row, kind: 'tool', toolName, isSearch: isSearchRow(row, toolName) })
+  } else if (kind === 'context') {
+    out.push({ element: row, kind: 'context', toolName: null, isSearch: false })
+  } else if (kind === 'assistant-step') {
+    const thinks = Array.from(row.querySelectorAll(THINK_SELECTOR))
+    if (thinks.length > 0 && isThinkOnlyRow(row, thinks)) {
+      out.push({ element: row, kind: 'think-only', toolName: null, isSearch: false })
+    } else {
+      // 正文回答所在行：只藏 think 披露（可能多段），正文永不折叠。
+      for (const think of thinks) {
+        out.push({ element: think, kind: 'think', toolName: null, isSearch: false })
+      }
+    }
+  }
+  return out
+}
+
+/**
  * Full turn index over a chat flow. Rows between a user/steering message and
  * the following turn-tail belong to that turn; work rows are collected while
  * the turn is open and committed when the tail arrives. A turn without a tail
@@ -108,24 +136,40 @@ export function scanFlow(flow: Element): TurnWork[] {
       continue
     }
     if (current === null || kind === null) continue
-    if (kind === 'tool-call') {
-      const toolName = readToolName(row)
-      current.rows.push({ element: row, kind: 'tool', toolName, isSearch: isSearchRow(row, toolName) })
-    } else if (kind === 'context') {
-      current.rows.push({ element: row, kind: 'context', toolName: null, isSearch: false })
-    } else if (kind === 'assistant-step') {
-      const thinks = Array.from(row.querySelectorAll(THINK_SELECTOR))
-      if (thinks.length > 0 && isThinkOnlyRow(row, thinks)) {
-        current.rows.push({ element: row, kind: 'think-only', toolName: null, isSearch: false })
-      } else {
-        // 正文回答所在行：只藏 think 披露（可能多段），正文永不折叠。
-        for (const think of thinks) {
-          current.rows.push({ element: think, kind: 'think', toolName: null, isSearch: false })
-        }
-      }
-    }
+    for (const w of classifyRow(row)) current.rows.push(w)
   }
   return works
+}
+
+/**
+ * Incremental per-turn build: assemble ONLY the turn whose tail just mounted
+ * (rows between the preceding user/steering row and the tail), so streaming
+ * commits never rescan the whole history. Returns null when the tail row is
+ * not a direct child of the flow, its turn number is missing/illegal, or the
+ * turn carries no work rows (mirrors scanFlow's commit conditions).
+ */
+export function buildTurnWork(flow: Element, tailRow: Element): TurnWork | null {
+  const tailEl = tailRow.querySelector('[' + TURN_TAIL_ATTR + ']') ?? tailRow
+  const turn = readTurnNumber(tailEl)
+  if (turn === null) return null
+  const children = flow.children
+  let idx = -1
+  for (let i = 0; i < children.length; i++) {
+    if (children[i] === tailRow) { idx = i; break }
+  }
+  if (idx < 0) return null
+  let start = idx - 1
+  for (; start >= 0; start--) {
+    const kind = children[start].getAttribute('data-chat-flow-kind')
+    if (kind === 'user' || kind === 'steering') break
+  }
+  const rows: WorkRow[] = []
+  for (let i = start + 1; i < idx; i++) {
+    for (const w of classifyRow(children[i] as Element)) rows.push(w)
+  }
+  if (rows.length === 0) return null
+  const first = rows[0].element
+  return { turn, rows, firstTarget: flowAnchor(flow, first), tailRow }
 }
 
 export function collectStats(rows: WorkRow[]): FoldStats {
@@ -152,6 +196,19 @@ export function findFoldBar(flow: Element, turn: number): Element | null {
   return flow.querySelector(`[${FOLD_BAR_ATTR}="${turn}"]`)
 }
 
+/**
+ * O(1) bar lookup: the bar is always inserted immediately before the turn's
+ * firstTarget, so the previous sibling of that anchor is the bar — no full
+ * flow querySelector per turn (keeps reconcile/expandAll linear).
+ */
+export function barBefore(anchor: Element, turn: number): HTMLButtonElement | null {
+  const prev = anchor.previousElementSibling
+  if (prev === null || !prev.hasAttribute(FOLD_BAR_ATTR)) return null
+  const raw = prev.getAttribute(FOLD_BAR_ATTR)
+  if (raw === null || Number(raw) !== turn) return null
+  return prev as HTMLButtonElement
+}
+
 export function removeFoldBar(flow: Element, turn: number): void {
   findFoldBar(flow, turn)?.remove()
 }
@@ -159,7 +216,7 @@ export function removeFoldBar(flow: Element, turn: number): void {
 /** Insert the bar before the turn's first work target; replace an existing bar in place. */
 export function insertFoldBar(flow: Element, work: TurnWork, bar: Element): void {
   if (work.firstTarget === null) return
-  const existing = findFoldBar(flow, work.turn)
+  const existing = barBefore(work.firstTarget, work.turn)
   if (existing !== null) {
     existing.replaceWith(bar)
     return
@@ -169,11 +226,13 @@ export function insertFoldBar(flow: Element, work: TurnWork, bar: Element): void
 
 export interface FoldDom {
   scan(): TurnWork[]
+  /** The live chat flow element (cached; re-resolved when it detaches). */
+  locateFlow(): Element | null
   applyFold(work: TurnWork): void
   applyExpand(work: TurnWork): void
   insertBar(work: TurnWork, expanded: boolean): void
-  barExists(turn: number): boolean
-  removeBar(turn: number): void
+  barExists(work: TurnWork): boolean
+  removeBar(work: TurnWork): void
 }
 
 export interface FoldDomDeps {
@@ -181,21 +240,34 @@ export interface FoldDomDeps {
   makeLabel(turn: number, expanded: boolean): string
 }
 
-/** DOM facade bound to one Document; the flow element is located live per call. */
+/**
+ * DOM facade bound to one Document. The flow element is resolved once and
+ * cached: scanning/mutation handling reads it per call without a full-document
+ * querySelectorAll or a layout-forcing offsetParent read on every commit
+ * (re-resolved only when the cached element detaches).
+ */
 export function createFoldDom(root: Document, deps: FoldDomDeps): FoldDom {
+  let cached: Element | null = null
   const flow = (): Element | null => {
+    if (cached !== null && cached.isConnected) return cached
+    cached = null
     const all = Array.from(root.querySelectorAll(FLOW_SELECTOR))
     // 优先可见的会话流（offsetParent 非空）；jsdom 无布局时退化为第一个。
     for (const candidate of all) {
-      if ((candidate as HTMLElement).offsetParent !== null) return candidate
+      if ((candidate as HTMLElement).offsetParent !== null) {
+        cached = candidate
+        return cached
+      }
     }
-    return all[0] ?? null
+    cached = all[0] ?? null
+    return cached
   }
   return {
     scan() {
       const f = flow()
       return f === null ? [] : scanFlow(f)
     },
+    locateFlow: flow,
     applyFold,
     applyExpand,
     insertBar(work, expanded) {
@@ -204,13 +276,12 @@ export function createFoldDom(root: Document, deps: FoldDomDeps): FoldDom {
       const bar = buildBar(work, expanded, deps)
       insertFoldBar(f, work, bar)
     },
-    barExists(turn) {
-      const f = flow()
-      return f !== null && findFoldBar(f, turn) !== null
+    barExists(work) {
+      return work.firstTarget !== null && barBefore(work.firstTarget, work.turn) !== null
     },
-    removeBar(turn) {
-      const f = flow()
-      if (f !== null) removeFoldBar(f, turn)
+    removeBar(work) {
+      if (work.firstTarget === null) return
+      barBefore(work.firstTarget, work.turn)?.remove()
     },
   }
 }

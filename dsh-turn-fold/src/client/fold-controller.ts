@@ -1,5 +1,5 @@
 import { FOLD_BAR_ATTR } from './fold-bar.js'
-import type { FoldDom, TurnWork } from './fold-dom.js'
+import { buildTurnWork, flowAnchor, TURN_TAIL_ATTR, type FoldDom } from './fold-dom.js'
 import type { FoldEngine } from './fold-engine.js'
 
 export interface FoldControllerOptions {
@@ -11,21 +11,40 @@ export interface FoldControllerOptions {
 }
 
 /**
+ * 一批 mutation 中新增/移除的 flow 行数达到该阈值视为结构性大变更
+ * （分页重放、整列表重建等），需要全量重放；日常流式追加远低于此。
+ */
+const STRUCTURAL_FLOW_ITEMS = 3
+/** 增量路径之外的全量自愈检查最小间隔（React 偶发清掉 bar 时兜底恢复）。 */
+const FULL_CHECK_INTERVAL = 2000
+
+/**
  * Wires the MutationObserver, the click delegation and the engine together.
- * Mutations are coalesced on a microtask; turn completion is detected by new
- * `data-turn-tail` rows, session switches by a full flow wipe.
+ *
+ * Performance contract (长会话 / 流式输出不卡顿、不阻塞其它 UI)：
+ * - Observer 仍覆盖全文档，但回调先做 O(1) 相关性过滤：变更不在 chat flow
+ *   子树内（侧边栏、设置等其它 UI 的渲染）直接忽略，不再全量扫描。
+ * - 回合完成按"新增节点里出现 turn-tail"增量构建该回合（buildTurnWork），
+ *   只读 tail 前的少量行；流式输出每次 commit 不再重扫全部历史。
+ * - 全量 scan 仅发生在：flow 挂载/替换、结构性大变更（≥3 个 flow 行增删，
+ *   即分页重放/清空重建）、以及 2s 节流的自愈检查。
+ * - bar 的增删查改走 firstTarget 前兄弟（O(1)），reconcile/expandAll 保持线性。
  */
 export class FoldController {
   private observer: MutationObserver | null = null
   private clickHandler: ((event: MouseEvent) => void) | null = null
   private readonly seenTails = new Set<number>()
   private scheduled = false
+  private pending: MutationRecord[] = []
+  private currentFlow: Element | null = null
+  private lastFullCheck = 0
 
   constructor(private readonly opts: FoldControllerOptions) {}
 
   start(): void {
+    // 初始扫描（flow 已存在时全量重放一次；observer 挂载前的只读操作不触发回调）。
     this.handleMutations()
-    this.observer = new MutationObserver(() => this.schedule())
+    this.observer = new MutationObserver((records) => this.schedule(records))
     this.observer.observe(this.opts.root.body ?? this.opts.root, { childList: true, subtree: true })
     this.clickHandler = (event) => {
       if (!this.opts.isEnabled()) return
@@ -50,9 +69,12 @@ export class FoldController {
     this.observer = null
     if (this.clickHandler !== null) this.opts.root.removeEventListener('click', this.clickHandler)
     this.clickHandler = null
+    this.pending = []
   }
 
-  private schedule(): void {
+  private schedule(records: MutationRecord[]): void {
+    // 先累积记录再排队：首次调用（scheduled=false）也必须保留这批 records。
+    for (const r of records) this.pending.push(r)
     if (this.scheduled) return
     this.scheduled = true
     queueMicrotask(() => {
@@ -63,23 +85,92 @@ export class FoldController {
 
   private handleMutations(): void {
     if (!this.opts.isEnabled()) return
-    const works = this.opts.dom.scan()
+    const records = this.pending
+    this.pending = []
+    const flow = this.opts.dom.locateFlow()
+    // flow 挂载/替换（含 start 时首次定位）：以新 flow 为准全量同步。
+    // 保留 seenTails/states：同一会话重新打开视图时已完成的回合继续受管。
+    if (flow !== this.currentFlow) {
+      this.currentFlow = flow
+      if (flow === null) return
+      this.fullSync(flow)
+      return
+    }
+    if (flow === null || records.length === 0) return
+
+    // O(1) 相关性过滤：变更不在 flow 子树内（其它 UI 的 DOM 活动）→ 忽略。
+    let touched = false
+    for (const r of records) {
+      if (r.target === flow || flow.contains(r.target)) {
+        touched = true
+        break
+      }
+    }
+    if (!touched) return
+
     // 流被整体清空（切会话/未打开）：重置引擎；持久化记忆保留。
-    if (works.length === 0 && this.seenTails.size > 0) {
+    if (flow.children.length === 0 && this.seenTails.size > 0) {
       this.resetTurns()
       return
     }
+
+    // 增量：新增节点中出现 turn-tail → 只构建该回合（不重扫历史）。
+    let flowItems = 0
+    for (const r of records) {
+      for (const n of Array.from(r.addedNodes)) {
+        if (!(n instanceof Element)) continue
+        if (n.hasAttribute('data-chat-flow-kind') && flow.contains(n)) flowItems += 1
+        const tail = n.hasAttribute(TURN_TAIL_ATTR)
+          ? n
+          : n.querySelector('[' + TURN_TAIL_ATTR + ']')
+        if (tail !== null) this.handleTail(flow, tail)
+      }
+    }
+
+    // 结构性大变更（分页重放、清空重建、批量挂载）→ 全量重放。
+    for (const r of records) {
+      for (const n of Array.from(r.removedNodes)) {
+        if (n instanceof Element && n.hasAttribute('data-chat-flow-kind') && flow.contains(n)) flowItems += 1
+      }
+    }
+    if (flowItems >= STRUCTURAL_FLOW_ITEMS) {
+      this.fullSync(flow)
+      return
+    }
+
+    // 节流兜底：增量路径之外周期性全量 stale 检查，自愈 React 偶发清 bar 等。
+    const now = Date.now()
+    if (now - this.lastFullCheck >= FULL_CHECK_INTERVAL) {
+      this.lastFullCheck = now
+      this.fullSync(flow)
+    }
+  }
+
+  /** 新挂载的 turn-tail → 增量构建该回合并交给引擎（已见过的回合跳过）。 */
+  private handleTail(flow: Element, tailEl: Element): void {
+    // tailEl 可能是行内 data-turn-tail root（TurnTailNodeView），提升到 flow 直接子级。
+    const tailRow = flowAnchor(flow, tailEl)
+    const work = buildTurnWork(flow, tailRow)
+    if (work === null || this.seenTails.has(work.turn)) return
+    this.seenTails.add(work.turn)
+    this.opts.engine.handleTurnCompleted(work)
+  }
+
+  /**
+   * 全量同步：扫描整个 flow，把未见过的已完成回合按完成流程处理
+   * （初始加载 / flow 重挂 / 分页重放时新回合的入口），再幂等重放
+   * 已管理回合的状态（React 清掉 bar 或内联样式后自愈）。
+   */
+  private fullSync(flow: Element): void {
+    this.lastFullCheck = Date.now()
+    const works = this.opts.dom.scan()
     for (const work of works) {
       if (work.tailRow !== null && !this.seenTails.has(work.turn)) {
         this.seenTails.add(work.turn)
         this.opts.engine.handleTurnCompleted(work)
       }
     }
-    // 仅在折叠状态尚未落到 DOM（React 重渲染清掉 bar、分页清空重放等）时才 reconcile；
-    // 全部一致时跳过，否则 insertBar 对既有 bar 的 replaceWith 会自触发 MutationObserver，
-    // 形成"处理→替换→再处理"的微任务循环（真实浏览器与 jsdom 均如此）。
-    const stale = works.some((work) => !this.isApplied(work))
-    if (stale) this.opts.engine.reconcile(works)
+    this.opts.engine.reconcile(works)
   }
 
   /**
@@ -93,19 +184,5 @@ export class FoldController {
     this.opts.engine.expandAll(this.opts.dom.scan())
     this.seenTails.clear()
     this.opts.engine.reset()
-  }
-
-  /** 该回合的折叠状态是否已反映到 DOM（bar 在位 + 各行显隐正确）。 */
-  private isApplied(work: TurnWork): boolean {
-    const state = this.opts.engine.stateOf(work.turn)
-    // 引擎不管理的回合无需重放。
-    if (state === undefined) return true
-    if (!this.opts.dom.barExists(work.turn)) return false
-    for (const row of work.rows) {
-      const el = row.element as HTMLElement
-      if (state === 'folded' && el.style.display !== 'none') return false
-      if (state === 'expanded' && el.style.display === 'none') return false
-    }
-    return true
   }
 }

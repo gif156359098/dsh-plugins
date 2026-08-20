@@ -17,6 +17,7 @@ function fakeDom(): FoldDom & { calls: string[] } {
   return {
     calls,
     scan: () => [],
+    locateFlow: () => null,
     applyFold: () => { calls.push('fold') },
     applyExpand: () => { calls.push('expand') },
     insertBar: (_w, expanded) => { calls.push(expanded ? 'bar:expanded' : 'bar:folded') },

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  applyExpand, applyFold, collectStats, createFoldDom, findFoldBar, insertFoldBar,
-  isSearchRow, isThinkOnlyRow, readToolName, readTurnNumber, removeFoldBar, scanFlow,
+  applyExpand, applyFold, barBefore, buildTurnWork, classifyRow, collectStats,
+  createFoldDom, findFoldBar, flowAnchor, insertFoldBar, isSearchRow, isThinkOnlyRow,
+  readToolName, readTurnNumber, removeFoldBar, scanFlow,
   type FoldDom, type FoldDomDeps, type TurnWork, type WorkRow,
 } from '../src/client/fold-dom.js'
 
@@ -183,6 +184,120 @@ describe('scanFlow', () => {
   })
 })
 
+describe('classifyRow', () => {
+  it('tool-call → 整行 tool 行（含工具名与搜索标记）', () => {
+    const el = toolRow('web_search', 'search')
+    const rows = classifyRow(el)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toEqual({ element: el, kind: 'tool', toolName: 'web_search', isSearch: true })
+  })
+
+  it('assistant-step：think + 正文 → 仅 think 披露；纯 think → think-only 整行；无 think → 空', () => {
+    const step = row('assistant-step')
+    const t1 = document.createElement('div')
+    t1.setAttribute('data-variant', 'think')
+    step.append(t1, document.createTextNode('正文'))
+    const rows = classifyRow(step)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].kind).toBe('think')
+    expect(rows[0].element).toBe(t1)
+
+    const only = row('assistant-step')
+    const t2 = document.createElement('div')
+    t2.setAttribute('data-variant', 'think')
+    t2.textContent = '纯思考'
+    only.append(t2)
+    const onlyRows = classifyRow(only)
+    expect(onlyRows).toHaveLength(1)
+    expect(onlyRows[0].kind).toBe('think-only')
+    expect(onlyRows[0].element).toBe(only)
+
+    expect(classifyRow(row('assistant-step'))).toEqual([])
+  })
+
+  it('context → context 行；user/steering/turn-tail/未知 → 空', () => {
+    expect(classifyRow(row('context'))).toHaveLength(1)
+    expect(classifyRow(row('user'))).toEqual([])
+    expect(classifyRow(row('steering'))).toEqual([])
+    expect(classifyRow(row('turn-tail'))).toEqual([])
+    expect(classifyRow(row('command'))).toEqual([])
+  })
+})
+
+describe('buildTurnWork', () => {
+  it('tail 挂载后增量构建该回合：行范围 = 前一个 user 行之后到 tail 之前', () => {
+    const user = row('user')
+    const tool = toolRow('bash', 'terminal')
+    const step = row('assistant-step')
+    const think = document.createElement('div')
+    think.setAttribute('data-variant', 'think')
+    step.append(think, document.createTextNode('正文'))
+    const tail = turnTail(2)
+    const f = flow(user, tool, step, tail)
+
+    const work = buildTurnWork(f, tail)
+    expect(work).not.toBeNull()
+    expect(work!.turn).toBe(2)
+    expect(work!.tailRow).toBe(tail)
+    expect(work!.firstTarget).toBe(tool)
+    expect(work!.rows.map((r: WorkRow) => r.kind)).toEqual(['tool', 'think'])
+  })
+
+  it('与 scanFlow 语义一致：无工作行 / 无前导 user 行 / turn 缺失 → null', () => {
+    // 无工作行：user 后只有 turn-tail
+    const f1 = flow(row('user'), turnTail(1))
+    expect(buildTurnWork(f1, f1.children[1] as Element)).toBeNull()
+    // 无前导 user/steering（连续 tail）→ null（scanFlow 同样不提交）
+    const f2 = flow(row('user'), toolRow('bash', 'terminal'), turnTail(1), turnTail(2))
+    expect(buildTurnWork(f2, f2.children[3] as Element)).toBeNull()
+    // turn 属性缺失
+    const f3 = flow(row('user'), toolRow('bash', 'terminal'), row('turn-tail'))
+    expect(buildTurnWork(f3, f3.children[2] as Element)).toBeNull()
+    // tailRow 不是 flow 直接子级（行内 data-turn-tail root）→ 先提升到 flowItem 再构建
+    const tailEl = document.createElement('div')
+    tailEl.setAttribute('data-turn-tail', '5')
+    const item = row('turn-tail')
+    item.append(tailEl)
+    const f4 = flow(row('user'), toolRow('read', 'read'), item)
+    const lifted = flowAnchor(f4, tailEl)
+    const work = buildTurnWork(f4, lifted)
+    expect(work).not.toBeNull()
+    expect(work!.turn).toBe(5)
+  })
+
+  it('多回合历史存在时只构建 tail 所在回合（不触碰其它回合）', () => {
+    const f = flow(
+      row('user'), toolRow('bash', 'terminal'), turnTail(1),
+      row('user'), toolRow('read', 'read'), turnTail(2),
+      row('user'), toolRow('web_search', 'search'),
+    )
+    // 第 3 回合（运行中）追加 tail → 只构建 turn 3
+    const tail3 = turnTail(3)
+    f.append(tail3)
+    const work = buildTurnWork(f, tail3)
+    expect(work).not.toBeNull()
+    expect(work!.turn).toBe(3)
+    expect(work!.rows).toHaveLength(1)
+    expect(work!.rows[0].toolName).toBe('web_search')
+  })
+})
+
+describe('barBefore', () => {
+  it('firstTarget 前兄弟为 bar 且 turn 匹配 → 返回 bar；否则 null', () => {
+    const tool = toolRow('bash', 'terminal')
+    const f = flow(row('user'), tool)
+    const bar = document.createElement('button')
+    bar.setAttribute('data-turn-fold-bar', '1')
+    tool.before(bar)
+    expect(barBefore(tool, 1)).toBe(bar)
+    expect(barBefore(tool, 2)).toBeNull()
+    // 无 bar / 前兄弟不是 bar
+    const tool2 = toolRow('read', 'read')
+    flow(row('user'), tool2)
+    expect(barBefore(tool2, 1)).toBeNull()
+  })
+})
+
 describe('collectStats', () => {
   it('统计工具与搜索数量；think/context 不计', () => {
     const rows: WorkRow[] = [
@@ -301,11 +416,11 @@ describe('createFoldDom · insertBar / barExists / removeBar', () => {
 
   it('barExists / removeBar', () => {
     const { dom, work } = fullTurn()
-    expect(dom.barExists(1)).toBe(false)
+    expect(dom.barExists(work)).toBe(false)
     dom.insertBar(work, false)
-    expect(dom.barExists(1)).toBe(true)
-    dom.removeBar(1)
-    expect(dom.barExists(1)).toBe(false)
+    expect(dom.barExists(work)).toBe(true)
+    dom.removeBar(work)
+    expect(dom.barExists(work)).toBe(false)
     expect(document.querySelector('[data-turn-fold-bar]')).toBeNull()
   })
 

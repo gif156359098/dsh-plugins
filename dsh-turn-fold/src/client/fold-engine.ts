@@ -67,7 +67,7 @@ export class FoldEngine {
     for (const work of works) {
       this.states.delete(work.turn)
       this.dom.applyExpand(work)
-      this.dom.removeBar(work.turn)
+      this.dom.removeBar(work)
     }
   }
 

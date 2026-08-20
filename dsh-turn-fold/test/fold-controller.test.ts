@@ -161,4 +161,95 @@ describe('FoldController', () => {
     expect(tool.style.display).toBe('none')
     expect(flow.querySelector('[data-turn-fold-bar="1"]')).not.toBeNull()
   })
+
+  it('性能：flow 外部的 DOM 变更（其它 UI）不触发任何扫描', async () => {
+    const flow = flowEl()
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
+    let scans = 0
+    const dom = createFoldDom(document, {
+      t: (key: string) => key,
+      makeLabel: (turn: number, expanded: boolean) => (expanded ? 'c:' : 'e:') + turn,
+    })
+    const origScan = dom.scan.bind(dom)
+    dom.scan = () => { scans += 1; return origScan() }
+    const controller = new FoldController({
+      root: document,
+      dom,
+      engine: new FoldEngine(dom, {
+        autoFold: () => true,
+        isRememberedExpanded: () => false,
+      }),
+      isEnabled: () => true,
+      rememberExpanded: () => {},
+    })
+    controller.start()
+    // start 时对已存在 flow 做一次全量重放
+    expect(scans).toBe(1)
+    scans = 0
+
+    // 侧边栏/设置等无关区域持续增删节点：不得触发折叠插件的扫描
+    const sidebar = document.createElement('aside')
+    document.body.append(sidebar)
+    for (let i = 0; i < 20; i++) {
+      const item = document.createElement('div')
+      item.setAttribute('data-chat-anchor-key', 'sidebar:' + i)
+      sidebar.append(item)
+    }
+    await settle()
+    expect(scans).toBe(0)
+
+    // flow 内新增回合仍正常折叠（增量路径：行先挂载，回合完成时仅 tail 到达）
+    flow.append(row('user'), toolRow('read', 'read'))
+    await settle()
+    flow.append(turnTail(2))
+    await settle()
+    expect(flow.querySelector('[data-turn-fold-bar="2"]')).not.toBeNull()
+    expect(scans).toBe(0)
+    controller.dispose()
+  })
+
+  it('性能：长会话下追加新回合只做增量构建，不重扫历史回合', async () => {
+    const flow = flowEl()
+    // 预填 10 个已完成回合（含 think 披露，scan 成本集中在历史行上）
+    for (let t = 1; t <= 10; t++) {
+      const step = row('assistant-step')
+      const think = document.createElement('div')
+      think.setAttribute('data-variant', 'think')
+      think.textContent = '思考 ' + t
+      step.append(think, document.createTextNode('正文 ' + t))
+      flow.append(row('user'), toolRow('bash', 'terminal'), step, turnTail(t))
+    }
+    let scans = 0
+    const dom = createFoldDom(document, {
+      t: (key: string) => key,
+      makeLabel: (turn: number, expanded: boolean) => (expanded ? 'c:' : 'e:') + turn,
+    })
+    const origScan = dom.scan.bind(dom)
+    dom.scan = () => { scans += 1; return origScan() }
+    const engine = new FoldEngine(dom, {
+      autoFold: () => true,
+      isRememberedExpanded: () => false,
+    })
+    const controller = new FoldController({
+      root: document,
+      dom,
+      engine,
+      isEnabled: () => true,
+      rememberExpanded: () => {},
+    })
+    controller.start()
+    expect(engine.stateOf(1)).toBe('folded')
+    expect(engine.stateOf(10)).toBe('folded')
+    expect(scans).toBe(1)
+
+    // 流式追加第 11 回合：只增量处理新 tail，历史 10 回合不重扫
+    scans = 0
+    flow.append(row('user'), toolRow('read', 'read'))
+    await settle()
+    flow.append(turnTail(11))
+    await settle()
+    expect(engine.stateOf(11)).toBe('folded')
+    expect(scans).toBe(0)
+    controller.dispose()
+  })
 })
