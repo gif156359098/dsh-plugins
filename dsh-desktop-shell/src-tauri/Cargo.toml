@@ -34,3 +34,11 @@ libc = "0.2"
 # windows crate 已是 tauri/tao/wry 的传递依赖（Cargo.lock 0.61.3），此处仅按需开两个 feature。
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
+# A1 性能优化（2026-08-20）：LTO 链接期优化 + 单编译单元 + 剥符号 + panic=abort。
+# 收益：exe 体积 -20~30%（11.77MB → 8-9MB）、启动略快；代价：release 编译时长 +50~80%。
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
