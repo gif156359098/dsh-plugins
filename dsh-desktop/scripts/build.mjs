@@ -1,45 +1,100 @@
-// server 入口 src/index.ts → lib/index.js（node ESM，options 保持 Task 1 原样）；
-// client 入口 src/client/index.tsx → lib/client.js：CJS bundle 包装进
-// window.__ModuleLoader__.load({ id, factory }) —— dsh web 宿主加载 client 插件的
-// 契约（与 dsh-turn-status/dsh-usage-stats 同构；裸 ESM 不会被加载，apply 永不执行）。
-// Fix round 1：Task 4 已创建 src/client/index.tsx，两个入口都无条件构建。
-import { build } from "esbuild"
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { writeFileSync, readFileSync, renameSync, unlinkSync, readdirSync, existsSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const pkg = JSON.parse(readFileSync("package.json", "utf8"))
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 
-// host half: node ESM（保持 as-is）
-await build({
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  target: "node20",
-  sourcemap: true,
-  external: ["react", "react-dom"],
-  logLevel: "info",
-  entryPoints: ["src/index.ts"],
-  outfile: "lib/index.js",
-})
+// NOTE: the sandbox forbids child processes that communicate over stdio pipes,
+// so the esbuild JS API (which runs a binary service over pipes) cannot be used
+// here. The build therefore shells out to the esbuild CLI binary with
+// stdio: "inherit", which the sandbox permits; outputs are written to disk and
+// then wrapped. Override the binary path with ESBUILD_BINARY_PATH if needed.
+
+// Locate the platform-specific esbuild binary package (an optional dependency
+// of esbuild). Resolving through require keeps working across nodeLinker
+// layouts (hoisted workspace root or the package's own node_modules).
+const require = createRequire(import.meta.url)
+
+// pnpm keeps the virtual store (node_modules/.pnpm) at the workspace root;
+// a standalone package has it inside its own node_modules. Walk up from ROOT.
+function findPnpmRoot() {
+  let dir = ROOT
+  for (;;) {
+    const candidate = join(dir, 'node_modules', '.pnpm')
+    if (existsSync(candidate)) return candidate
+    const parent = dirname(dir)
+    if (parent === dir) return null
+    dir = parent
+  }
+}
+
+function resolveEsbuildBinary() {
+  const pkgName = `@esbuild/${process.platform}-${process.arch}`
+  const rel = process.platform === 'win32' ? 'esbuild.exe' : join('bin', 'esbuild')
+  try {
+    return join(dirname(require.resolve(pkgName + '/package.json')), rel)
+  } catch (err) {
+    // pnpm isolated layout (default nodeLinker): transitive optional deps are
+    // not symlinked at the package's top-level node_modules — only inside
+    // node_modules/.pnpm. In a pnpm workspace the virtual store lives at the
+    // workspace root, so walk up from ROOT to find it.
+    const pnpmRoot = findPnpmRoot()
+    const prefix = pkgName.replace('/', '+') + '@'
+    // Prefer the binary matching the exact esbuild version this package
+    // resolves to (the optional platform package and the main esbuild package
+    // must stay in sync); fall back to the newest candidate otherwise.
+    let want = null
+    try {
+      want = '@' + JSON.parse(readFileSync(require.resolve('esbuild/package.json'), 'utf8')).version
+    } catch { /* esbuild not resolvable here: use the newest candidate */ }
+    let candidates = []
+    try {
+      candidates = readdirSync(pnpmRoot).filter((name) => name.startsWith(prefix))
+    } catch { /* pnpmRoot missing: fall through to the error below */ }
+    const pick = want ? candidates.find((name) => name.endsWith(want)) : undefined
+    const found = pick ?? [...candidates].sort().reverse()[0]
+    if (found !== undefined) {
+      const dir = join(pnpmRoot, found, 'node_modules', pkgName)
+      if (existsSync(join(dir, rel))) return join(dir, rel)
+    }
+    throw new Error(`Cannot locate the esbuild binary package "${pkgName}". Set ESBUILD_BINARY_PATH to the esbuild CLI binary. (${err.message})`)
+  }
+}
+const ESBUILD = process.env.ESBUILD_BINARY_PATH || resolveEsbuildBinary()
+const EXTERNAL = ['@deepseek-ai/*', 'react', 'react/*', 'react-dom', 'react-dom/*']
+
+function runEsbuild(args) {
+  const res = spawnSync(ESBUILD, args, { stdio: 'inherit' })
+  if (res.error) throw res.error
+  if (res.status !== 0) process.exit(res.status ?? 1)
+}
+
+// host half: node ESM
+runEsbuild([
+  join(ROOT, 'src/index.ts'),
+  '--bundle', '--platform=node', '--format=esm', '--target=node20',
+  ...EXTERNAL.flatMap((e) => ['--external:' + e]),
+  '--sourcemap', '--outfile=' + join(ROOT, 'lib/index.js'), '--log-level=info',
+])
 
 // client half: CJS bundle wrapped into the module-loader format
-//（react / react/jsx-runtime 由 loader 的静态表解析，全部 external）
-const raw = "lib/client.raw.js"
-await build({
-  bundle: true,
-  format: "cjs",
-  platform: "browser",
-  target: "es2022",
-  jsx: "automatic",
-  sourcemap: true,
-  external: ["@deepseek-ai/*", "react", "react/*", "react-dom", "react-dom/*"],
-  logLevel: "info",
-  entryPoints: ["src/client/index.tsx"],
-  outfile: raw,
-})
-const code = readFileSync(raw, "utf8")
-const map = readFileSync(raw + ".map", "utf8")
+const raw = join(ROOT, 'lib/client.raw.js')
+runEsbuild([
+  join(ROOT, 'src/client/index.tsx'),
+  '--bundle', '--platform=browser', '--format=cjs',
+  // automatic JSX runtime: emitted JSX imports react/jsx-runtime (external,
+  // resolved by the loader's static table) instead of a bare React global.
+  '--jsx=automatic',
+  ...EXTERNAL.flatMap((e) => ['--external:' + e]),
+  '--sourcemap', '--outfile=' + raw, '--log-level=error',
+])
+const code = readFileSync(raw, 'utf8')
+const map = readFileSync(raw + '.map', 'utf8')
 unlinkSync(raw)
-renameSync(raw + ".map", "lib/client.js.map")
-const wrapped = "window.__ModuleLoader__.load({\n\tid: " + JSON.stringify(pkg.name) + ",\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;\n" + code + "\n\t\treturn module.exports;\n\t}\n});\n"
-writeFileSync("lib/client.js", wrapped + "//# sourceMappingURL=client.js.map\n")
+renameSync(raw + '.map', join(ROOT, 'lib/client.js.map'))
+const wrapped = "window.__ModuleLoader__.load({\n\tid: " + JSON.stringify(pkg.name) + ",\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;\n" + code + "\n\t\treturn module.exports;\n\t}\n});\n";
+writeFileSync(join(ROOT, 'lib/client.js'), wrapped + '//# sourceMappingURL=client.js.map\n')
 console.log("built lib/index.js + lib/client.js")

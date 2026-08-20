@@ -6,7 +6,7 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.7、cordis 4.0.1、schemastery 3.18.1。
+- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.8、cordis 4.0.1、schemastery 3.18.1。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
 - 修改后必须 `pnpm build && pnpm typecheck`；`pnpm test`（vitest）在 DSH 沙箱内会因
   fork/exec EPERM 无法运行，需在普通终端执行，但改动前先用 grep 确认测试不依赖被改符号。

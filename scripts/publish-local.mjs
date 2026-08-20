@@ -191,15 +191,39 @@ for (const pkg of packages) {
 // tarball，安装命令与 npm 完全一致（单条 dsh plugin add dsh-desktop）。
 const shellPacked = []
 if (flags.shell) {
-  const shellRoot = join(ROOT, 'dsh-desktop-shell', 'dist')
+  const shellRoot = join(ROOT, 'dsh-desktop-shell')
+  const distRoot = join(shellRoot, 'dist')
   const desktopJson = join(ROOT, 'dsh-desktop', 'package.json')
   const desktopDeps = existsSync(desktopJson) ? JSON.parse(readFileSync(desktopJson, 'utf8')).optionalDependencies ?? {} : {}
+  let shellVersion = null
+  try { shellVersion = JSON.parse(readFileSync(join(shellRoot, 'package.json'), 'utf8')).version } catch { /* 壳未初始化 */ }
+  // 平台包版本：优先取 dsh-desktop optionalDependencies 的 spec（去 ^/~ 前缀），回退壳仓库 version
+  const resolveVersion = (name) => {
+    const spec = desktopDeps[name]
+    if (typeof spec === 'string') {
+      const stripped = spec.replace(/^[~^]/, '')
+      if (/^\d/.test(stripped)) return stripped
+    }
+    return shellVersion
+  }
+  // 已构建平台 = dist/<platform>/bin 存在（build:win 等只产出 bin/，npm 平台包目录
+  // pkg/ 需经 scripts/publish.mjs 生成——只按 pkg/ 发现会让壳被静默跳过）
   let platforms = []
-  try { platforms = readdirSync(shellRoot).filter((d) => existsSync(join(shellRoot, d, 'pkg', 'package.json'))) } catch { /* 壳未构建 */ }
+  try { platforms = readdirSync(distRoot).filter((d) => existsSync(join(distRoot, d, 'bin'))) } catch { /* 壳未构建 */ }
   if (platforms.length > 0) console.log('\n== dsh-desktop-shell 平台包 ==')
   for (const platform of platforms.sort()) {
-    const pkgDir = join(shellRoot, platform, 'pkg')
-    const shellJson = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
+    const pkgDir = join(distRoot, platform, 'pkg')
+    const guessedName = '@gif156359098/dsh-desktop-shell-' + platform
+    const version = resolveVersion(guessedName)
+    if (!version) {
+      console.error('publish-local: 无法确定壳平台包 ' + guessedName + ' 的版本（dsh-desktop 未声明且壳仓库无 version）')
+      process.exit(1)
+    }
+    // 每次重新生成 pkg/（幂等，覆盖旧产物）：publish.mjs 需显式版本参数，生成的
+    // package.json 版本与 dsh-desktop 声明对齐、bin/ 与 dist/<platform>/bin 一致
+    const gen = run('node', ['scripts/publish.mjs', platform, version], { cwd: shellRoot })
+    if (gen.status !== 0) { console.error('publish-local: 生成壳平台包失败（' + guessedName + '）'); process.exit(1) }
+    const shellJson = existsSync(join(pkgDir, 'package.json')) ? JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) : { name: guessedName, version }
     const spec = desktopDeps[shellJson.name]
     if (spec === undefined) {
       // name 不在 dsh-desktop optionalDependencies 中（典型：scope 前缀不一致），
@@ -207,11 +231,11 @@ if (flags.shell) {
       console.warn('publish-local: 名字不匹配！dsh-desktop 未声明依赖 ' + shellJson.name +
         '（已声明: ' + Object.keys(desktopDeps).join(', ') + '）——' +
         '请检查壳平台包 name 的 scope 前缀是否与 dsh-desktop 一致（应统一为 @gif156359098/）')
-    } else if (spec !== shellJson.version) {
+    } else if (spec.replace(/^[~^]/, '') !== shellJson.version) {
       console.warn('publish-local: 版本不一致！dsh-desktop 声明 ' + shellJson.name + '@' + spec + '，' +
         '壳实际 ' + shellJson.version + '——安装端可能拿到不匹配的壳（发布前请对齐）')
     }
-    const pack = run('npm', ['pack', '--json', '--no-audit', '--no-fund', '--pack-destination=' + stageDir], { cwd: pkgDir })
+const pack = run('npm', ['pack', '--json', '--no-audit', '--no-fund', '--pack-destination=' + stageDir], { cwd: pkgDir })
     if (pack.status !== 0) { console.error('publish-local: ' + shellJson.name + ' 打包失败'); process.exit(1) }
     let filename = null
     if (flags.dryRun) {
@@ -225,9 +249,9 @@ if (flags.shell) {
     shellPacked.push({ name: shellJson.name, version: shellJson.version, tarball })
     console.log('  pack -> ' + tarball)
   }
-  if (platforms.length === 0 && !flags.packOnly) {
-    console.warn('publish-local: 未发现已构建的 dsh-desktop-shell 平台包（dist/<platform>/pkg）——' +
-      '若需本地安装 dsh-desktop，请先构建壳（npm run build:win 等），否则壳会缺失')
+    if (platforms.length === 0) {
+    console.warn('publish-local: 未发现已构建的 dsh-desktop-shell 平台包（dist/<platform>/bin）——' +
+      '若需本地安装 dsh-desktop，请先构建壳（pnpm run build:win 等），否则壳会缺失')
   }
 }
 
