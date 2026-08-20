@@ -37,8 +37,12 @@ function makeDoc(): { doc: Document; layer: HTMLDivElement } {
   return { doc, layer }
 }
 
-/** jsdom MutationObserver 回调为微任务投递，冲刷等待。 */
-const flush = () => new Promise((r) => setTimeout(r, 0))
+/** 冲刷一帧 rAF + MutationObserver 微任务投递（B1 节流后扫描在 rAF 回调执行）。 */
+const raf = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+const flush = async () => {
+  await raf()
+  await new Promise((r) => setTimeout(r, 0))
+}
 
 describe("scanOverlayOpen", () => {
   it("层不存在 → false（骨架页/无槽位环境）", () => {
@@ -202,5 +206,37 @@ describe("watchOverlay", () => {
 
   it("选择器断言：与 rc.7 布局层容器属性一致", () => {
     expect(OVERLAY_LAYER_SELECTOR).toBe("[data-shell-overlay]")
+  })
+
+  it("跨微任务多次 DOM 变化合并为单次扫描（B1 rAF 节流）", async () => {
+    const { deps, calls, sizes } = makeDeps()
+    // 扫描次数 = viewport() 调用次数（scanOverlayOpen 在层存在时先取视口）
+    let scans = 0
+    const viewport = deps.viewport
+    deps.viewport = () => {
+      scans += 1
+      return viewport()
+    }
+    const dispose = watchOverlay(document, deps)
+    const layer = document.createElement("div")
+    layer.setAttribute("data-shell-overlay", "true")
+    document.body.appendChild(layer)
+    const page = document.createElement("div")
+    layer.appendChild(page)
+    sizes.set(page, VIEW)
+    // 第一次 observer 回调（微任务投递；rAF 是 16ms 定时器，此刻尚未执行）
+    await new Promise((r) => setTimeout(r, 0))
+    // 同一帧内第二次变化（如流式输出另一批 DOM 更新）：不应重复排 rAF
+    layer.appendChild(document.createElement("span"))
+    layer.appendChild(document.createElement("span"))
+    await new Promise((r) => setTimeout(r, 0))
+    // 冲刷 rAF：节流后整个帧只扫描一次
+    await raf()
+    expect(scans).toBe(1)
+    expect(calls).toEqual([false, true])
+    // 下一帧无新变化 → 不再扫描
+    await raf()
+    expect(scans).toBe(1)
+    dispose()
   })
 })

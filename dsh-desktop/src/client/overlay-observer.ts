@@ -81,15 +81,35 @@ export function watchOverlay(doc: Document | undefined, deps: OverlayObserverDep
   if (typeof doc === "undefined") return () => {}
   let last: boolean | null = null
   let layerObserver: MutationObserver | null = null
-  const sync = (): void => {
+  let rafId = 0
+  let dirty = false
+
+  // 实际扫描（rAF 回调内执行）：状态变化才推送（避免重复写文档属性）。
+  const scan = (): void => {
+    dirty = false
     const open = scanOverlayOpen(doc, deps)
     if (open !== last) {
       last = open
       deps.setOverlay(open)
     }
+  }
+  // 节流（B1，2026-08-20）：跨微任务的多次 DOM 变化合并为每帧至多一次扫描——
+  // AI 流式输出期间每次 token 渲染都触发 observer 回调，同步扫描会反复
+  // getBoundingClientRect 强制 reflow；rAF 节流把开销降到与渲染帧对齐。
+  const schedule = (): void => {
+    if (dirty) return
+    dirty = true
+    rafId = requestAnimationFrame(() => {
+      dirty = false
+      scan()
+    })
+  }
+  // 层容器出现/消失的轻量检测（querySelector 一次，无 reflow）：只管理层内
+  // observer 的挂载/卸载；层不存在（骨架页/无槽位环境）时恒推 false。
+  const syncLayer = (): void => {
     const layer = doc.querySelector(OVERLAY_LAYER_SELECTOR)
     if (layer !== null && layerObserver === null) {
-      layerObserver = new MutationObserver(sync)
+      layerObserver = new MutationObserver(schedule)
       layerObserver.observe(layer, {
         childList: true,
         subtree: true,
@@ -101,14 +121,21 @@ export function watchOverlay(doc: Document | undefined, deps: OverlayObserverDep
       layerObserver = null
     }
   }
-  const docObserver = new MutationObserver(sync)
+  const onDocChange = (): void => {
+    syncLayer()
+    schedule()
+  }
+  const docObserver = new MutationObserver(onDocChange)
   docObserver.observe(doc, { childList: true, subtree: true })
-  sync()
+  syncLayer()
+  // 初始同步扫描一次（挂载即给出当前状态，与旧行为一致）；后续变化走 rAF 节流。
+  scan()
   return () => {
     docObserver.disconnect()
     if (layerObserver !== null) {
       layerObserver.disconnect()
       layerObserver = null
     }
+    if (rafId !== 0) cancelAnimationFrame(rafId)
   }
 }
