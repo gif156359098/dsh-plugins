@@ -130,7 +130,6 @@ export function createBridge(deps: BridgeDep) {
 
   function checkSession(id: string, summary: SessionRow): void {
     const prev = seen.get(id) ?? {}
-    const snap = deps.session(id).getSnapshot()
     const title = summary.title ?? id
     const { t } = deps
     // 权限申请：pendingInteraction 升沿 → approval（升沿即去重：同状态重复不重发）
@@ -140,8 +139,26 @@ export function createBridge(deps: BridgeDep) {
     if (summary.pendingInteraction === "question" && prev.pendingInteraction !== "question") {
       emit("question", t("notif.questionTitle"), t("notif.questionBody", { title }), id)
     }
-    // 任务失败：lastAgentError 升沿（string | null，非 undefined/null 即失败）
-    const lastError = snap.lastAgentError !== undefined && snap.lastAgentError !== null
+    // B3 惰性（2026-08-20）：summary 三字段（pendingInteraction/completed/running）
+    // 无变化且缓存存在时跳过会话快照读取——列表重发布（无关字段变化）不再为每个
+    // 会话构建快照对象。不变量：宿主侧整个回合 phase 保持 running，下降沿只发生在
+    // 回合结束（完成/出错/取消）——lastAgentError 的任何新升沿必然伴随 running
+    // 下降沿或 completed/pendingInteraction 变化；基线 pass（seen 空）时 prev 为
+    // {}，三字段 diff 必然有变化 → 全量读取，与旧行为一致。
+    const summaryChanged =
+      prev.pendingInteraction !== summary.pendingInteraction ||
+      prev.completed !== summary.completed ||
+      prev.running !== summary.running
+    const needSnapshot = summaryChanged || prev.lastTurnError === undefined
+    let lastError: boolean
+    if (needSnapshot) {
+      const snap = deps.session(id).getSnapshot()
+      // 任务失败：lastAgentError 升沿（string | null，非 undefined/null 即失败）
+      lastError = snap.lastAgentError !== undefined && snap.lastAgentError !== null
+    } else {
+      // 快照未变化：沿用上次读取的 lastError 判定（不变量保证无新升沿）。
+      lastError = prev.lastTurnError === true
+    }
     if (lastError && prev.lastTurnError !== true) {
       emit("task-fail", t("notif.taskFailTitle"), t("notif.taskFailBody", { title }), id)
     }

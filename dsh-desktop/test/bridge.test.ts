@@ -12,6 +12,8 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
   const rows = new Map<string, { pendingInteraction?: string; completed?: boolean; running?: boolean }>()
   // 单会话快照状态：id → 快照字段（模拟 ConversationSnapshot 子集）
   const snaps = new Map<string, { lastAgentError?: string | null }>()
+  // B3：记录每次会话快照 getSnapshot 调用的会话 id（惰性验证）
+  const sessionCalls: string[] = []
   let subscriber: (() => void) | null = null
 
   const deps: BridgeDep = {
@@ -34,11 +36,14 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
       },
     },
     session: (id): { getSnapshot(): SessionSnapshotView } => ({
-      getSnapshot: () => ({
-        pending: [],
-        turnEnds: new Map(),
-        lastAgentError: snaps.get(id)?.lastAgentError ?? null,
-      }),
+      getSnapshot: () => {
+        sessionCalls.push(id)
+        return {
+          pending: [],
+          turnEnds: new Map(),
+          lastAgentError: snaps.get(id)?.lastAgentError ?? null,
+        }
+      },
     }),
     config: () => ({ enabled: true, approval: true, question: true, taskDone: true, taskFail: true, channel: "shell" }),
     notify: (p) => calls.push(p),
@@ -53,6 +58,7 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
     calls,
     rows,
     snaps,
+    sessionCalls,
     /** 模拟 list 快照再次发布（状态未变 → 不应重复通知）。 */
     emitChange: () => subscriber?.(),
   }
@@ -228,6 +234,22 @@ describe("createBridge", () => {
     rows.set("s1", { pendingInteraction: "approval" })
     emitChange()
     expect(calls.filter((c) => c.type === "approval" && c.sessionId === "s1")).toHaveLength(1)
+  })
+
+  it("summary 三字段未变化时列表重发布不读会话快照（B3 惰性）", () => {
+    const { deps, rows, sessionCalls, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set("s1", { running: true })
+    bridge.start()
+    // 基线 pass：读一次
+    expect(sessionCalls).toEqual(["s1"])
+    // 状态未变的重发布：不读快照
+    emitChange()
+    expect(sessionCalls).toEqual(["s1"])
+    // running 下降沿（字段变化）：重新读取
+    rows.set("s1", { running: false })
+    emitChange()
+    expect(sessionCalls).toEqual(["s1", "s1"])
   })
 
   it("通知文案经 deps.t 本地化（notif.* key + {title} 插值）", () => {
