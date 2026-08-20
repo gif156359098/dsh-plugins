@@ -106,6 +106,12 @@ fn log_path() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("shell.log"))
 }
 
+/// 进程启动时刻（A5 启动时间线基准）：首次调用时记录，供 append_log 输出 elapsed。
+fn started_at() -> std::time::Instant {
+    static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *STARTED.get_or_init(std::time::Instant::now)
+}
+
 fn append_log(line: &str) {
     if let Some(parent) = log_path().parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -118,8 +124,9 @@ fn append_log(line: &str) {
     {
         let _ = writeln!(
             f,
-            "[{}] {line}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            "[{} +{:>6}ms] {line}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+            started_at().elapsed().as_millis()
         );
     }
 }
@@ -331,6 +338,7 @@ fn run_startup(app: AppHandle) {
                         }),
                     );
                 } else if ready {
+                    append_log("startup: 端口就绪");
                     push_state(
                         &app,
                         serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }),
@@ -489,6 +497,14 @@ fn shell_get_state(app: AppHandle) -> Result<Option<serde_json::Value>, String> 
     Ok(guard.current_state.clone())
 }
 
+/// 页面侧时间点上报（A5 启动时间线）：页面 JS 经 __dshDesktop.mark(name) 调用，
+/// 把页面侧时刻以 elapsed 记入日志（骨架页 go() 与注入脚本自动上报等）。
+#[tauri::command]
+fn shell_mark(name: String) -> Result<(), String> {
+    append_log(&format!("mark: {name}"));
+    Ok(())
+}
+
 // ---- 通知桥（Task 5）----
 // 桥对象经 content webview 创建时的 WebviewBuilder::initialization_script 注入：
 // Webview2 AddScriptToExecuteOnDocumentCreated 语义，骨架页与远程导航后的每个
@@ -496,7 +512,7 @@ fn shell_get_state(app: AppHandle) -> Result<Option<serde_json::Value>, String> 
 
 const BRIDGE_SCRIPT: &str = r#"
   window.__dshDesktop = Object.freeze({
-    version: 1,
+    version: 2,
     notify: (payload) => window.__TAURI_INTERNALS__.invoke('notify', { payload }),
     // 沉浸状态（shell.overlay 沉浸条目联动，Task 2）：核心聚合后经此通知壳。
     // 纯文档属性驱动：写在文档根元素上，注入 CSS 选择器延迟匹配，
@@ -504,8 +520,17 @@ const BRIDGE_SCRIPT: &str = r#"
     setOverlay: (open) => {
       if (open) document.documentElement.setAttribute('data-dsh-overlay', 'true')
       else document.documentElement.removeAttribute('data-dsh-overlay')
-    }
+    },
+    // 启动时间线（A5）：页面侧时刻上报（invoke shell_mark，失败静默）。
+    mark: (name) => window.__TAURI_INTERNALS__.invoke('shell_mark', { name }).catch(() => {})
   });
+  // 自动上报导航后文档的加载时刻（A5；每个新文档生效——本地骨架页与远程 Web UI 均有注入）。
+  document.addEventListener('DOMContentLoaded', function () {
+    window.__dshDesktop.mark('webui_dom_loaded')
+  })
+  window.addEventListener('load', function () {
+    window.__dshDesktop.mark('webui_load')
+  })
 "#;
 
 // 禁用浏览器原生右键菜单（Task 8）：WebView2 / WKWebView 的默认上下文菜单均由
@@ -831,6 +856,7 @@ pub fn run() {
             titlebar_action,
             shell_retry,
             shell_get_state,
+            shell_mark,
             shell_navigate,
             notify
         ])
@@ -1092,6 +1118,7 @@ pub fn run() {
             app.state::<Mutex<ShellState>>().lock().unwrap().tray_ok = tray_ok;
 
             // 启动状态机（后台线程）：探测端口 → 必要时拉起服务 → 就绪后导航内容 webview。
+            append_log("setup: 完成（窗口与 webview 就绪）");
             run_startup(app.handle().clone());
             Ok(())
         })
@@ -1475,6 +1502,8 @@ mod bridge_script_tests {
         assert!(s.contains("setOverlay"), "沉浸状态方法");
         assert!(s.contains("data-dsh-overlay"), "沉浸状态属性");
         assert!(s.contains("removeAttribute"), "退出沉浸时移除属性");
+        assert!(s.contains("mark"), "mark 上报方法（A5）");
+        assert!(s.contains("webui_load"), "页面加载完成自动上报（A5）");
     }
 }
 

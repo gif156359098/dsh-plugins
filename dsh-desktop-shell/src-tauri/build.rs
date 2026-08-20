@@ -8,6 +8,7 @@ fn main() {
                 "shell_retry",
                 "shell_get_state",
                 "shell_navigate",
+                "shell_mark",
                 "notify",
             ])),
     )

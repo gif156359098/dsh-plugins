@@ -424,6 +424,9 @@
     const go = (url) => {
       if (navigated) return
       navigated = true
+      if (window.__dshDesktop && typeof window.__dshDesktop.mark === 'function') {
+        window.__dshDesktop.mark('skeleton_ready_received')
+      }
       const finish = () => { invoke('shell_navigate', { url }).catch(() => { }) }
       const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
       const app = document.getElementById('app')
