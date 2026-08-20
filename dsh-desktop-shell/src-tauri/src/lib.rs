@@ -135,7 +135,8 @@ fn append_log(line: &str) {
 #[cfg(target_os = "macos")]
 const TITLEBAR_HEIGHT: f64 = 40.0;
 
-const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+// A3 退避（2026-08-20）：慢窗口间隔从 500ms 收窄到 300ms；快窗口（前 2s）用 150ms。
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
 const STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::Rect) {
@@ -290,6 +291,8 @@ fn run_startup(app: AppHandle) {
                 // （坏 cwd、启动即崩）时提前推错误态并显示退出码，不再白等
                 // STARTUP_TIMEOUT；超时总时长语义保持 60s。
                 let deadline = std::time::Instant::now() + STARTUP_TIMEOUT;
+                // A3 退避（2026-08-20）：前 2s 每 150ms 探测，之后 POLL_INTERVAL（300ms）
+                let fast_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
                 let mut exited_status: Option<std::process::ExitStatus> = None;
                 let mut ready = false;
                 while std::time::Instant::now() < deadline {
@@ -321,7 +324,13 @@ fn run_startup(app: AppHandle) {
                         exited_status = Some(status);
                         break;
                     }
-                    std::thread::sleep(POLL_INTERVAL);
+                    let now = std::time::Instant::now();
+                    let step = if now < fast_until {
+                        std::time::Duration::from_millis(150)
+                    } else {
+                        POLL_INTERVAL
+                    };
+                    std::thread::sleep(step);
                 }
                 if let Some(status) = exited_status {
                     let code = status

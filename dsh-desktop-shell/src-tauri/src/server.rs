@@ -8,13 +8,26 @@ pub fn port_open(port: u16, timeout: Duration) -> bool {
     TcpStream::connect_timeout(&addr, timeout).is_ok()
 }
 
+/// A3 端口轮询退避：快窗口（fast_until）内每 150ms 探测（服务冷启动早期），
+/// 之后回落到 slow 间隔。总超时语义不变。
+fn next_poll_interval(elapsed: Duration, fast_until: Duration, slow: Duration) -> Duration {
+    if elapsed < fast_until {
+        Duration::from_millis(150)
+    } else {
+        slow
+    }
+}
+
 pub fn wait_for_port(port: u16, timeout: Duration, interval: Duration) -> bool {
     let start = Instant::now();
+    let fast_until = Duration::from_secs(2);
     while start.elapsed() < timeout {
         if port_open(port, Duration::from_millis(200)) {
             return true;
         }
-        std::thread::sleep(interval);
+        let elapsed = start.elapsed();
+        let step = next_poll_interval(elapsed, fast_until, interval);
+        std::thread::sleep(step.min(timeout.saturating_sub(elapsed)));
     }
     false
 }
@@ -135,6 +148,32 @@ mod tests {
             l.local_addr().unwrap().port()
         };
         assert!(!wait_for_port(port, Duration::from_millis(300), Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn next_poll_interval_uses_fast_step_early() {
+        // A3：前 2s 快窗口内每 150ms 探测
+        assert_eq!(
+            next_poll_interval(Duration::ZERO, Duration::from_secs(2), Duration::from_millis(300)),
+            Duration::from_millis(150)
+        );
+        assert_eq!(
+            next_poll_interval(Duration::from_millis(1999), Duration::from_secs(2), Duration::from_millis(300)),
+            Duration::from_millis(150)
+        );
+    }
+
+    #[test]
+    fn next_poll_interval_slows_after_fast_window() {
+        // 快窗口结束后回落到 slow 间隔（调用方传入）
+        assert_eq!(
+            next_poll_interval(Duration::from_secs(2), Duration::from_secs(2), Duration::from_millis(300)),
+            Duration::from_millis(300)
+        );
+        assert_eq!(
+            next_poll_interval(Duration::from_secs(5), Duration::from_secs(2), Duration::from_millis(300)),
+            Duration::from_millis(300)
+        );
     }
 
     #[test]
