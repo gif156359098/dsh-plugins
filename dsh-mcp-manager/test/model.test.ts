@@ -58,6 +58,11 @@ describe('normalizeEntry', () => {
     const r = normalizeEntry({ serverName: 's', transport: 'stdio', command: 'x' })
     expect(r).toHaveProperty('error')
   })
+  it('空 id（空串或纯空白）→ error', () => {
+    const base = { serverName: 's', transport: 'stdio', command: 'x' }
+    expect(normalizeEntry({ ...base, id: '' })).toHaveProperty('error')
+    expect(normalizeEntry({ ...base, id: '  ' })).toHaveProperty('error')
+  })
   it('transport 缺失 → error', () => {
     const r = normalizeEntry({ id: 'm', serverName: 's' })
     expect(r).toHaveProperty('error')

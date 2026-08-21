@@ -120,6 +120,30 @@ describe('EntryEditor', () => {
     root.unmount()
     host.remove()
   })
+  it('清空 id 保存被拦截（空 id 不落盘）', async () => {
+    const { host, root, onSave } = render({})
+    const idInput = host.querySelector('#dmm-id') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+    setter?.call(idInput, '')
+    idInput.dispatchEvent(new Event('input', { bubbles: true }))
+    ;(host.querySelector('.dmm-save') as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.idRequired')
+    })
+    expect(onSave).not.toHaveBeenCalled()
+    root.unmount()
+    host.remove()
+  })
+  it('transport radio 同组（name=dmm-transport）', () => {
+    const { host, root } = render({})
+    const radios = Array.from(host.querySelectorAll('input[type="radio"]'))
+    expect(radios).toHaveLength(2)
+    for (const radio of radios) {
+      expect((radio as HTMLInputElement).name).toBe('dmm-transport')
+    }
+    root.unmount()
+    host.remove()
+  })
   it('env 键值行可增删', async () => {
     const { host, root } = render({})
     expect(host.querySelectorAll('.dmm-kvRow')).toHaveLength(1)

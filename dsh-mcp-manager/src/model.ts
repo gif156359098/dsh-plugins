@@ -55,6 +55,9 @@ export const McpServerSchema = z.object({
 export function normalizeEntry(input: unknown): { value: McpServerEntry } | { error: string } {
   try {
     const value = McpServerSchema(input as never) as unknown as McpServerEntry
+    // schemastery 的 z.string().required() 只查字段存在性，'' / '  ' 均放行；
+    // 空 id 会让按 id 匹配的 disabled 标记 / 删除 / 外部条目冲突检测全部错位，必须拒绝。
+    if (!value.id.trim()) return { error: 'id is required' }
     if (value.transport === 'stdio' && !value.command) {
       return { error: 'stdio transport requires a command' }
     }

@@ -162,7 +162,9 @@ export function EntryEditor({
         value: form.serverName,
       })
     }
-    if (existingIds.includes(form.id) && form.id !== entry?.id) {
+    if (form.id.trim() === '') {
+      next.id = t('form.idRequired')
+    } else if (existingIds.includes(form.id) && form.id !== entry?.id) {
       next.id = t('form.conflict', { field: t('form.id'), value: form.id })
     }
     if (form.transport === 'stdio' && form.command.trim() === '') {
@@ -291,6 +293,7 @@ export function EntryEditor({
           <label className="dmm-transportLabel">
             <input
               type="radio"
+              name="dmm-transport"
               value="stdio"
               checked={form.transport === 'stdio'}
               onChange={() => update({ transport: 'stdio' })}
@@ -301,6 +304,7 @@ export function EntryEditor({
           <label className="dmm-transportLabel">
             <input
               type="radio"
+              name="dmm-transport"
               value="streamable-http"
               checked={form.transport === 'streamable-http'}
               onChange={() => update({ transport: 'streamable-http' })}
