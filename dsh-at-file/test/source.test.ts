@@ -21,7 +21,7 @@ describe("createFileSource", () => {
       new Response(JSON.stringify({ items: [{ rel: "src/a.ts", name: "a.ts", kind: "file" }] }), { status: 200 }));
     const source = createFileSource({ sessions: sessionsWith("C:\\my proj") as never, fetchImpl: fetchImpl as never, getConfig: () => FAST_REJECT_PRESET });
     const result = await source.candidates({ sessionId: SESSION_ID }, { query: "a.ts", position: "inline", signal: new AbortController().signal });
-    expect(result).toEqual([{ name: "src/a.ts" }]);
+    expect(result).toEqual([{ name: "src/a.ts", icon: "📄" }]);
     const url = String(fetchImpl.mock.calls[0][0]);
     expect(url).toContain("/dsh-at-file/search?cwd=C%3A%5Cmy%20proj");
     expect(url).toContain("q=a.ts");
@@ -91,7 +91,7 @@ describe("createFileSource", () => {
     const result = await source.candidates({ sessionId: SESSION_ID }, { query: "", position: "inline", signal: new AbortController().signal });
     expect(result).toEqual([
       { name: "src/", icon: "📁" },
-      { name: "README.md" },
+      { name: "README.md", icon: "📄" },
     ]);
   });
 
@@ -153,7 +153,7 @@ describe("createFileSource fast reject layers", () => {
     expect(miss).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
     const hit = await source.candidates({ sessionId: SESSION_ID }, { query: "src", position: "inline", signal: new AbortController().signal })
-    expect(hit).toEqual([{ name: "src/a.ts" }])
+    expect(hit).toEqual([{ name: "src/a.ts", icon: "📄" }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
@@ -172,7 +172,7 @@ describe("createFileSource fast reject layers", () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ items: [{ rel: "src/a.ts", name: "a.ts", kind: "file" }] }), { status: 200 }))
     const source = sourceWith(fetchImpl)
     const result = await source.candidates({ sessionId: SESSION_ID }, { query: "opencode-ai/cli", position: "inline", signal: new AbortController().signal })
-    expect(result).toEqual([{ name: "src/a.ts" }])
+    expect(result).toEqual([{ name: "src/a.ts", icon: "📄" }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
@@ -214,7 +214,7 @@ describe("createFileSource fast reject layers", () => {
     await source.candidates({ sessionId: SESSION_ID }, { query: "src", position: "inline", signal: new AbortController().signal })
     fetchImpl.mockClear()
     const result = await source.candidates({ sessionId: SESSION_ID }, { query: "opencode-ai/cli", position: "inline", signal: new AbortController().signal })
-    expect(result).toEqual([{ name: "src/a.ts" }])
+    expect(result).toEqual([{ name: "src/a.ts", icon: "📄" }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })

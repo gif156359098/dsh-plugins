@@ -144,7 +144,8 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
           const isDir = item.kind === 'dir';
           return {
             name: isDir ? item.rel + '/' : item.rel,
-            icon: isDir ? '📁' : undefined,
+            // 目录 📁 / 文件 📄 统一前缀图标（与官方菜单 icon 位对齐）
+            icon: isDir ? '📁' : '📄',
           };
         });
       } catch {
