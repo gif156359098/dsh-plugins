@@ -6,12 +6,14 @@ import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { configFromScope, createFileSource } from './source.js'
+import { injectMenuStyle } from './menu-override.js'
 import { AtFileSettingsCard } from './AtFileSettingsCard.js'
 import { NS, en, zh } from './locales.js'
 
 export const inject = ['inputTriggers', 'sessions', 'slots', 'locale', 'settingsScope']
 
 export function apply(ctx: ClientContext): void {
+  injectMenuStyle()
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-at-file: dictionaries')
   const t = ctx.locale.bind(NS) as (key: string) => string
   const scope = ctx.settingsScope.bind({ namespace: 'at-file' })
