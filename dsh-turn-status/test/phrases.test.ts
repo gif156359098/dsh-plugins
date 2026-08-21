@@ -61,7 +61,11 @@ describe('pickPhrase', () => {
 
 describe('parsePhrases', () => {
   it('按行拆分、trim、丢弃空行', () => {
-    expect(parsePhrases(' 深度睡眠中 \n\n摸鱼中\r\n 划水中 ')).toEqual(['深度睡眠中', '摸鱼中', '划水中'])
+    expect(parsePhrases(' 深度睡眠中 \n\n摸鱼中\r\n 划水中 ')).toEqual([
+      '深度睡眠中',
+      '摸鱼中',
+      '划水中',
+    ])
   })
 
   it('裸 \r 不作为分隔符（brief 规定行为）', () => {

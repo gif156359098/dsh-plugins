@@ -1,4 +1,4 @@
-import type { Range, UsageApiResult, UsageSummary } from "./usage-api"
+import type { Range, UsageApiResult, UsageSummary } from './usage-api'
 
 export interface SummarySnapshot {
   range: Range
@@ -28,8 +28,10 @@ export interface SummaryStore {
  * 拥有按 range 缓存、去重+重跑、过期响应丢弃、定时刷新四件事——
  * 组件只订阅快照渲染，不再管理数据生命周期。
  */
-export function createSummaryStore(deps: { summary: (range: Range) => Promise<UsageApiResult> }): SummaryStore {
-  let range: Range = "today"
+export function createSummaryStore(deps: {
+  summary: (range: Range) => Promise<UsageApiResult>
+}): SummaryStore {
+  let range: Range = 'today'
   const cache = new Map<Range, UsageSummary>()
   let error: string | null = null
   let updatedAt: number | null = null
@@ -51,7 +53,14 @@ export function createSummaryStore(deps: { summary: (range: Range) => Promise<Us
     if (!snapDirty && snapCache !== null) return snapCache
     const data = cache.get(range) ?? null
     const busy = inflight && inflightRange === range
-    snapCache = { range, data, loading: busy && data === null, refreshing: busy && data !== null, error, updatedAt }
+    snapCache = {
+      range,
+      data,
+      loading: busy && data === null,
+      refreshing: busy && data !== null,
+      error,
+      updatedAt,
+    }
     snapDirty = false
     return snapCache
   }
@@ -74,7 +83,7 @@ export function createSummaryStore(deps: { summary: (range: Range) => Promise<Us
             updatedAt = Date.now()
           }
         } else if (target === range) {
-          error = r.error.code + ": " + r.error.message
+          error = r.error.code + ': ' + r.error.message
         }
       } catch (err) {
         if (target === range) {

@@ -1,5 +1,5 @@
-import type { SessionEvent } from "@deepseek-ai/dsh-session"
-import type { Ledger, LedgerRow } from "./ledger"
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Ledger, LedgerRow } from './ledger'
 
 export interface TokenUsageLike {
   inputTokens?: number
@@ -9,7 +9,7 @@ export interface TokenUsageLike {
   reasoningTokens?: number
 }
 
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0)
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
 
 export function usageToRow(
   sessionId: string,
@@ -34,7 +34,7 @@ export function usageToRow(
 
 export interface RecorderDeps {
   isEnabled(): boolean
-  ledger: Pick<Ledger, "append">
+  ledger: Pick<Ledger, 'append'>
   /**
    * Degradation reporting (spec §6): invoked whenever a ledger append fails
    * (returns false or rejects). Defaults to console.warn when not provided.
@@ -43,7 +43,7 @@ export interface RecorderDeps {
 }
 
 const defaultAppendFailure = (error: unknown): void => {
-  console.warn("[dsh-usage-stats] ledger append failed:", error)
+  console.warn('[dsh-usage-stats] ledger append failed:', error)
 }
 
 export class Recorder {
@@ -55,21 +55,26 @@ export class Recorder {
   }
 
   handleEvent(session: { id: string }, event: SessionEvent): void {
-    if (event.type === "request/header") {
-      const config = (event.data as { header?: { config?: { provider?: string; model?: string } } }).header?.config
-      if (config !== undefined && typeof config.provider === "string" && typeof config.model === "string") {
+    if (event.type === 'request/header') {
+      const config = (event.data as { header?: { config?: { provider?: string; model?: string } } })
+        .header?.config
+      if (
+        config !== undefined &&
+        typeof config.provider === 'string' &&
+        typeof config.model === 'string'
+      ) {
         this.models.set(session.id, { provider: config.provider, model: config.model })
       }
       return
     }
-    if (event.type === "request/context") {
+    if (event.type === 'request/context') {
       const ctx = event.data as { provider?: string; model?: string }
-      if (typeof ctx.provider === "string" && typeof ctx.model === "string") {
+      if (typeof ctx.provider === 'string' && typeof ctx.model === 'string') {
         this.models.set(session.id, { provider: ctx.provider, model: ctx.model })
       }
       return
     }
-    if (event.type !== "assistant/message") return
+    if (event.type !== 'assistant/message') return
     if (!this.deps.isEnabled()) return
     // No known model for this session (e.g. the plugin was enabled
     // mid-session, after the request headers already fired): the row would
@@ -81,7 +86,7 @@ export class Recorder {
     if (row === null) return
     void this.deps.ledger.append(row).then(
       (ok) => {
-        if (!ok) this.onAppendFailure(new Error("ledger.append returned false"))
+        if (!ok) this.onAppendFailure(new Error('ledger.append returned false'))
       },
       (error: unknown) => {
         this.onAppendFailure(error)

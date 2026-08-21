@@ -21,13 +21,25 @@ function fakeScope(options: FakeScopeOptions = {}) {
   const calls: Array<[string, unknown]> = []
   const scope = {
     getSnapshot: () => ({ ...state }),
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     set: async (field: string, value: unknown) => {
       if (options.reject === true) throw new Error('rejected')
       calls.push([field, value])
     },
   }
-  return { state, calls, scope, publish: () => { for (const l of listeners) l() } }
+  return {
+    state,
+    calls,
+    scope,
+    publish: () => {
+      for (const l of listeners) l()
+    },
+  }
 }
 
 describe('createCardModel (at-file)', () => {
@@ -68,7 +80,12 @@ describe('createCardModel (at-file)', () => {
     model.setExcludeText(' node_modules \n\n dist ')
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(f.calls).toEqual([['enabled', false], ['includeDirs', true], ['exclude', ['node_modules', 'dist']], ['fastReject', FAST_REJECT_PRESET]])
+    expect(f.calls).toEqual([
+      ['enabled', false],
+      ['includeDirs', true],
+      ['exclude', ['node_modules', 'dist']],
+      ['fastReject', FAST_REJECT_PRESET],
+    ])
     const snap = model.getSnapshot()
     expect(snap.status).toBe('saved')
     expect(snap.excludeText).toBe('node_modules\ndist')
@@ -114,7 +131,12 @@ describe('createCardModel (at-file)', () => {
     model.setIncludeDirs(false)
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(f.calls).toEqual([['enabled', true], ['includeDirs', false], ['exclude', []], ['fastReject', FAST_REJECT_PRESET]])
+    expect(f.calls).toEqual([
+      ['enabled', true],
+      ['includeDirs', false],
+      ['exclude', []],
+      ['fastReject', FAST_REJECT_PRESET],
+    ])
     expect(model.getSnapshot().includeDirs).toBe(false)
     expect(model.getSnapshot().dirty).toBe(false)
   })
@@ -193,7 +215,7 @@ describe('card model fastReject', () => {
     const snap = model.getSnapshot()
     expect(snap.fastReject.cjkProse.minLength).toBe(20)
     expect(snap.fastReject.cjkProse.enabled).toBe(true)
-    expect(snap.fastRejectOverridden).toBe(false)   // user 未覆盖
+    expect(snap.fastRejectOverridden).toBe(false) // user 未覆盖
     expect(snap.dirty).toBe(true)
   })
 
@@ -214,4 +236,3 @@ describe('card model fastReject', () => {
     expect(write?.[1]).toEqual({ ...FR_VALUE.fastReject, invalidChar: { enabled: false } })
   })
 })
-

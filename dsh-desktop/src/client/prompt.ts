@@ -2,7 +2,7 @@
 // 任一按钮（[创建]/[暂不]/[不再询问]）后置位 promptedOnce（config PUT）——
 // 包括创建失败（设计 §5.1：不反复打扰）。渲染由 deps.render 交给槽位适配层
 // （index.ts 注入 shell.overlay 自绘 modal）。
-export type PromptAction = "create" | "later" | "never"
+export type PromptAction = 'create' | 'later' | 'never'
 
 export interface PromptResult {
   ok: boolean
@@ -28,7 +28,7 @@ export function createPrompt(deps: PromptDeps) {
     if (open || deps.promptedOnce()) return
     open = true
     deps.render({
-      action: "create",
+      action: 'create',
       onDone: (result) => {
         open = false
         // [暂不]/[不再询问] 与创建失败均置位（设计 §5.1）

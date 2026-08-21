@@ -2,6 +2,7 @@ node_modules/
 lib/
 dist-tgz/
 .pnpm-store/
-src-tauri/target/
+**/src-tauri/target/
 docs/
+.superpowers/
 pnpm-lock.yaml

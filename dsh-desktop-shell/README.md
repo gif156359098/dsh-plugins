@@ -22,11 +22,11 @@ dsh-desktop-shell/
 
 ## 平台前置依赖
 
-| 平台 | 前置依赖 |
-|---|---|
-| **Windows** | WebView2 Runtime（Win11 自带；Win10 需安装 [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)） |
-| **macOS** | 无额外依赖（系统自带 WebKit） |
-| **Linux** | `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev` 等（标准 Tauri 2 Linux 依赖，另需 `build-essential`/`curl`/`wget`/`file` 与 `libssl-dev`）；`targets: "all"` 含 rpm 目标，打包 rpm 还需 `rpmbuild`（Debian/Ubuntu：`sudo apt install rpm`），若不需要 rpm 可裁剪 `tauri.conf.json` 的 `bundle.targets`（如 `["deb", "appimage"]`） |
+| 平台        | 前置依赖                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Windows** | WebView2 Runtime（Win11 自带；Win10 需安装 [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)）                                                                                                                                                                                                                                                 |
+| **macOS**   | 无额外依赖（系统自带 WebKit）                                                                                                                                                                                                                                                                                                                                              |
+| **Linux**   | `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev` 等（标准 Tauri 2 Linux 依赖，另需 `build-essential`/`curl`/`wget`/`file` 与 `libssl-dev`）；`targets: "all"` 含 rpm 目标，打包 rpm 还需 `rpmbuild`（Debian/Ubuntu：`sudo apt install rpm`），若不需要 rpm 可裁剪 `tauri.conf.json` 的 `bundle.targets`（如 `["deb", "appimage"]`） |
 
 ## 开发
 
@@ -52,7 +52,7 @@ pnpm run build:linux   # linux-x64  → dist/linux-x64/bin/
   `src-tauri/target/<target>/release/bundle/` 下。
 - 交叉构建：在**构建机**上执行 `rustup target add <triple>` 添加目标平台编译目标；macOS
   通用包（universal-apple-darwin）需 `rustup target add aarch64-apple-darwin
-  x86_64-apple-darwin` 并在 macOS 上执行。Windows 目标（msvc 工具链）建议本机/CI
+x86_64-apple-darwin` 并在 macOS 上执行。Windows 目标（msvc 工具链）建议本机/CI
   原生构建，Linux 主机交叉构建 Windows 需额外配置 mingw 工具链（非默认支持）。
 - 本机已有产物时可用 `DSH_SHELL_SKIP_TAURI_BUILD=1 node scripts/build.mjs <platform>`
   只跑产物收集（测试/CI 辅助；会打印产物 mtime 警告提示可能陈旧）。
@@ -97,11 +97,11 @@ Windows 标题栏左侧渲染（macOS 交通灯区不渲染）。如需更换图
 
 40px 自定义标题栏按平台差异化（主题深浅色跟随系统）：
 
-| 平台 | 风格 | 机制 |
-|---|---|---|
-| macOS | 系统原生红黄绿交通灯（Overlay 模式）、标题居中 | `tauri.macos.conf.json`（titleBarStyle/hiddenTitle/trafficLightPosition） |
+| 平台    | 风格                                                       | 机制                                                                                    |
+| ------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| macOS   | 系统原生红黄绿交通灯（Overlay 模式）、标题居中             | `tauri.macos.conf.json`（titleBarStyle/hiddenTitle/trafficLightPosition）               |
 | Windows | Fluent：左侧应用图标、右侧方形按钮、标题靠左、毛玻璃半透明 | `tauri.windows.conf.json`（transparent）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
-| Linux | GNOME Adwaita：右上角方形按钮、标题靠左 | 纯 HTML/CSS（UA 检测 `data-platform`） |
+| Linux   | GNOME Adwaita：右上角方形按钮、标题靠左                    | 纯 HTML/CSS（UA 检测 `data-platform`）                                                  |
 
 Windows 透明窗口失去 DWM 阴影（透明窗口固有限制，spec §7.1 已确认）。
 

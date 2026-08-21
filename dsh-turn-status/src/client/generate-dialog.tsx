@@ -16,7 +16,16 @@ const COUNT = 12
 
 /** 错误码 → locale key（未知码回退 bad-request 文案键）。 */
 function errorKey(code: string): string {
-  const known = ['transport', 'web-unavailable', 'search-failed', 'llm-unavailable', 'generation-failed', 'parse-failed', 'bad-request', 'internal']
+  const known = [
+    'transport',
+    'web-unavailable',
+    'search-failed',
+    'llm-unavailable',
+    'generation-failed',
+    'parse-failed',
+    'bad-request',
+    'internal',
+  ]
   return known.includes(code) ? 'dialog.error.' + code : 'dialog.error.bad-request'
 }
 
@@ -44,7 +53,9 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
 
   // Mount = dialog opened (parent conditionally renders); kick off the first
   // generation once. `generate` is stable across renders of this instance.
-  useEffect(() => { void generate() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void generate()
+  }, [])
 
   useEffect(() => {
     ref.current?.focus()
@@ -57,16 +68,20 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
 
   const interpolate = (key: string): string => t(key).replace('{message}', error?.message ?? '')
 
-  const replaceHint = existingCount > 0
-    ? t('dialog.replaceHint').replace('{count}', String(existingCount))
-    : null
-  const sourcesText = result !== null
-    ? t('dialog.sources').replace('{count}', String(result.sources.length))
-    : null
+  const replaceHint =
+    existingCount > 0 ? t('dialog.replaceHint').replace('{count}', String(existingCount)) : null
+  const sourcesText =
+    result !== null ? t('dialog.sources').replace('{count}', String(result.sources.length)) : null
   const errorText = error !== null ? interpolate(errorKey(error.code)) : null
 
   return (
-    <div className="dts-dialogOverlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div
+      className="dts-dialogOverlay"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div
         ref={ref}
         className="dts-dialog"
@@ -82,16 +97,32 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
             {replaceHint !== null && <div className="dts-dialogHint">{replaceHint}</div>}
             <ol className="dts-dialogList">
               {result.phrases.map((phrase, i) => (
-                <li key={i} className="dts-dialogItem">{phrase}</li>
+                <li key={i} className="dts-dialogItem">
+                  {phrase}
+                </li>
               ))}
             </ol>
             {sourcesText !== null && <div className="dts-dialogSources">{sourcesText}</div>}
             <div className="dts-dialogActions">
-              <button type="button" className="dts-discard dts-dialogRegenerate" disabled={busy} onClick={() => void generate()}>
+              <button
+                type="button"
+                className="dts-discard dts-dialogRegenerate"
+                disabled={busy}
+                onClick={() => void generate()}
+              >
                 {t('dialog.regenerate')}
               </button>
-              <button type="button" className="dts-discard dts-dialogCancel" onClick={onClose}>{t('dialog.cancel')}</button>
-              <button type="button" className="dts-save dts-dialogUse" onClick={() => { onUse(result.phrases); onClose() }}>
+              <button type="button" className="dts-discard dts-dialogCancel" onClick={onClose}>
+                {t('dialog.cancel')}
+              </button>
+              <button
+                type="button"
+                className="dts-save dts-dialogUse"
+                onClick={() => {
+                  onUse(result.phrases)
+                  onClose()
+                }}
+              >
                 {t('dialog.use')}
               </button>
             </div>
@@ -101,8 +132,20 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
           <>
             <div className="dts-dialogError">{errorText}</div>
             <div className="dts-dialogActions">
-              <button type="button" className="dts-discard dts-dialogCancel" disabled={busy} onClick={onClose}>{t('dialog.cancel')}</button>
-              <button type="button" className="dts-save dts-dialogRetry" disabled={busy} onClick={() => void generate()}>
+              <button
+                type="button"
+                className="dts-discard dts-dialogCancel"
+                disabled={busy}
+                onClick={onClose}
+              >
+                {t('dialog.cancel')}
+              </button>
+              <button
+                type="button"
+                className="dts-save dts-dialogRetry"
+                disabled={busy}
+                onClick={() => void generate()}
+              >
                 {t('dialog.retry')}
               </button>
             </div>

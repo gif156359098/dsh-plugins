@@ -1,21 +1,23 @@
 // client 装配 — trigger + dashboard（含内嵌设置面板）+ locale 接线
 // 官方扩展点: sidebar.footer.action / shell.overlay slots；数据走插件自注册的
 // webServer 精确路由（/usage-stats/summary、/usage-stats/config），零 CLI 补丁。
-import { usageApi } from "./usage-api"
-import { getConfig, putConfig } from "./config-api"
-import { createOpenStore } from "./open-store"
-import { NS } from "./locales"
-import { dictionaries } from "./locales"
-import { createCardModel, parseWindowsText } from "./card-model"
-import { createSummaryStore } from "./summary-store"
-import { createPrefsStore } from "./prefs-store"
-import { ensureCardStyles } from "./card-styles"
-import { UsageTrigger } from "./trigger"
-import { Dashboard } from "./dashboard"
-import { UsageCard } from "./usage-card"
-import type { Range, UsageApiResult } from "./usage-api"
-// SlotMap['settings.plugin.item'] 声明方（rc.7 keyed 契约由声明方包提供；同 dsh-at-file 模式）
-import type { SettingsPluginItemOwnerProps } from "@deepseek-ai/dsh-client-ui-settings-plugins/client"
+import { usageApi } from './usage-api'
+import { getConfig, putConfig } from './config-api'
+import { createOpenStore } from './open-store'
+import { NS } from './locales'
+import { dictionaries } from './locales'
+import { createCardModel, parseWindowsText } from './card-model'
+import { createSummaryStore } from './summary-store'
+import { createPrefsStore } from './prefs-store'
+import { ensureCardStyles } from './card-styles'
+import { UsageTrigger } from './trigger'
+import { Dashboard } from './dashboard'
+import { UsageCard } from './usage-card'
+import type { Range, UsageApiResult } from './usage-api'
+// SlotMap['settings.plugin.item'] 声明方（rc.7 keyed 契约由声明方包提供；同 dsh-at-file 模式）。
+// 删除会使插槽键类型检查失败。
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
+import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 
 ensureCardStyles()
 
@@ -29,7 +31,7 @@ const summary = (range: Range): Promise<UsageApiResult> => usageApi().summary({ 
 // 数据生命周期在 store 内：按 range 缓存、去重+重跑、过期丢弃、定时刷新）
 const summaryStore = createSummaryStore({ summary })
 
-export const inject = ["slots", "locale"]
+export const inject = ['slots', 'locale']
 
 export function apply(ctx: {
   locale: {
@@ -47,7 +49,7 @@ export function apply(ctx: {
   // 组件传 "usage-stats.*" 完整键，字典为相对键，去前缀后再交给 bound 查询。
   const bound = ctx.locale.bind(NS)
   const t = (key: string, params?: Record<string, unknown>): string =>
-    bound(key.startsWith(NS + ".") ? key.slice(NS.length + 1) : key, params)
+    bound(key.startsWith(NS + '.') ? key.slice(NS.length + 1) : key, params)
 
   const model = createCardModel({
     get: async () => {
@@ -71,12 +73,11 @@ export function apply(ctx: {
     },
   })
 
-
-  ctx.slots.inject("sidebar.footer.action", () =>
+  ctx.slots.inject('sidebar.footer.action', () =>
     ctx.slots.register(
       {
-        name: "sidebar.footer.action",
-        id: "dsh-usage-stats",
+        name: 'sidebar.footer.action',
+        id: 'dsh-usage-stats',
         locale: NS,
         inject: () => ({
           t,
@@ -89,11 +90,11 @@ export function apply(ctx: {
       UsageTrigger,
     ),
   )
-  ctx.slots.inject("shell.overlay", () =>
+  ctx.slots.inject('shell.overlay', () =>
     ctx.slots.register(
       {
-        name: "shell.overlay",
-        id: "dsh-usage-stats",
+        name: 'shell.overlay',
+        id: 'dsh-usage-stats',
         locale: NS,
         immersive: true, // 全屏沉浸页：客户端壳隐藏窗口按钮，页面获得完整右上角
         inject: () => ({
@@ -102,19 +103,24 @@ export function apply(ctx: {
           summaryStore,
           model,
           prefs: prefsStore,
-          windows: () => parseWindowsText(model.getSnapshot().peakWindowsText) ?? [[9, 12], [14, 18]] as Array<[number, number]>,
+          windows: () =>
+            parseWindowsText(model.getSnapshot().peakWindowsText) ??
+            ([
+              [9, 12],
+              [14, 18],
+            ] as Array<[number, number]>),
         }),
       },
       Dashboard,
     ),
   )
-  ctx.slots.inject("settings.plugin.item", () =>
+  ctx.slots.inject('settings.plugin.item', () =>
     ctx.slots.register(
       {
-        name: "settings.plugin.item",
+        name: 'settings.plugin.item',
         // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
         // keyed 无 order/label（list 专属），t 由 locale seat 提供
-        key: "usage-stats",
+        key: 'usage-stats',
         locale: NS,
         inject: () => ({ t, model }),
       },

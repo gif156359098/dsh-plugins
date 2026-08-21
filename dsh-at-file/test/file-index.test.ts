@@ -22,8 +22,8 @@ describe('createFileIndex', () => {
     expect(idx.status).toBe('ready')
     expect(idx.size()).toBe(3)
     expect(idx.hasMatch('src')).toBe(true)
-    expect(idx.hasMatch('a.ts')).toBe(true)          // name match
-    expect(idx.hasMatch('plans')).toBe(true)          // rel match, case-insensitive
+    expect(idx.hasMatch('a.ts')).toBe(true) // name match
+    expect(idx.hasMatch('plans')).toBe(true) // rel match, case-insensitive
     expect(idx.hasMatch('PLANS')).toBe(true)
     expect(idx.hasMatch('opencode-ai/cli')).toBe(false)
     expect(idx.hasMatch('需求')).toBe(false)

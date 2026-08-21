@@ -20,7 +20,9 @@ export function createExpandedStore(storage: StorageLike, prefix: string): Expan
       if (raw === null) return new Set()
       const parsed: unknown = JSON.parse(raw)
       if (!Array.isArray(parsed)) return new Set()
-      return new Set(parsed.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0))
+      return new Set(
+        parsed.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0),
+      )
     } catch {
       return new Set()
     }

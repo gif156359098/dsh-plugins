@@ -16,18 +16,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T
     const body = (await res.json()) as ApiResult<T>
     return body
   } catch {
-    return { ok: false, error: { code: "network", message: "request failed" } }
+    return { ok: false, error: { code: 'network', message: 'request failed' } }
   }
 }
 
 export function getConfig<T>() {
-  return request<T>("/api/dsh-desktop/config")
+  return request<T>('/api/dsh-desktop/config')
 }
 
 export function putConfig<T>(config: unknown) {
-  return request<T>("/api/dsh-desktop/config", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
+  return request<T>('/api/dsh-desktop/config', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(config),
   })
 }
@@ -38,7 +38,7 @@ export interface ShortcutStatus {
 }
 
 export async function shortcutStatus(): Promise<ApiResult<ShortcutStatus>> {
-  const r = await request<ShortcutStatus>("/api/dsh-desktop/status")
+  const r = await request<ShortcutStatus>('/api/dsh-desktop/status')
   if (!r.ok) return r
   // 服务端 routeStatus 把 created/paths 展开在顶层（{ ok, created, paths }）
   const b = r as unknown as { created?: unknown; paths?: unknown }
@@ -56,10 +56,12 @@ export interface ShortcutActionResult {
   error?: string
 }
 
-export async function shortcutAction(action: "create" | "remove"): Promise<ApiResult<ShortcutActionResult>> {
-  const r = await request<ShortcutActionResult>("/api/dsh-desktop/shortcut", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
+export async function shortcutAction(
+  action: 'create' | 'remove',
+): Promise<ApiResult<ShortcutActionResult>> {
+  const r = await request<ShortcutActionResult>('/api/dsh-desktop/shortcut', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action }),
   })
   if (!r.ok) return r
@@ -69,7 +71,7 @@ export async function shortcutAction(action: "create" | "remove"): Promise<ApiRe
     ok: true,
     value: {
       ok: b.result?.ok === true,
-      error: typeof b.result?.error === "string" ? b.result.error : undefined,
+      error: typeof b.result?.error === 'string' ? b.result.error : undefined,
     },
   }
 }

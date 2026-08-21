@@ -19,7 +19,11 @@ export interface StatusConfig {
 /** Whether the element still shows the official original text. */
 export function isOriginalStatus(el: Element): boolean {
   const first = el.firstChild
-  return first !== null && first.nodeType === Node.TEXT_NODE && (first.textContent ?? '').trim() === ORIGINAL_STATUS_TEXT
+  return (
+    first !== null &&
+    first.nodeType === Node.TEXT_NODE &&
+    (first.textContent ?? '').trim() === ORIGINAL_STATUS_TEXT
+  )
 }
 
 /**
@@ -78,7 +82,11 @@ export class StatusPatcher {
         })
       }
     })
-    this.observer.observe(this.root.body ?? this.root, { childList: true, subtree: true, characterData: true })
+    this.observer.observe(this.root.body ?? this.root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
     // 1s tick: cheap, and the interval setting is re-read live on every tick.
     this.timer = setInterval(() => this.tick(), 1000)
   }
@@ -100,7 +108,9 @@ export class StatusPatcher {
   }
 
   private handleSubtree(root: Element): void {
-    const flow = root.matches(FLOW_SELECTOR) ? root : root.closest(FLOW_SELECTOR) ?? root.querySelector(FLOW_SELECTOR)
+    const flow = root.matches(FLOW_SELECTOR)
+      ? root
+      : (root.closest(FLOW_SELECTOR) ?? root.querySelector(FLOW_SELECTOR))
     if (flow === null) return
     const status = flow.querySelector(STATUS_SELECTOR)
     if (status !== null) this.tryPatch(status)

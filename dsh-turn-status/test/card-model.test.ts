@@ -21,13 +21,25 @@ function fakeScope(options: FakeScopeOptions = {}) {
   const calls: Array<[string, unknown]> = []
   const scope = {
     getSnapshot: () => ({ ...state }),
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     set: async (field: string, value: unknown) => {
       if (options.reject === true) throw new Error('rejected')
       calls.push([field, value])
     },
   }
-  return { state, calls, scope, publish: () => { for (const l of listeners) l() } }
+  return {
+    state,
+    calls,
+    scope,
+    publish: () => {
+      for (const l of listeners) l()
+    },
+  }
 }
 
 describe('createCardModel', () => {
@@ -69,7 +81,11 @@ describe('createCardModel', () => {
     model.setPhrasesText(' 摸鱼中 \n\n划水中')
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(f.calls).toEqual([['enabled', false], ['phrases', ['摸鱼中', '划水中']], ['refreshInterval', 30]])
+    expect(f.calls).toEqual([
+      ['enabled', false],
+      ['phrases', ['摸鱼中', '划水中']],
+      ['refreshInterval', 30],
+    ])
     const snap = model.getSnapshot()
     expect(snap.status).toBe('saved')
     expect(snap.phrasesText).toBe('摸鱼中\n划水中')
@@ -172,7 +188,11 @@ describe('refreshInterval 字段', () => {
     model.setRefreshIntervalText(' 60 ')
     expect(model.getSnapshot().refreshIntervalInvalid).toBe(false)
     await model.save()
-    expect(f.calls).toEqual([['enabled', true], ['phrases', []], ['refreshInterval', 60]])
+    expect(f.calls).toEqual([
+      ['enabled', true],
+      ['phrases', []],
+      ['refreshInterval', 60],
+    ])
     expect(model.getSnapshot().refreshIntervalText).toBe('60')
     expect(model.getSnapshot().dirty).toBe(false)
   })
@@ -189,7 +209,10 @@ describe('refreshInterval 字段', () => {
   })
 
   it('reset / resetInterval → 恢复默认 30；intervalOverridden 来自 user 层', () => {
-    const f = fakeScope({ value: { enabled: true, phrases: [], refreshInterval: 60 }, user: { refreshInterval: 60 } })
+    const f = fakeScope({
+      value: { enabled: true, phrases: [], refreshInterval: 60 },
+      user: { refreshInterval: 60 },
+    })
     const model = createCardModel(f.scope)
     expect(model.getSnapshot().intervalOverridden).toBe(true)
     model.setRefreshIntervalText('15')
@@ -238,7 +261,11 @@ describe('空配置预填内置短语（Task 2 dirty 与保存归一化）', () 
     const f = fakeScope({ value: { enabled: true, phrases: [] } })
     const model = createCardModel(f.scope)
     await model.save()
-    expect(f.calls).toEqual([['enabled', true], ['phrases', []], ['refreshInterval', 30]])
+    expect(f.calls).toEqual([
+      ['enabled', true],
+      ['phrases', []],
+      ['refreshInterval', 30],
+    ])
     const snap = model.getSnapshot()
     expect(snap.phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
     expect(snap.usingBuiltinPhrases).toBe(true)
@@ -282,4 +309,3 @@ describe('空配置预填内置短语（Task 2 dirty 与保存归一化）', () 
     expect(model.getSnapshot().dirty).toBe(false)
   })
 })
-

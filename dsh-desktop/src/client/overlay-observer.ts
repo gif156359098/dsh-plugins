@@ -26,7 +26,7 @@
 // 聚合并存（两者对沉浸条目计算同值，幂等）；届时可删本模块回归声明式（见设计 §9）。
 
 /** rc.7 dsh-client-ui-layout 渲染 shell.overlay 条目的层容器属性（AppFrame overlayLayer）。 */
-export const OVERLAY_LAYER_SELECTOR = "[data-shell-overlay]"
+export const OVERLAY_LAYER_SELECTOR = '[data-shell-overlay]'
 
 /** 视口覆盖率阈值：条目（或其全屏子孙）覆盖视口 ≥90% 视为沉浸。 */
 export const COVER_RATIO = 0.9
@@ -78,7 +78,7 @@ export function scanOverlayOpen(doc: Document, deps: OverlayObserverDeps): boole
  * 层不存在（骨架页/无槽位环境）时恒推 false，不报错。
  */
 export function watchOverlay(doc: Document | undefined, deps: OverlayObserverDeps): () => void {
-  if (typeof doc === "undefined") return () => {}
+  if (typeof doc === 'undefined') return () => {}
   let last: boolean | null = null
   let layerObserver: MutationObserver | null = null
   let rafId = 0
@@ -114,7 +114,7 @@ export function watchOverlay(doc: Document | undefined, deps: OverlayObserverDep
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["class", "style"],
+        attributeFilter: ['class', 'style'],
       })
     } else if (layer === null && layerObserver !== null) {
       layerObserver.disconnect()

@@ -2,6 +2,7 @@
 // `declare module` augmentation below is legal (without it TS2664 is raised:
 // nothing else imports this package yet). Type-only imports are erased by
 // esbuild, so there is no runtime dependency.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：仅用于拉入该包的 declare module 增强（见上行注释），删除会触发 TS2664
 import type { SlotMap } from '@deepseek-ai/dsh-client-ui-slots'
 
 export const NS = 'turn-fold'
@@ -37,7 +38,8 @@ export const en = {
   'card.description': 'Auto-folds tool calls and thinking after a turn completes',
   'card.enabled': 'Enable turn folding',
   'card.autoFold': 'Auto-fold',
-  'card.autoFoldHint': 'When off, newly completed turns are not folded automatically (folded turns keep their state)',
+  'card.autoFoldHint':
+    'When off, newly completed turns are not folded automatically (folded turns keep their state)',
   'card.unsaved': 'Unsaved',
   'card.readOnly': 'Read-only; settings cannot be changed',
   'card.saveFailed': 'Failed to save. Please try again',

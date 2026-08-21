@@ -1,27 +1,27 @@
-import { Context, Service } from "@deepseek-ai/cordis"
-import z from "@deepseek-ai/schemastery"
-import { installSettingsSection, settingsNamespace } from "@deepseek-ai/dsh-settings"
-import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
-import { summarize, type Range, type Summary } from "./aggregate"
-import { Ledger } from "./ledger"
-import { parsePeakWindows } from "./pricing"
-import { Recorder } from "./recorder"
-import { ConfigStore, normalizeConfig, type UsageStatsConfig } from "./config-store"
-import { routeConfig, routeSummary, type UsageRoutes } from "./routes"
-import type { Session, SessionEvent } from "@deepseek-ai/dsh-session"
+import { Context, Service } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { summarize, type Range, type Summary } from './aggregate'
+import { Ledger } from './ledger'
+import { parsePeakWindows } from './pricing'
+import { Recorder } from './recorder'
+import { ConfigStore, normalizeConfig, type UsageStatsConfig } from './config-store'
+import { routeConfig, routeSummary, type UsageRoutes } from './routes'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 
-export const name = "dsh-usage-stats"
+export const name = 'dsh-usage-stats'
 
 // rc.7 契约：settings.plugin.item 卡片按「宿主 serve 的 settings namespace」派发
 // （keyed slot，key = namespace）。本插件配置自管（config.json + HTTP 路由，不走
 // settings 系统），此处仅注册 namespace 让 Plugins 页能派发设置卡片；schema 为
 // 空对象，无读写，setSource/onChange 空转（同 dsh-desktop 模式）。
-export const NS = settingsNamespace("usage-stats")
+export const NS = settingsNamespace('usage-stats')
 
 /** Presence schema（见上）：usage-stats 配置不经 settings 系统读写。 */
 export const Config = z.object({})
 
-export type { UsageStatsConfig } from "./config-store"
+export type { UsageStatsConfig } from './config-store'
 
 export interface UsageStatsDeps {
   config: () => UsageStatsConfig
@@ -38,7 +38,7 @@ export class UsageStatsService extends Service {
   private readonly getWriteFailures: () => number
 
   constructor(ctx: Context, deps: UsageStatsDeps) {
-    super(ctx, "usageStats")
+    super(ctx, 'usageStats')
     this.config = deps.config
     this.ledger = deps.ledger
     this.now = deps.now ?? (() => Date.now())
@@ -52,9 +52,12 @@ export class UsageStatsService extends Service {
       await this.ledger.prune(cutoff)
     }
     const { rows, corrupted } = await this.ledger.readAll()
-    const windows = parsePeakWindows(cfg.peakWindows) ?? [[9, 12], [14, 18]]
+    const windows = parsePeakWindows(cfg.peakWindows) ?? [
+      [9, 12],
+      [14, 18],
+    ]
     return summarize(rows, {
-      range: payload.range ?? "today",
+      range: payload.range ?? 'today',
       now: this.now(),
       prices: cfg.prices,
       windows,
@@ -67,15 +70,15 @@ export class UsageStatsService extends Service {
 
 interface WebServerLike {
   register(route: {
-    kind: "exact"
+    kind: 'exact'
     path: string
     handler: (req: never, res: never) => void
   }): () => void
 }
 
 export async function apply(ctx: Context): Promise<void> {
-  const ledgerPath = resolveDshHome() + "/usage/usage.jsonl"
-  const configPath = resolveDshHome() + "/usage/config.json"
+  const ledgerPath = resolveDshHome() + '/usage/usage.jsonl'
+  const configPath = resolveDshHome() + '/usage/config.json'
   const ledger = new Ledger(ledgerPath)
   const configStore = new ConfigStore(configPath)
 
@@ -93,12 +96,12 @@ export async function apply(ctx: Context): Promise<void> {
     onAppendFailure: (error) => {
       writeFailures.count += 1
       const detail = error instanceof Error ? error.message : String(error)
-      const msg = "[dsh-usage-stats] ledger append failed: " + detail
+      const msg = '[dsh-usage-stats] ledger append failed: ' + detail
       if (ctx.logger !== undefined) ctx.logger.warn(msg)
       else console.warn(msg)
     },
   })
-  ctx.on("session/event", (session: Session, event: SessionEvent) => {
+  ctx.on('session/event', (session: Session, event: SessionEvent) => {
     recorder.handleEvent(session, event)
   })
 
@@ -113,8 +116,8 @@ export async function apply(ctx: Context): Promise<void> {
   // endpoints without any CLI patch.
   const routes: UsageRoutes = {
     summary: (range) => {
-      const svc = ctx.get("usageStats") as UsageStatsService | undefined
-      if (svc === undefined) throw new Error("usage-stats service unavailable")
+      const svc = ctx.get('usageStats') as UsageStatsService | undefined
+      if (svc === undefined) throw new Error('usage-stats service unavailable')
       return svc.summary({ range })
     },
     getConfig: () => config,
@@ -124,11 +127,15 @@ export async function apply(ctx: Context): Promise<void> {
       return ok
     },
   }
-  const webServer = ctx.get("webServer") as WebServerLike | undefined
-  if (webServer !== undefined && typeof webServer.register === "function") {
-    webServer.register({ kind: "exact", path: "/usage-stats/summary", handler: routeSummary(routes) })
-    webServer.register({ kind: "exact", path: "/usage-stats/config", handler: routeConfig(routes) })
+  const webServer = ctx.get('webServer') as WebServerLike | undefined
+  if (webServer !== undefined && typeof webServer.register === 'function') {
+    webServer.register({
+      kind: 'exact',
+      path: '/usage-stats/summary',
+      handler: routeSummary(routes),
+    })
+    webServer.register({ kind: 'exact', path: '/usage-stats/config', handler: routeConfig(routes) })
   } else {
-    console.warn("[dsh-usage-stats] webServer service missing — HTTP routes not registered")
+    console.warn('[dsh-usage-stats] webServer service missing — HTTP routes not registered')
   }
 }

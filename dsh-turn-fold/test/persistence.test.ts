@@ -6,7 +6,9 @@ function fakeStorage(): StorageLike & { data: Map<string, string> } {
   return {
     data,
     getItem: (k) => data.get(k) ?? null,
-    setItem: (k, v) => { data.set(k, v) },
+    setItem: (k, v) => {
+      data.set(k, v)
+    },
   }
 }
 
@@ -52,7 +54,9 @@ describe('createExpandedStore', () => {
 
   it('storage.setItem 抛错 → remember 不抛，后续读写不受影响', () => {
     const storage = fakeStorage()
-    storage.setItem = () => { throw new Error('QuotaExceededError') }
+    storage.setItem = () => {
+      throw new Error('QuotaExceededError')
+    }
     const store = createExpandedStore(storage, 'p')
     expect(() => store.remember('s1', 1, true)).not.toThrow()
     expect(store.load('s1')).toEqual(new Set())

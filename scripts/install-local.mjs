@@ -99,7 +99,8 @@ export function collectPackages(rootDir) {
   const out = new Map()
   for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
-    if (entry.name === 'node_modules' || entry.name === 'dist-tgz' || entry.name.startsWith('.')) continue
+    if (entry.name === 'node_modules' || entry.name === 'dist-tgz' || entry.name.startsWith('.'))
+      continue
     const pkgJsonPath = join(rootDir, entry.name, 'package.json')
     if (!existsSync(pkgJsonPath)) continue
     let pkgJson
@@ -138,7 +139,7 @@ export function profilePackageDir(profileDir, tarball, pkgByName) {
 export function ensureRootAddSetting(wsPath, dryRun) {
   const key = 'ignoreWorkspaceRootCheck'
   const wanted = key + ': true'
-  const read = () => existsSync(wsPath) ? readFileSync(wsPath, 'utf8').split(/\r?\n/) : []
+  const read = () => (existsSync(wsPath) ? readFileSync(wsPath, 'utf8').split(/\r?\n/) : [])
   const cur = (lines) => lines.findIndex((l) => l.trim().startsWith(key + ':'))
   const apply = (lines) => {
     const idx = cur(lines)
@@ -165,168 +166,203 @@ export function ensureRootAddSetting(wsPath, dryRun) {
     console.log('  [settings] 已就绪: ' + wanted)
     return
   }
-  writeFileSync(wsPath, lines.filter((l, i) => !(l === '' && i === lines.length - 1)).join('\n') + '\n')
+  writeFileSync(
+    wsPath,
+    lines.filter((l, i) => !(l === '' && i === lines.length - 1)).join('\n') + '\n',
+  )
   console.log('  [settings] ' + msg + ': ' + wanted)
   console.log('  -> ' + wsPath)
 }
 
 // 主流程只在作为脚本直接执行时运行（被 import 时不触发任何安装副作用）
-const isMain = process.argv[1] !== undefined &&
+const isMain =
+  process.argv[1] !== undefined &&
   resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
 if (isMain) {
-const args = process.argv.slice(2)
-const flags = { dryRun: false, profile: 'web' }
-const wanted = []
-for (let i = 0; i < args.length; i++) {
-  const arg = args[i]
-  if (arg === '--dry-run') flags.dryRun = true
-  else if (arg === '--profile') flags.profile = args[++i]
-  else if (arg === '--help' || arg === '-h') { console.log(USAGE); process.exit(0) }
-  else wanted.push(arg)
-}
-
-const rootProbe = spawnSync('git', ['rev-parse', '--show-toplevel'], { stdio: ['ignore', 'pipe', 'ignore'] })
-if (rootProbe.status !== 0 || !rootProbe.stdout) {
-  console.error('install-local: 必须在 dsh-plugins git 仓库内运行')
-  process.exit(1)
-}
-const ROOT = rootProbe.stdout.toString().trim()
-const stageDir = join(ROOT, 'dist-tgz')
-if (!existsSync(stageDir)) {
-  console.error(`install-local: 未找到 ${stageDir}，先运行: node scripts/publish-local.mjs --pack-only`)
-  process.exit(1)
-}
-
-// 发现 tarball：<scope>-<name>-<version>.tgz 或 <name>-<version>.tgz
-const tarballs = readdirSync(stageDir)
-  .filter((f) => f.endsWith('.tgz'))
-  .sort()
-if (tarballs.length === 0) {
-  console.error(`install-local: ${stageDir} 下没有 tarball，先运行: node scripts/publish-local.mjs --pack-only`)
-  process.exit(1)
-}
-
-// 壳 tarball 不直接安装：经 profile overrides 随 dsh-desktop 的 optionalDependencies 自动解析
-const isShellTarball = (t) => t.startsWith('gif156359098-dsh-desktop-shell-')
-const targets = wanted.length > 0
-  ? tarballs.filter((t) => !isShellTarball(t) && wanted.some((w) => t.includes(w)))
-  : tarballs.filter((t) => !isShellTarball(t))
-if (targets.length === 0) {
-  console.error(`install-local: 没有匹配的 tarball（已有: ${tarballs.join(', ')}）`)
-  process.exit(1)
-}
-
-// ---- dsh-desktop 壳：profile overrides 重定向到本地壳 tarball ----
-const SHELL_PLATFORMS = { win32: 'win32-x64', darwin: 'darwin-universal', linux: 'linux-x64' }
-const shellPlatform = SHELL_PLATFORMS[process.platform]
-const shellName = '@gif156359098/dsh-desktop-shell-' + shellPlatform
-const needsShell = targets.some((t) => t.includes('dsh-desktop')) || wanted.length === 0
-const shellTarball = needsShell && shellPlatform
-  ? tarballs.find((t) => t.startsWith('gif156359098-dsh-desktop-shell-' + shellPlatform))
-  : undefined
-const wsPath = join(homedir(), '.dsh', 'profiles', flags.profile, 'pnpm-workspace.yaml')
-if (needsShell && shellPlatform) {
-  if (shellTarball) {
-    const spec = 'file:' + join(stageDir, shellTarball).replace(/\\/g, '/')
-    if (flags.dryRun) {
-      console.log('  [overrides] ' + shellName + ': ' + spec + '  -> ' + wsPath)
-    } else {
-      const existing = existsSync(wsPath) ? readFileSync(wsPath, 'utf8').split(/\r?\n/) : []
-      const lines = [...existing]
-      const ovIdx = lines.findIndex((l) => l.trim() === 'overrides:')
-      const keyLine = '  "' + shellName + '":'
-      const cur = lines.findIndex((l) => l.startsWith(keyLine))
-      let changed = false
-      if (cur !== -1) {
-        if (lines[cur] !== keyLine + ' ' + spec) {
-          console.log('  [overrides] 更新: ' + lines[cur].trim() + ' -> ' + spec)
-          lines[cur] = keyLine + ' ' + spec
-          changed = true
-        } else {
-          console.log('  [overrides] 已就绪: ' + shellName + ' -> ' + spec)
-        }
-      } else {
-        let insertAt
-        if (ovIdx === -1) {
-          lines.push('')
-          lines.push('overrides:')
-          insertAt = lines.length
-        } else {
-          insertAt = ovIdx + 1
-          while (insertAt < lines.length && (lines[insertAt].trim() === '' || /^\s+/.test(lines[insertAt]))) insertAt++
-        }
-        lines.splice(insertAt, 0, keyLine + ' ' + spec)
-        console.log('  [overrides] 添加: ' + shellName + ' -> ' + spec)
-        changed = true
-      }
-      if (changed) {
-        writeFileSync(wsPath, lines.filter((l, i) => !(l === '' && i === lines.length - 1)).join('\n') + '\n')
-        console.log('  -> ' + wsPath)
-      }
-    }
-  } else {
-    console.warn('install-local: 未找到本地壳 tarball（gif156359098-dsh-desktop-shell-' + shellPlatform + '-*.tgz）——' +
-      '请先运行 node scripts/publish-local.mjs --pack-only（且已构建壳），否则 dsh-desktop 的壳会缺失')
+  const args = process.argv.slice(2)
+  const flags = { dryRun: false, profile: 'web' }
+  const wanted = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === '--dry-run') flags.dryRun = true
+    else if (arg === '--profile') flags.profile = args[++i]
+    else if (arg === '--help' || arg === '-h') {
+      console.log(USAGE)
+      process.exit(0)
+    } else wanted.push(arg)
   }
-}
 
-// ---- pnpm 11 兼容：workspace 根 add 许可（与壳 overrides 无关，无条件执行）----
-// 不写该键时 pnpm add 在 profile（workspace 根）报 ERR_PNPM_ADDING_TO_ROOT
-ensureRootAddSetting(wsPath, flags.dryRun)
-
-// ---- pnpm 10 兼容：store 根探测 + 同版本 tarball 跳过保护 ----
-const profileDir = join(homedir(), '.dsh', 'profiles', flags.profile)
-const storeRoot = resolvePnpmStoreDir(profileDir)
-
-// ---- 壳包目录清理（2026-08-19 事故修复）：pnpm 对同路径同版本 file: tarball
-// 判定 "Already up to date" 直接跳过重装（与上方插件包同版本保护同理），因此即使
-// dist-tgz 的壳 tarball 内容已更新（新壳二进制），不删壳包目录就不会重新解析——
-// 曾导致用户重装 dsh-desktop 后仍运行旧壳（托盘缺失、关闭不停服务）。重装前先删除。
-if (needsShell && shellPlatform && shellTarball) {
-  const shellPkgDir = join(profileDir, 'node_modules', '@gif156359098', 'dsh-desktop-shell-' + shellPlatform)
-  if (flags.dryRun) {
-    console.log('  [清理] 将删除 ' + shellPkgDir + '（壳包同版本跳过保护）')
-  } else if (existsSync(shellPkgDir)) {
-    rmSync(shellPkgDir, { recursive: true, force: true })
-    console.log('  [清理] 已删除 ' + shellPkgDir + '（壳包同版本跳过保护）')
-  }
-}
-if (storeRoot) {
-  if (flags.dryRun) console.log('  [store] npm_config_store_dir=' + storeRoot)
-} else if (existsSync(join(profileDir, 'node_modules'))) {
-  console.warn('install-local: 未能从 ' + join(profileDir, 'node_modules', '.modules.yaml') +
-    ' 解析 storeDir —— 若 pnpm 报 ERR_PNPM_UNEXPECTED_STORE，请手动加 npm_config_store_dir')
-}
-const pkgByName = collectPackages(ROOT)
-
-const onWin = process.platform === 'win32'
-console.log(`== 安装 ${targets.length} 个包到 profile "${flags.profile}" ==`)
-for (const tarball of targets) {
-  const spec = join(stageDir, tarball)
-  const pkgDir = profilePackageDir(profileDir, tarball, pkgByName)
-  if (pkgDir && existsSync(pkgDir)) {
-    if (flags.dryRun) {
-      console.log('  [清理] 将删除 ' + pkgDir + '（同版本 tarball 重装保护）')
-    } else {
-      rmSync(pkgDir, { recursive: true, force: true })
-      console.log('  [清理] 已删除 ' + pkgDir + '（同版本 tarball 重装保护）')
-    }
-  }
-  const cmdArgs = ['plugin', '--profile', flags.profile, 'add', spec]
-  if (flags.dryRun) {
-    console.log(`  dsh ${cmdArgs.join(' ')}`)
-    continue
-  }
-  const env = { ...process.env }
-  if (storeRoot) env.npm_config_store_dir = storeRoot
-  const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin, env })
-  if (res.status !== 0) {
-    console.error(`install-local: ${tarball} 安装失败（dsh plugin add 退出码 ${res.status}）`)
+  const rootProbe = spawnSync('git', ['rev-parse', '--show-toplevel'], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  if (rootProbe.status !== 0 || !rootProbe.stdout) {
+    console.error('install-local: 必须在 dsh-plugins git 仓库内运行')
     process.exit(1)
   }
-  console.log(`  ✓ ${tarball}`)
-}
+  const ROOT = rootProbe.stdout.toString().trim()
+  const stageDir = join(ROOT, 'dist-tgz')
+  if (!existsSync(stageDir)) {
+    console.error(
+      `install-local: 未找到 ${stageDir}，先运行: node scripts/publish-local.mjs --pack-only`,
+    )
+    process.exit(1)
+  }
 
-console.log(`\n完成。验证: dsh plugin --profile ${flags.profile} ls  （或重启 dsh web 看插件生效）`)
-console.log('卸载: dsh plugin --profile ' + flags.profile + ' remove <包名>（逐个）')
+  // 发现 tarball：<scope>-<name>-<version>.tgz 或 <name>-<version>.tgz
+  const tarballs = readdirSync(stageDir)
+    .filter((f) => f.endsWith('.tgz'))
+    .sort()
+  if (tarballs.length === 0) {
+    console.error(
+      `install-local: ${stageDir} 下没有 tarball，先运行: node scripts/publish-local.mjs --pack-only`,
+    )
+    process.exit(1)
+  }
+
+  // 壳 tarball 不直接安装：经 profile overrides 随 dsh-desktop 的 optionalDependencies 自动解析
+  const isShellTarball = (t) => t.startsWith('gif156359098-dsh-desktop-shell-')
+  const targets =
+    wanted.length > 0
+      ? tarballs.filter((t) => !isShellTarball(t) && wanted.some((w) => t.includes(w)))
+      : tarballs.filter((t) => !isShellTarball(t))
+  if (targets.length === 0) {
+    console.error(`install-local: 没有匹配的 tarball（已有: ${tarballs.join(', ')}）`)
+    process.exit(1)
+  }
+
+  // ---- dsh-desktop 壳：profile overrides 重定向到本地壳 tarball ----
+  const SHELL_PLATFORMS = { win32: 'win32-x64', darwin: 'darwin-universal', linux: 'linux-x64' }
+  const shellPlatform = SHELL_PLATFORMS[process.platform]
+  const shellName = '@gif156359098/dsh-desktop-shell-' + shellPlatform
+  const needsShell = targets.some((t) => t.includes('dsh-desktop')) || wanted.length === 0
+  const shellTarball =
+    needsShell && shellPlatform
+      ? tarballs.find((t) => t.startsWith('gif156359098-dsh-desktop-shell-' + shellPlatform))
+      : undefined
+  const wsPath = join(homedir(), '.dsh', 'profiles', flags.profile, 'pnpm-workspace.yaml')
+  if (needsShell && shellPlatform) {
+    if (shellTarball) {
+      const spec = 'file:' + join(stageDir, shellTarball).replace(/\\/g, '/')
+      if (flags.dryRun) {
+        console.log('  [overrides] ' + shellName + ': ' + spec + '  -> ' + wsPath)
+      } else {
+        const existing = existsSync(wsPath) ? readFileSync(wsPath, 'utf8').split(/\r?\n/) : []
+        const lines = [...existing]
+        const ovIdx = lines.findIndex((l) => l.trim() === 'overrides:')
+        const keyLine = '  "' + shellName + '":'
+        const cur = lines.findIndex((l) => l.startsWith(keyLine))
+        let changed = false
+        if (cur !== -1) {
+          if (lines[cur] !== keyLine + ' ' + spec) {
+            console.log('  [overrides] 更新: ' + lines[cur].trim() + ' -> ' + spec)
+            lines[cur] = keyLine + ' ' + spec
+            changed = true
+          } else {
+            console.log('  [overrides] 已就绪: ' + shellName + ' -> ' + spec)
+          }
+        } else {
+          let insertAt
+          if (ovIdx === -1) {
+            lines.push('')
+            lines.push('overrides:')
+            insertAt = lines.length
+          } else {
+            insertAt = ovIdx + 1
+            while (
+              insertAt < lines.length &&
+              (lines[insertAt].trim() === '' || /^\s+/.test(lines[insertAt]))
+            )
+              insertAt++
+          }
+          lines.splice(insertAt, 0, keyLine + ' ' + spec)
+          console.log('  [overrides] 添加: ' + shellName + ' -> ' + spec)
+          changed = true
+        }
+        if (changed) {
+          writeFileSync(
+            wsPath,
+            lines.filter((l, i) => !(l === '' && i === lines.length - 1)).join('\n') + '\n',
+          )
+          console.log('  -> ' + wsPath)
+        }
+      }
+    } else {
+      console.warn(
+        'install-local: 未找到本地壳 tarball（gif156359098-dsh-desktop-shell-' +
+          shellPlatform +
+          '-*.tgz）——' +
+          '请先运行 node scripts/publish-local.mjs --pack-only（且已构建壳），否则 dsh-desktop 的壳会缺失',
+      )
+    }
+  }
+
+  // ---- pnpm 11 兼容：workspace 根 add 许可（与壳 overrides 无关，无条件执行）----
+  // 不写该键时 pnpm add 在 profile（workspace 根）报 ERR_PNPM_ADDING_TO_ROOT
+  ensureRootAddSetting(wsPath, flags.dryRun)
+
+  // ---- pnpm 10 兼容：store 根探测 + 同版本 tarball 跳过保护 ----
+  const profileDir = join(homedir(), '.dsh', 'profiles', flags.profile)
+  const storeRoot = resolvePnpmStoreDir(profileDir)
+
+  // ---- 壳包目录清理（2026-08-19 事故修复）：pnpm 对同路径同版本 file: tarball
+  // 判定 "Already up to date" 直接跳过重装（与上方插件包同版本保护同理），因此即使
+  // dist-tgz 的壳 tarball 内容已更新（新壳二进制），不删壳包目录就不会重新解析——
+  // 曾导致用户重装 dsh-desktop 后仍运行旧壳（托盘缺失、关闭不停服务）。重装前先删除。
+  if (needsShell && shellPlatform && shellTarball) {
+    const shellPkgDir = join(
+      profileDir,
+      'node_modules',
+      '@gif156359098',
+      'dsh-desktop-shell-' + shellPlatform,
+    )
+    if (flags.dryRun) {
+      console.log('  [清理] 将删除 ' + shellPkgDir + '（壳包同版本跳过保护）')
+    } else if (existsSync(shellPkgDir)) {
+      rmSync(shellPkgDir, { recursive: true, force: true })
+      console.log('  [清理] 已删除 ' + shellPkgDir + '（壳包同版本跳过保护）')
+    }
+  }
+  if (storeRoot) {
+    if (flags.dryRun) console.log('  [store] npm_config_store_dir=' + storeRoot)
+  } else if (existsSync(join(profileDir, 'node_modules'))) {
+    console.warn(
+      'install-local: 未能从 ' +
+        join(profileDir, 'node_modules', '.modules.yaml') +
+        ' 解析 storeDir —— 若 pnpm 报 ERR_PNPM_UNEXPECTED_STORE，请手动加 npm_config_store_dir',
+    )
+  }
+  const pkgByName = collectPackages(ROOT)
+
+  const onWin = process.platform === 'win32'
+  console.log(`== 安装 ${targets.length} 个包到 profile "${flags.profile}" ==`)
+  for (const tarball of targets) {
+    const spec = join(stageDir, tarball)
+    const pkgDir = profilePackageDir(profileDir, tarball, pkgByName)
+    if (pkgDir && existsSync(pkgDir)) {
+      if (flags.dryRun) {
+        console.log('  [清理] 将删除 ' + pkgDir + '（同版本 tarball 重装保护）')
+      } else {
+        rmSync(pkgDir, { recursive: true, force: true })
+        console.log('  [清理] 已删除 ' + pkgDir + '（同版本 tarball 重装保护）')
+      }
+    }
+    const cmdArgs = ['plugin', '--profile', flags.profile, 'add', spec]
+    if (flags.dryRun) {
+      console.log(`  dsh ${cmdArgs.join(' ')}`)
+      continue
+    }
+    const env = { ...process.env }
+    if (storeRoot) env.npm_config_store_dir = storeRoot
+    const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin, env })
+    if (res.status !== 0) {
+      console.error(`install-local: ${tarball} 安装失败（dsh plugin add 退出码 ${res.status}）`)
+      process.exit(1)
+    }
+    console.log(`  ✓ ${tarball}`)
+  }
+
+  console.log(
+    `\n完成。验证: dsh plugin --profile ${flags.profile} ls  （或重启 dsh web 看插件生效）`,
+  )
+  console.log('卸载: dsh plugin --profile ' + flags.profile + ' remove <包名>（逐个）')
 }

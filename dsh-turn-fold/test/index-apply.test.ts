@@ -23,10 +23,18 @@ function fakeScope(initial: { status?: string; value?: unknown; writable?: boole
   const listeners = new Set<() => void>()
   return {
     getSnapshot: () => snapshot,
-    subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } },
-    set: async (_field: string, _value: unknown) => undefined,
-    unset: async (_field: string) => undefined,
-    publish(s: typeof snapshot) { snapshot = s; for (const l of listeners) l() },
+    subscribe: (l: () => void) => {
+      listeners.add(l)
+      return () => {
+        listeners.delete(l)
+      }
+    },
+    set: async () => undefined,
+    unset: async () => undefined,
+    publish(s: typeof snapshot) {
+      snapshot = s
+      for (const l of listeners) l()
+    },
   }
 }
 
@@ -83,7 +91,12 @@ describe('createFoldWiring', () => {
 
     const flow = document.createElement('div')
     flow.setAttribute('data-chat-flow', '')
-    flow.append(row('user'), toolRow('web_search', 'search'), toolRow('bash', 'terminal'), turnTail(1))
+    flow.append(
+      row('user'),
+      toolRow('web_search', 'search'),
+      toolRow('bash', 'terminal'),
+      turnTail(1),
+    )
     document.body.append(flow)
     await settle()
 
@@ -97,7 +110,9 @@ describe('createFoldWiring', () => {
     bar.click()
     await settle()
     expect(tool.style.display).toBe('')
-    expect(JSON.parse(window.localStorage.getItem('dsh-turn-fold:expanded:s1') ?? '[]')).toEqual([1])
+    expect(JSON.parse(window.localStorage.getItem('dsh-turn-fold:expanded:s1') ?? '[]')).toEqual([
+      1,
+    ])
 
     wiring.dispose()
     document.body.innerHTML = ''
@@ -122,11 +137,23 @@ describe('createFoldWiring', () => {
     flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
     document.body.append(flow)
     await settle()
-    expect((flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display).toBe('none')
+    expect(
+      (flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display,
+    ).toBe('none')
 
-    scope.publish({ status: 'ready', value: { enabled: false }, writable: true, base: undefined, user: undefined, revision: undefined, mode: 'host' })
+    scope.publish({
+      status: 'ready',
+      value: { enabled: false },
+      writable: true,
+      base: undefined,
+      user: undefined,
+      revision: undefined,
+      mode: 'host',
+    })
     await settle()
-    expect((flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display).toBe('')
+    expect(
+      (flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display,
+    ).toBe('')
     expect(flow.querySelector('[data-turn-fold-bar="1"]')).toBeNull()
 
     wiring.dispose()
@@ -145,7 +172,12 @@ describe('createFoldWiring', () => {
       settingsScope: scope,
       t,
       sessionId: () => sid,
-      subscribeSessions: (l) => { sessionListener = l; return () => { sessionListener = null } },
+      subscribeSessions: (l) => {
+        sessionListener = l
+        return () => {
+          sessionListener = null
+        }
+      },
     })
     wiring.start()
 
@@ -172,7 +204,9 @@ describe('createFoldWiring', () => {
     const bar1 = flow.querySelector('[data-turn-fold-bar="1"]') as HTMLButtonElement
     expect(bar1).not.toBeNull()
     expect(bar1.getAttribute('aria-expanded')).toBe('true')
-    expect((flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display).toBe('')
+    expect(
+      (flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement).style.display,
+    ).toBe('')
 
     // 新会话后续回合（无记忆）仍正常折叠
     flow.append(row('user'), toolRow('read', 'read'), row('turn-tail', { 'data-turn-tail': '2' }))

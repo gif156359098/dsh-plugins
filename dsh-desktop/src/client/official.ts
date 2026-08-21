@@ -16,7 +16,7 @@
 //    primitives StateDot/Toast 同族；--dsw-alias-state-*-primary 与其余弹窗 token
 //    已在 @deepseek-ai/dsh-web-frontend@0.1.0-rc.7 dist/assets/index-*.css 中核实存在）
 
-export const UI_CSS_TAG = "@gif156359098/dsh-desktop/dsh-desktop.css"
+export const UI_CSS_TAG = '@gif156359098/dsh-desktop/dsh-desktop.css'
 
 export const uiCss = `
 /* ===== 设置卡片（官方 PluginCard.module.css 1:1） ===== */
@@ -81,10 +81,10 @@ export const uiCss = `
 
 /** 注入 UI 样式（幂等；与官方插件的 style 注入模式一致）。 */
 export function injectUiCss(): void {
-  if (typeof document === "undefined") return
+  if (typeof document === 'undefined') return
   if (document.querySelector(`style[data-plugin-css="${UI_CSS_TAG}"]`) !== null) return
-  const tag = document.createElement("style")
-  tag.dataset.plugin = "@gif156359098/dsh-desktop"
+  const tag = document.createElement('style')
+  tag.dataset.plugin = '@gif156359098/dsh-desktop'
   tag.dataset.pluginCss = UI_CSS_TAG
   tag.textContent = uiCss
   document.head.appendChild(tag)

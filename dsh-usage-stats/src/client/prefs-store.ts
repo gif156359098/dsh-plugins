@@ -1,5 +1,5 @@
-import type { ChartMetric, ChartType, TokenUnit } from "./charts"
-import type { UiPrefs, UsageStatsConfigLike } from "./card-model"
+import type { ChartMetric, ChartType, TokenUnit } from './charts'
+import type { UiPrefs, UsageStatsConfigLike } from './card-model'
 
 export interface PrefsSnapshot extends UiPrefs {
   /** 配置已加载（持久值已应用；false = 显示默认值） */
@@ -22,7 +22,7 @@ export interface PrefsStore {
   save(): void
 }
 
-export const DEFAULT_PREFS: UiPrefs = { metric: "cost", unit: "km", chart: "bar" }
+export const DEFAULT_PREFS: UiPrefs = { metric: 'cost', unit: 'km', chart: 'bar' }
 
 export function createPrefsStore(deps: {
   get: () => Promise<UsageStatsConfigLike | null>
@@ -60,9 +60,9 @@ export function createPrefsStore(deps: {
         const ui = cfg.ui
         if (ui !== undefined) {
           prefs = {
-            metric: ui.metric ?? "cost",
-            unit: ui.unit ?? "km",
-            chart: ui.chart ?? "bar",
+            metric: ui.metric ?? 'cost',
+            unit: ui.unit ?? 'km',
+            chart: ui.chart ?? 'bar',
           }
         }
         ready = true

@@ -1,10 +1,17 @@
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { writeFileSync, readFileSync, renameSync, unlinkSync, readdirSync, existsSync } from 'node:fs'
+import {
+  writeFileSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  readdirSync,
+  existsSync,
+} from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 
 // NOTE: the sandbox forbids child processes that communicate over stdio pipes,
@@ -49,18 +56,24 @@ function resolveEsbuildBinary() {
     let want = null
     try {
       want = '@' + JSON.parse(readFileSync(require.resolve('esbuild/package.json'), 'utf8')).version
-    } catch { /* esbuild not resolvable here: use the newest candidate */ }
+    } catch {
+      /* esbuild not resolvable here: use the newest candidate */
+    }
     let candidates = []
     try {
       candidates = readdirSync(pnpmRoot).filter((name) => name.startsWith(prefix))
-    } catch { /* pnpmRoot missing: fall through to the error below */ }
+    } catch {
+      /* pnpmRoot missing: fall through to the error below */
+    }
     const pick = want ? candidates.find((name) => name.endsWith(want)) : undefined
     const found = pick ?? [...candidates].sort().reverse()[0]
     if (found !== undefined) {
       const dir = join(pnpmRoot, found, 'node_modules', pkgName)
       if (existsSync(join(dir, rel))) return join(dir, rel)
     }
-    throw new Error(`Cannot locate the esbuild binary package "${pkgName}". Set ESBUILD_BINARY_PATH to the esbuild CLI binary. (${err.message})`)
+    throw new Error(
+      `Cannot locate the esbuild binary package "${pkgName}". Set ESBUILD_BINARY_PATH to the esbuild CLI binary. (${err.message})`,
+    )
   }
 }
 const ESBUILD = process.env.ESBUILD_BINARY_PATH || resolveEsbuildBinary()
@@ -75,26 +88,39 @@ function runEsbuild(args) {
 // host half: node ESM
 runEsbuild([
   join(ROOT, 'src/index.ts'),
-  '--bundle', '--platform=node', '--format=esm', '--target=node20',
+  '--bundle',
+  '--platform=node',
+  '--format=esm',
+  '--target=node20',
   ...EXTERNAL.flatMap((e) => ['--external:' + e]),
-  '--sourcemap', '--outfile=' + join(ROOT, 'lib/index.js'), '--log-level=info',
+  '--sourcemap',
+  '--outfile=' + join(ROOT, 'lib/index.js'),
+  '--log-level=info',
 ])
 
 // client half: CJS bundle wrapped into the module-loader format
 const raw = join(ROOT, 'lib/client.raw.js')
 runEsbuild([
   join(ROOT, 'src/client/index.ts'),
-  '--bundle', '--platform=browser', '--format=cjs',
+  '--bundle',
+  '--platform=browser',
+  '--format=cjs',
   // automatic JSX runtime: emitted JSX imports react/jsx-runtime (external,
   // resolved by the loader's static table) instead of a bare React global.
   '--jsx=automatic',
   ...EXTERNAL.flatMap((e) => ['--external:' + e]),
-  '--sourcemap', '--outfile=' + raw, '--log-level=error',
+  '--sourcemap',
+  '--outfile=' + raw,
+  '--log-level=error',
 ])
 const code = readFileSync(raw, 'utf8')
-const map = readFileSync(raw + '.map', 'utf8')
 unlinkSync(raw)
 renameSync(raw + '.map', join(ROOT, 'lib/client.js.map'))
-const wrapped = "window.__ModuleLoader__.load({\n\tid: " + JSON.stringify(pkg.name) + ",\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;\n" + code + "\n\t\treturn module.exports;\n\t}\n});\n";
+const wrapped =
+  'window.__ModuleLoader__.load({\n\tid: ' +
+  JSON.stringify(pkg.name) +
+  ',\n\tfactory: (require) => {\n\t\tvar module = { exports: {} };\n\t\tvar exports = module.exports;\n' +
+  code +
+  '\n\t\treturn module.exports;\n\t}\n});\n'
 writeFileSync(join(ROOT, 'lib/client.js'), wrapped + '//# sourceMappingURL=client.js.map\n')
-console.log("built lib/index.js + lib/client.js")
+console.log('built lib/index.js + lib/client.js')

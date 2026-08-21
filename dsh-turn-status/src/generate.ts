@@ -18,7 +18,14 @@ export interface GenerateResult {
   sources: GenerateSource[]
 }
 
-export type GenerateErrorCode = 'bad-request' | 'search-failed' | 'generation-failed' | 'parse-failed' | 'web-unavailable' | 'llm-unavailable' | 'internal'
+export type GenerateErrorCode =
+  | 'bad-request'
+  | 'search-failed'
+  | 'generation-failed'
+  | 'parse-failed'
+  | 'web-unavailable'
+  | 'llm-unavailable'
+  | 'internal'
 
 export interface GenerateError {
   code: GenerateErrorCode
@@ -26,11 +33,12 @@ export interface GenerateError {
 }
 
 export type GenerateOutcome =
-  | { ok: true; value: GenerateResult }
-  | { ok: false; error: GenerateError }
+  { ok: true; value: GenerateResult } | { ok: false; error: GenerateError }
 
 export interface GenerateDeps {
-  search(query: string): Promise<{ sources: readonly { url: string; title?: string; snippet?: string }[] }>
+  search(
+    query: string,
+  ): Promise<{ sources: readonly { url: string; title?: string; snippet?: string }[] }>
   complete(system: string, user: string): Promise<string>
 }
 
@@ -93,16 +101,26 @@ function systemPrompt(locale: GenerateLocale): string {
     : 'You are an internet meme collector. Based on the web search results provided by the user, distill playful status phrases about DeepSeek. Requirements: 1. Output ONLY a JSON array of strings, no other text; 2. Each phrase is one sentence, at most 40 characters; 3. Prefer memes or slang that actually appear in the search results; do not invent; 4. Humorous, casual, suitable as an AI working status label (e.g. "Slacking off...", "Got hungry mid-reasoning").'
 }
 
-function buildUserMessage(locale: GenerateLocale, sources: readonly { url: string; title?: string; snippet?: string }[], count: number): string {
-  const lines = sources.map((s, i) =>
-    `${i + 1}. 标题：${s.title ?? '(无标题)'}\n   摘要：${s.snippet ?? ''}\n   URL：${s.url}`)
-  const lead = locale === 'zh'
-    ? `请根据以下网络检索资料，生成 ${count} 条关于 DeepSeek 的趣味状态提示语：`
-    : `Based on the web search results below, generate ${count} playful status phrases about DeepSeek:`
+function buildUserMessage(
+  locale: GenerateLocale,
+  sources: readonly { url: string; title?: string; snippet?: string }[],
+  count: number,
+): string {
+  const lines = sources.map(
+    (s, i) =>
+      `${i + 1}. 标题：${s.title ?? '(无标题)'}\n   摘要：${s.snippet ?? ''}\n   URL：${s.url}`,
+  )
+  const lead =
+    locale === 'zh'
+      ? `请根据以下网络检索资料，生成 ${count} 条关于 DeepSeek 的趣味状态提示语：`
+      : `Based on the web search results below, generate ${count} playful status phrases about DeepSeek:`
   return `${lead}\n\n${lines.join('\n')}`
 }
 
-export async function generatePhrases(deps: GenerateDeps, request: GenerateRequest): Promise<GenerateOutcome> {
+export async function generatePhrases(
+  deps: GenerateDeps,
+  request: GenerateRequest,
+): Promise<GenerateOutcome> {
   if (request.locale !== 'zh' && request.locale !== 'en') {
     return { ok: false, error: { code: 'bad-request', message: 'locale must be "zh" or "en"' } }
   }
@@ -116,7 +134,10 @@ export async function generatePhrases(deps: GenerateDeps, request: GenerateReque
   try {
     sources = (await deps.search(queryForLocale(locale))).sources
   } catch (err) {
-    return { ok: false, error: { code: 'search-failed', message: err instanceof Error ? err.message : String(err) } }
+    return {
+      ok: false,
+      error: { code: 'search-failed', message: err instanceof Error ? err.message : String(err) },
+    }
   }
   if (sources.length === 0) {
     return { ok: false, error: { code: 'search-failed', message: 'no search results' } }
@@ -126,7 +147,13 @@ export async function generatePhrases(deps: GenerateDeps, request: GenerateReque
   try {
     output = await deps.complete(systemPrompt(locale), buildUserMessage(locale, sources, target))
   } catch (err) {
-    return { ok: false, error: { code: 'generation-failed', message: err instanceof Error ? err.message : String(err) } }
+    return {
+      ok: false,
+      error: {
+        code: 'generation-failed',
+        message: err instanceof Error ? err.message : String(err),
+      },
+    }
   }
   if (output.trim() === '') {
     return { ok: false, error: { code: 'generation-failed', message: 'empty model output' } }
@@ -134,9 +161,15 @@ export async function generatePhrases(deps: GenerateDeps, request: GenerateReque
 
   const phrases = parsePhraseJson(output)
   if (phrases === null || phrases.length === 0) {
-    return { ok: false, error: { code: 'parse-failed', message: 'model output is not a valid JSON phrase array' } }
+    return {
+      ok: false,
+      error: { code: 'parse-failed', message: 'model output is not a valid JSON phrase array' },
+    }
   }
-  return { ok: true, value: { phrases, sources: sources.map((s) => ({ url: s.url, title: s.title })) } }
+  return {
+    ok: true,
+    value: { phrases, sources: sources.map((s) => ({ url: s.url, title: s.title })) },
+  }
 }
 
 const MAX_BODY_BYTES = 1 << 20
@@ -167,7 +200,12 @@ function sendJson(res: ServerResponse, body: unknown): void {
 
 function sendMethodNotAllowed(res: ServerResponse): void {
   res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' })
-  res.end(JSON.stringify({ ok: false, error: { code: 'method-not-allowed', message: 'method not allowed' } }))
+  res.end(
+    JSON.stringify({
+      ok: false,
+      error: { code: 'method-not-allowed', message: 'method not allowed' },
+    }),
+  )
 }
 
 function parseBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {

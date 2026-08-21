@@ -1,10 +1,26 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  applyExpand, applyFold, barBefore, buildTurnWork, classifyRow, collectStats,
-  createFoldDom, findFoldBar, flowAnchor, insertFoldBar, isSearchRow, isThinkOnlyRow,
-  readToolName, readTurnNumber, removeFoldBar, scanFlow,
-  type FoldDom, type FoldDomDeps, type TurnWork, type WorkRow,
+  applyExpand,
+  applyFold,
+  barBefore,
+  buildTurnWork,
+  classifyRow,
+  collectStats,
+  createFoldDom,
+  findFoldBar,
+  flowAnchor,
+  insertFoldBar,
+  isSearchRow,
+  isThinkOnlyRow,
+  readToolName,
+  readTurnNumber,
+  removeFoldBar,
+  scanFlow,
+  type FoldDom,
+  type FoldDomDeps,
+  type TurnWork,
+  type WorkRow,
 } from '../src/client/fold-dom.js'
 
 afterEach(() => {
@@ -170,14 +186,27 @@ describe('scanFlow', () => {
   })
 
   it('多回合按 user 边界切分', () => {
-    const f = flow(row('user'), toolRow('bash', 'terminal'), turnTail(1), row('user'), toolRow('read', 'read'), turnTail(2))
+    const f = flow(
+      row('user'),
+      toolRow('bash', 'terminal'),
+      turnTail(1),
+      row('user'),
+      toolRow('read', 'read'),
+      turnTail(2),
+    )
     const works = scanFlow(f)
     expect(works.map((w: TurnWork) => w.turn)).toEqual([1, 2])
     expect(works[1].rows).toHaveLength(1)
   })
 
   it('元信息行（command/compaction）不成为工作行', () => {
-    const f = flow(row('user'), row('command'), toolRow('bash', 'terminal'), row('compaction'), turnTail(1))
+    const f = flow(
+      row('user'),
+      row('command'),
+      toolRow('bash', 'terminal'),
+      row('compaction'),
+      turnTail(1),
+    )
     const works = scanFlow(f)
     expect(works[0].rows).toHaveLength(1)
     expect(works[0].rows[0].kind).toBe('tool')
@@ -267,9 +296,14 @@ describe('buildTurnWork', () => {
 
   it('多回合历史存在时只构建 tail 所在回合（不触碰其它回合）', () => {
     const f = flow(
-      row('user'), toolRow('bash', 'terminal'), turnTail(1),
-      row('user'), toolRow('read', 'read'), turnTail(2),
-      row('user'), toolRow('web_search', 'search'),
+      row('user'),
+      toolRow('bash', 'terminal'),
+      turnTail(1),
+      row('user'),
+      toolRow('read', 'read'),
+      turnTail(2),
+      row('user'),
+      toolRow('web_search', 'search'),
     )
     // 第 3 回合（运行中）追加 tail → 只构建 turn 3
     const tail3 = turnTail(3)
@@ -285,7 +319,7 @@ describe('buildTurnWork', () => {
 describe('barBefore', () => {
   it('firstTarget 前兄弟为 bar 且 turn 匹配 → 返回 bar；否则 null', () => {
     const tool = toolRow('bash', 'terminal')
-    const f = flow(row('user'), tool)
+    flow(row('user'), tool)
     const bar = document.createElement('button')
     bar.setAttribute('data-turn-fold-bar', '1')
     tool.before(bar)
@@ -302,7 +336,12 @@ describe('collectStats', () => {
   it('统计工具与搜索数量；think/context 不计', () => {
     const rows: WorkRow[] = [
       { element: document.createElement('div'), kind: 'tool', toolName: 'bash', isSearch: false },
-      { element: document.createElement('div'), kind: 'tool', toolName: 'web_search', isSearch: true },
+      {
+        element: document.createElement('div'),
+        kind: 'tool',
+        toolName: 'web_search',
+        isSearch: true,
+      },
       { element: document.createElement('div'), kind: 'context', toolName: null, isSearch: false },
     ]
     expect(collectStats(rows)).toEqual({ tools: 2, searches: 1 })
@@ -316,7 +355,12 @@ describe('collectStats', () => {
 describe('applyFold / applyExpand', () => {
   it('折叠隐藏工作行，展开恢复', () => {
     const tool = toolRow('bash', 'terminal')
-    const work: TurnWork = { turn: 1, rows: [{ element: tool, kind: 'tool', toolName: 'bash', isSearch: false }], firstTarget: tool, tailRow: null }
+    const work: TurnWork = {
+      turn: 1,
+      rows: [{ element: tool, kind: 'tool', toolName: 'bash', isSearch: false }],
+      firstTarget: tool,
+      tailRow: null,
+    }
     applyFold(work)
     expect(tool.style.display).toBe('none')
     applyExpand(work)
@@ -329,7 +373,12 @@ describe('findFoldBar / insertFoldBar / removeFoldBar', () => {
     const user = row('user')
     const tool = toolRow('bash', 'terminal')
     const f = flow(user, tool)
-    const work: TurnWork = { turn: 1, rows: [{ element: tool, kind: 'tool', toolName: 'bash', isSearch: false }], firstTarget: tool, tailRow: null }
+    const work: TurnWork = {
+      turn: 1,
+      rows: [{ element: tool, kind: 'tool', toolName: 'bash', isSearch: false }],
+      firstTarget: tool,
+      tailRow: null,
+    }
     const bar = document.createElement('button')
     bar.setAttribute('data-turn-fold-bar', '1')
     insertFoldBar(f, work, bar)
@@ -373,7 +422,8 @@ describe('createFoldDom · insertBar / barExists / removeBar', () => {
     }
     return {
       t,
-      makeLabel: (turn: number, expanded: boolean) => `${expanded ? '展开' : '收起'}第 ${turn} 回合`,
+      makeLabel: (turn: number, expanded: boolean) =>
+        `${expanded ? '展开' : '收起'}第 ${turn} 回合`,
     }
   }
 

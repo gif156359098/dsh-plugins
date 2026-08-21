@@ -39,11 +39,14 @@ const macAppDest = join(dest, 'dsh-desktop-shell.app')
 if (existsSync(macApp)) cpSync(macApp, macAppDest, { recursive: true })
 
 // 产物校验：收集完成后断言 bin/ 非空，避免发布空包/缺产物
-if (!existsSync(exePath)) throw new Error(`收集失败：${dest} 缺少可执行文件 ${exeName}（tauri build 未产出或路径不符）`)
+if (!existsSync(exePath))
+  throw new Error(`收集失败：${dest} 缺少可执行文件 ${exeName}（tauri build 未产出或路径不符）`)
 if (process.platform === 'darwin' && !existsSync(macAppDest)) {
   throw new Error(`收集失败：${dest} 缺少 dsh-desktop-shell.app（macOS 构建必须含 .app bundle）`)
 }
 if (skipBuild) {
-  console.log(`[build.mjs] 警告：skip 模式收集的产物可能陈旧（mtime ${statSync(exePath).mtime.toISOString()}）`)
+  console.log(
+    `[build.mjs] 警告：skip 模式收集的产物可能陈旧（mtime ${statSync(exePath).mtime.toISOString()}）`,
+  )
 }
 console.log(`built: ${dest}`)

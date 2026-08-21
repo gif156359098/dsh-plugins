@@ -31,7 +31,8 @@ export const en = {
   'card.title': '@ file reference',
   'card.description': 'Toggles @ file references and edits the search exclude list',
   'card.enabled': 'Enable @ file references',
-  'card.includeDirs': 'Include directory candidates (📁 in @ menu; picking one continues to the next level)',
+  'card.includeDirs':
+    'Include directory candidates (📁 in @ menu; picking one continues to the next level)',
   'card.exclude': 'Exclude patterns (one per line, * and ? supported)',
   'card.excludeHint': 'A directory whose name matches any segment is pruned entirely',
   'card.unsaved': 'Unsaved',
@@ -45,7 +46,8 @@ export const en = {
   'card.saving': 'Saving…',
   'card.discard': 'Discard',
   'card.fastReject': 'Fast reject (non-file text)',
-  'card.fastRejectHint': 'Non-matching @ text (e.g. npm package names) is filtered before the menu opens, preventing flicker',
+  'card.fastRejectHint':
+    'Non-matching @ text (e.g. npm package names) is filtered before the menu opens, preventing flicker',
   'card.fastRejectCjk': 'Filter CJK prose (contains Han and meets min length)',
   'card.fastRejectMinLength': 'Min length (chars)',
   'card.fastRejectDotExempt': 'Exempt inputs containing "." (e.g. 年度报告.docx)',

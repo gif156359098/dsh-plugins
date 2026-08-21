@@ -9,21 +9,21 @@
 // max-width 默认 100%，覆盖后渲染不变。
 //
 // 选择器只用稳定语义（listbox/option role + 末位 span），不依赖官方哈希 class。
-const STYLE_ID = 'dsh-at-file/menu-override';
+const STYLE_ID = 'dsh-at-file/menu-override'
 const CSS = `
 [role="listbox"] button[role="option"] > span:last-child {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
 }
-`;
+`
 
 export function injectMenuStyle(): void {
-  if (typeof document === 'undefined') return;
-  if (document.querySelector(`style[data-plugin-css="${STYLE_ID}"]`) !== null) return;
-  const tag = document.createElement('style');
-  tag.dataset.plugin = 'dsh-at-file';
-  tag.dataset.pluginCss = STYLE_ID;
-  tag.textContent = CSS;
-  document.head.appendChild(tag);
+  if (typeof document === 'undefined') return
+  if (document.querySelector(`style[data-plugin-css="${STYLE_ID}"]`) !== null) return
+  const tag = document.createElement('style')
+  tag.dataset.plugin = 'dsh-at-file'
+  tag.dataset.pluginCss = STYLE_ID
+  tag.textContent = CSS
+  document.head.appendChild(tag)
 }

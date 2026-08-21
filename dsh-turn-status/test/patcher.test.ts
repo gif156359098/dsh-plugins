@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 afterEach(() => {
   document.body.innerHTML = ''
 })
-import { isOriginalStatus, patchStatusText, StatusPatcher, STATUS_SELECTOR } from '../src/client/patcher.js'
+import {
+  isOriginalStatus,
+  patchStatusText,
+  StatusPatcher,
+  STATUS_SELECTOR,
+} from '../src/client/patcher.js'
 
 function makeStatus(): HTMLElement {
   const el = document.createElement('div')
@@ -64,7 +69,11 @@ describe('StatusPatcher', () => {
   it('start 时修补已存在的状态元素；文本被重写回原文 → characterData 观察路径用同一短语重补', async () => {
     const flow = setup()
     flow.append(makeStatus())
-    const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中'], refreshInterval: 0 }))
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
     patcher.start()
     const status = flow.querySelector(STATUS_SELECTOR)!
     expect(status.firstChild?.textContent).toBe('摸鱼中')
@@ -77,7 +86,11 @@ describe('StatusPatcher', () => {
 
   it('flow 内新插入状态元素 → 观察器自动修补（每轮新元素取新短语）', async () => {
     const flow = setup()
-    const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中', '划水中'], refreshInterval: 0 }))
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中', '划水中'],
+      refreshInterval: 0,
+    }))
     patcher.start()
     flow.append(makeStatus())
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -87,7 +100,11 @@ describe('StatusPatcher', () => {
   })
 
   it('整体插入含 flow 的子树 → 观察器修补', async () => {
-    const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中'], refreshInterval: 0 }))
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
     patcher.start()
     const outer = document.createElement('div')
     const flow = document.createElement('div')
@@ -102,7 +119,11 @@ describe('StatusPatcher', () => {
 
   it('enabled=false 或列表为空 → 不修补', async () => {
     const flow = setup()
-    const patcher = new StatusPatcher(document, () => ({ enabled: false, phrases: ['摸鱼中'], refreshInterval: 0 }))
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: false,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
     patcher.start()
     flow.append(makeStatus())
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -112,7 +133,11 @@ describe('StatusPatcher', () => {
 
   it('短语列表为空 → 不修补', async () => {
     const flow = setup()
-    const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: [], refreshInterval: 0 }))
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: [],
+      refreshInterval: 0,
+    }))
     patcher.start()
     flow.append(makeStatus())
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -122,7 +147,11 @@ describe('StatusPatcher', () => {
 
   it('dispose 后不再修补', async () => {
     const flow = setup()
-    const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中'], refreshInterval: 0 }))
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
     patcher.start()
     patcher.dispose()
     flow.append(makeStatus())
@@ -142,7 +171,11 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
     vi.useFakeTimers()
     try {
       const flow = setup()
-      const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中', '划水中', '烧 CPU 中'], refreshInterval: 30 }))
+      const patcher = new StatusPatcher(document, () => ({
+        enabled: true,
+        phrases: ['摸鱼中', '划水中', '烧 CPU 中'],
+        refreshInterval: 30,
+      }))
       patcher.start()
       flow.append(makeStatus())
       await Promise.resolve() // flush MutationObserver microtask
@@ -166,7 +199,11 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
     vi.useFakeTimers()
     try {
       const flow = setup()
-      const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中', '划水中'], refreshInterval: 0 }))
+      const patcher = new StatusPatcher(document, () => ({
+        enabled: true,
+        phrases: ['摸鱼中', '划水中'],
+        refreshInterval: 0,
+      }))
       patcher.start()
       flow.append(makeStatus())
       await Promise.resolve()
@@ -184,7 +221,11 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
     vi.useFakeTimers()
     try {
       const flow = setup()
-      const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中', '划水中'], refreshInterval: 30 }))
+      const patcher = new StatusPatcher(document, () => ({
+        enabled: true,
+        phrases: ['摸鱼中', '划水中'],
+        refreshInterval: 30,
+      }))
       patcher.start()
       flow.append(makeStatus())
       await Promise.resolve()
@@ -204,7 +245,11 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
     vi.useFakeTimers()
     try {
       const flow = setup()
-      const patcher = new StatusPatcher(document, () => ({ enabled: false, phrases: ['摸鱼中', '划水中'], refreshInterval: 30 }))
+      const patcher = new StatusPatcher(document, () => ({
+        enabled: false,
+        phrases: ['摸鱼中', '划水中'],
+        refreshInterval: 30,
+      }))
       patcher.start()
       flow.append(makeStatus())
       await Promise.resolve()
@@ -222,7 +267,11 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
     vi.useFakeTimers()
     try {
       const flow = setup()
-      const patcher = new StatusPatcher(document, () => ({ enabled: true, phrases: ['摸鱼中', '划水中'], refreshInterval: 30 }))
+      const patcher = new StatusPatcher(document, () => ({
+        enabled: true,
+        phrases: ['摸鱼中', '划水中'],
+        refreshInterval: 30,
+      }))
       patcher.start()
       flow.append(makeStatus())
       await Promise.resolve()
@@ -235,4 +284,3 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
     }
   })
 })
-

@@ -18,7 +18,9 @@ function setup(overrides: Partial<FoldControllerOptions> = {}) {
       'fold.searches': '{n} 次搜索',
       'fold.sep': ' · ',
     }
-    return (map[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? ''))
+    return (map[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) =>
+      String(params?.[name] ?? ''),
+    )
   }
   ensureFoldBarStyles(document)
   const dom = createFoldDom(document, {
@@ -35,7 +37,9 @@ function setup(overrides: Partial<FoldControllerOptions> = {}) {
     dom,
     engine,
     isEnabled: () => true,
-    rememberExpanded: (turn, expanded) => { remembered.push([turn, expanded]) },
+    rememberExpanded: (turn, expanded) => {
+      remembered.push([turn, expanded])
+    },
     ...overrides,
   }
   const controller = new FoldController(opts)
@@ -107,7 +111,10 @@ describe('FoldController', () => {
     bar().click()
     await settle()
     expect(engine.stateOf(1)).toBe('folded')
-    expect(remembered).toEqual([[1, true], [1, false]])
+    expect(remembered).toEqual([
+      [1, true],
+      [1, false],
+    ])
   })
 
   it('isEnabled=false → 新回合不折叠', async () => {
@@ -171,7 +178,10 @@ describe('FoldController', () => {
       makeLabel: (turn: number, expanded: boolean) => (expanded ? 'c:' : 'e:') + turn,
     })
     const origScan = dom.scan.bind(dom)
-    dom.scan = () => { scans += 1; return origScan() }
+    dom.scan = () => {
+      scans += 1
+      return origScan()
+    }
     const controller = new FoldController({
       root: document,
       dom,
@@ -225,7 +235,10 @@ describe('FoldController', () => {
       makeLabel: (turn: number, expanded: boolean) => (expanded ? 'c:' : 'e:') + turn,
     })
     const origScan = dom.scan.bind(dom)
-    dom.scan = () => { scans += 1; return origScan() }
+    dom.scan = () => {
+      scans += 1
+      return origScan()
+    }
     const engine = new FoldEngine(dom, {
       autoFold: () => true,
       isRememberedExpanded: () => false,

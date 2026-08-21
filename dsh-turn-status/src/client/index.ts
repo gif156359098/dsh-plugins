@@ -2,10 +2,12 @@ import type { ClientContext, SettingsScope } from '@deepseek-ai/dsh-client-runti
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
 // ctx.settingsScope ← dsh-client-ui-settings；SlotMap['settings.plugin.item'] ←
 // dsh-client-ui-settings-plugins；ctx.locale ← dsh-client-locale。
-// import type 在构建时被 esbuild 完全擦除，不会引入运行时依赖。
+// 删除会使上述 ctx.* 属性/插槽键类型检查失败。
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
-// SlotMap['settings.plugin.item'] 声明方（slot 契约由声明方包提供；同 dsh-at-file 模式）。
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 SlotMap['settings.plugin.item']
 import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { StatusPatcher, type StatusConfig } from './patcher.js'
 import { resolvePhrases } from './phrases.js'
@@ -28,14 +30,16 @@ export function apply(ctx: ClientContext): void {
   }
   const refresh = (): void => {
     const snap = scope.getSnapshot()
-    const value = snap.value as { enabled?: boolean; phrases?: string[]; refreshInterval?: number } | undefined
+    const value = snap.value as
+      { enabled?: boolean; phrases?: string[]; refreshInterval?: number } | undefined
     if (snap.status !== 'ready' || value === undefined) return // keep defaults (spec §4.3)
     config = {
       enabled: value.enabled !== false,
       phrases: resolvePhrases(value.phrases ?? [], ctx.locale.getSnapshot().active),
-      refreshInterval: typeof value.refreshInterval === 'number' && value.refreshInterval >= 0
-        ? Math.min(3600, Math.floor(value.refreshInterval))
-        : 30,
+      refreshInterval:
+        typeof value.refreshInterval === 'number' && value.refreshInterval >= 0
+          ? Math.min(3600, Math.floor(value.refreshInterval))
+          : 30,
     }
   }
   refresh()
@@ -49,18 +53,27 @@ export function apply(ctx: ClientContext): void {
     return () => patcher.dispose()
   }, 'dsh-turn-status: status patcher')
 
-  ctx.slots.inject('settings.plugin.item', () => ctx.slots.register({
-    name: 'settings.plugin.item',
-    // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
-    // keyed 无 order/label（list 专属），t 由 locale seat 提供
-    key: 'turn-status',
-    locale: NS,
-    // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
-    // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。
-    inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string; locale: 'zh' | 'en' } => ({
-      scope,
-      t,
-      locale: ctx.locale.getSnapshot().active.toLowerCase().startsWith('zh') ? 'zh' : 'en',
-    }),
-  }, StatusCard))
+  ctx.slots.inject('settings.plugin.item', () =>
+    ctx.slots.register(
+      {
+        name: 'settings.plugin.item',
+        // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
+        // keyed 无 order/label（list 专属），t 由 locale seat 提供
+        key: 'turn-status',
+        locale: NS,
+        // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
+        // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。
+        inject: (): {
+          scope: SettingsScope<unknown>
+          t: (key: string) => string
+          locale: 'zh' | 'en'
+        } => ({
+          scope,
+          t,
+          locale: ctx.locale.getSnapshot().active.toLowerCase().startsWith('zh') ? 'zh' : 'en',
+        }),
+      },
+      StatusCard,
+    ),
+  )
 }

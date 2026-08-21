@@ -155,7 +155,10 @@ export function buildTurnWork(flow: Element, tailRow: Element): TurnWork | null 
   const children = flow.children
   let idx = -1
   for (let i = 0; i < children.length; i++) {
-    if (children[i] === tailRow) { idx = i; break }
+    if (children[i] === tailRow) {
+      idx = i
+      break
+    }
   }
   if (idx < 0) return null
   let start = idx - 1

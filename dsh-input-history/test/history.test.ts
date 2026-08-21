@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
-  caretAtFirstLine, caretAtLastLine, deriveEntries,
-  navInterrupt, navReset, navStep,
-  type HistoryNodeLike, type NavState,
+  caretAtFirstLine,
+  caretAtLastLine,
+  deriveEntries,
+  navInterrupt,
+  navReset,
+  navStep,
+  type HistoryNodeLike,
+  type NavState,
 } from '../src/client/history.js'
 
 const n = (kind: string, ...texts: (string | null)[]): HistoryNodeLike => ({
   kind,
-  content: texts.map((text) => text === null ? { type: 'image' } : { type: 'text', text }),
+  content: texts.map((text) => (text === null ? { type: 'image' } : { type: 'text', text })),
 })
 const IDLE: NavState = { entries: [], cursor: null, liveDraft: '' }
 
@@ -25,7 +30,12 @@ describe('deriveEntries', () => {
     expect(deriveEntries(nodes)).toEqual(['hi', 'yo', 'hi'])
   })
   it('includes steering nodes and ignores other kinds', () => {
-    const nodes = [n('context', 'ctx'), n('steering', 'steer'), n('user', 'usr'), n('assistant', 'asst')]
+    const nodes = [
+      n('context', 'ctx'),
+      n('steering', 'steer'),
+      n('user', 'usr'),
+      n('assistant', 'asst'),
+    ]
     expect(deriveEntries(nodes)).toEqual(['steer', 'usr'])
   })
 })
@@ -81,7 +91,7 @@ describe('navStep', () => {
     const c = navStep(b.state, 'up', b.draft!, entries)
     expect(c.draft).toBe('first')
     const d = navStep(c.state, 'up', c.draft!, entries)
-    expect(d.draft).toBeNull()          // 已在最旧，不动
+    expect(d.draft).toBeNull() // 已在最旧，不动
     expect(d.state).toEqual(c.state)
   })
   it('down moves forward; past newest restores liveDraft and deactivates', () => {
@@ -107,10 +117,10 @@ describe('navStep', () => {
     // 发送后新消息在列表末尾（=最新），旧列表整体前移
     const fresh = [...entries, 'zero']
     const r = navStep(a.state, 'down', a.draft!, fresh)
-    expect(r.state).toEqual(IDLE)       // 旧 entries 弃用 → 按新 entries 从未激活处理
-    expect(r.draft).toBeNull()          // down 未激活 → 放行
+    expect(r.state).toEqual(IDLE) // 旧 entries 弃用 → 按新 entries 从未激活处理
+    expect(r.draft).toBeNull() // down 未激活 → 放行
     const r2 = navStep(a.state, 'up', a.draft!, fresh)
-    expect(r2.draft).toBe('zero')       // up 未激活 → 按新列表激活
+    expect(r2.draft).toBe('zero') // up 未激活 → 按新列表激活
     expect(r2.state.liveDraft).toBe(a.draft!)
   })
 })

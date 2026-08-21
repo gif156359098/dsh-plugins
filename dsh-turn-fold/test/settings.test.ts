@@ -8,11 +8,17 @@ describe('parseFoldSettings', () => {
   })
 
   it('显式 false 生效', () => {
-    expect(parseFoldSettings({ enabled: false, autoFold: false })).toEqual({ enabled: false, autoFold: false })
+    expect(parseFoldSettings({ enabled: false, autoFold: false })).toEqual({
+      enabled: false,
+      autoFold: false,
+    })
   })
 
   it('非法类型（字符串/数字）→ 回落默认 true，不抛错', () => {
-    expect(parseFoldSettings({ enabled: 'yes', autoFold: 0 })).toEqual({ enabled: true, autoFold: true })
+    expect(parseFoldSettings({ enabled: 'yes', autoFold: 0 })).toEqual({
+      enabled: true,
+      autoFold: true,
+    })
   })
 
   it('null 值 → 默认 true', () => {

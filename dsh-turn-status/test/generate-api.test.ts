@@ -1,13 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generatePhrasesApi } from '../src/client/generate-api.js'
 
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
-const okBody = { ok: true, value: { phrases: ['摸鱼', '划水'], sources: [{ url: 'https://example.com/a', title: 't' }] } }
+const okBody = {
+  ok: true,
+  value: { phrases: ['摸鱼', '划水'], sources: [{ url: 'https://example.com/a', title: 't' }] },
+}
 
 function stubFetch(response: unknown, init?: { ok?: boolean; status?: number }) {
-  const res = { ok: init?.ok ?? true, status: init?.status ?? 200, json: async () => response } as Response
-  vi.stubGlobal('fetch', vi.fn(async () => res))
+  const res = {
+    ok: init?.ok ?? true,
+    status: init?.status ?? 200,
+    json: async () => response,
+  } as Response
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => res),
+  )
 }
 
 describe('generatePhrasesApi', () => {
@@ -22,7 +34,11 @@ describe('generatePhrasesApi', () => {
     expect(outcome).toEqual({ ok: true, value: okBody.value })
     expect(calls[0]).toEqual([
       '/turn-status/generate',
-      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locale: 'zh', count: 12 }) },
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ locale: 'zh', count: 12 }),
+      },
     ])
   })
   it('错误信封 → 透传 code/message', async () => {
@@ -46,7 +62,12 @@ describe('generatePhrasesApi', () => {
     expect((await generatePhrasesApi({ locale: 'zh' })).ok).toBe(false)
   })
   it('网络异常 → transport', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('net') }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('net')
+      }),
+    )
     const outcome = await generatePhrasesApi({ locale: 'zh' })
     expect(outcome.ok).toBe(false)
     if (outcome.ok) return

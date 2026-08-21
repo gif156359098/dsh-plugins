@@ -32,7 +32,12 @@ describe('foldBarText', () => {
 
 describe('buildFoldBar', () => {
   it('结构：button + data 属性 + aria', () => {
-    const bar = buildFoldBar({ turn: 2, text: '6 次工具调用', expanded: false, label: '展开第 2 回合的工作过程' })
+    const bar = buildFoldBar({
+      turn: 2,
+      text: '6 次工具调用',
+      expanded: false,
+      label: '展开第 2 回合的工作过程',
+    })
     expect(bar.tagName).toBe('BUTTON')
     expect(bar.type).toBe('button')
     expect(bar.getAttribute('data-turn-fold-bar')).toBe('2')

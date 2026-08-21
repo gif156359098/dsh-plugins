@@ -1,10 +1,10 @@
 // test/routes.test.ts —— 用 node:http 起临时 server 挂载 handler，真实请求验证
-import { describe, it, expect, beforeEach, beforeAll, afterAll } from "vitest"
-import { createServer, type Server } from "node:http"
-import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from "../src/routes"
-import { DEFAULT_CONFIG, normalizeConfig, type DesktopConfig } from "../src/config-store"
+import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest'
+import { createServer, type Server } from 'node:http'
+import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from '../src/routes'
+import { DEFAULT_CONFIG, type DesktopConfig } from '../src/config-store'
 
-describe("routeConfig", () => {
+describe('routeConfig', () => {
   let server: Server
   let base: string
   let current: DesktopConfig
@@ -17,36 +17,51 @@ describe("routeConfig", () => {
     statusValue = { created: false, paths: [] }
     const routes: DesktopRoutes = {
       getConfig: () => current,
-      setConfig: async (next) => { current = next; return true },
+      setConfig: async (next) => {
+        current = next
+        return true
+      },
       shortcutStatus: async () => statusValue,
-      createShortcut: async () => { calls.push("create"); return { ok: true } },
-      removeShortcut: async () => { calls.push("remove"); return { ok: true } },
+      createShortcut: async () => {
+        calls.push('create')
+        return { ok: true }
+      },
+      removeShortcut: async () => {
+        calls.push('remove')
+        return { ok: true }
+      },
     }
     server = createServer((req, res) => {
-      const path = (req.url ?? "/").split("?")[0]
-      const route = path === "/api/dsh-desktop/status" ? routeStatus(routes)
-        : path === "/api/dsh-desktop/shortcut" ? routeShortcut(routes)
-        : routeConfig(routes)
+      const path = (req.url ?? '/').split('?')[0]
+      const route =
+        path === '/api/dsh-desktop/status'
+          ? routeStatus(routes)
+          : path === '/api/dsh-desktop/shortcut'
+            ? routeShortcut(routes)
+            : routeConfig(routes)
       route(req, res).catch(() => {
-        res.writeHead(500); res.end()
+        res.writeHead(500)
+        res.end()
       })
     })
-    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     const addr = server.address() as { port: number }
     base = `http://127.0.0.1:${addr.port}`
   })
-  afterAll(async () => { await new Promise<void>((r) => server.close(() => r())) })
+  afterAll(async () => {
+    await new Promise<void>((r) => server.close(() => r()))
+  })
 
-  it("GET 返回当前配置", async () => {
-    const res = await fetch(base + "/")
+  it('GET 返回当前配置', async () => {
+    const res = await fetch(base + '/')
     const body = await res.json()
     expect(body.ok).toBe(true)
     expect(body.value.ui.promptedOnce).toBe(false)
   })
-  it("PUT 更新并回显 normalized 配置", async () => {
-    const res = await fetch(base + "/", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
+  it('PUT 更新并回显 normalized 配置', async () => {
+    const res = await fetch(base + '/', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ server: { autoStart: false } }),
     })
     const body = await res.json()
@@ -54,78 +69,83 @@ describe("routeConfig", () => {
     expect(body.value.server.autoStart).toBe(false)
     expect(current.server.autoStart).toBe(false)
   })
-  it("非法 JSON 返回 bad-request", async () => {
-    const res = await fetch(base + "/", { method: "PUT", body: "{not json" })
+  it('非法 JSON 返回 bad-request', async () => {
+    const res = await fetch(base + '/', { method: 'PUT', body: '{not json' })
     const body = await res.json()
     expect(body.ok).toBe(false)
-    expect(body.error.code).toBe("bad-request")
+    expect(body.error.code).toBe('bad-request')
   })
-  it("非 GET/PUT 返回 405", async () => {
-    const res = await fetch(base + "/", { method: "DELETE" })
+  it('非 GET/PUT 返回 405', async () => {
+    const res = await fetch(base + '/', { method: 'DELETE' })
     expect(res.status).toBe(405)
   })
 
-  describe("routeStatus / routeShortcut", () => {
-    beforeEach(() => { calls.length = 0 })
-
-    it("GET status 返回 {ok, created, paths}", async () => {
-      statusValue = { created: true, paths: ["/fake/DeepSeek Harness.lnk"] }
-      const res = await fetch(base + "/api/dsh-desktop/status")
-      const body = await res.json()
-      expect(body).toEqual({ ok: true, created: true, paths: ["/fake/DeepSeek Harness.lnk"] })
+  describe('routeStatus / routeShortcut', () => {
+    beforeEach(() => {
+      calls.length = 0
     })
 
-    it("POST create 调用 createShortcut 并回显 result", async () => {
-      const res = await fetch(base + "/api/dsh-desktop/shortcut", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "create" }),
+    it('GET status 返回 {ok, created, paths}', async () => {
+      statusValue = { created: true, paths: ['/fake/DeepSeek Harness.lnk'] }
+      const res = await fetch(base + '/api/dsh-desktop/status')
+      const body = await res.json()
+      expect(body).toEqual({ ok: true, created: true, paths: ['/fake/DeepSeek Harness.lnk'] })
+    })
+
+    it('POST create 调用 createShortcut 并回显 result', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/shortcut', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'create' }),
       })
       const body = await res.json()
       expect(body).toEqual({ ok: true, result: { ok: true } })
-      expect(calls).toEqual(["create"])
+      expect(calls).toEqual(['create'])
     })
 
-    it("POST remove 调用 removeShortcut 并回显 result", async () => {
-      const res = await fetch(base + "/api/dsh-desktop/shortcut", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "remove" }),
+    it('POST remove 调用 removeShortcut 并回显 result', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/shortcut', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'remove' }),
       })
       const body = await res.json()
       expect(body).toEqual({ ok: true, result: { ok: true } })
-      expect(calls).toEqual(["remove"])
+      expect(calls).toEqual(['remove'])
     })
 
-    it("POST 未知 action 返回 bad-request 且不调用", async () => {
-      const res = await fetch(base + "/api/dsh-desktop/shortcut", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "bad" }),
+    it('POST 未知 action 返回 bad-request 且不调用', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/shortcut', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'bad' }),
       })
       const body = await res.json()
       expect(body.ok).toBe(false)
-      expect(body.error.code).toBe("bad-request")
+      expect(body.error.code).toBe('bad-request')
       expect(calls).toEqual([])
     })
 
-    it("POST 字面 null body 返回 bad-request 且不抛错（review Finding 2）", async () => {
-      const res = await fetch(base + "/api/dsh-desktop/shortcut", { method: "POST", body: "null" })
+    it('POST 字面 null body 返回 bad-request 且不抛错（review Finding 2）', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/shortcut', { method: 'POST', body: 'null' })
       const body = await res.json()
       expect(body.ok).toBe(false)
-      expect(body.error.code).toBe("bad-request")
+      expect(body.error.code).toBe('bad-request')
       expect(calls).toEqual([])
     })
 
-    it("POST 非法 JSON 返回 bad-request", async () => {
-      const res = await fetch(base + "/api/dsh-desktop/shortcut", { method: "POST", body: "{not json" })
+    it('POST 非法 JSON 返回 bad-request', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/shortcut', {
+        method: 'POST',
+        body: '{not json',
+      })
       const body = await res.json()
       expect(body.ok).toBe(false)
-      expect(body.error.code).toBe("bad-request")
+      expect(body.error.code).toBe('bad-request')
     })
 
-    it("非 POST/GET 返回 405", async () => {
-      const res = await fetch(base + "/api/dsh-desktop/shortcut", { method: "DELETE" })
+    it('非 POST/GET 返回 405', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/shortcut', { method: 'DELETE' })
       expect(res.status).toBe(405)
     })
   })

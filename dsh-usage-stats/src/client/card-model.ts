@@ -1,4 +1,4 @@
-import type { ChartMetric, ChartType, TokenUnit } from "./charts"
+import type { ChartMetric, ChartType, TokenUnit } from './charts'
 
 export interface PriceRow {
   model: string
@@ -10,17 +10,20 @@ export interface PriceRow {
   offOut: number
 }
 
-export const DEFAULT_PEAK_WINDOWS = "9-12,14-18"
+export const DEFAULT_PEAK_WINDOWS = '9-12,14-18'
 
 export const DEFAULT_PRICES_TEXT = [
-  "deepseek-v4-flash 0.10 3.0 9.0 0.05 1.5 4.5",
-  "deepseek-v4-pro 0.30 9.0 27.0 0.15 4.5 13.5",
-].join("\n")
+  'deepseek-v4-flash 0.10 3.0 9.0 0.05 1.5 4.5',
+  'deepseek-v4-pro 0.30 9.0 27.0 0.15 4.5 13.5',
+].join('\n')
 
 export type HourWindow = [number, number]
 
 export function parseWindowsText(text: string): HourWindow[] | null {
-  const parts = text.split(",").map((s) => s.trim()).filter((s) => s.length > 0)
+  const parts = text
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
   if (parts.length === 0) return null
   const out: HourWindow[] = []
   for (const part of parts) {
@@ -36,7 +39,10 @@ export function parseWindowsText(text: string): HourWindow[] | null {
 }
 
 export function parsePriceLines(text: string): PriceRow[] | null {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0)
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0)
   if (lines.length === 0) return []
   const out: PriceRow[] = []
   const seen = new Set<string>()
@@ -49,15 +55,25 @@ export function parsePriceLines(text: string): PriceRow[] | null {
     if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null
     if (seen.has(parts[0])) return null
     seen.add(parts[0])
-    out.push({ model: parts[0], peakHit: nums[0], peakMiss: nums[1], peakOut: nums[2], offHit: nums[3], offMiss: nums[4], offOut: nums[5] })
+    out.push({
+      model: parts[0],
+      peakHit: nums[0],
+      peakMiss: nums[1],
+      peakOut: nums[2],
+      offHit: nums[3],
+      offMiss: nums[4],
+      offOut: nums[5],
+    })
   }
   return out
 }
 
 export function serializePriceLines(prices: PriceRow[]): string {
   return prices
-    .map((p) => [p.model, p.peakHit, p.peakMiss, p.peakOut, p.offHit, p.offMiss, p.offOut].join(" "))
-    .join("\n")
+    .map((p) =>
+      [p.model, p.peakHit, p.peakMiss, p.peakOut, p.offHit, p.offMiss, p.offOut].join(' '),
+    )
+    .join('\n')
 }
 
 export interface UiPrefs {
@@ -200,9 +216,11 @@ export function createCardModel(backend: ConfigBackend): CardModel {
     const windowsInvalid = staged.windowsTouched && parseWindowsText(staged.windowsText) === null
     const pricesInvalid = staged.pricesTouched && parsePriceLines(staged.pricesText) === null
     const retentionNum = Number(staged.retentionText)
-    const retentionInvalid = staged.retentionTouched && (!/^\d+$/.test(staged.retentionText) || retentionNum > 3650)
+    const retentionInvalid =
+      staged.retentionTouched && (!/^\d+$/.test(staged.retentionText) || retentionNum > 3650)
     const refreshNum = Number(staged.refreshText)
-    const refreshInvalid = staged.refreshTouched && (!/^\d+$/.test(staged.refreshText) || refreshNum > 3600)
+    const refreshInvalid =
+      staged.refreshTouched && (!/^\d+$/.test(staged.refreshText) || refreshNum > 3600)
     const dirty =
       staged.sidebarCost !== (baseline.sidebarCost ?? true) ||
       staged.enabled !== (baseline.enabled ?? true) ||
@@ -302,7 +320,13 @@ export function createCardModel(backend: ConfigBackend): CardModel {
     },
     async save() {
       const snap = current()
-      if (snap.windowsInvalid || snap.pricesInvalid || snap.retentionInvalid || snap.refreshInvalid || !snap.dirty) {
+      if (
+        snap.windowsInvalid ||
+        snap.pricesInvalid ||
+        snap.retentionInvalid ||
+        snap.refreshInvalid ||
+        !snap.dirty
+      ) {
         failed = true
         emit()
         return
@@ -313,7 +337,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       try {
         const windows = parseWindowsText(staged.windowsText)!
         const sortedWindows = [...windows].sort((a, b) => a[0] - b[0])
-        const canonicalWindows = sortedWindows.map(([s, e]) => s + "-" + e).join(",")
+        const canonicalWindows = sortedWindows.map(([s, e]) => s + '-' + e).join(',')
         const prices = parsePriceLines(staged.pricesText)!
         const next: UsageStatsConfigLike = {
           enabled: staged.enabled,

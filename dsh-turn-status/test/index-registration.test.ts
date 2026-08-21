@@ -5,7 +5,10 @@ function fakeWebServer(): WebServerLike & { calls: Array<{ kind: string; path: s
   const calls: Array<{ kind: string; path: string }> = []
   return {
     calls,
-    register: (route) => { calls.push(route); return () => {} },
+    register: (route) => {
+      calls.push(route)
+      return () => {}
+    },
   }
 }
 
@@ -27,14 +30,21 @@ describe('createRouteRegistrar', () => {
     const get = () => undefined
     const registrar = createRouteRegistrar(get)
     const missing: string[] = []
-    registrar.ensure(() => { missing.push('x') })
+    registrar.ensure(() => {
+      missing.push('x')
+    })
     expect(missing).toHaveLength(1)
   })
 
   it('webServer 延迟注册 → loader.await 结算后再注册，不提前误报', async () => {
-    let web: WebServerLike | undefined
+    let web: WebServerLike | undefined = undefined
     let resolveAwait: (() => void) | undefined
-    const loader = { await: () => new Promise<void>((r) => { resolveAwait = r }) }
+    const loader = {
+      await: () =>
+        new Promise<void>((r) => {
+          resolveAwait = r
+        }),
+    }
     const get = (name: string) => {
       if (name === 'webServer') return web
       if (name === 'loader') return loader
@@ -42,7 +52,9 @@ describe('createRouteRegistrar', () => {
     }
     const registrar = createRouteRegistrar(get)
     const missing: string[] = []
-    registrar.ensure(() => { missing.push('x') })
+    registrar.ensure(() => {
+      missing.push('x')
+    })
     expect(missing).toHaveLength(0) // 延迟期间不误报
     web = fakeWebServer()
     resolveAwait!()
@@ -56,7 +68,9 @@ describe('createRouteRegistrar', () => {
     const get = (name: string) => (name === 'loader' ? loader : undefined)
     const registrar = createRouteRegistrar(get)
     const missing: string[] = []
-    registrar.ensure(() => { missing.push('x') })
+    registrar.ensure(() => {
+      missing.push('x')
+    })
     await settle()
     expect(missing).toHaveLength(0)
   })

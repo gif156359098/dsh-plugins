@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { dirname } from "node:path"
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 
 // Task 2 spike 结论（2026-08-16，实测于 dsh 0.1.0-rc.6 / Windows；2026-08 更新至
 // dsh 0.1.0-rc.8：web 命令默认打开默认浏览器，见下）：
@@ -98,14 +98,14 @@ export interface LauncherSnapshotSource {
 export function buildLauncherSnapshotFrom(source: LauncherSnapshotSource): LauncherSnapshot | null {
   let port = clampPort(source.webPort)
   if (port === 0) port = clampPort(Number(source.envPort))
-  let url = ""
+  let url = ''
   if (port > 0) {
     url = `http://127.0.0.1:${port}`
   } else if (source.envUrl !== undefined && source.envUrl.length > 0) {
     try {
       const parsed = new URL(source.envUrl)
       const p = Number(parsed.port)
-      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && p > 0) {
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && p > 0) {
         const cp = clampPort(p)
         if (cp > 0) {
           port = cp
@@ -140,9 +140,9 @@ export function buildLauncherSnapshotFrom(source: LauncherSnapshotSource): Launc
  *  插入其前（分隔符后的 token 属 app 位置参数，web flag family 解析不到）。 */
 export function buildCommand(argv: string[], execPath: string): string[] {
   const args = argv.slice(1)
-  if (!args.includes("--no-open")) {
-    const sep = args.indexOf("--")
-    args.splice(sep === -1 ? args.length : sep, 0, "--no-open")
+  if (!args.includes('--no-open')) {
+    const sep = args.indexOf('--')
+    args.splice(sep === -1 ? args.length : sep, 0, '--no-open')
   }
   return [execPath, ...args]
 }
@@ -150,20 +150,20 @@ export function buildCommand(argv: string[], execPath: string): string[] {
 export async function writeLauncherSnapshot(
   snapshot: LauncherSnapshot,
   path: string,
-): Promise<"written" | "skipped" | "error"> {
+): Promise<'written' | 'skipped' | 'error'> {
   try {
     let prev: string | undefined
     try {
-      prev = await readFile(path, "utf8")
+      prev = await readFile(path, 'utf8')
     } catch {
       prev = undefined
     }
-    const next = JSON.stringify(snapshot, null, 2) + "\n"
-    if (prev === next) return "skipped" // 幂等：内容一致跳过写入（设计 §6）
+    const next = JSON.stringify(snapshot, null, 2) + '\n'
+    if (prev === next) return 'skipped' // 幂等：内容一致跳过写入（设计 §6）
     await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, next, "utf8")
-    return "written"
+    await writeFile(path, next, 'utf8')
+    return 'written'
   } catch {
-    return "error"
+    return 'error'
   }
 }

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react"
-import { formatCompactYuan } from "./charts"
-import type { OpenStore } from "./open-store"
-import type { Range, UsageApiResult } from "./usage-api"
+import { useEffect, useRef, useState } from 'react'
+import { formatCompactYuan } from './charts'
+import type { OpenStore } from './open-store'
+import type { Range, UsageApiResult } from './usage-api'
 
 // 用户指定的柱状图图标（Ant Design bar-chart 风格，1024 viewBox，自带内边距）
 const ICON_BAR_CHART =
-  "M888 792H200V168c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v688c0 4.4 3.6 8 8 8h752c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm-600-80h56c4.4 0 8-3.6 8-8V560c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v144c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V384c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v320c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V462c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v242c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V304c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v400c0 4.4 3.6 8 8 8z"
+  'M888 792H200V168c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v688c0 4.4 3.6 8 8 8h752c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm-600-80h56c4.4 0 8-3.6 8-8V560c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v144c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V384c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v320c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V462c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v242c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V304c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v400c0 4.4 3.6 8 8 8z'
 
 export interface UsageTriggerProps {
   t: (key: string, params?: Record<string, unknown>) => string
@@ -20,15 +20,12 @@ export interface UsageTriggerProps {
 }
 
 type CostState =
-  | { kind: "loading" }
-  | { kind: "hidden" }
-  | { kind: "error" }
-  | { kind: "ok"; cost: number }
+  { kind: 'loading' } | { kind: 'hidden' } | { kind: 'error' } | { kind: 'ok'; cost: number }
 
 export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
   const { t, store, wide, summary, sidebarCost, refreshSeconds } = props
-  const label = t("usage-stats.open")
-  const [cost, setCost] = useState<CostState>({ kind: "loading" })
+  const label = t('usage-stats.open')
+  const [cost, setCost] = useState<CostState>({ kind: 'loading' })
   const seq = useRef(0)
 
   useEffect(() => {
@@ -42,16 +39,18 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
     const tick = async (): Promise<void> => {
       const id = ++seq.current
       if (!sidebarCost()) {
-        setCost({ kind: "hidden" })
+        setCost({ kind: 'hidden' })
         arm()
         return
       }
-      const r = await summary("today")
+      const r = await summary('today')
       if (id !== seq.current) return
       if (!r.ok) {
-        setCost({ kind: "error" })
+        setCost({ kind: 'error' })
       } else {
-        setCost(r.value.meta.enabled ? { kind: "ok", cost: r.value.totals.cost } : { kind: "hidden" })
+        setCost(
+          r.value.meta.enabled ? { kind: 'ok', cost: r.value.totals.cost } : { kind: 'hidden' },
+        )
       }
       arm()
     }
@@ -63,7 +62,14 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
   }, [])
 
   const icon = (
-    <svg className="ust-triggerIcon" width={16} height={16} viewBox="0 0 1024 1024" fill="none" aria-hidden="true">
+    <svg
+      className="ust-triggerIcon"
+      width={16}
+      height={16}
+      viewBox="0 0 1024 1024"
+      fill="none"
+      aria-hidden="true"
+    >
       <path fillRule="evenodd" clipRule="evenodd" d={ICON_BAR_CHART} fill="currentColor" />
     </svg>
   )
@@ -72,7 +78,13 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
   if (wide === false) {
     // 收起窄轨：单个可点按钮（无 row、无金额）
     return (
-      <button type="button" className="ust-trigger ust-triggerRail" aria-label={label} title={label} onClick={open}>
+      <button
+        type="button"
+        className="ust-trigger ust-triggerRail"
+        aria-label={label}
+        title={label}
+        onClick={open}
+      >
         {icon}
       </button>
     )
@@ -86,25 +98,46 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
   )
 
   const costEl =
-    cost.kind === "ok"
-      ? (
-        <div className="ust-sidebarCost" title={t("usage-stats.sidebar.costTooltip", { value: cost.cost.toFixed(2) })}>
-          <svg className="ust-sidebarCostIcon" width={14} height={14} viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2 12L6 8L9 10.5L14 4.5" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span className="ust-sidebarCostText">{formatCompactYuan(cost.cost)}</span>
-        </div>
-      )
-      : cost.kind === "hidden"
-        ? null
-        : (
-          <span className="ust-sidebarCostMuted" title={cost.kind === "error" ? t("usage-stats.sidebar.costUnavailable") : undefined}>
-            —
-          </span>
-        )
+    cost.kind === 'ok' ? (
+      <div
+        className="ust-sidebarCost"
+        title={t('usage-stats.sidebar.costTooltip', { value: cost.cost.toFixed(2) })}
+      >
+        <svg
+          className="ust-sidebarCostIcon"
+          width={14}
+          height={14}
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path
+            d="M2 12L6 8L9 10.5L14 4.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span className="ust-sidebarCostText">{formatCompactYuan(cost.cost)}</span>
+      </div>
+    ) : cost.kind === 'hidden' ? null : (
+      <span
+        className="ust-sidebarCostMuted"
+        title={cost.kind === 'error' ? t('usage-stats.sidebar.costUnavailable') : undefined}
+      >
+        —
+      </span>
+    )
 
   return (
-    <button type="button" aria-label={label} title={label} onClick={open} className="ust-triggerRow">
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={open}
+      className="ust-triggerRow"
+    >
       {triggerBody}
       {costEl}
     </button>

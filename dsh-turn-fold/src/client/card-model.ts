@@ -114,15 +114,27 @@ export function createFoldCardModel(scope: SettingsScopeLike): FoldCardModel {
         syncDirty()
         publish()
       })
-      return () => { listeners.delete(listener); off() }
+      return () => {
+        listeners.delete(listener)
+        off()
+      }
     },
-    setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
-    setAutoFold: (value) => { snapshot = { ...snapshot, autoFold: value, status: '' }; syncDirty(); publish() },
+    setEnabled: (value) => {
+      snapshot = { ...snapshot, enabled: value, status: '' }
+      syncDirty()
+      publish()
+    },
+    setAutoFold: (value) => {
+      snapshot = { ...snapshot, autoFold: value, status: '' }
+      syncDirty()
+      publish()
+    },
     save: async () => {
       if (snapshot.status === 'saving') return
       const enabled = snapshot.enabled
       const autoFold = snapshot.autoFold
-      snapshot = { ...snapshot, status: 'saving' }; publish()
+      snapshot = { ...snapshot, status: 'saving' }
+      publish()
       try {
         await scope.set('enabled', enabled)
         await scope.set('autoFold', autoFold)
@@ -131,11 +143,20 @@ export function createFoldCardModel(scope: SettingsScopeLike): FoldCardModel {
         syncDirty()
         publish()
       } catch {
-        snapshot = { ...snapshot, status: 'error' }; publish()
+        snapshot = { ...snapshot, status: 'error' }
+        publish()
       }
     },
-    resetEnabled: () => { snapshot = { ...snapshot, enabled: true, status: '' }; syncDirty(); publish() },
-    resetAutoFold: () => { snapshot = { ...snapshot, autoFold: true, status: '' }; syncDirty(); publish() },
+    resetEnabled: () => {
+      snapshot = { ...snapshot, enabled: true, status: '' }
+      syncDirty()
+      publish()
+    },
+    resetAutoFold: () => {
+      snapshot = { ...snapshot, autoFold: true, status: '' }
+      syncDirty()
+      publish()
+    },
     discard: () => {
       snapshot = { ...read(), status: '' }
       baseline = readBaseline(scope.getSnapshot())

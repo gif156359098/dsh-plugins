@@ -47,14 +47,14 @@ declare global {
 
 /** 通知 payload（与壳桥契约一致，camelCase + type）。 */
 export interface NotifyPayload {
-  type: "approval" | "question" | "task-done" | "task-fail"
+  type: 'approval' | 'question' | 'task-done' | 'task-fail'
   title: string
   body: string
   sessionId?: string
 }
 
 /** 真实类型：PendingInteractionStatus（sessions/pending.d.ts:14）。'plan-review' 无通知映射。 */
-export type PendingInteractionStatus = "approval" | "plan-review" | "question"
+export type PendingInteractionStatus = 'approval' | 'plan-review' | 'question'
 
 /** 列表行（真实来源 SessionSummary，service.d.ts:30-61；title 由装配层用 displayTitle 填充）。 */
 export interface SessionRow {
@@ -68,7 +68,7 @@ export interface SessionRow {
 /** 单会话快照视图（真实来源 ConversationSnapshot，conversation.d.ts:367-417）。 */
 export interface SessionSnapshotView {
   /** pending: readonly PendingInteraction[] —— 本桥不消费，仅类型忠实。 */
-  pending: readonly { kind: "approval" | "question" }[]
+  pending: readonly { kind: 'approval' | 'question' }[]
   /** turnEnds: ReadonlyMap<number, number> —— 仅类型忠实（成功/失败判别见 lastAgentError）。 */
   turnEnds: ReadonlyMap<number, number>
   /** lastAgentError: string | null —— task-fail 判定源。 */
@@ -119,11 +119,23 @@ export interface SessionState {
 export function createBridge(deps: BridgeDep) {
   const seen = new Map<string, SessionState>()
 
-  function emit(type: NotifyPayload["type"], title: string, body: string, sessionId?: string): void {
+  function emit(
+    type: NotifyPayload['type'],
+    title: string,
+    body: string,
+    sessionId?: string,
+  ): void {
     const c = deps.config()
     // null = 配置未加载：保守全关（fix round 1，见 BridgeDep.config 注释）
     if (!c || !c.enabled) return
-    const enabled = type === "approval" ? c.approval : type === "question" ? c.question : type === "task-done" ? c.taskDone : c.taskFail
+    const enabled =
+      type === 'approval'
+        ? c.approval
+        : type === 'question'
+          ? c.question
+          : type === 'task-done'
+            ? c.taskDone
+            : c.taskFail
     if (!enabled) return
     deps.notify({ type, title, body, sessionId })
   }
@@ -133,11 +145,11 @@ export function createBridge(deps: BridgeDep) {
     const title = summary.title ?? id
     const { t } = deps
     // 权限申请：pendingInteraction 升沿 → approval（升沿即去重：同状态重复不重发）
-    if (summary.pendingInteraction === "approval" && prev.pendingInteraction !== "approval") {
-      emit("approval", t("notif.approvalTitle"), t("notif.approvalBody", { title }), id)
+    if (summary.pendingInteraction === 'approval' && prev.pendingInteraction !== 'approval') {
+      emit('approval', t('notif.approvalTitle'), t('notif.approvalBody', { title }), id)
     }
-    if (summary.pendingInteraction === "question" && prev.pendingInteraction !== "question") {
-      emit("question", t("notif.questionTitle"), t("notif.questionBody", { title }), id)
+    if (summary.pendingInteraction === 'question' && prev.pendingInteraction !== 'question') {
+      emit('question', t('notif.questionTitle'), t('notif.questionBody', { title }), id)
     }
     // B3 惰性（2026-08-20）：summary 三字段（pendingInteraction/completed/running）
     // 无变化且缓存存在时跳过会话快照读取——列表重发布（无关字段变化）不再为每个
@@ -160,7 +172,7 @@ export function createBridge(deps: BridgeDep) {
       lastError = prev.lastTurnError === true
     }
     if (lastError && prev.lastTurnError !== true) {
-      emit("task-fail", t("notif.taskFailTitle"), t("notif.taskFailBody", { title }), id)
+      emit('task-fail', t('notif.taskFailTitle'), t('notif.taskFailBody', { title }), id)
     }
     // 任务完成：completed 升沿（官方"完成提醒"语义，service.d.ts:49-50 —— 只在
     // 非选中会话置位，侧边栏绿点）或 running 下降沿（选中会话场景）。修复：
@@ -174,7 +186,7 @@ export function createBridge(deps: BridgeDep) {
     const completedEdge = summary.completed === true && prev.completed !== true
     const runningEdge = prev.running === true && summary.running === false
     if (!lastError && !summary.pendingInteraction && (completedEdge || runningEdge)) {
-      emit("task-done", t("notif.taskDoneTitle"), t("notif.taskDoneBody", { title }), id)
+      emit('task-done', t('notif.taskDoneTitle'), t('notif.taskDoneBody', { title }), id)
     }
     seen.set(id, {
       pendingInteraction: summary.pendingInteraction,

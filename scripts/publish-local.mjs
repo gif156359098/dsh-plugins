@@ -33,7 +33,16 @@
 // 回退：删除 profile .npmrc 中 <scope>:registry 一行即可完全恢复走 npmjs。
 
 import { spawnSync } from 'node:child_process'
-import { readdirSync, readFileSync, existsSync, openSync, closeSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs'
+import {
+  readdirSync,
+  readFileSync,
+  existsSync,
+  openSync,
+  closeSync,
+  unlinkSync,
+  writeFileSync,
+  mkdirSync,
+} from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -53,7 +62,14 @@ const USAGE = `用法:
 轻量打包: node scripts/publish-local.mjs --pack-only`
 
 const args = process.argv.slice(2)
-const flags = { dryRun: false, packOnly: false, registry: 'http://localhost:4873', profile: 'web', writeNpmrc: true, shell: true }
+const flags = {
+  dryRun: false,
+  packOnly: false,
+  registry: 'http://localhost:4873',
+  profile: 'web',
+  writeNpmrc: true,
+  shell: true,
+}
 const wanted = []
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]
@@ -63,8 +79,10 @@ for (let i = 0; i < args.length; i++) {
   else if (arg === '--profile') flags.profile = args[++i]
   else if (arg === '--no-write-npmrc') flags.writeNpmrc = false
   else if (arg === '--no-shell') flags.shell = false
-  else if (arg === '--help' || arg === '-h') { console.log(USAGE); process.exit(0) }
-  else wanted.push(arg)
+  else if (arg === '--help' || arg === '-h') {
+    console.log(USAGE)
+    process.exit(0)
+  } else wanted.push(arg)
 }
 
 /**
@@ -73,12 +91,22 @@ for (let i = 0; i < args.length; i++) {
  */
 function run(cmd, cmdArgs, opts = {}) {
   const { cwd, silent = false, dryRun = flags.dryRun } = opts
-  if (dryRun) { if (!silent) console.log(`  ${cmd} ${cmdArgs.join(' ')}`); return { status: 0, stdout: '' } }
-  const tmp = join(tmpdir(), `publish-local-${process.pid}-${Math.random().toString(36).slice(2)}.out`)
+  if (dryRun) {
+    if (!silent) console.log(`  ${cmd} ${cmdArgs.join(' ')}`)
+    return { status: 0, stdout: '' }
+  }
+  const tmp = join(
+    tmpdir(),
+    `publish-local-${process.pid}-${Math.random().toString(36).slice(2)}.out`,
+  )
   const fd = openSync(tmp, 'w')
   let res
   try {
-    res = spawnSync(cmd, cmdArgs, { cwd, stdio: ['ignore', fd, silent ? 'ignore' : 'inherit'], shell: onWin })
+    res = spawnSync(cmd, cmdArgs, {
+      cwd,
+      stdio: ['ignore', fd, silent ? 'ignore' : 'inherit'],
+      shell: onWin,
+    })
   } finally {
     closeSync(fd)
   }
@@ -106,7 +134,11 @@ const candidates = readdirSync(ROOT, { withFileTypes: true })
   .map((e) => e.name)
   .filter((name) => {
     const p = join(ROOT, name, 'package.json')
-    try { return JSON.parse(readFileSync(p, 'utf8')).dsh?.bundle?.patch !== undefined } catch { return false }
+    try {
+      return JSON.parse(readFileSync(p, 'utf8')).dsh?.bundle?.patch !== undefined
+    } catch {
+      return false
+    }
   })
   .sort()
 const packages = wanted.length > 0 ? wanted : candidates
@@ -135,7 +167,11 @@ for (const pkg of packages) {
   console.log(`\n== ${pkg} (${pkgJson.name}@${pkgJson.version}) ==`)
 
   // 1) 打包：npm pack 会先跑 prepare（node scripts/build.mjs）自动构建 lib/
-  const pack = run('npm', ['pack', '--json', '--no-audit', '--no-fund', `--pack-destination=${stageDir}`], { cwd: dir })
+  const pack = run(
+    'npm',
+    ['pack', '--json', '--no-audit', '--no-fund', `--pack-destination=${stageDir}`],
+    { cwd: dir },
+  )
   if (pack.status !== 0) {
     console.error(`publish-local: ${pkg} 打包失败（npm pack 退出码 ${pack.status}）`)
     process.exit(1)
@@ -149,10 +185,15 @@ for (const pkg of packages) {
     try {
       const list = JSON.parse(pack.stdout.slice(pack.stdout.indexOf('[')))
       filename = list?.[0]?.filename
-    } catch { /* 非 JSON 时用正则取 filename 字段 */ }
+    } catch {
+      /* 非 JSON 时用正则取 filename 字段 */
+    }
     if (!filename) filename = pack.stdout.match(/"filename":\s*"([^"]+\.tgz)"/)?.[1]
   }
-  if (!filename) { console.error(`publish-local: ${pkg} 打包产物文件名无法解析`); process.exit(1) }
+  if (!filename) {
+    console.error(`publish-local: ${pkg} 打包产物文件名无法解析`)
+    process.exit(1)
+  }
   const tarball = join(stageDir, filename)
   packed.push({ pkg, name: pkgJson.name, version: pkgJson.version, tarball })
   console.log(`  pack -> ${tarball}`)
@@ -162,26 +203,38 @@ for (const pkg of packages) {
     const ping = run('npm', ['ping', '--registry', flags.registry], { silent: true })
     if (ping.status !== 0) {
       console.error(`publish-local: 本地 registry ${flags.registry} 不可达（npm ping 失败）`)
-      console.error(`  请先启动: verdaccio   （首次: npm install -g verdaccio && npm adduser --registry ${flags.registry}）`)
+      console.error(
+        `  请先启动: verdaccio   （首次: npm install -g verdaccio && npm adduser --registry ${flags.registry}）`,
+      )
       process.exit(1)
     }
     const pub = run('pnpm', ['publish', '--registry', flags.registry], { cwd: dir })
     if (pub.status !== 0) {
       console.error(`publish-local: ${pkg} 发布失败（pnpm publish 退出码 ${pub.status}）`)
-      console.error(`  常见原因：未 adduser（npm adduser --registry ${flags.registry}）、版本已存在（bump 后重发）`)
+      console.error(
+        `  常见原因：未 adduser（npm adduser --registry ${flags.registry}）、版本已存在（bump 后重发）`,
+      )
       process.exit(1)
     }
     console.log(`  publish -> ${flags.registry}`)
 
     // 3) 下载侧验证：从 registry 读取元数据，确认包与 dist-tag 可解析（dry-run 无真实输出，跳过）
     if (flags.dryRun) continue
-    const view = run('npm', ['view', pkgJson.name, 'dist-tags', '--registry', flags.registry, '--json'], { silent: true })
+    const view = run(
+      'npm',
+      ['view', pkgJson.name, 'dist-tags', '--registry', flags.registry, '--json'],
+      { silent: true },
+    )
     if (view.status !== 0 || !view.stdout.trim()) {
       console.error(`publish-local: ${pkg} 发布后无法从 registry 解析（npm view 失败）`)
       process.exit(1)
     }
     let tags = view.stdout
-    try { tags = JSON.stringify(JSON.parse(view.stdout)) } catch { /* 保持原文 */ }
+    try {
+      tags = JSON.stringify(JSON.parse(view.stdout))
+    } catch {
+      /* 保持原文 */
+    }
     console.log(`  verify dist-tags: ${tags}`)
   }
 }
@@ -194,9 +247,15 @@ if (flags.shell) {
   const shellRoot = join(ROOT, 'dsh-desktop-shell')
   const distRoot = join(shellRoot, 'dist')
   const desktopJson = join(ROOT, 'dsh-desktop', 'package.json')
-  const desktopDeps = existsSync(desktopJson) ? JSON.parse(readFileSync(desktopJson, 'utf8')).optionalDependencies ?? {} : {}
+  const desktopDeps = existsSync(desktopJson)
+    ? (JSON.parse(readFileSync(desktopJson, 'utf8')).optionalDependencies ?? {})
+    : {}
   let shellVersion = null
-  try { shellVersion = JSON.parse(readFileSync(join(shellRoot, 'package.json'), 'utf8')).version } catch { /* 壳未初始化 */ }
+  try {
+    shellVersion = JSON.parse(readFileSync(join(shellRoot, 'package.json'), 'utf8')).version
+  } catch {
+    /* 壳未初始化 */
+  }
   // 平台包版本：优先取 dsh-desktop optionalDependencies 的 spec（去 ^/~ 前缀），回退壳仓库 version
   const resolveVersion = (name) => {
     const spec = desktopDeps[name]
@@ -209,49 +268,92 @@ if (flags.shell) {
   // 已构建平台 = dist/<platform>/bin 存在（build:win 等只产出 bin/，npm 平台包目录
   // pkg/ 需经 scripts/publish.mjs 生成——只按 pkg/ 发现会让壳被静默跳过）
   let platforms = []
-  try { platforms = readdirSync(distRoot).filter((d) => existsSync(join(distRoot, d, 'bin'))) } catch { /* 壳未构建 */ }
+  try {
+    platforms = readdirSync(distRoot).filter((d) => existsSync(join(distRoot, d, 'bin')))
+  } catch {
+    /* 壳未构建 */
+  }
   if (platforms.length > 0) console.log('\n== dsh-desktop-shell 平台包 ==')
   for (const platform of platforms.sort()) {
     const pkgDir = join(distRoot, platform, 'pkg')
     const guessedName = '@gif156359098/dsh-desktop-shell-' + platform
     const version = resolveVersion(guessedName)
     if (!version) {
-      console.error('publish-local: 无法确定壳平台包 ' + guessedName + ' 的版本（dsh-desktop 未声明且壳仓库无 version）')
+      console.error(
+        'publish-local: 无法确定壳平台包 ' +
+          guessedName +
+          ' 的版本（dsh-desktop 未声明且壳仓库无 version）',
+      )
       process.exit(1)
     }
     // 每次重新生成 pkg/（幂等，覆盖旧产物）：publish.mjs 需显式版本参数，生成的
     // package.json 版本与 dsh-desktop 声明对齐、bin/ 与 dist/<platform>/bin 一致
     const gen = run('node', ['scripts/publish.mjs', platform, version], { cwd: shellRoot })
-    if (gen.status !== 0) { console.error('publish-local: 生成壳平台包失败（' + guessedName + '）'); process.exit(1) }
-    const shellJson = existsSync(join(pkgDir, 'package.json')) ? JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) : { name: guessedName, version }
+    if (gen.status !== 0) {
+      console.error('publish-local: 生成壳平台包失败（' + guessedName + '）')
+      process.exit(1)
+    }
+    const shellJson = existsSync(join(pkgDir, 'package.json'))
+      ? JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
+      : { name: guessedName, version }
     const spec = desktopDeps[shellJson.name]
     if (spec === undefined) {
       // name 不在 dsh-desktop optionalDependencies 中（典型：scope 前缀不一致），
       // 若不拦下，pnpm 侧 optionalDependencies 找不到对应包、本地 overrides 也失效
-      console.warn('publish-local: 名字不匹配！dsh-desktop 未声明依赖 ' + shellJson.name +
-        '（已声明: ' + Object.keys(desktopDeps).join(', ') + '）——' +
-        '请检查壳平台包 name 的 scope 前缀是否与 dsh-desktop 一致（应统一为 @gif156359098/）')
+      console.warn(
+        'publish-local: 名字不匹配！dsh-desktop 未声明依赖 ' +
+          shellJson.name +
+          '（已声明: ' +
+          Object.keys(desktopDeps).join(', ') +
+          '）——' +
+          '请检查壳平台包 name 的 scope 前缀是否与 dsh-desktop 一致（应统一为 @gif156359098/）',
+      )
     } else if (spec.replace(/^[~^]/, '') !== shellJson.version) {
-      console.warn('publish-local: 版本不一致！dsh-desktop 声明 ' + shellJson.name + '@' + spec + '，' +
-        '壳实际 ' + shellJson.version + '——安装端可能拿到不匹配的壳（发布前请对齐）')
+      console.warn(
+        'publish-local: 版本不一致！dsh-desktop 声明 ' +
+          shellJson.name +
+          '@' +
+          spec +
+          '，' +
+          '壳实际 ' +
+          shellJson.version +
+          '——安装端可能拿到不匹配的壳（发布前请对齐）',
+      )
     }
-const pack = run('npm', ['pack', '--json', '--no-audit', '--no-fund', '--pack-destination=' + stageDir], { cwd: pkgDir })
-    if (pack.status !== 0) { console.error('publish-local: ' + shellJson.name + ' 打包失败'); process.exit(1) }
+    const pack = run(
+      'npm',
+      ['pack', '--json', '--no-audit', '--no-fund', '--pack-destination=' + stageDir],
+      { cwd: pkgDir },
+    )
+    if (pack.status !== 0) {
+      console.error('publish-local: ' + shellJson.name + ' 打包失败')
+      process.exit(1)
+    }
     let filename = null
     if (flags.dryRun) {
-      filename = shellJson.name.replace(/^@/, '').replace('/', '-') + '-' + shellJson.version + '.tgz'
+      filename =
+        shellJson.name.replace(/^@/, '').replace('/', '-') + '-' + shellJson.version + '.tgz'
     } else {
-      try { filename = JSON.parse(pack.stdout.slice(pack.stdout.indexOf('[')))?.[0]?.filename } catch { /* 见下 */ }
+      try {
+        filename = JSON.parse(pack.stdout.slice(pack.stdout.indexOf('[')))?.[0]?.filename
+      } catch {
+        /* 见下 */
+      }
       if (!filename) filename = pack.stdout.match(/"filename":\s*"([^"]+\.tgz)"/)?.[1]
     }
-    if (!filename) { console.error('publish-local: ' + shellJson.name + ' 打包产物文件名无法解析'); process.exit(1) }
+    if (!filename) {
+      console.error('publish-local: ' + shellJson.name + ' 打包产物文件名无法解析')
+      process.exit(1)
+    }
     const tarball = join(stageDir, filename)
     shellPacked.push({ name: shellJson.name, version: shellJson.version, tarball })
     console.log('  pack -> ' + tarball)
   }
-    if (platforms.length === 0) {
-    console.warn('publish-local: 未发现已构建的 dsh-desktop-shell 平台包（dist/<platform>/bin）——' +
-      '若需本地安装 dsh-desktop，请先构建壳（pnpm run build:win 等），否则壳会缺失')
+  if (platforms.length === 0) {
+    console.warn(
+      'publish-local: 未发现已构建的 dsh-desktop-shell 平台包（dist/<platform>/bin）——' +
+        '若需本地安装 dsh-desktop，请先构建壳（pnpm run build:win 等），否则壳会缺失',
+    )
   }
 }
 
@@ -263,7 +365,11 @@ if (!flags.packOnly && flags.writeNpmrc && scopes.size > 0) {
     console.error(`publish-local: profile 目录不存在: ${profileDir}`)
     process.exit(1)
   }
-  const existing = flags.dryRun ? [] : (existsSync(npmrcPath) ? readFileSync(npmrcPath, 'utf8').split(/\r?\n/) : [])
+  const existing = flags.dryRun
+    ? []
+    : existsSync(npmrcPath)
+      ? readFileSync(npmrcPath, 'utf8').split(/\r?\n/)
+      : []
   const lines = [...existing]
   for (const scope of [...scopes].sort()) {
     const line = `${scope}:registry=${flags.registry}`

@@ -1,10 +1,16 @@
 import { parseExclude } from './exclude.js'
-import { FAST_REJECT_PRESET, normalizeFastReject, type CjkProseRule, type FastRejectConfig, type InvalidCharRule } from './fast-reject.js'
+import {
+  FAST_REJECT_PRESET,
+  normalizeFastReject,
+  type CjkProseRule,
+  type FastRejectConfig,
+  type InvalidCharRule,
+} from './fast-reject.js'
 
 export interface FastRejectPatch {
-  cjkProse?: Partial<CjkProseRule>;
-  invalidChar?: Partial<InvalidCharRule>;
-  indexFastMiss?: Partial<InvalidCharRule>;
+  cjkProse?: Partial<CjkProseRule>
+  invalidChar?: Partial<InvalidCharRule>
+  indexFastMiss?: Partial<InvalidCharRule>
 }
 
 const sameFastReject = (a: FastRejectConfig, b: FastRejectConfig): boolean =>
@@ -17,8 +23,24 @@ export type CardStatus = '' | 'saving' | 'saved' | 'error'
  * 保持一致；reset 恢复默认时使用。改动需同步两处）。
  */
 export const DEFAULT_EXCLUDE: readonly string[] = [
-  'node_modules', '.git', 'dist', 'build', 'out', '.venv', '__pycache__', 'coverage',
-  '.next', '.nuxt', '.cache', '.idea', '.vscode', 'target', 'bin', 'obj', 'vendor', '.DS_Store',
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'out',
+  '.venv',
+  '__pycache__',
+  'coverage',
+  '.next',
+  '.nuxt',
+  '.cache',
+  '.idea',
+  '.vscode',
+  'target',
+  'bin',
+  'obj',
+  'vendor',
+  '.DS_Store',
 ]
 
 export interface CardModelSnapshot {
@@ -87,7 +109,12 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   let previousStatus = scope.getSnapshot().status
 
   const readBaseline = (s: { value?: unknown }): Baseline => {
-    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[]; fastReject?: unknown }
+    const value = (s.value ?? {}) as {
+      enabled?: boolean
+      includeDirs?: boolean
+      exclude?: string[]
+      fastReject?: unknown
+    }
     return {
       enabled: value.enabled ?? true,
       includeDirs: value.includeDirs ?? true,
@@ -99,7 +126,12 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   const read = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
     const ready = s.status === 'ready'
-    const value = (s.value ?? {}) as { enabled?: boolean; includeDirs?: boolean; exclude?: string[]; fastReject?: unknown }
+    const value = (s.value ?? {}) as {
+      enabled?: boolean
+      includeDirs?: boolean
+      exclude?: string[]
+      fastReject?: unknown
+    }
     const user = (s.user ?? {}) as Record<string, unknown>
     return {
       ready,
@@ -125,7 +157,11 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   const syncDirty = (): void => {
     snapshot = {
       ...snapshot,
-      dirty: snapshot.enabled !== baseline.enabled || snapshot.includeDirs !== baseline.includeDirs || snapshot.excludeText !== baseline.excludeText || !sameFastReject(snapshot.fastReject, baseline.fastReject),
+      dirty:
+        snapshot.enabled !== baseline.enabled ||
+        snapshot.includeDirs !== baseline.includeDirs ||
+        snapshot.excludeText !== baseline.excludeText ||
+        !sameFastReject(snapshot.fastReject, baseline.fastReject),
     }
   }
 
@@ -162,11 +198,26 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
         syncDirty()
         publish()
       })
-      return () => { listeners.delete(listener); off() }
+      return () => {
+        listeners.delete(listener)
+        off()
+      }
     },
-    setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
-    setIncludeDirs: (value) => { snapshot = { ...snapshot, includeDirs: value, status: '' }; syncDirty(); publish() },
-    setExcludeText: (value) => { snapshot = { ...snapshot, excludeText: value, status: '' }; syncDirty(); publish() },
+    setEnabled: (value) => {
+      snapshot = { ...snapshot, enabled: value, status: '' }
+      syncDirty()
+      publish()
+    },
+    setIncludeDirs: (value) => {
+      snapshot = { ...snapshot, includeDirs: value, status: '' }
+      syncDirty()
+      publish()
+    },
+    setExcludeText: (value) => {
+      snapshot = { ...snapshot, excludeText: value, status: '' }
+      syncDirty()
+      publish()
+    },
     setFastReject: (patch) => {
       const cur = snapshot.fastReject
       snapshot = {
@@ -178,11 +229,13 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
         },
         status: '',
       }
-      syncDirty(); publish()
+      syncDirty()
+      publish()
     },
     resetFastReject: () => {
       snapshot = { ...snapshot, fastReject: FAST_REJECT_PRESET, status: '' }
-      syncDirty(); publish()
+      syncDirty()
+      publish()
     },
     save: async () => {
       if (snapshot.status === 'saving') return
@@ -192,7 +245,8 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       const includeDirs = snapshot.includeDirs
       const exclude = parseExclude(snapshot.excludeText)
       const fastReject = snapshot.fastReject
-      snapshot = { ...snapshot, status: 'saving' }; publish()
+      snapshot = { ...snapshot, status: 'saving' }
+      publish()
       try {
         await scope.set('enabled', enabled)
         await scope.set('includeDirs', includeDirs)
@@ -204,18 +258,35 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
         syncDirty()
         publish()
       } catch {
-        snapshot = { ...snapshot, status: 'error' }; publish()
+        snapshot = { ...snapshot, status: 'error' }
+        publish()
       }
     },
     reset: () => {
-      snapshot = { ...snapshot, enabled: true, includeDirs: true, excludeText: DEFAULT_EXCLUDE.join('\n'), status: '' }
-      syncDirty(); publish()
+      snapshot = {
+        ...snapshot,
+        enabled: true,
+        includeDirs: true,
+        excludeText: DEFAULT_EXCLUDE.join('\n'),
+        status: '',
+      }
+      syncDirty()
+      publish()
     },
-    resetEnabled: () => { snapshot = { ...snapshot, enabled: true, status: '' }; syncDirty(); publish() },
-    resetIncludeDirs: () => { snapshot = { ...snapshot, includeDirs: true, status: '' }; syncDirty(); publish() },
+    resetEnabled: () => {
+      snapshot = { ...snapshot, enabled: true, status: '' }
+      syncDirty()
+      publish()
+    },
+    resetIncludeDirs: () => {
+      snapshot = { ...snapshot, includeDirs: true, status: '' }
+      syncDirty()
+      publish()
+    },
     resetExclude: () => {
       snapshot = { ...snapshot, excludeText: DEFAULT_EXCLUDE.join('\n'), status: '' }
-      syncDirty(); publish()
+      syncDirty()
+      publish()
     },
     discard: () => {
       snapshot = { ...read(), status: '' }

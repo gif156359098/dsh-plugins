@@ -48,7 +48,8 @@ export const en = {
   'card.enabled': 'Enable playful status',
   'card.phrases': 'Custom phrases (one per line)',
   'card.phrasesHint': 'Leave empty to use the built-in default phrases',
-  'card.phrasesBuiltinHint': 'Showing the built-in default phrases; edit and save to make them custom',
+  'card.phrasesBuiltinHint':
+    'Showing the built-in default phrases; edit and save to make them custom',
   'card.interval': 'Refresh interval (seconds)',
   'card.intervalHint': 'Switches the phrase every N seconds mid-turn; 0 = only on each turn start',
   'card.intervalInvalid': 'Must be an integer between 0 and 3600',
@@ -71,7 +72,8 @@ export const en = {
   'dialog.regenerate': 'Regenerate',
   'dialog.cancel': 'Cancel',
   'dialog.retry': 'Retry',
-  'dialog.error.transport': 'Cannot reach the generate service. Make sure the host has loaded this plugin',
+  'dialog.error.transport':
+    'Cannot reach the generate service. Make sure the host has loaded this plugin',
   'dialog.error.web-unavailable': 'Web search is not enabled on the host',
   'dialog.error.search-failed': 'Web search failed: {message}',
   'dialog.error.llm-unavailable': 'No usable model is configured on the host',

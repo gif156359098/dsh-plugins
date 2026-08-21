@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { createFoldCardModel, type SettingsScopeLike } from '../src/client/card-model.js'
 
 /** 可编程 fake scope：外部可 publish 快照。 */
-function fakeScope(initial: { status?: string; value?: unknown; user?: unknown; writable?: boolean } = {}) {
+function fakeScope(
+  initial: { status?: string; value?: unknown; user?: unknown; writable?: boolean } = {},
+) {
   let snapshot = {
     status: initial.status ?? 'ready',
     value: initial.value ?? {},
@@ -17,8 +19,16 @@ function fakeScope(initial: { status?: string; value?: unknown; user?: unknown; 
   } = {
     calls,
     getSnapshot: () => snapshot,
-    subscribe: (l) => { listeners.add(l); return () => { listeners.delete(l) } },
-    set: async (field, value) => { calls.push([field, value]); return undefined },
+    subscribe: (l) => {
+      listeners.add(l)
+      return () => {
+        listeners.delete(l)
+      }
+    },
+    set: async (field, value) => {
+      calls.push([field, value])
+      return undefined
+    },
     setSnapshot(s) {
       snapshot = s
       for (const l of listeners) l()
@@ -51,7 +61,10 @@ describe('createFoldCardModel', () => {
     model.setAutoFold(false)
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
-    expect(scope.calls).toEqual([['enabled', false], ['autoFold', false]])
+    expect(scope.calls).toEqual([
+      ['enabled', false],
+      ['autoFold', false],
+    ])
     expect(model.getSnapshot().dirty).toBe(false)
     expect(model.getSnapshot().status).toBe('saved')
   })
@@ -60,7 +73,9 @@ describe('createFoldCardModel', () => {
     const scope = fakeScope()
     const failing: SettingsScopeLike = {
       ...scope,
-      set: async () => { throw new Error('boom') },
+      set: async () => {
+        throw new Error('boom')
+      },
     }
     const model = createFoldCardModel(failing)
     model.setEnabled(false)
@@ -108,7 +123,12 @@ describe('createFoldCardModel', () => {
     expect(s.dirty).toBe(false) // 相对新基线
     // seed 路径只跑一次：就绪后的 publish 只刷新 baseline，不重播种覆盖 staged
     model.setEnabled(true)
-    scope.setSnapshot({ status: 'ready', value: { enabled: false, autoFold: false }, user: {}, writable: true })
+    scope.setSnapshot({
+      status: 'ready',
+      value: { enabled: false, autoFold: false },
+      user: {},
+      writable: true,
+    })
     const s2 = model.getSnapshot()
     expect(s2.enabled).toBe(true)
     expect(s2.autoFold).toBe(true)
@@ -120,7 +140,12 @@ describe('createFoldCardModel', () => {
     const model = createFoldCardModel(scope)
     model.subscribe(() => {})
     model.setEnabled(false)
-    scope.setSnapshot({ status: 'ready', value: { enabled: true, autoFold: false }, user: {}, writable: true })
+    scope.setSnapshot({
+      status: 'ready',
+      value: { enabled: true, autoFold: false },
+      user: {},
+      writable: true,
+    })
     const s = model.getSnapshot()
     expect(s.enabled).toBe(false) // staged 保留
     expect(s.autoFold).toBe(true) // 新 scope 值不写入 staged
@@ -133,11 +158,21 @@ describe('createFoldCardModel', () => {
     model.subscribe(() => {})
     model.setEnabled(false)
     expect(model.getSnapshot().dirty).toBe(true)
-    scope.setSnapshot({ status: 'ready', value: { enabled: true, autoFold: false }, user: {}, writable: true })
+    scope.setSnapshot({
+      status: 'ready',
+      value: { enabled: true, autoFold: false },
+      user: {},
+      writable: true,
+    })
     expect(model.getSnapshot().enabled).toBe(false)
     expect(model.getSnapshot().dirty).toBe(true)
     // staged 恰好等于新 scope 值 → clean
-    scope.setSnapshot({ status: 'ready', value: { enabled: false, autoFold: true }, user: {}, writable: true })
+    scope.setSnapshot({
+      status: 'ready',
+      value: { enabled: false, autoFold: true },
+      user: {},
+      writable: true,
+    })
     expect(model.getSnapshot().dirty).toBe(false)
   })
 
@@ -147,7 +182,12 @@ describe('createFoldCardModel', () => {
     expect(model.getSnapshot().enabledOverridden).toBe(true)
     expect(model.getSnapshot().autoFoldOverridden).toBe(false)
     model.subscribe(() => {})
-    scope.setSnapshot({ status: 'ready', value: { enabled: false }, user: { autoFold: false }, writable: true })
+    scope.setSnapshot({
+      status: 'ready',
+      value: { enabled: false },
+      user: { autoFold: false },
+      writable: true,
+    })
     const s = model.getSnapshot()
     expect(s.enabledOverridden).toBe(false)
     expect(s.autoFoldOverridden).toBe(true)

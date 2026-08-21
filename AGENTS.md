@@ -48,7 +48,7 @@
    - 文字：`--dsw-alias-label-primary`（标题/正文）、`--dsw-alias-label-secondary`、
      `--dsw-alias-label-tertiary`（描述/提示）
    - 强调/焦点：`--dsw-alias-brand-primary`（focus-visible outline）、checkbox `accent-color:
-     var(--dsw-alias-button-info-fill)`
+var(--dsw-alias-button-info-fill)`
    - 徽标/胶囊：`--dsw-alias-bg-module-platform` + `--dsw-alias-label-secondary`、
      `border-radius: 999px`、11px/500/17px
    - 主按钮：`background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-3)`，
@@ -87,8 +87,8 @@
 - **2026-08（仓库 pnpm workspace 化）**：此前 7 个目录各自独立安装（每个目录一份
   pnpm-lock.yaml + node_modules），拉取/更新后需逐个安装。已收敛为根目录 pnpm workspace
   （pnpm-workspace.yaml + 单一 lockfile + 聚合 build/typecheck/test 脚本），各插件目录的
-  install:pnpm 脚本删除。**新插件直接放根目录（dsh-* 自动纳入 workspace），一律根目录
-  pnpm install，禁止子目录独立安装/建锁文件。**
+  install:pnpm 脚本删除。_*新插件直接放根目录（dsh-* 自动纳入 workspace），一律根目录
+  pnpm install，禁止子目录独立安装/建锁文件。_*
 - **2026-08（pnpm workspace 构建回归）**：workspace 化后 prepare/构建报
   `Cannot locate the esbuild binary package`——pnpm 虚拟存储 node_modules/.pnpm 在
   **workspace 根**而非各插件目录内，build.mjs 的 fallback 只扫自身目录的 .pnpm。

@@ -33,7 +33,10 @@ function fakeReq(method: string, body?: string): IncomingMessage {
   return req
 }
 
-async function call(handler: (req: IncomingMessage, res: ServerResponse) => void, req: IncomingMessage) {
+async function call(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+  req: IncomingMessage,
+) {
   const res = new FakeRes()
   await handler(req, res as unknown as ServerResponse)
   return res
@@ -54,7 +57,14 @@ describe('routeGenerate', () => {
   })
   it('count 缺省时透传 undefined（管线内部取默认 12）', async () => {
     const seen: unknown[] = []
-    const h = routeGenerate(routes({ generate: async (req) => { seen.push(req); return ok } }))
+    const h = routeGenerate(
+      routes({
+        generate: async (req) => {
+          seen.push(req)
+          return ok
+        },
+      }),
+    )
     await call(h, fakeReq('POST', JSON.stringify({ locale: 'en' })))
     expect(seen[0]).toEqual({ locale: 'en', count: undefined })
   })
@@ -86,16 +96,29 @@ describe('routeGenerate', () => {
     expect(res.status).toBe(405)
   })
   it('管线返回业务错误 → 200 + 错误信封', async () => {
-    const h = routeGenerate(routes({ generate: async () => ({ ok: false, error: { code: 'search-failed', message: 'x' } }) }))
+    const h = routeGenerate(
+      routes({
+        generate: async () => ({ ok: false, error: { code: 'search-failed', message: 'x' } }),
+      }),
+    )
     const res = await call(h, fakeReq('POST', JSON.stringify({ locale: 'zh' })))
     expect(res.status).toBe(200)
     expect(JSON.parse(res.body).error.code).toBe('search-failed')
   })
   it('管线抛异常 → 200 + internal 错误信封（兜底）', async () => {
     const boom = new Error('boom')
-    const h = routeGenerate(routes({ generate: async () => { throw boom } }))
+    const h = routeGenerate(
+      routes({
+        generate: async () => {
+          throw boom
+        },
+      }),
+    )
     const res = await call(h, fakeReq('POST', JSON.stringify({ locale: 'zh' })))
     expect(res.status).toBe(200)
-    expect(JSON.parse(res.body)).toEqual({ ok: false, error: { code: 'internal', message: 'boom' } })
+    expect(JSON.parse(res.body)).toEqual({
+      ok: false,
+      error: { code: 'internal', message: 'boom' },
+    })
   })
 })

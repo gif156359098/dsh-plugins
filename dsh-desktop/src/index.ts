@@ -1,22 +1,28 @@
-import { rm } from "node:fs/promises"
-import { join } from "node:path"
-import { fileURLToPath } from "node:url"
-import { Context } from "@deepseek-ai/cordis"
-import z from "@deepseek-ai/schemastery"
-import { installSettingsSection, settingsNamespace } from "@deepseek-ai/dsh-settings"
-import { resolveDshHome } from "@deepseek-ai/dsh-home-paths"
-import { ConfigStore, normalizeConfig, type DesktopConfig } from "./config-store"
-import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from "./routes"
-import { createShortcut, removeShortcut, shortcutStatus, type ShortcutLocation, type ShortcutResult } from "./shortcut"
-import { buildLauncherSnapshotFrom, writeLauncherSnapshot } from "./launcher-writer"
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { ConfigStore, normalizeConfig, type DesktopConfig } from './config-store'
+import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from './routes'
+import {
+  createShortcut,
+  removeShortcut,
+  shortcutStatus,
+  type ShortcutLocation,
+  type ShortcutResult,
+} from './shortcut'
+import { buildLauncherSnapshotFrom, writeLauncherSnapshot } from './launcher-writer'
 
-export const name = "dsh-desktop"
+export const name = 'dsh-desktop'
 
 // rc.7 契约：settings.plugin.item 卡片按「宿主 serve 的 settings namespace」派发
 // （keyed slot，key = namespace）。本插件配置自管（config.json + HTTP 路由，不走
 // settings 系统），此处仅注册 namespace 让 Plugins 页能派发卡片；schema 为空对象，
 // 无读写，setSource/onChange 空转。
-export const NS = settingsNamespace("desktop")
+export const NS = settingsNamespace('desktop')
 
 /** Presence schema（见上）：desktop 配置不经 settings 系统读写。 */
 export const Config = z.object({})
@@ -43,12 +49,14 @@ export async function cleanupDesktopData(
   try {
     const shortcut = await remove(location)
     if (!shortcut.ok) {
-      console.warn(`[dsh-desktop] cleanup: shortcut removal failed: ${shortcut.error ?? "unknown error"}`)
+      console.warn(
+        `[dsh-desktop] cleanup: shortcut removal failed: ${shortcut.error ?? 'unknown error'}`,
+      )
     }
   } catch (e) {
     console.warn(`[dsh-desktop] cleanup: shortcut removal threw: ${String(e)}`)
   }
-  for (const name of ["config.json", "launcher.json", "logs"]) {
+  for (const name of ['config.json', 'launcher.json', 'logs']) {
     try {
       await rm(join(dir, name), { recursive: true, force: true })
     } catch (e) {
@@ -61,7 +69,7 @@ interface WebServerLike {
   /** 实际监听端口（OS 分配值；未就绪时 undefined）——Task 2 spike 结论，见 launcher-writer.ts 注释 */
   port?: unknown
   register(route: {
-    kind: "exact"
+    kind: 'exact'
     path: string
     handler: (req: never, res: never) => void
   }): () => void
@@ -69,8 +77,8 @@ interface WebServerLike {
 
 export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const home = resolveDshHome()
-  const dir = home + "/plugins/dsh-desktop"
-  const store = new ConfigStore(dir + "/config.json")
+  const dir = home + '/plugins/dsh-desktop'
+  const store = new ConfigStore(dir + '/config.json')
   let config: DesktopConfig = normalizeConfig(await store.load())
   installSettingsSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
   // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
@@ -94,13 +102,25 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     createShortcut: () => createShortcut(pluginModulePath, config.shortcut.location),
     removeShortcut: () => removeShortcut(config.shortcut.location),
   }
-  const webServer = ctx.get("webServer") as WebServerLike | undefined
-  if (webServer !== undefined && typeof webServer.register === "function") {
-    webServer.register({ kind: "exact", path: "/api/dsh-desktop/config", handler: routeConfig(routes) })
-    webServer.register({ kind: "exact", path: "/api/dsh-desktop/status", handler: routeStatus(routes) })
-    webServer.register({ kind: "exact", path: "/api/dsh-desktop/shortcut", handler: routeShortcut(routes) })
+  const webServer = ctx.get('webServer') as WebServerLike | undefined
+  if (webServer !== undefined && typeof webServer.register === 'function') {
+    webServer.register({
+      kind: 'exact',
+      path: '/api/dsh-desktop/config',
+      handler: routeConfig(routes),
+    })
+    webServer.register({
+      kind: 'exact',
+      path: '/api/dsh-desktop/status',
+      handler: routeStatus(routes),
+    })
+    webServer.register({
+      kind: 'exact',
+      path: '/api/dsh-desktop/shortcut',
+      handler: routeShortcut(routes),
+    })
   } else {
-    console.warn("[dsh-desktop] webServer service missing — HTTP routes not registered")
+    console.warn('[dsh-desktop] webServer service missing — HTTP routes not registered')
   }
 
   // launcher.json 启动快照（设计 §6）：每次激活幂等重写；内容与当前进程一致则跳过。
@@ -108,7 +128,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   // launcher-writer.ts 的 buildLauncherSnapshotFrom 内（Task 2 spike 结论见该文件
   // 注释）；解析失败时不写文件（壳错误态兜底："未找到启动配置"）。
   async function refreshLauncherSnapshot(cfg: DesktopConfig): Promise<void> {
-    const wsPort = typeof webServer?.port === "number" && webServer.port > 0 ? webServer.port : 0
+    const wsPort = typeof webServer?.port === 'number' && webServer.port > 0 ? webServer.port : 0
     const snapshot = buildLauncherSnapshotFrom({
       options: { autoStart: cfg.server.autoStart, closeToTray: cfg.server.closeToTray },
       webPort: wsPort,
@@ -120,8 +140,8 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       home,
     })
     if (snapshot) {
-      const result = await writeLauncherSnapshot(snapshot, dir + "/launcher.json")
-      if (result === "error") console.warn("[dsh-desktop] launcher.json write failed")
+      const result = await writeLauncherSnapshot(snapshot, dir + '/launcher.json')
+      if (result === 'error') console.warn('[dsh-desktop] launcher.json write failed')
     }
   }
   await refreshLauncherSnapshot(config)

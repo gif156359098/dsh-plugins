@@ -31,7 +31,11 @@ export interface TurnStatusConfig {
 
 /** Minimal webServer service shape (dsh-host-webserver). */
 export interface WebServerLike {
-  register(route: { kind: 'exact'; path: string; handler: (req: never, res: never) => void }): () => void
+  register(route: {
+    kind: 'exact'
+    path: string
+    handler: (req: never, res: never) => void
+  }): () => void
 }
 
 /** Minimal loader service shape (cordis-plugin-loader). */
@@ -71,7 +75,9 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
     const loader = get('loader') as LoaderLike | undefined
     if (loader !== undefined && typeof loader.await === 'function') {
       loader.await().then(
-        () => { if (!register()) onMissing() },
+        () => {
+          if (!register()) onMissing()
+        },
         () => {}, // a failed sibling plugin is not evidence webServer is missing
       )
     } else {

@@ -22,7 +22,12 @@ function fakeScope(options: { writable?: boolean; phrases?: string[] } = {}) {
   const listeners = new Set<() => void>()
   const scope = {
     getSnapshot: () => ({ ...state }),
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     set: async () => {},
   }
   return { scope }
@@ -39,10 +44,14 @@ function renderCard(options: { writable?: boolean; phrases?: string[] } = {}) {
 
 /** createRoot 首次挂载也是调度异步（macrotask），与 Task 7 同款 waitFor 驱动。 */
 async function waitForCard(host: HTMLElement): Promise<void> {
-  await vi.waitFor(() => { expect(host.querySelector('.dts-header')).toBeTruthy() })
+  await vi.waitFor(() => {
+    expect(host.querySelector('.dts-header')).toBeTruthy()
+  })
 }
 
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 // Task 7 教训：React 18 并发根下 commit / passive effect flush / fetch 微任务
 // / 二次 commit 各落在不同事件循环相位，裸 setTimeout settle 断言异步转换
@@ -52,26 +61,44 @@ describe('StatusCard AI generate integration', () => {
     const a = renderCard()
     await waitForCard(a.host)
     ;(a.host.querySelector('.dts-header') as HTMLButtonElement).click()
-    await vi.waitFor(() => { expect(a.host.querySelector('.dts-gen')).toBeTruthy() })
+    await vi.waitFor(() => {
+      expect(a.host.querySelector('.dts-gen')).toBeTruthy()
+    })
     const btn = a.host.querySelector('.dts-gen') as HTMLButtonElement
     expect(btn.disabled).toBe(false)
-    a.root.unmount(); a.host.remove()
+    a.root.unmount()
+    a.host.remove()
     const b = renderCard({ writable: false })
     await waitForCard(b.host)
     ;(b.host.querySelector('.dts-header') as HTMLButtonElement).click()
-    await vi.waitFor(() => { expect(b.host.querySelector('.dts-gen')).toBeTruthy() })
+    await vi.waitFor(() => {
+      expect(b.host.querySelector('.dts-gen')).toBeTruthy()
+    })
     expect((b.host.querySelector('.dts-gen') as HTMLButtonElement).disabled).toBe(true)
-    b.root.unmount(); b.host.remove()
+    b.root.unmount()
+    b.host.remove()
   })
   it('点击按钮 → 弹窗挂载并请求；「使用」→ textarea 填入 + dirty', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, value: okValue }) }) as Response))
-    const { host, root, model } = renderCard()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          ({ ok: true, status: 200, json: async () => ({ ok: true, value: okValue }) }) as Response,
+      ),
+    )
+    const { host, root } = renderCard()
     await waitForCard(host)
     ;(host.querySelector('.dts-header') as HTMLButtonElement).click()
-    await vi.waitFor(() => { expect(host.querySelector('.dts-gen')).toBeTruthy() })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dts-gen')).toBeTruthy()
+    })
     ;(host.querySelector('.dts-gen') as HTMLButtonElement).click()
-    await vi.waitFor(() => { expect(host.querySelector('.dts-dialog')).toBeTruthy() })
-    await vi.waitFor(() => { expect(host.querySelector('.dts-dialogUse')).toBeTruthy() })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dts-dialog')).toBeTruthy()
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dts-dialogUse')).toBeTruthy()
+    })
     ;(host.querySelector('.dts-dialogUse') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       const textarea = host.querySelector('#dts-turn-status-phrases') as HTMLTextAreaElement
@@ -82,14 +109,20 @@ describe('StatusCard AI generate integration', () => {
       expect(host.querySelector('.dts-dialog')).toBeNull()
       expect((host.querySelector('.dts-hint') as HTMLElement).textContent).toBe('card.phrasesHint')
     })
-    root.unmount(); host.remove()
+    root.unmount()
+    host.remove()
   })
   it('空配置 → hint 显示内置默认短语文案（card.phrasesBuiltinHint）', async () => {
     const { host, root } = renderCard()
     await waitForCard(host)
     ;(host.querySelector('.dts-header') as HTMLButtonElement).click()
-    await vi.waitFor(() => { expect(host.querySelector('.dts-hint')).toBeTruthy() })
-    expect((host.querySelector('.dts-hint') as HTMLElement).textContent).toBe('card.phrasesBuiltinHint')
-    root.unmount(); host.remove()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dts-hint')).toBeTruthy()
+    })
+    expect((host.querySelector('.dts-hint') as HTMLElement).textContent).toBe(
+      'card.phrasesBuiltinHint',
+    )
+    root.unmount()
+    host.remove()
   })
 })

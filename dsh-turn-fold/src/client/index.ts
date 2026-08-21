@@ -1,9 +1,11 @@
 import type { ClientContext, SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
-// import type 在构建时被 esbuild 完全擦除，不会引入运行时依赖。
+// 删除会使 ctx.locale/ctx.settingsScope/插槽键类型检查失败（实测 TS2339/TS2345）。
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
-// SlotMap['settings.plugin.item'] 声明方（slot 契约由声明方包提供；同 dsh-at-file 模式）。
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 SlotMap['settings.plugin.item']
 import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { FoldCard } from './FoldCard.js'
 import { FoldController } from './fold-controller.js'
@@ -105,16 +107,21 @@ export function apply(ctx: ClientContext): void {
     return () => wiring.dispose()
   }, 'dsh-turn-fold: fold wiring')
 
-  ctx.slots.inject('settings.plugin.item', () => ctx.slots.register({
-    name: 'settings.plugin.item',
-    // rc.7 契约：settings.plugin.item 从 list 改为 keyed slot，注册键必须是
-    // 本插件在 Host 端注册的 settings namespace（owner 按 entryKey 派发卡片）；
-    // keyed 无 id/order/label（list 专属），卡片文案由 locale seat 提供。
-    key: NS,
-    locale: NS,
-    inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string } => ({
-      scope,
-      t,
-    }),
-  }, FoldCard))
+  ctx.slots.inject('settings.plugin.item', () =>
+    ctx.slots.register(
+      {
+        name: 'settings.plugin.item',
+        // rc.7 契约：settings.plugin.item 从 list 改为 keyed slot，注册键必须是
+        // 本插件在 Host 端注册的 settings namespace（owner 按 entryKey 派发卡片）；
+        // keyed 无 id/order/label（list 专属），卡片文案由 locale seat 提供。
+        key: NS,
+        locale: NS,
+        inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string } => ({
+          scope,
+          t,
+        }),
+      },
+      FoldCard,
+    ),
+  )
 }

@@ -106,7 +106,11 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
   let previousStatus = scope.getSnapshot().status
 
   const readBaseline = (s: { value?: unknown }): Baseline => {
-    const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[]; refreshInterval?: number }
+    const value = (s.value ?? {}) as {
+      enabled?: boolean
+      phrases?: string[]
+      refreshInterval?: number
+    }
     return {
       enabled: value.enabled ?? true,
       phrasesText: (value.phrases ?? []).join('\n'),
@@ -117,7 +121,11 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
   const read = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
     const ready = s.status === 'ready'
-    const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[]; refreshInterval?: number }
+    const value = (s.value ?? {}) as {
+      enabled?: boolean
+      phrases?: string[]
+      refreshInterval?: number
+    }
     const user = (s.user ?? {}) as Record<string, unknown>
     const phrasesText = displayText(value.phrases ?? [], builtin)
     return {
@@ -146,9 +154,10 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
     const committed = effective(baseline.phrasesText).join('\n')
     snapshot = {
       ...snapshot,
-      dirty: snapshot.enabled !== baseline.enabled
-        || staged !== committed
-        || snapshot.refreshIntervalText !== baseline.refreshIntervalText,
+      dirty:
+        snapshot.enabled !== baseline.enabled ||
+        staged !== committed ||
+        snapshot.refreshIntervalText !== baseline.refreshIntervalText,
     }
   }
 
@@ -187,12 +196,25 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
         syncDirty()
         publish()
       })
-      return () => { listeners.delete(listener); off() }
+      return () => {
+        listeners.delete(listener)
+        off()
+      }
     },
-    setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
+    setEnabled: (value) => {
+      snapshot = { ...snapshot, enabled: value, status: '' }
+      syncDirty()
+      publish()
+    },
     setPhrasesText: (value) => {
-      snapshot = { ...snapshot, phrasesText: value, usingBuiltinPhrases: usingBuiltin(value), status: '' }
-      syncDirty(); publish()
+      snapshot = {
+        ...snapshot,
+        phrasesText: value,
+        usingBuiltinPhrases: usingBuiltin(value),
+        status: '',
+      }
+      syncDirty()
+      publish()
     },
     setRefreshIntervalText: (value) => {
       snapshot = {
@@ -213,7 +235,8 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
       // (old enabled + new phrases) if the user edits mid-save.
       const enabled = snapshot.enabled
       const phrases = effective(snapshot.phrasesText)
-      snapshot = { ...snapshot, status: 'saving' }; publish()
+      snapshot = { ...snapshot, status: 'saving' }
+      publish()
       try {
         await scope.set('enabled', enabled)
         await scope.set('phrases', phrases)
@@ -222,12 +245,20 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
         // clean (dirty=false); 空/内置 → 显示内置文本。
         const phrasesText = displayText(phrases, builtin)
         const refreshIntervalText = String(interval)
-        snapshot = { ...snapshot, enabled, phrasesText, usingBuiltinPhrases: phrases.length === 0, refreshIntervalText, status: 'saved' }
+        snapshot = {
+          ...snapshot,
+          enabled,
+          phrasesText,
+          usingBuiltinPhrases: phrases.length === 0,
+          refreshIntervalText,
+          status: 'saved',
+        }
         baseline = { enabled, phrasesText, refreshIntervalText }
         syncDirty()
         publish()
       } catch {
-        snapshot = { ...snapshot, status: 'error' }; publish()
+        snapshot = { ...snapshot, status: 'error' }
+        publish()
       }
     },
     reset: () => {
@@ -240,13 +271,33 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
         refreshIntervalInvalid: false,
         status: '',
       }
-      syncDirty(); publish()
+      syncDirty()
+      publish()
     },
-    resetEnabled: () => { snapshot = { ...snapshot, enabled: true, status: '' }; syncDirty(); publish() },
-    resetPhrases: () => { snapshot = { ...snapshot, phrasesText: displayText([], builtin), usingBuiltinPhrases: true, status: '' }; syncDirty(); publish() },
+    resetEnabled: () => {
+      snapshot = { ...snapshot, enabled: true, status: '' }
+      syncDirty()
+      publish()
+    },
+    resetPhrases: () => {
+      snapshot = {
+        ...snapshot,
+        phrasesText: displayText([], builtin),
+        usingBuiltinPhrases: true,
+        status: '',
+      }
+      syncDirty()
+      publish()
+    },
     resetInterval: () => {
-      snapshot = { ...snapshot, refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL), refreshIntervalInvalid: false, status: '' }
-      syncDirty(); publish()
+      snapshot = {
+        ...snapshot,
+        refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL),
+        refreshIntervalInvalid: false,
+        status: '',
+      }
+      syncDirty()
+      publish()
     },
     discard: () => {
       snapshot = { ...read(), status: '' }

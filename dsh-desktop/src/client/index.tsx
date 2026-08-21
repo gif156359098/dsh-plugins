@@ -16,28 +16,28 @@
 //  shell.overlay 是 list/root 无 owner props 的帧级浮层（dsh-client-ui-layout
 //  lib/types/client/index.d.ts），声明方随 web 应用内置；dsh-usage-stats 已有同款
 //  注册先例（ctx.slots.inject('shell.overlay', ...)）。详见 task-5-report.md。
-import { useEffect, useState } from "react"
+import { useEffect, useState } from 'react'
 // 真实类型导入（非仅 declare module）：把 @deepseek-ai/dsh-client-ui-slots 载入编译
 // 程序 —— locales.ts 的 LocaleNamespaceMap 增强（declare module）在目标模块不在
 // 程序里时会报 TS2664（与 turn-status 的差别：它经 runtime/locale 类型传递导入）。
 // 同时让 t 获得官方 Translate 签名。
-import type { Translate } from "@deepseek-ai/dsh-client-ui-slots"
-import { createCardModel, CardView } from "./card"
-import { getConfig, putConfig, shortcutStatus, shortcutAction } from "./config-api"
-import { NS, zh, en } from "./locales"
-import { createBridge } from "./bridge"
-import type { NotifyPayload, SessionRow } from "./bridge"
-import { watchOverlay } from "./overlay-observer"
-import { createPrompt } from "./prompt"
-import type { PromptResult, PromptView } from "./prompt"
-import type { DesktopConfig } from "../config-store"
+import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import { createCardModel, CardView } from './card'
+import { getConfig, putConfig, shortcutStatus, shortcutAction } from './config-api'
+import { NS, zh, en } from './locales'
+import { createBridge } from './bridge'
+import type { NotifyPayload, SessionRow } from './bridge'
+import { watchOverlay } from './overlay-observer'
+import { createPrompt } from './prompt'
+import type { PromptResult, PromptView } from './prompt'
+import type { DesktopConfig } from '../config-store'
 // 官方 UI 样式（dsd-* 类 + dsw 令牌），apply 时注入一次
-import { injectUiCss } from "./official"
+import { injectUiCss } from './official'
 
 // settings.plugin.item 槽位契约要求的注入集（与 dsh-turn-status 一致）+ sessions
 // （ctx.sessions 由 client-runtime 以 provide("sessions", ...) 挂载，client.js:8953；
 // apply 内读取 ctx.sessions.list / binding(id).session，必须在 inject 中声明等待）。
-export const inject = ["slots", "locale", "settingsScope", "sessions"]
+export const inject = ['slots', 'locale', 'settingsScope', 'sessions']
 
 // ctx.sessions 最小结构面（真实类型见 dsh-client-runtime，本包沿用现有手写结构面
 // 模式，不引入真实类型导入）：
@@ -56,11 +56,11 @@ interface SessionSummaryRow {
   displayTitle: string
   title?: string
   running: boolean
-  pendingInteraction?: "approval" | "plan-review" | "question"
+  pendingInteraction?: 'approval' | 'plan-review' | 'question'
   completed?: boolean
 }
 interface ConversationSnapshotView {
-  pending: readonly { kind: "approval" | "question" }[]
+  pending: readonly { kind: 'approval' | 'question' }[]
   turnEnds: ReadonlyMap<number, number>
   lastAgentError: string | null
 }
@@ -86,9 +86,9 @@ interface ClientCtx {
 /** 通知实现：壳桥优先；壳缺失时按 channel 降级浏览器 Notification（brief Step 3）。 */
 function createNotifyImpl(channel: () => string): (payload: NotifyPayload) => void {
   return (payload) => {
-    if (typeof window === "undefined") return
+    if (typeof window === 'undefined') return
     const shell = window.__dshDesktop
-    if (shell && typeof shell.notify === "function") {
+    if (shell && typeof shell.notify === 'function') {
       try {
         shell.notify(payload)
       } catch {
@@ -96,7 +96,7 @@ function createNotifyImpl(channel: () => string): (payload: NotifyPayload) => vo
       }
       return
     }
-    if (channel() === "shell+browser" && "Notification" in window) {
+    if (channel() === 'shell+browser' && 'Notification' in window) {
       try {
         new Notification(payload.title, { body: payload.body })
       } catch {
@@ -156,30 +156,56 @@ export function FirstRunPromptOverlay(props: {
   const close = (): void => act({ ok: true })
   const onCreate = (): void => {
     void createShortcut().then((result) => {
-      setError(result.ok ? null : result.error ?? null)
+      setError(result.ok ? null : (result.error ?? null))
       act(result)
     })
   }
   return (
     <div className="dsd-overlay">
       <div className="dsd-mask" aria-hidden="true" />
-      <div className="dsd-dialog" role="dialog" aria-modal="true" aria-label={t("prompt.title")}>
+      <div className="dsd-dialog" role="dialog" aria-modal="true" aria-label={t('prompt.title')}>
         <div className="dsd-dialogHeader">
-          <h2 className="dsd-dialogTitle">{t("prompt.title")}</h2>
-          <button type="button" className="dsd-dialogClose" aria-label={t("prompt.close")} onClick={close}>
+          <h2 className="dsd-dialogTitle">{t('prompt.title')}</h2>
+          <button
+            type="button"
+            className="dsd-dialogClose"
+            aria-label={t('prompt.close')}
+            onClick={close}
+          >
             <svg width={14} height={14} viewBox="0 0 14 14" fill="none" aria-hidden="true">
-              <path d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+              <path
+                d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5"
+                stroke="currentColor"
+                strokeWidth={1.5}
+                strokeLinecap="round"
+              />
             </svg>
           </button>
         </div>
-        <p className="dsd-dialogBody">{t("prompt.body")}</p>
-        {error === null
-          ? null
-          : <p className="dsd-dialogError" role="alert">{t("card.createFailed", { reason: error })}</p>}
+        <p className="dsd-dialogBody">{t('prompt.body')}</p>
+        {error === null ? null : (
+          <p className="dsd-dialogError" role="alert">
+            {t('card.createFailed', { reason: error })}
+          </p>
+        )}
         <div className="dsd-dialogFooter">
-          <button type="button" className="dsd-dialogBtn dsd-dialogBtnOutline" onClick={() => act({ ok: true })}>{t("prompt.later")}</button>
-          <button type="button" className="dsd-dialogBtn dsd-dialogBtnGhost" onClick={() => act({ ok: true })}>{t("prompt.never")}</button>
-          <button type="button" className="dsd-dialogBtn dsd-dialogBtnPrimary" onClick={onCreate}>{t("card.btnCreate")}</button>
+          <button
+            type="button"
+            className="dsd-dialogBtn dsd-dialogBtnOutline"
+            onClick={() => act({ ok: true })}
+          >
+            {t('prompt.later')}
+          </button>
+          <button
+            type="button"
+            className="dsd-dialogBtn dsd-dialogBtnGhost"
+            onClick={() => act({ ok: true })}
+          >
+            {t('prompt.never')}
+          </button>
+          <button type="button" className="dsd-dialogBtn dsd-dialogBtnPrimary" onClick={onCreate}>
+            {t('card.btnCreate')}
+          </button>
         </div>
       </div>
     </div>
@@ -193,7 +219,7 @@ export function apply(ctx: ClientCtx): void {
   injectUiCss()
   const bound = ctx.locale.bind(NS)
   const t = (key: string, params?: Record<string, unknown>): string =>
-    bound(key.startsWith(NS + ".") ? key.slice(NS.length + 1) : key, params)
+    bound(key.startsWith(NS + '.') ? key.slice(NS.length + 1) : key, params)
 
   // ---- 配置快照缓存：桥 config() / 弹窗 promptedOnce() 需要同步读面 ----
   // 服务端 PUT 回显 normalizeConfig 后的完整配置（routes.ts），GET/PUT 后刷新缓存。
@@ -215,13 +241,13 @@ export function apply(ctx: ClientCtx): void {
     },
   })
 
-  ctx.slots.inject("settings.plugin.item", () =>
+  ctx.slots.inject('settings.plugin.item', () =>
     ctx.slots.register(
       {
-        name: "settings.plugin.item",
+        name: 'settings.plugin.item',
         // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
         // keyed 无 order/label（list 专属）
-        key: "desktop",
+        key: 'desktop',
         locale: NS,
         inject: () => ({ t, model, shortcutStatus, shortcutAction }),
       },
@@ -259,7 +285,7 @@ export function apply(ctx: ClientCtx): void {
           return {
             // 真实类型是 readonly PendingInteraction[]（kind: 'approval' | 'question'，
             // pending.d.ts:16-18），结构上满足本视图的 kind 形状，这里仅收窄类型
-            pending: snap ? (snap.pending as readonly { kind: "approval" | "question" }[]) : [],
+            pending: snap ? (snap.pending as readonly { kind: 'approval' | 'question' }[]) : [],
             turnEnds: snap?.turnEnds ?? new Map<number, number>(),
             lastAgentError: snap?.lastAgentError ?? null,
           }
@@ -280,24 +306,24 @@ export function apply(ctx: ClientCtx): void {
         channel: n.channel,
       }
     },
-    notify: createNotifyImpl(() => configCache?.notifications.channel ?? "shell"),
+    notify: createNotifyImpl(() => configCache?.notifications.channel ?? 'shell'),
     now: () => Date.now(),
     // 通知文案走同一套字典（locales.ts notif.*）；t 已剥掉 NS 前缀
     t: (key, params) => t(key, params),
   })
-  ctx.effect(() => bridge.start(), "dsh-desktop: notify bridge")
+  ctx.effect(() => bridge.start(), 'dsh-desktop: notify bridge')
 
   // ---- shell.overlay 沉浸联动（过渡期自包含实现，见 overlay-observer.ts）----
   // 核心（harness dsh-client-ui-slots/layout）未发版聚合时，由本插件 DOM 探测
   // [data-shell-overlay] 层内全屏条目并调壳桥 setOverlay；浏览器/旧壳无桥 no-op。
   ctx.effect(() => {
-    if (typeof window === "undefined" || typeof document === "undefined") return
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
     return watchOverlay(document, {
       viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
       measure: (el) => el.getBoundingClientRect(),
       setOverlay: (open) => {
         const shell = window.__dshDesktop
-        if (shell && typeof shell.setOverlay === "function") {
+        if (shell && typeof shell.setOverlay === 'function') {
           try {
             shell.setOverlay(open)
           } catch {
@@ -306,15 +332,17 @@ export function apply(ctx: ClientCtx): void {
         }
       },
     })
-  }, "dsh-desktop: shell.overlay 沉浸联动 → setOverlay")
+  }, 'dsh-desktop: shell.overlay 沉浸联动 → setOverlay')
 
   // ---- 首次运行弹窗（Task 5）：promptedOnce=false 时 maybeShow ----
   // 任何环境（浏览器或壳内）都展示（设计 §5.1 浏览器优先流程：装插件 → 打开
   // Web 版 → 弹窗 → 创建快捷方式 → 之后才用壳；浏览器里创建快捷方式同样有意义）。
   const promptStore = createPromptStore()
   const createShortcutImpl = async (): Promise<PromptResult> => {
-    const r = await shortcutAction("create")
-    return r.ok && r.value ? r.value : { ok: false, error: r.error?.message ?? t("card.shortcutCreateFailed") }
+    const r = await shortcutAction('create')
+    return r.ok && r.value
+      ? r.value
+      : { ok: false, error: r.error?.message ?? t('card.shortcutCreateFailed') }
   }
   const prompt = createPrompt({
     promptedOnce: () => configCache?.ui.promptedOnce ?? false,
@@ -330,11 +358,11 @@ export function apply(ctx: ClientCtx): void {
     render: (view) => promptStore.set(view),
   })
 
-  ctx.slots.inject("shell.overlay", () =>
+  ctx.slots.inject('shell.overlay', () =>
     ctx.slots.register(
       {
-        name: "shell.overlay",
-        id: "dsh-desktop",
+        name: 'shell.overlay',
+        id: 'dsh-desktop',
         order: 40,
         locale: NS,
         inject: () => ({ store: promptStore, t, createShortcut: createShortcutImpl }),
@@ -348,7 +376,7 @@ export function apply(ctx: ClientCtx): void {
   // 浏览器优先流程）。promptedOnce 状态机不变；弹窗与 notify 桥的 gate 相互独立：
   // 通知仍按 channel 配置在壳桥与浏览器 Notification 之间降级（createNotifyImpl）。
   void model.getSnapshot().then((cfg) => {
-    if (cfg && !cfg.ui.promptedOnce && typeof window !== "undefined") {
+    if (cfg && !cfg.ui.promptedOnce && typeof window !== 'undefined') {
       prompt.maybeShow()
     }
   })

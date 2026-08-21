@@ -1,4 +1,4 @@
-export type Range = "today" | "7d" | "30d" | "all"
+export type Range = 'today' | '7d' | '30d' | 'all'
 
 export interface UsageTotals {
   requests: number
@@ -59,8 +59,7 @@ export interface UsageSummary {
 }
 
 export type UsageApiResult =
-  | { ok: true; value: UsageSummary }
-  | { ok: false; error: { code: string; message: string } }
+  { ok: true; value: UsageSummary } | { ok: false; error: { code: string; message: string } }
 
 export interface UsageApi {
   summary(payload: { range: Range }): Promise<UsageApiResult>
@@ -76,28 +75,54 @@ export function usageApi(): UsageApi {
   return {
     summary: async (payload) => {
       try {
-        const res = await fetch("/usage-stats/summary", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
+        const res = await fetch('/usage-stats/summary', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify(payload),
         })
         if (!res.ok) {
-          return { ok: false, error: { code: "transport", message: "transport failure for /usage-stats/summary: HTTP " + res.status } }
+          return {
+            ok: false,
+            error: {
+              code: 'transport',
+              message: 'transport failure for /usage-stats/summary: HTTP ' + res.status,
+            },
+          }
         }
         const body: unknown = await res.json()
-        if (typeof body !== "object" || body === null || typeof (body as { ok?: unknown }).ok !== "boolean") {
-          return { ok: false, error: { code: "transport", message: "unexpected /usage-stats/summary response" } }
+        if (
+          typeof body !== 'object' ||
+          body === null ||
+          typeof (body as { ok?: unknown }).ok !== 'boolean'
+        ) {
+          return {
+            ok: false,
+            error: { code: 'transport', message: 'unexpected /usage-stats/summary response' },
+          }
         }
-        const b = body as { ok: boolean; value?: UsageSummary; error?: { code?: string; message?: string } }
+        const b = body as {
+          ok: boolean
+          value?: UsageSummary
+          error?: { code?: string; message?: string }
+        }
         if (b.ok) {
           if (b.value === undefined) {
-            return { ok: false, error: { code: "transport", message: "unexpected /usage-stats/summary response" } }
+            return {
+              ok: false,
+              error: { code: 'transport', message: 'unexpected /usage-stats/summary response' },
+            }
           }
           return { ok: true, value: b.value }
         }
-        return { ok: false, error: { code: b.error?.code ?? "unknown", message: b.error?.message ?? "unknown error" } }
+        return {
+          ok: false,
+          error: { code: b.error?.code ?? 'unknown', message: b.error?.message ?? 'unknown error' },
+        }
       } catch (err) {
-        return { ok: false, error: { code: "transport", message: err instanceof Error ? err.message : String(err) } }
+        return {
+          ok: false,
+          error: { code: 'transport', message: err instanceof Error ? err.message : String(err) },
+        }
       }
     },
   }

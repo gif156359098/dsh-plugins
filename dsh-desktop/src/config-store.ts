@@ -1,8 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { dirname } from "node:path"
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 
 export interface DesktopConfig {
-  shortcut: { location: "desktop" | "start-menu" | "both" }
+  shortcut: { location: 'desktop' | 'start-menu' | 'both' }
   server: { autoStart: boolean; closeToTray: boolean }
   notifications: {
     enabled: boolean
@@ -10,21 +10,21 @@ export interface DesktopConfig {
     question: boolean
     taskDone: boolean
     taskFail: boolean
-    channel: "shell" | "shell+browser"
+    channel: 'shell' | 'shell+browser'
   }
   ui: { promptedOnce: boolean }
 }
 
 export const DEFAULT_CONFIG: DesktopConfig = {
-  shortcut: { location: "desktop" },
-  server: { autoStart: true, closeToTray: true },   // 关闭到托盘默认开启
+  shortcut: { location: 'desktop' },
+  server: { autoStart: true, closeToTray: true }, // 关闭到托盘默认开启
   notifications: {
     enabled: true,
     approval: true,
     question: true,
     taskDone: true,
     taskFail: true,
-    channel: "shell",
+    channel: 'shell',
   },
   ui: { promptedOnce: false },
 }
@@ -39,22 +39,38 @@ export function normalizeConfig(raw: unknown): DesktopConfig {
   const loc = shortcut.location
   return {
     shortcut: {
-      location: loc === "start-menu" || loc === "both" ? loc : "desktop",
+      location: loc === 'start-menu' || loc === 'both' ? loc : 'desktop',
     },
     server: {
-      autoStart: typeof server.autoStart === "boolean" ? server.autoStart : DEFAULT_CONFIG.server.autoStart,
+      autoStart:
+        typeof server.autoStart === 'boolean' ? server.autoStart : DEFAULT_CONFIG.server.autoStart,
       closeToTray:
-        typeof server.closeToTray === "boolean" ? server.closeToTray : DEFAULT_CONFIG.server.closeToTray,
+        typeof server.closeToTray === 'boolean'
+          ? server.closeToTray
+          : DEFAULT_CONFIG.server.closeToTray,
     },
     notifications: {
-      enabled: typeof notif.enabled === "boolean" ? notif.enabled : DEFAULT_CONFIG.notifications.enabled,
-      approval: typeof notif.approval === "boolean" ? notif.approval : DEFAULT_CONFIG.notifications.approval,
-      question: typeof notif.question === "boolean" ? notif.question : DEFAULT_CONFIG.notifications.question,
-      taskDone: typeof notif.taskDone === "boolean" ? notif.taskDone : DEFAULT_CONFIG.notifications.taskDone,
-      taskFail: typeof notif.taskFail === "boolean" ? notif.taskFail : DEFAULT_CONFIG.notifications.taskFail,
-      channel: notif.channel === "shell+browser" ? "shell+browser" : "shell",
+      enabled:
+        typeof notif.enabled === 'boolean' ? notif.enabled : DEFAULT_CONFIG.notifications.enabled,
+      approval:
+        typeof notif.approval === 'boolean'
+          ? notif.approval
+          : DEFAULT_CONFIG.notifications.approval,
+      question:
+        typeof notif.question === 'boolean'
+          ? notif.question
+          : DEFAULT_CONFIG.notifications.question,
+      taskDone:
+        typeof notif.taskDone === 'boolean'
+          ? notif.taskDone
+          : DEFAULT_CONFIG.notifications.taskDone,
+      taskFail:
+        typeof notif.taskFail === 'boolean'
+          ? notif.taskFail
+          : DEFAULT_CONFIG.notifications.taskFail,
+      channel: notif.channel === 'shell+browser' ? 'shell+browser' : 'shell',
     },
-    ui: { promptedOnce: typeof ui.promptedOnce === "boolean" ? ui.promptedOnce : false },
+    ui: { promptedOnce: typeof ui.promptedOnce === 'boolean' ? ui.promptedOnce : false },
   }
 }
 
@@ -63,7 +79,7 @@ export class ConfigStore {
 
   async load(): Promise<DesktopConfig> {
     try {
-      const text = await readFile(this.path, "utf8")
+      const text = await readFile(this.path, 'utf8')
       return normalizeConfig(JSON.parse(text))
     } catch {
       return structuredClone(DEFAULT_CONFIG)
@@ -73,7 +89,7 @@ export class ConfigStore {
   async save(config: DesktopConfig): Promise<boolean> {
     try {
       await mkdir(dirname(this.path), { recursive: true })
-      await writeFile(this.path, JSON.stringify(config, null, 2) + "\n", "utf8")
+      await writeFile(this.path, JSON.stringify(config, null, 2) + '\n', 'utf8')
       return true
     } catch {
       return false

@@ -1,463 +1,484 @@
 <!doctype html>
 <html>
-
-<head>
-  <meta charset="utf-8" />
-  <style>
-    /* ===== 骨架屏（Task 8）=====
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* ===== 骨架屏（Task 8）=====
        复刻官方 Web UI 布局与设计 token（取自 dsh-web-frontend 发布包，深/浅色
        跟随系统）：左 260px 侧边栏（sidebar-fill）+ 主消息区 + 底部输入框。
        就绪过渡：收到 phase=ready 后整体淡出（300ms 过渡），随后 invoke
        shell_navigate 由 Rust 完成导航；prefers-reduced-motion 时跳过淡出直接导航。 */
-    :root {
-      color-scheme: light dark;
-      /* 官方深色 token（dsh-web-frontend dist 的 index CSS 实色值） */
-      --skel-bg: rgb(21, 21, 23); /* bg-base (bluish-950) */
-      --skel-sidebar: rgb(27, 27, 28); /* sidebar-fill (bluish-900) */
-      --skel-layer-2: rgb(44, 44, 46); /* bg-layer-2 (bluish-850) */
-      --skel-border: rgba(255, 255, 255, .08);
-      --skel-shimmer-base: rgba(255, 255, 255, .08); /* --dsw-alias-bg-skeleton */
-      --skel-shimmer-hi: rgba(255, 255, 255, .18);
-      --skel-fg: rgb(249, 250, 251); /* label-primary (bluish-50) */
-      --skel-dim: rgb(173, 178, 184); /* label-tertiary (bluish-400) */
-      --skel-brand: #4d6bfe; /* DeepSeek 品牌蓝 */
-    }
-
-    @media (prefers-color-scheme: light) {
       :root {
-        --skel-bg: #fff; /* bg-base (bluish-00) */
-        --skel-sidebar: rgb(249, 250, 251); /* sidebar-fill (bluish-50) */
-        --skel-layer-2: #fff;
-        --skel-border: rgba(0, 0, 0, .08);
-        --skel-shimmer-base: rgba(0, 0, 0, .04); /* --dsw-alias-bg-skeleton */
-        --skel-shimmer-hi: rgba(0, 0, 0, .10);
-        --skel-fg: rgb(15, 17, 21); /* label-primary (bluish-1000) */
-        --skel-dim: rgb(129, 133, 140); /* label-tertiary (bluish-600) */
+        color-scheme: light dark;
+        /* 官方深色 token（dsh-web-frontend dist 的 index CSS 实色值） */
+        --skel-bg: rgb(21, 21, 23); /* bg-base (bluish-950) */
+        --skel-sidebar: rgb(27, 27, 28); /* sidebar-fill (bluish-900) */
+        --skel-layer-2: rgb(44, 44, 46); /* bg-layer-2 (bluish-850) */
+        --skel-border: rgba(255, 255, 255, 0.08);
+        --skel-shimmer-base: rgba(255, 255, 255, 0.08); /* --dsw-alias-bg-skeleton */
+        --skel-shimmer-hi: rgba(255, 255, 255, 0.18);
+        --skel-fg: rgb(249, 250, 251); /* label-primary (bluish-50) */
+        --skel-dim: rgb(173, 178, 184); /* label-tertiary (bluish-400) */
+        --skel-brand: #4d6bfe; /* DeepSeek 品牌蓝 */
       }
-    }
 
-    html,
-    body {
-      margin: 0;
-      height: 100%;
-      background: var(--skel-bg);
-    }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --skel-bg: #fff; /* bg-base (bluish-00) */
+          --skel-sidebar: rgb(249, 250, 251); /* sidebar-fill (bluish-50) */
+          --skel-layer-2: #fff;
+          --skel-border: rgba(0, 0, 0, 0.08);
+          --skel-shimmer-base: rgba(0, 0, 0, 0.04); /* --dsw-alias-bg-skeleton */
+          --skel-shimmer-hi: rgba(0, 0, 0, 0.1);
+          --skel-fg: rgb(15, 17, 21); /* label-primary (bluish-1000) */
+          --skel-dim: rgb(129, 133, 140); /* label-tertiary (bluish-600) */
+        }
+      }
 
-    body {
-      font: 14px/1.5 system-ui, sans-serif;
-      color: var(--skel-dim);
-      overflow: hidden;
-      user-select: none;
-      cursor: default;
-    }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--skel-bg);
+      }
 
-    .hidden {
-      display: none !important;
-    }
+      body {
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        color: var(--skel-dim);
+        overflow: hidden;
+        user-select: none;
+        cursor: default;
+      }
 
-    /* ===== 布局 ===== */
-    #app {
-      position: fixed;
-      inset: 0;
-      display: flex;
-      transition: opacity 300ms ease;
-    }
+      .hidden {
+        display: none !important;
+      }
 
-    #app.fade-out {
-      opacity: 0;
-      pointer-events: none;
-    }
+      /* ===== 布局 ===== */
+      #app {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        transition: opacity 300ms ease;
+      }
 
-    #skel-sidebar {
-      flex: none;
-      width: 260px;
-      box-sizing: border-box;
-      background: var(--skel-sidebar);
-      border-right: 1px solid var(--skel-border);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding: 16px 12px;
-    }
+      #app.fade-out {
+        opacity: 0;
+        pointer-events: none;
+      }
 
-    #skel-main {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      background: var(--skel-bg);
-    }
+      #skel-sidebar {
+        flex: none;
+        width: 260px;
+        box-sizing: border-box;
+        background: var(--skel-sidebar);
+        border-right: 1px solid var(--skel-border);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 16px 12px;
+      }
 
-    /* ===== 骨架块与扫光 ===== */
-    .skel-block {
-      border-radius: 6px;
-      background: linear-gradient(90deg,
+      #skel-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--skel-bg);
+      }
+
+      /* ===== 骨架块与扫光 ===== */
+      .skel-block {
+        border-radius: 6px;
+        background: linear-gradient(
+          90deg,
           var(--skel-shimmer-base) 25%,
           var(--skel-shimmer-hi) 37%,
-          var(--skel-shimmer-base) 63%);
-      background-size: 400% 100%;
-      animation: skel-sweep 1.6s ease-in-out infinite;
-    }
-
-    @keyframes skel-sweep {
-      0% {
-        background-position: 100% 0;
+          var(--skel-shimmer-base) 63%
+        );
+        background-size: 400% 100%;
+        animation: skel-sweep 1.6s ease-in-out infinite;
       }
-      100% {
-        background-position: 0 0;
+
+      @keyframes skel-sweep {
+        0% {
+          background-position: 100% 0;
+        }
+        100% {
+          background-position: 0 0;
+        }
       }
-    }
 
-    @media (prefers-reduced-motion: reduce) {
-      .skel-block {
-        animation: none;
+      @media (prefers-reduced-motion: reduce) {
+        .skel-block {
+          animation: none;
+        }
       }
-    }
 
-    .line {
-      height: 12px;
-    }
+      .line {
+        height: 12px;
+      }
 
-    .w40 {
-      width: 40%;
-    }
-    .w45 {
-      width: 45%;
-    }
-    .w50 {
-      width: 50%;
-    }
-    .w55 {
-      width: 55%;
-    }
-    .w60 {
-      width: 60%;
-    }
-    .w70 {
-      width: 70%;
-    }
-    .w75 {
-      width: 75%;
-    }
-    .w80 {
-      width: 80%;
-    }
-    .w85 {
-      width: 85%;
-    }
-    .w90 {
-      width: 90%;
-    }
+      .w40 {
+        width: 40%;
+      }
+      .w45 {
+        width: 45%;
+      }
+      .w50 {
+        width: 50%;
+      }
+      .w55 {
+        width: 55%;
+      }
+      .w60 {
+        width: 60%;
+      }
+      .w70 {
+        width: 70%;
+      }
+      .w75 {
+        width: 75%;
+      }
+      .w80 {
+        width: 80%;
+      }
+      .w85 {
+        width: 85%;
+      }
+      .w90 {
+        width: 90%;
+      }
 
-    .round {
-      border-radius: 50%;
-    }
+      .round {
+        border-radius: 50%;
+      }
 
-    .cols {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
+      .cols {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
 
-    .skel-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
+      .skel-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
 
-    /* ===== 侧边栏 ===== */
-    .logo-row {
-      padding: 4px 6px 16px;
-    }
+      /* ===== 侧边栏 ===== */
+      .logo-row {
+        padding: 4px 6px 16px;
+      }
 
-    .logo-mark {
-      flex: none;
-      width: 26px;
-      height: 26px;
-      border-radius: 8px;
-    }
+      .logo-mark {
+        flex: none;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+      }
 
-    .logo-title {
-      height: 14px;
-      width: 45%;
-    }
+      .logo-title {
+        height: 14px;
+        width: 45%;
+      }
 
-    .nav {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      margin-bottom: 14px;
-    }
+      .nav {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-bottom: 14px;
+      }
 
-    .nav-item {
-      padding: 7px 8px;
-      border-radius: 8px;
-    }
+      .nav-item {
+        padding: 7px 8px;
+        border-radius: 8px;
+      }
 
-    .nav-item.active {
-      background: var(--skel-shimmer-base);
-    }
+      .nav-item.active {
+        background: var(--skel-shimmer-base);
+      }
 
-    .nav-icon {
-      flex: none;
-      width: 16px;
-      height: 16px;
-    }
+      .nav-icon {
+        flex: none;
+        width: 16px;
+        height: 16px;
+      }
 
-    .section-label {
-      padding: 10px 8px 6px;
-    }
+      .section-label {
+        padding: 10px 8px 6px;
+      }
 
-    .sessions {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
+      .sessions {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
 
-    .session {
-      padding: 2px 8px;
-    }
+      .session {
+        padding: 2px 8px;
+      }
 
-    .avatar {
-      flex: none;
-      width: 28px;
-      height: 28px;
-    }
+      .avatar {
+        flex: none;
+        width: 28px;
+        height: 28px;
+      }
 
-    /* ===== 主区 ===== */
-    .head {
-      padding: 14px 24px 0;
-    }
+      /* ===== 主区 ===== */
+      .head {
+        padding: 14px 24px 0;
+      }
 
-    .msgs {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 22px;
-      padding: 28px 24px;
-      overflow: hidden;
-    }
+      .msgs {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+        padding: 28px 24px;
+        overflow: hidden;
+      }
 
-    .msg {
-      display: flex;
-      gap: 10px;
-    }
+      .msg {
+        display: flex;
+        gap: 10px;
+      }
 
-    .msg.user {
-      justify-content: flex-end;
-    }
+      .msg.user {
+        justify-content: flex-end;
+      }
 
-    .bubble {
-      width: 46%;
-      height: 44px;
-      border-radius: 12px;
-    }
+      .bubble {
+        width: 46%;
+        height: 44px;
+        border-radius: 12px;
+      }
 
-    .ai-avatar {
-      flex: none;
-      width: 28px;
-      height: 28px;
-      margin-top: 2px;
-    }
+      .ai-avatar {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        margin-top: 2px;
+      }
 
-    .composer {
-      display: flex;
-      align-items: flex-end;
-      gap: 10px;
-      padding: 4px 24px 20px;
-    }
+      .composer {
+        display: flex;
+        align-items: flex-end;
+        gap: 10px;
+        padding: 4px 24px 20px;
+      }
 
-    .composer-input {
-      flex: 1;
-      height: 44px;
-      border-radius: 12px;
-    }
+      .composer-input {
+        flex: 1;
+        height: 44px;
+        border-radius: 12px;
+      }
 
-    .composer-send {
-      flex: none;
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background: var(--skel-brand);
-      opacity: .85;
-    }
+      .composer-send {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: var(--skel-brand);
+        opacity: 0.85;
+      }
 
-    /* ===== 错误态 ===== */
-    #error {
-      position: fixed;
-      inset: 0;
-      z-index: 3;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--skel-bg);
-    }
+      /* ===== 错误态 ===== */
+      #error {
+        position: fixed;
+        inset: 0;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--skel-bg);
+      }
 
-    .err-card {
-      box-sizing: border-box;
-      width: min(420px, calc(100vw - 48px));
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 24px;
-      border: 1px solid var(--skel-border);
-      border-radius: 16px;
-      background: var(--skel-layer-2);
-    }
+      .err-card {
+        box-sizing: border-box;
+        width: min(420px, calc(100vw - 48px));
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 24px;
+        border: 1px solid var(--skel-border);
+        border-radius: 16px;
+        background: var(--skel-layer-2);
+      }
 
-    .err-card h2 {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 600;
-      color: var(--skel-fg);
-    }
+      .err-card h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--skel-fg);
+      }
 
-    .err-card p {
-      margin: 0;
-      font-size: 13px;
-      line-height: 20px;
-    }
+      .err-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 20px;
+      }
 
-    #error-log-path {
-      font: 12px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      opacity: .7;
-      word-break: break-all;
-    }
+      #error-log-path {
+        font:
+          12px/18px ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+        opacity: 0.7;
+        word-break: break-all;
+      }
 
-    #retry {
-      align-self: flex-start;
-      margin-top: 6px;
-      padding: 8px 20px;
-      border: none;
-      border-radius: 10px;
-      background: var(--skel-brand);
-      color: #fff;
-      font-size: 14px;
-      cursor: pointer;
-    }
+      #retry {
+        align-self: flex-start;
+        margin-top: 6px;
+        padding: 8px 20px;
+        border: none;
+        border-radius: 10px;
+        background: var(--skel-brand);
+        color: #fff;
+        font-size: 14px;
+        cursor: pointer;
+      }
 
-    #retry:hover {
-      filter: brightness(1.1);
-    }
-  </style>
-</head>
+      #retry:hover {
+        filter: brightness(1.1);
+      }
+    </style>
+  </head>
 
-<body>
-  <div id="app">
-    <aside id="skel-sidebar">
-      <div class="skel-row logo-row">
-        <span class="skel-block logo-mark"></span>
-        <span class="skel-block logo-title"></span>
-      </div>
-      <nav class="nav">
-        <div class="skel-row nav-item active">
-          <span class="skel-block nav-icon round"></span><span class="skel-block line w70"></span>
+  <body>
+    <div id="app">
+      <aside id="skel-sidebar">
+        <div class="skel-row logo-row">
+          <span class="skel-block logo-mark"></span>
+          <span class="skel-block logo-title"></span>
         </div>
-        <div class="skel-row nav-item">
-          <span class="skel-block nav-icon round"></span><span class="skel-block line w60"></span>
-        </div>
-        <div class="skel-row nav-item">
-          <span class="skel-block nav-icon round"></span><span class="skel-block line w50"></span>
-        </div>
-      </nav>
-      <div class="section-label"><span class="skel-block line w40"></span></div>
-      <div class="sessions">
-        <div class="skel-row session">
-          <span class="skel-block avatar round"></span>
-          <div class="cols"><span class="skel-block line w80"></span><span class="skel-block line w45"></span></div>
-        </div>
-        <div class="skel-row session">
-          <span class="skel-block avatar round"></span>
-          <div class="cols"><span class="skel-block line w75"></span><span class="skel-block line w40"></span></div>
-        </div>
-        <div class="skel-row session">
-          <span class="skel-block avatar round"></span>
-          <div class="cols"><span class="skel-block line w85"></span><span class="skel-block line w55"></span></div>
-        </div>
-        <div class="skel-row session">
-          <span class="skel-block avatar round"></span>
-          <div class="cols"><span class="skel-block line w70"></span><span class="skel-block line w45"></span></div>
-        </div>
-      </div>
-    </aside>
-    <main id="skel-main">
-      <header class="head"><span class="skel-block line w30"></span></header>
-      <div class="msgs">
-        <div class="msg user"><span class="skel-block bubble"></span></div>
-        <div class="msg">
-          <span class="skel-block ai-avatar round"></span>
-          <div class="cols">
-            <span class="skel-block line w90"></span><span class="skel-block line w70"></span><span class="skel-block line w55"></span>
+        <nav class="nav">
+          <div class="skel-row nav-item active">
+            <span class="skel-block nav-icon round"></span><span class="skel-block line w70"></span>
+          </div>
+          <div class="skel-row nav-item">
+            <span class="skel-block nav-icon round"></span><span class="skel-block line w60"></span>
+          </div>
+          <div class="skel-row nav-item">
+            <span class="skel-block nav-icon round"></span><span class="skel-block line w50"></span>
+          </div>
+        </nav>
+        <div class="section-label"><span class="skel-block line w40"></span></div>
+        <div class="sessions">
+          <div class="skel-row session">
+            <span class="skel-block avatar round"></span>
+            <div class="cols">
+              <span class="skel-block line w80"></span><span class="skel-block line w45"></span>
+            </div>
+          </div>
+          <div class="skel-row session">
+            <span class="skel-block avatar round"></span>
+            <div class="cols">
+              <span class="skel-block line w75"></span><span class="skel-block line w40"></span>
+            </div>
+          </div>
+          <div class="skel-row session">
+            <span class="skel-block avatar round"></span>
+            <div class="cols">
+              <span class="skel-block line w85"></span><span class="skel-block line w55"></span>
+            </div>
+          </div>
+          <div class="skel-row session">
+            <span class="skel-block avatar round"></span>
+            <div class="cols">
+              <span class="skel-block line w70"></span><span class="skel-block line w45"></span>
+            </div>
           </div>
         </div>
-        <div class="msg user"><span class="skel-block bubble" style="width:34%"></span></div>
-        <div class="msg">
-          <span class="skel-block ai-avatar round"></span>
-          <div class="cols">
-            <span class="skel-block line w85"></span><span class="skel-block line w60"></span>
+      </aside>
+      <main id="skel-main">
+        <header class="head"><span class="skel-block line w30"></span></header>
+        <div class="msgs">
+          <div class="msg user"><span class="skel-block bubble"></span></div>
+          <div class="msg">
+            <span class="skel-block ai-avatar round"></span>
+            <div class="cols">
+              <span class="skel-block line w90"></span><span class="skel-block line w70"></span
+              ><span class="skel-block line w55"></span>
+            </div>
+          </div>
+          <div class="msg user"><span class="skel-block bubble" style="width: 34%"></span></div>
+          <div class="msg">
+            <span class="skel-block ai-avatar round"></span>
+            <div class="cols">
+              <span class="skel-block line w85"></span><span class="skel-block line w60"></span>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="composer">
-        <span class="skel-block composer-input"></span>
-        <span class="skel-block composer-send"></span>
-      </div>
-    </main>
-  </div>
-  <div id="error" class="hidden">
-    <div class="err-card">
-      <h2>启动失败</h2>
-      <p id="error-reason"></p>
-      <p id="error-log-path"></p>
-      <button id="retry">重试</button>
+        <div class="composer">
+          <span class="skel-block composer-input"></span>
+          <span class="skel-block composer-send"></span>
+        </div>
+      </main>
     </div>
-  </div>
-  <script>
-    const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
+    <div id="error" class="hidden">
+      <div class="err-card">
+        <h2>启动失败</h2>
+        <p id="error-reason"></p>
+        <p id="error-log-path"></p>
+        <button id="retry">重试</button>
+      </div>
+    </div>
+    <script>
+      const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
 
-    // 就绪握手（Task 8）：收到 phase=ready（含目标 url）→ 整体淡出（300ms 过渡）
-    // → invoke shell_navigate 由 Rust 完成导航。防重入标志保证只导航一次；
-    // prefers-reduced-motion 时跳过淡出直接导航（视觉无障碍）。
-    let navigated = false
-    const go = (url) => {
-      if (navigated) return
-      navigated = true
-      if (window.__dshDesktop && typeof window.__dshDesktop.mark === 'function') {
-        window.__dshDesktop.mark('skeleton_ready_received')
+      // 就绪握手（Task 8）：收到 phase=ready（含目标 url）→ 整体淡出（300ms 过渡）
+      // → invoke shell_navigate 由 Rust 完成导航。防重入标志保证只导航一次；
+      // prefers-reduced-motion 时跳过淡出直接导航（视觉无障碍）。
+      let navigated = false
+      const go = (url) => {
+        if (navigated) return
+        navigated = true
+        if (window.__dshDesktop && typeof window.__dshDesktop.mark === 'function') {
+          window.__dshDesktop.mark('skeleton_ready_received')
+        }
+        const finish = () => {
+          invoke('shell_navigate', { url }).catch(() => {})
+        }
+        const reduce =
+          window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const app = document.getElementById('app')
+        if (!app || reduce) return finish()
+        app.classList.add('fade-out')
+        // A4（2026-08-20）：淡出过渡进行到一半（150ms）即导航——导航瞬间新文档显示
+        // 官方底色，与骨架底色一致（无白闪）；prefers-reduced-motion 路径直接 finish()。
+        setTimeout(finish, 150)
       }
-      const finish = () => { invoke('shell_navigate', { url }).catch(() => { }) }
-      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      const app = document.getElementById('app')
-      if (!app || reduce) return finish()
-      app.classList.add('fade-out')
-      // A4（2026-08-20）：淡出过渡进行到一半（150ms）即导航——导航瞬间新文档显示
-      // 官方底色，与骨架底色一致（无白闪）；prefers-reduced-motion 路径直接 finish()。
-      setTimeout(finish, 150)
-    }
 
-    window.__onShellState = (state) => {
-      const app = document.getElementById('app')
-      const error = document.getElementById('error')
-      if (state.phase === 'loading') {
-        // 骨架屏本身即加载指示，不再叠加状态文字（用户反馈：与骨架屏格格不入）
-      } else if (state.phase === 'error') {
-        app.classList.add('hidden')
-        error.classList.remove('hidden')
-        document.getElementById('error-reason').textContent = state.reason || ''
-        document.getElementById('error-log-path').textContent = state.logPath || ''
-      } else if (state.phase === 'ready' && state.url) {
-        go(state.url)
+      window.__onShellState = (state) => {
+        const app = document.getElementById('app')
+        const error = document.getElementById('error')
+        if (state.phase === 'loading') {
+          // 骨架屏本身即加载指示，不再叠加状态文字（用户反馈：与骨架屏格格不入）
+        } else if (state.phase === 'error') {
+          app.classList.add('hidden')
+          error.classList.remove('hidden')
+          document.getElementById('error-reason').textContent = state.reason || ''
+          document.getElementById('error-log-path').textContent = state.logPath || ''
+        } else if (state.phase === 'ready' && state.url) {
+          go(state.url)
+        }
       }
-    }
-    // 主动拉取最近一次启动状态（修复轮 1 竞态兜底）：有状态（含 ready/error）则处理，
-    // 无状态则保持默认骨架，后续推送走 eval 时页面已加载、无竞态。
-    invoke('shell_get_state').then((state) => {
-      if (state && state.phase) window.__onShellState(state)
-    }).catch(() => { })
-    document.getElementById('retry').onclick = () => invoke('shell_retry')
-  </script>
-</body>
-
+      // 主动拉取最近一次启动状态（修复轮 1 竞态兜底）：有状态（含 ready/error）则处理，
+      // 无状态则保持默认骨架，后续推送走 eval 时页面已加载、无竞态。
+      invoke('shell_get_state')
+        .then((state) => {
+          if (state && state.phase) window.__onShellState(state)
+        })
+        .catch(() => {})
+      document.getElementById('retry').onclick = () => invoke('shell_retry')
+    </script>
+  </body>
 </html>

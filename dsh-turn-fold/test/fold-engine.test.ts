@@ -6,7 +6,16 @@ import type { FoldDom, TurnWork } from '../src/client/fold-dom.js'
 function work(turn: number, withRows = true): TurnWork {
   return {
     turn,
-    rows: withRows ? [{ element: document.createElement('div'), kind: 'tool', toolName: 'bash', isSearch: false }] : [],
+    rows: withRows
+      ? [
+          {
+            element: document.createElement('div'),
+            kind: 'tool',
+            toolName: 'bash',
+            isSearch: false,
+          },
+        ]
+      : [],
     firstTarget: document.createElement('div'),
     tailRow: document.createElement('div'),
   }
@@ -18,11 +27,19 @@ function fakeDom(): FoldDom & { calls: string[] } {
     calls,
     scan: () => [],
     locateFlow: () => null,
-    applyFold: () => { calls.push('fold') },
-    applyExpand: () => { calls.push('expand') },
-    insertBar: (_w, expanded) => { calls.push(expanded ? 'bar:expanded' : 'bar:folded') },
+    applyFold: () => {
+      calls.push('fold')
+    },
+    applyExpand: () => {
+      calls.push('expand')
+    },
+    insertBar: (_w, expanded) => {
+      calls.push(expanded ? 'bar:expanded' : 'bar:folded')
+    },
     barExists: () => true,
-    removeBar: () => { calls.push('removeBar') },
+    removeBar: () => {
+      calls.push('removeBar')
+    },
   }
 }
 

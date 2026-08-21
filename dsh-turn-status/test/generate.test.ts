@@ -1,19 +1,35 @@
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
 import {
-  clampCount, collectText, generatePhrases, parsePhraseJson, queryForLocale,
+  clampCount,
+  collectText,
+  generatePhrases,
+  parsePhraseJson,
+  queryForLocale,
   type GenerateDeps,
 } from '../src/generate.js'
 
 const sources = [
-  { url: 'https://example.com/a', title: 'DeepSeek 热梗合集', snippet: '推理到一半饿了、大肥鱼、美丽的精神状态' },
+  {
+    url: 'https://example.com/a',
+    title: 'DeepSeek 热梗合集',
+    snippet: '推理到一半饿了、大肥鱼、美丽的精神状态',
+  },
   { url: 'https://example.com/b', title: 'V4 流行语', snippet: '烧 Token 摸鱼、活人感' },
 ]
 
 const deps = (over: Partial<GenerateDeps> = {}): GenerateDeps => ({
   search: async () => ({ sources }),
-  complete: async (_system, _user) =>
-    JSON.stringify(['推理到一半饿了', '大肥鱼划水中', '烧 Token 摸鱼', '活人感过强', '  ', '推理到一半饿了', 'x'.repeat(51)]),
+  complete: async () =>
+    JSON.stringify([
+      '推理到一半饿了',
+      '大肥鱼划水中',
+      '烧 Token 摸鱼',
+      '活人感过强',
+      '  ',
+      '推理到一半饿了',
+      'x'.repeat(51),
+    ]),
   ...over,
 })
 
@@ -66,20 +82,31 @@ describe('generatePhrases', () => {
     const outcome = await generatePhrases(deps(), { locale: 'zh' })
     expect(outcome.ok).toBe(true)
     if (!outcome.ok) return
-    expect(outcome.value.phrases).toEqual(['推理到一半饿了', '大肥鱼划水中', '烧 Token 摸鱼', '活人感过强'])
+    expect(outcome.value.phrases).toEqual([
+      '推理到一半饿了',
+      '大肥鱼划水中',
+      '烧 Token 摸鱼',
+      '活人感过强',
+    ])
     expect(outcome.value.sources).toEqual(sources.map((s) => ({ url: s.url, title: s.title })))
   })
   it('count 越界被 clamp（0 → 1，999 → 50）', async () => {
     const d = deps()
     const calls: string[] = []
-    d.complete = async (_s, user) => { calls.push(user); return '["摸鱼"]' }
+    d.complete = async (_s, user) => {
+      calls.push(user)
+      return '["摸鱼"]'
+    }
     const outcome = await generatePhrases(d, { locale: 'zh', count: 999 })
     expect(outcome.ok).toBe(true)
     expect(calls[0]).toContain('50 条')
   })
   it('locale 非法 → bad-request', async () => {
     const outcome = await generatePhrases(deps(), { locale: 'fr' } as never)
-    expect(outcome).toEqual({ ok: false, error: { code: 'bad-request', message: 'locale must be "zh" or "en"' } })
+    expect(outcome).toEqual({
+      ok: false,
+      error: { code: 'bad-request', message: 'locale must be "zh" or "en"' },
+    })
   })
   it('count 非整数 → bad-request', async () => {
     const outcome = await generatePhrases(deps(), { locale: 'zh', count: 3.5 })
@@ -88,20 +115,36 @@ describe('generatePhrases', () => {
     expect(outcome.error.code).toBe('bad-request')
   })
   it('search 抛错 → search-failed', async () => {
-    const outcome = await generatePhrases(deps({ search: async () => { throw new Error('boom') } }), { locale: 'zh' })
+    const outcome = await generatePhrases(
+      deps({
+        search: async () => {
+          throw new Error('boom')
+        },
+      }),
+      { locale: 'zh' },
+    )
     expect(outcome.ok).toBe(false)
     if (outcome.ok) return
     expect(outcome.error.code).toBe('search-failed')
     expect(outcome.error.message).toContain('boom')
   })
   it('检索结果为空 → search-failed', async () => {
-    const outcome = await generatePhrases(deps({ search: async () => ({ sources: [] }) }), { locale: 'zh' })
+    const outcome = await generatePhrases(deps({ search: async () => ({ sources: [] }) }), {
+      locale: 'zh',
+    })
     expect(outcome.ok).toBe(false)
     if (outcome.ok) return
     expect(outcome.error.code).toBe('search-failed')
   })
   it('complete 抛错 → generation-failed', async () => {
-    const outcome = await generatePhrases(deps({ complete: async () => { throw new Error('nope') } }), { locale: 'zh' })
+    const outcome = await generatePhrases(
+      deps({
+        complete: async () => {
+          throw new Error('nope')
+        },
+      }),
+      { locale: 'zh' },
+    )
     expect(outcome.ok).toBe(false)
     if (outcome.ok) return
     expect(outcome.error.code).toBe('generation-failed')
@@ -117,7 +160,9 @@ describe('generatePhrases', () => {
     expect(bad.ok).toBe(false)
     if (bad.ok) return
     expect(bad.error.code).toBe('parse-failed')
-    const empty = await generatePhrases(deps({ complete: async () => '["  ", ""]' }), { locale: 'zh' })
+    const empty = await generatePhrases(deps({ complete: async () => '["  ", ""]' }), {
+      locale: 'zh',
+    })
     expect(empty.ok).toBe(false)
     if (empty.ok) return
     expect(empty.error.code).toBe('parse-failed')
@@ -125,7 +170,13 @@ describe('generatePhrases', () => {
   it('complete 收到系统提示与含检索资料的 user 提示', async () => {
     let seenSystem = ''
     let seenUser = ''
-    const d = deps({ complete: async (system, user) => { seenSystem = system; seenUser = user; return '["摸鱼"]' } })
+    const d = deps({
+      complete: async (system, user) => {
+        seenSystem = system
+        seenUser = user
+        return '["摸鱼"]'
+      },
+    })
     await generatePhrases(d, { locale: 'zh' })
     expect(seenSystem).toContain('JSON 字符串数组')
     expect(seenUser).toContain('example.com/a')

@@ -19,7 +19,10 @@ export class FoldEngine {
   private readonly states = new Map<number, TurnFoldState>()
   private readonly works = new Map<number, TurnWork>()
 
-  constructor(private readonly dom: FoldDom, private readonly config: FoldEngineConfig) {}
+  constructor(
+    private readonly dom: FoldDom,
+    private readonly config: FoldEngineConfig,
+  ) {}
 
   stateOf(turn: number): TurnFoldState | undefined {
     return this.states.get(turn)

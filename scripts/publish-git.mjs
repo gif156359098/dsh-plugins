@@ -42,16 +42,24 @@ for (const arg of args) {
   if (arg === '--dry-run') flags.dryRun = true
   else if (arg === '--no-push') flags.noPush = true
   else if (arg === '--tag') flags.tag = true
-  else if (arg === '--help' || arg === '-h') { console.log(USAGE); process.exit(0) }
-  else wanted.push(arg)
+  else if (arg === '--help' || arg === '-h') {
+    console.log(USAGE)
+    process.exit(0)
+  } else wanted.push(arg)
 }
 
 /** git 封装：stdio inherit 展示输出；dry-run 时只打印。返回 {status, stdout}。 */
 function git(gitArgs, opts = {}) {
   const { silent = false, dryRun = flags.dryRun } = opts
-  if (dryRun) { if (!silent) console.log(`  git ${gitArgs.join(' ')}`); return { status: 0, stdout: '' } }
+  if (dryRun) {
+    if (!silent) console.log(`  git ${gitArgs.join(' ')}`)
+    return { status: 0, stdout: '' }
+  }
   // stdout 经临时文件 fd 捕获而非管道：既兼容受限环境（禁止子进程管道），也避免大输出缓冲问题
-  const tmp = join(tmpdir(), `publish-git-${process.pid}-${Math.random().toString(36).slice(2)}.out`)
+  const tmp = join(
+    tmpdir(),
+    `publish-git-${process.pid}-${Math.random().toString(36).slice(2)}.out`,
+  )
   const fd = openSync(tmp, 'w')
   let res
   try {
@@ -80,7 +88,11 @@ const candidates = readdirSync(ROOT, { withFileTypes: true })
   .map((e) => e.name)
   .filter((name) => {
     const p = join(ROOT, name, 'package.json')
-    try { return JSON.parse(readFileSync(p, 'utf8')).dsh?.bundle?.patch !== undefined } catch { return false }
+    try {
+      return JSON.parse(readFileSync(p, 'utf8')).dsh?.bundle?.patch !== undefined
+    } catch {
+      return false
+    }
   })
   .sort()
 const packages = wanted.length > 0 ? wanted : candidates
@@ -111,7 +123,10 @@ if (dirty) {
 
 for (const pkg of packages) {
   const branch = `release/${pkg}`
-  const prefixCheck = git(['rev-parse', '-q', '--verify', `HEAD:${pkg}`], { dryRun: false, silent: true })
+  const prefixCheck = git(['rev-parse', '-q', '--verify', `HEAD:${pkg}`], {
+    dryRun: false,
+    silent: true,
+  })
   if (prefixCheck.status !== 0) {
     console.error(`publish-git: 仓库根没有目录 "${pkg}"，跳过`)
     continue
@@ -123,20 +138,30 @@ for (const pkg of packages) {
   git(['branch', '-D', branch], { silent: true }) // 已存在则删除，保证每次重新生成
   const split = git(['subtree', 'split', `--prefix=${pkg}`, '-b', branch])
   if (split.status !== 0) {
-    console.warn(`  subtree split 不可用（${split.status === 127 ? 'git subtree 未安装' : '执行失败'}），回退 commit-tree 快照分支`)
+    console.warn(
+      `  subtree split 不可用（${split.status === 127 ? 'git subtree 未安装' : '执行失败'}），回退 commit-tree 快照分支`,
+    )
     const tree = git(['rev-parse', `HEAD:${pkg}`], { dryRun: false }).stdout
-    const parent = git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { dryRun: false, silent: true }).stdout || null
+    const parent =
+      git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { dryRun: false, silent: true })
+        .stdout || null
     const commitArgs = ['commit-tree', tree, '-m', `publish ${pkg} @ ${headSha.slice(0, 12)}`]
     if (parent) commitArgs.push('-p', parent)
     const commit = git(commitArgs).stdout
-    if (!commit) { console.error(`publish-git: 生成 ${branch} 失败`); process.exit(1) }
+    if (!commit) {
+      console.error(`publish-git: 生成 ${branch} 失败`)
+      process.exit(1)
+    }
     git(['branch', '-f', branch, commit])
   }
 
   // 2) 推送
   if (!flags.noPush) {
     const push = git(['push', '-f', 'origin', branch])
-    if (push.status !== 0) { console.error(`publish-git: 推送 ${branch} 失败`); process.exit(1) }
+    if (push.status !== 0) {
+      console.error(`publish-git: 推送 ${branch} 失败`)
+      process.exit(1)
+    }
   } else {
     console.log(`  (--no-push) 本地分支 ${branch} 已就绪，未推送`)
   }
@@ -147,7 +172,10 @@ for (const pkg of packages) {
     git(['tag', '-f', tag, branch])
     if (!flags.noPush) {
       const pushTag = git(['push', '-f', 'origin', tag])
-      if (pushTag.status !== 0) { console.error(`publish-git: 推送标签 ${tag} 失败`); process.exit(1) }
+      if (pushTag.status !== 0) {
+        console.error(`publish-git: 推送标签 ${tag} 失败`)
+        process.exit(1)
+      }
     }
   }
 }

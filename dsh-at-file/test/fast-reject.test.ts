@@ -1,23 +1,29 @@
 // test/fast-reject.test.ts
 import { describe, expect, it } from 'vitest'
-import { FAST_REJECT_PRESET, normalizeFastReject, rejectInvalidChar, rejectProse, shouldFastReject } from '../src/client/fast-reject.js'
+import {
+  FAST_REJECT_PRESET,
+  normalizeFastReject,
+  rejectInvalidChar,
+  rejectProse,
+  shouldFastReject,
+} from '../src/client/fast-reject.js'
 
 const RULE = FAST_REJECT_PRESET.cjkProse
 
 describe('rejectProse', () => {
   it('rejects long CJK prose without dot or slash', () => {
-    expect(rejectProse('最新版本更新了哪些内容啊这次', RULE)).toBe(true)   // 14 CJK chars, no dot/slash
+    expect(rejectProse('最新版本更新了哪些内容啊这次', RULE)).toBe(true) // 14 CJK chars, no dot/slash
   })
   it('slashExempt: slash-containing CJK prose passes (goes to index layer)', () => {
-    expect(rejectProse('opencode-ai/cli最新版本更新了哪些内容', RULE)).toBe(false)  // contains /
+    expect(rejectProse('opencode-ai/cli最新版本更新了哪些内容', RULE)).toBe(false) // contains /
   })
   it('passes queries below minLength', () => {
-    expect(rejectProse('需求', RULE)).toBe(false)               // 2 chars
-    expect(rejectProse('需求文档草稿说明', RULE)).toBe(false)      // 8 chars < 12
+    expect(rejectProse('需求', RULE)).toBe(false) // 2 chars
+    expect(rejectProse('需求文档草稿说明', RULE)).toBe(false) // 8 chars < 12
   })
   it('passes exactly at minLength-1 and rejects at minLength', () => {
-    const eleven = '一二三四五六七八九十' + '一'                    // 11
-    const twelve = '一二三四五六七八九十' + '一二'                  // 12
+    const eleven = '一二三四五六七八九十' + '一' // 11
+    const twelve = '一二三四五六七八九十' + '一二' // 12
     expect(rejectProse(eleven, RULE)).toBe(false)
     expect(rejectProse(twelve, RULE)).toBe(true)
   })
@@ -33,7 +39,9 @@ describe('rejectProse', () => {
     expect(rejectProse('2024年度财务报告修订版\\备份', RULE)).toBe(false)
   })
   it('disabled rule always passes', () => {
-    expect(rejectProse('opencode-ai/cli最新版本更新了哪些内容', { ...RULE, enabled: false })).toBe(false)
+    expect(rejectProse('opencode-ai/cli最新版本更新了哪些内容', { ...RULE, enabled: false })).toBe(
+      false,
+    )
   })
 })
 
@@ -59,7 +67,9 @@ describe('shouldFastReject', () => {
     expect(shouldFastReject('npm|registry', FAST_REJECT_PRESET)).toBe(true)
   })
   it('slash-containing CJK prose passes layer 0 (slashExempt; index layer decides)', () => {
-    expect(shouldFastReject('opencode-ai/cli最新版本更新了哪些内容', FAST_REJECT_PRESET)).toBe(false)
+    expect(shouldFastReject('opencode-ai/cli最新版本更新了哪些内容', FAST_REJECT_PRESET)).toBe(
+      false,
+    )
   })
   it('passes ordinary file queries', () => {
     expect(shouldFastReject('src', FAST_REJECT_PRESET)).toBe(false)

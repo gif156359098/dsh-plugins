@@ -59,7 +59,8 @@ export class FoldController {
       const before = this.opts.engine.stateOf(turn)
       this.opts.engine.toggle(turn)
       const after = this.opts.engine.stateOf(turn)
-      if (before !== after && after !== undefined) this.opts.rememberExpanded(turn, after === 'expanded')
+      if (before !== after && after !== undefined)
+        this.opts.rememberExpanded(turn, after === 'expanded')
     }
     this.opts.root.addEventListener('click', this.clickHandler)
   }
@@ -93,7 +94,7 @@ export class FoldController {
     if (flow !== this.currentFlow) {
       this.currentFlow = flow
       if (flow === null) return
-      this.fullSync(flow)
+      this.fullSync()
       return
     }
     if (flow === null || records.length === 0) return
@@ -130,11 +131,12 @@ export class FoldController {
     // 结构性大变更（分页重放、清空重建、批量挂载）→ 全量重放。
     for (const r of records) {
       for (const n of Array.from(r.removedNodes)) {
-        if (n instanceof Element && n.hasAttribute('data-chat-flow-kind') && flow.contains(n)) flowItems += 1
+        if (n instanceof Element && n.hasAttribute('data-chat-flow-kind') && flow.contains(n))
+          flowItems += 1
       }
     }
     if (flowItems >= STRUCTURAL_FLOW_ITEMS) {
-      this.fullSync(flow)
+      this.fullSync()
       return
     }
 
@@ -142,7 +144,7 @@ export class FoldController {
     const now = Date.now()
     if (now - this.lastFullCheck >= FULL_CHECK_INTERVAL) {
       this.lastFullCheck = now
-      this.fullSync(flow)
+      this.fullSync()
     }
   }
 
@@ -161,7 +163,7 @@ export class FoldController {
    * （初始加载 / flow 重挂 / 分页重放时新回合的入口），再幂等重放
    * 已管理回合的状态（React 清掉 bar 或内联样式后自愈）。
    */
-  private fullSync(flow: Element): void {
+  private fullSync(): void {
     this.lastFullCheck = Date.now()
     const works = this.opts.dom.scan()
     for (const work of works) {

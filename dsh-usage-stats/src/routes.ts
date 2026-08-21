@@ -1,6 +1,6 @@
-import type { IncomingMessage, ServerResponse } from "node:http"
-import type { Range, Summary } from "./aggregate"
-import { normalizeConfig, type UsageStatsConfig } from "./config-store"
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Range, Summary } from './aggregate'
+import { normalizeConfig, type UsageStatsConfig } from './config-store'
 
 /**
  * Official webserver route contract (dsh-host-webserver): exact routes are
@@ -24,25 +24,30 @@ function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<stri
       size += chunk.length
       if (size > maxBytes) {
         req.destroy()
-        reject(new Error("body too large"))
+        reject(new Error('body too large'))
         return
       }
       chunks.push(chunk)
     }
-    req.on("data", onData)
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
-    req.on("error", (err) => reject(err))
+    req.on('data', onData)
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', (err) => reject(err))
   })
 }
 
 function sendJson(res: ServerResponse, body: unknown): void {
-  res.writeHead(200, { "content-type": "application/json; charset=utf-8" })
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
   res.end(JSON.stringify(body))
 }
 
 function sendMethodNotAllowed(res: ServerResponse): void {
-  res.writeHead(405, { "content-type": "application/json; charset=utf-8" })
-  res.end(JSON.stringify({ ok: false, error: { code: "method-not-allowed", message: "method not allowed" } }))
+  res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(
+    JSON.stringify({
+      ok: false,
+      error: { code: 'method-not-allowed', message: 'method not allowed' },
+    }),
+  )
 }
 
 function parseBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
@@ -52,12 +57,12 @@ function parseBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> 
       try {
         return JSON.parse(text)
       } catch {
-        sendJson(res, { ok: false, error: { code: "bad-request", message: "invalid JSON body" } })
+        sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid JSON body' } })
         return undefined
       }
     },
     () => {
-      sendJson(res, { ok: false, error: { code: "bad-request", message: "invalid JSON body" } })
+      sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid JSON body' } })
       return undefined
     },
   )
@@ -65,12 +70,13 @@ function parseBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> 
 
 export function routeSummary(routes: UsageRoutes) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (req.method !== "POST") return sendMethodNotAllowed(res)
+    if (req.method !== 'POST') return sendMethodNotAllowed(res)
     const body = await parseBody(req, res)
     if (body === undefined) return
-    const range = (typeof body === "object" && body !== null && (body as { range?: unknown }).range) ?? "today"
-    if (typeof range !== "string" || !(["today", "7d", "30d", "all"] as string[]).includes(range)) {
-      sendJson(res, { ok: false, error: { code: "bad-request", message: "invalid range" } })
+    const range =
+      (typeof body === 'object' && body !== null && (body as { range?: unknown }).range) ?? 'today'
+    if (typeof range !== 'string' || !(['today', '7d', '30d', 'all'] as string[]).includes(range)) {
+      sendJson(res, { ok: false, error: { code: 'bad-request', message: 'invalid range' } })
       return
     }
     try {
@@ -79,7 +85,7 @@ export function routeSummary(routes: UsageRoutes) {
     } catch (err) {
       sendJson(res, {
         ok: false,
-        error: { code: "internal", message: err instanceof Error ? err.message : String(err) },
+        error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
       })
     }
   }
@@ -87,26 +93,26 @@ export function routeSummary(routes: UsageRoutes) {
 
 export function routeConfig(routes: UsageRoutes) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (req.method === "GET") {
+    if (req.method === 'GET') {
       sendJson(res, { ok: true, value: routes.getConfig() })
       return
     }
-    if (req.method !== "PUT" && req.method !== "POST") return sendMethodNotAllowed(res)
+    if (req.method !== 'PUT' && req.method !== 'POST') return sendMethodNotAllowed(res)
     const body = await parseBody(req, res)
     if (body === undefined) return
-    const patch = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>
+    const patch = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
     const next = normalizeConfig({ ...routes.getConfig(), ...patch })
     try {
       const saved = await routes.setConfig(next)
       if (!saved) {
-        sendJson(res, { ok: false, error: { code: "internal", message: "config write failed" } })
+        sendJson(res, { ok: false, error: { code: 'internal', message: 'config write failed' } })
         return
       }
       sendJson(res, { ok: true, value: next })
     } catch (err) {
       sendJson(res, {
         ok: false,
-        error: { code: "internal", message: err instanceof Error ? err.message : String(err) },
+        error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
       })
     }
   }

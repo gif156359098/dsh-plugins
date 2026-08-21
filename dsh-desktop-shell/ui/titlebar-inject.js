@@ -2,14 +2,14 @@
 // 与页面同文档：容器 pointer-events:none 让点击穿透到 Web 元素（侧边栏折叠按钮、
 // 顶部条按钮保持可点击），拖拽条/按钮 pointer-events:auto 独占输入。
 // 拖拽由 tauri 核心 drag.js 处理：data-tauri-drag-region="deep" + 双击最大化。
-(function () {
+;(function () {
   'use strict'
 
   var UA = navigator.userAgent
   var IS_WIN = /Windows NT/.test(UA)
-  var BTN_W = 28      // 按钮边长（与 titlebar.html 一致）
-  var BTN_GAP = 8     // 按钮间距
-  var RIGHT_PAD = 12  // 按钮块右缘边距（与 titlebar.html 一致）
+  var BTN_W = 28 // 按钮边长（与 titlebar.html 一致）
+  var BTN_GAP = 8 // 按钮间距
+  var RIGHT_PAD = 12 // 按钮块右缘边距（与 titlebar.html 一致）
   var BUTTONS_W = RIGHT_PAD + BTN_W * 3 + BTN_GAP * 2 // = 112
   // 侧边栏宽度（Task 2 实测）：官方侧边栏展开宽度实测为 280，不是骨架页的 260。
   // 拖拽条从 280 起，会覆盖骨架页主区左上 11px——该区域（y<12）无非交互元素、
@@ -28,10 +28,14 @@
   // currentColor 继承按钮的 color（--dsh-tb-fg），深浅色由 CSS 变量统一控制，
   // hover 时随 color 变化（关闭按钮 hover 变白）。
   var ICONS = {
-    minimize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8H12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    maximize: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7V5C3 3.89543 3.89543 3 5 3H7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13H11C12.10457 13 13 12.10457 13 11V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    restore: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7H5C6.10457 7 7 6.10457 7 5V3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13V11C9 9.89543 9.89543 9 11 9H13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    close: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.2 4.2L11.8 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11.8 4.2L4.2 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+    minimize:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8H12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    maximize:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7V5C3 3.89543 3.89543 3 5 3H7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13H11C12.10457 13 13 12.10457 13 11V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    restore:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3 7H5C6.10457 7 7 6.10457 7 5V3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 13V11C9 9.89543 9.89543 9 11 9H13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    close:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.2 4.2L11.8 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11.8 4.2L4.2 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   }
   // linux 字符符号（与 titlebar.html 一致）
   var GLYPHS = { minimize: '\u2013', maximize: '\u25A1', close: '\u2715' }
@@ -53,7 +57,9 @@
     var cs = ''
     try {
       cs = getComputedStyle(document.documentElement).colorScheme || ''
-    } catch (e) { /* 兜底走 fallback */ }
+    } catch {
+      /* 兜底走 fallback */
+    }
     if (cs === 'light' || cs === 'dark') return cs
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
   }
@@ -75,15 +81,29 @@
       '#dsh-titlebar{--dsh-tb-fg:#ccc;--dsh-tb-hover:#3a3a3a;}',
       '#dsh-titlebar[data-scheme="light"]{--dsh-tb-fg:#2c2d2d;--dsh-tb-hover:#e6e8e9;}',
       '#dsh-titlebar{position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:40px !important;z-index:2147483647 !important;pointer-events:none !important;user-select:none !important;font:13px/1 system-ui,sans-serif !important;margin:0 !important;padding:0 !important;box-sizing:border-box !important;background:transparent !important;}',
-      '#dsh-titlebar .dsh-tb-strip{position:absolute !important;top:0 !important;left:' + DRAG_LEFT + 'px !important;right:' + DRAG_RIGHT + 'px !important;height:' + DRAG_H + 'px !important;pointer-events:auto !important;margin:0 !important;}',
-      '#dsh-titlebar .dsh-tb-btns{position:absolute !important;top:6px !important;right:0 !important;height:40px !important;display:flex !important;align-items:center !important;gap:' + BTN_GAP + 'px !important;padding-right:' + RIGHT_PAD + 'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
-      '#dsh-titlebar .dsh-tb-btn{width:' + BTN_W + 'px !important;height:' + BTN_W + 'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;}',
+      '#dsh-titlebar .dsh-tb-strip{position:absolute !important;top:0 !important;left:' +
+        DRAG_LEFT +
+        'px !important;right:' +
+        DRAG_RIGHT +
+        'px !important;height:' +
+        DRAG_H +
+        'px !important;pointer-events:auto !important;margin:0 !important;}',
+      '#dsh-titlebar .dsh-tb-btns{position:absolute !important;top:6px !important;right:0 !important;height:40px !important;display:flex !important;align-items:center !important;gap:' +
+        BTN_GAP +
+        'px !important;padding-right:' +
+        RIGHT_PAD +
+        'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
+      '#dsh-titlebar .dsh-tb-btn{width:' +
+        BTN_W +
+        'px !important;height:' +
+        BTN_W +
+        'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;}',
       '#dsh-titlebar .dsh-tb-btn:hover{background:var(--dsh-tb-hover) !important;}',
       '#dsh-titlebar .dsh-tb-btn.dsh-tb-close:hover{background:#e81123 !important;color:#fff !important;}',
       '#dsh-titlebar .dsh-tb-ic{width:14px !important;height:14px !important;display:block !important;}',
       '#dsh-titlebar .dsh-tb-ic svg{display:block !important;}',
       // immersive（shell.overlay 沉浸条目）：隐藏窗口按钮块，拖拽条不受影响
-      'html[data-dsh-overlay="true"] #dsh-titlebar .dsh-tb-btns{display:none !important;}'
+      'html[data-dsh-overlay="true"] #dsh-titlebar .dsh-tb-btns{display:none !important;}',
     ].join('\n')
     document.head.appendChild(style)
 
@@ -96,22 +116,28 @@
     var defs = [
       { action: 'minimize', label: '最小化' },
       { action: 'toggle_maximize', label: '最大化' },
-      { action: 'close', label: '关闭', close: true }
+      { action: 'close', label: '关闭', close: true },
     ]
-    var glyphMap = { minimize: GLYPHS.minimize, toggle_maximize: GLYPHS.maximize, close: GLYPHS.close }
+    var glyphMap = {
+      minimize: GLYPHS.minimize,
+      toggle_maximize: GLYPHS.maximize,
+      close: GLYPHS.close,
+    }
     defs.forEach(function (d) {
       var b = el('button', {
         class: 'dsh-tb-btn' + (d.close ? ' dsh-tb-close' : ''),
         type: 'button',
         'aria-label': d.label,
         title: d.label,
-        'data-action': d.action
+        'data-action': d.action,
       })
       b.innerHTML = IS_WIN
         ? '<span class="dsh-tb-ic">' + iconMap[d.action] + '</span>'
         : '<span class="dsh-tb-glyph">' + glyphMap[d.action] + '</span>'
       b.addEventListener('click', function () {
-        window.__TAURI_INTERNALS__.invoke('titlebar_action', { action: d.action }).catch(function () {})
+        window.__TAURI_INTERNALS__
+          .invoke('titlebar_action', { action: d.action })
+          .catch(function () {})
       })
       btns.appendChild(b)
     })
@@ -120,13 +146,16 @@
     var maxBtn = btns.querySelector('button[data-action="toggle_maximize"]')
     if (maxBtn && IS_WIN) {
       var swapIcon = function (m) {
-        maxBtn.innerHTML = '<span class="dsh-tb-ic">' + (m ? ICONS.restore : ICONS.maximize) + '</span>'
+        maxBtn.innerHTML =
+          '<span class="dsh-tb-ic">' + (m ? ICONS.restore : ICONS.maximize) + '</span>'
         maxBtn.title = m ? '还原' : '最大化'
         maxBtn.setAttribute('aria-label', m ? '还原' : '最大化')
       }
       var updateMax = function () {
-        window.__TAURI_INTERNALS__.invoke('plugin:window|is_maximized', { label: 'main' })
-          .then(swapIcon).catch(function () {})
+        window.__TAURI_INTERNALS__
+          .invoke('plugin:window|is_maximized', { label: 'main' })
+          .then(swapIcon)
+          .catch(function () {})
       }
       window.addEventListener('resize', updateMax)
       updateMax()
@@ -144,17 +173,19 @@
     // 延迟一帧（~16ms，人不可感知）。初始 applyScheme 保持同步（首帧主题正确）。
     applyScheme()
     var schemeDirty = false
-    var schemeRaf = 0
     function scheduleScheme() {
       if (schemeDirty) return
       schemeDirty = true
-      schemeRaf = window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(function () {
         schemeDirty = false
         applyScheme()
       })
     }
     var schemeMo = new MutationObserver(scheduleScheme)
-    schemeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
+    schemeMo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'class'],
+    })
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', scheduleScheme)
 
     // 主区顶部条右缘避让（Task 9）：会话日志按钮被推出按钮块覆盖区，视觉与点击双恢复。

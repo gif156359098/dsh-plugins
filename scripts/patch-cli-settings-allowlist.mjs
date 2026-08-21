@@ -33,9 +33,10 @@ export function validateAllowlistBlock(inner) {
     if (token === '') continue // empty slot (trailing comma / spacing)
     if (!/^"[a-z0-9-]+"$/.test(token)) {
       throw new Error(
-        'unexpected content in WEB_SETTINGS_NAMESPACES: ' + JSON.stringify(token) +
-        '\nExpected the array to contain ONLY whitespace, double-quoted names ([a-z0-9-]+) and commas.' +
-        '\nThe CLI layout changed — refusing to rewrite the file (aborting).'
+        'unexpected content in WEB_SETTINGS_NAMESPACES: ' +
+          JSON.stringify(token) +
+          '\nExpected the array to contain ONLY whitespace, double-quoted names ([a-z0-9-]+) and commas.' +
+          '\nThe CLI layout changed — refusing to rewrite the file (aborting).',
       )
     }
   }
@@ -64,7 +65,8 @@ export function rebuildAllowlist(src, add) {
   // Always rebuild the array canonically — this also repairs a previous run
   // that left the last entry without a trailing comma (a syntax error) or a
   // duplicated semicolon after the closing bracket.
-  const rebuilt = MARKER + '\n' + [...entries, ...missing].map((ns) => '\t"' + ns + '",').join('\n') + '\n]'
+  const rebuilt =
+    MARKER + '\n' + [...entries, ...missing].map((ns) => '\t"' + ns + '",').join('\n') + '\n]'
   const tail = src.slice(end + 1)
   const tailNormalized = tail.replace(/^;+/, ';')
   return { start, end, block: src.slice(start, end + 1), rebuilt, tail, tailNormalized, missing }
@@ -83,13 +85,17 @@ export function patchAllowlistFile(file, add) {
   }
   const { start, end, block, rebuilt, tail, tailNormalized, missing } = rebuildAllowlist(src, add)
   if (rebuilt === block && tailNormalized === tail) return { changed: false, missing }
-  writeFileSync(file, src.slice(0, start) + rebuilt + tailNormalized + src.slice(end + 1 + tail.length))
+  writeFileSync(
+    file,
+    src.slice(0, start) + rebuilt + tailNormalized + src.slice(end + 1 + tail.length),
+  )
   return { changed: true, missing }
 }
 
 // Fall back to the known global-install location when the packages are not
 // resolvable from this repo (e.g. npm global install with no local node_modules).
-const FALLBACK_HOST = 'C:/Users/tester\\AppData\\Roaming\\npm\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh-host-apiproxy\\lib\\index.js'
+const FALLBACK_HOST =
+  'C:/Users/tester\\AppData\\Roaming\\npm\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh-host-apiproxy\\lib\\index.js'
 
 function resolveHostFile() {
   let file
@@ -105,7 +111,8 @@ function resolveHostFile() {
 
 // Only patch the real CLI when this module is executed directly; importing it
 // (as the test script does) must be side-effect free.
-const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href
+const isMain =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href
 
 if (isMain) {
   const file = resolveHostFile()
@@ -116,10 +123,18 @@ if (isMain) {
   try {
     const { changed, missing } = patchAllowlistFile(file, ADD)
     if (changed) {
-      console.log('patched ' + file + ': added ' + missing.join(', ') + (missing.length === 0 ? ' (tail normalized)' : ''))
+      console.log(
+        'patched ' +
+          file +
+          ': added ' +
+          missing.join(', ') +
+          (missing.length === 0 ? ' (tail normalized)' : ''),
+      )
       console.log('NOTE: restart dsh web for the change to take effect.')
     } else {
-      console.log('already patched: ' + ADD.join(', ') + ' present in WEB_SETTINGS_NAMESPACES (' + file + ')')
+      console.log(
+        'already patched: ' + ADD.join(', ') + ' present in WEB_SETTINGS_NAMESPACES (' + file + ')',
+      )
     }
   } catch (err) {
     console.error('patch aborted: ' + err.message)

@@ -10,12 +10,28 @@ export interface PriceRow {
 
 /** DeepSeek 官方峰谷价（2026-08-17 生效，¥/百万 tokens）作为默认价格表。 */
 export const DEFAULT_PRICES: PriceRow[] = [
-  { model: "deepseek-v4-flash", peakHit: 0.10, peakMiss: 3.0, peakOut: 9.0, offHit: 0.05, offMiss: 1.5, offOut: 4.5 },
-  { model: "deepseek-v4-pro", peakHit: 0.30, peakMiss: 9.0, peakOut: 27.0, offHit: 0.15, offMiss: 4.5, offOut: 13.5 },
+  {
+    model: 'deepseek-v4-flash',
+    peakHit: 0.1,
+    peakMiss: 3.0,
+    peakOut: 9.0,
+    offHit: 0.05,
+    offMiss: 1.5,
+    offOut: 4.5,
+  },
+  {
+    model: 'deepseek-v4-pro',
+    peakHit: 0.3,
+    peakMiss: 9.0,
+    peakOut: 27.0,
+    offHit: 0.15,
+    offMiss: 4.5,
+    offOut: 13.5,
+  },
 ]
 
 /** 官方高峰窗口（北京时间 9-12、14-18），本地时区解释。 */
-export const DEFAULT_PEAK_WINDOWS = "9-12,14-18"
+export const DEFAULT_PEAK_WINDOWS = '9-12,14-18'
 
 export type HourWindow = [start: number, end: number]
 
@@ -25,7 +41,7 @@ export type HourWindow = [start: number, end: number]
  */
 export function parsePeakWindows(text: string): HourWindow[] | null {
   const parts = text
-    .split(",")
+    .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0)
   if (parts.length === 0) return null

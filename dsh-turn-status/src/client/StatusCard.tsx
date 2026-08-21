@@ -70,7 +70,11 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
       </button>
       {open && (
         <div className="dts-body">
-          {!state.writable && <p className="dts-readOnly" role="status">{t('card.readOnly')}</p>}
+          {!state.writable && (
+            <p className="dts-readOnly" role="status">
+              {t('card.readOnly')}
+            </p>
+          )}
           <div className="dts-field">
             <div className="dts-head">
               <label className="dts-checkRow" htmlFor="dts-turn-status-enabled">
@@ -86,7 +90,12 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
               {state.enabledOverridden && (
                 <span className="dts-badges">
                   <span className="dts-badge">{t('card.overridden')}</span>
-                  <button type="button" className="dts-reset" disabled={!state.writable} onClick={model.resetEnabled}>
+                  <button
+                    type="button"
+                    className="dts-reset"
+                    disabled={!state.writable}
+                    onClick={model.resetEnabled}
+                  >
                     {t('card.reset')}
                   </button>
                 </span>
@@ -95,11 +104,18 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
           </div>
           <div className="dts-field">
             <div className="dts-head">
-              <label className="dts-label" htmlFor="dts-turn-status-phrases">{t('card.phrases')}</label>
+              <label className="dts-label" htmlFor="dts-turn-status-phrases">
+                {t('card.phrases')}
+              </label>
               {state.phrasesOverridden && (
                 <span className="dts-badges">
                   <span className="dts-badge">{t('card.overridden')}</span>
-                  <button type="button" className="dts-reset" disabled={!state.writable} onClick={model.resetPhrases}>
+                  <button
+                    type="button"
+                    className="dts-reset"
+                    disabled={!state.writable}
+                    onClick={model.resetPhrases}
+                  >
                     {t('card.reset')}
                   </button>
                 </span>
@@ -120,15 +136,24 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
               disabled={!state.writable}
               onChange={(e) => model.setPhrasesText(e.target.value)}
             />
-            <p className="dts-hint">{state.usingBuiltinPhrases ? t('card.phrasesBuiltinHint') : t('card.phrasesHint')}</p>
+            <p className="dts-hint">
+              {state.usingBuiltinPhrases ? t('card.phrasesBuiltinHint') : t('card.phrasesHint')}
+            </p>
           </div>
           <div className="dts-field">
             <div className="dts-head">
-              <label className="dts-label" htmlFor="dts-turn-status-interval">{t('card.interval')}</label>
+              <label className="dts-label" htmlFor="dts-turn-status-interval">
+                {t('card.interval')}
+              </label>
               {state.intervalOverridden && (
                 <span className="dts-badges">
                   <span className="dts-badge">{t('card.overridden')}</span>
-                  <button type="button" className="dts-reset" disabled={!state.writable} onClick={model.resetInterval}>
+                  <button
+                    type="button"
+                    className="dts-reset"
+                    disabled={!state.writable}
+                    onClick={model.resetInterval}
+                  >
                     {t('card.reset')}
                   </button>
                 </span>
@@ -148,11 +173,25 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
             </p>
           </div>
           <div className="dts-footer">
-            {state.status === 'error' && <p className="dts-failed" role="status">{t('card.saveFailed')}</p>}
-            <button type="button" className="dts-discard" disabled={!dirty || saving} onClick={model.discard}>
+            {state.status === 'error' && (
+              <p className="dts-failed" role="status">
+                {t('card.saveFailed')}
+              </p>
+            )}
+            <button
+              type="button"
+              className="dts-discard"
+              disabled={!dirty || saving}
+              onClick={model.discard}
+            >
               {t('card.discard')}
             </button>
-            <button type="button" className="dts-save" disabled={!dirty || saving} onClick={() => void model.save()}>
+            <button
+              type="button"
+              className="dts-save"
+              disabled={!dirty || saving}
+              onClick={() => void model.save()}
+            >
               {saving ? t('card.saving') : t('card.save')}
             </button>
           </div>

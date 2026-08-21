@@ -1,19 +1,25 @@
-import { describe, expect, it } from "vitest"
-import { summarize, localDayKey, type Range } from "../src/aggregate"
-import { DEFAULT_PRICES, parsePeakWindows, type UsageRecord } from "../src/pricing"
+import { describe, expect, it } from 'vitest'
+import { summarize, localDayKey, type Range } from '../src/aggregate'
+import { DEFAULT_PRICES, parsePeakWindows, type UsageRecord } from '../src/pricing'
 
 // now = 2026-08-14 15:00 local. Use a fixed Date so tests are tz-stable.
 const NOW = new Date(2026, 7, 14, 15, 0, 0).getTime()
-const windows = parsePeakWindows("9-12,14-18")!
+const windows = parsePeakWindows('9-12,14-18')!
 
 const rec = (over: Partial<UsageRecord> & { time: number }): UsageRecord => ({
-  session: "s1", provider: "deepseek", model: "deepseek-v4-flash",
-  input: 1_000_000, cacheRead: 0, output: 0, reasoning: 0, cacheWrite: 0,
+  session: 's1',
+  provider: 'deepseek',
+  model: 'deepseek-v4-flash',
+  input: 1_000_000,
+  cacheRead: 0,
+  output: 0,
+  reasoning: 0,
+  cacheWrite: 0,
   ...over,
 })
 
 const opts = {
-  range: "all" as Range,
+  range: 'all' as Range,
   now: NOW,
   prices: DEFAULT_PRICES,
   windows,
@@ -21,15 +27,15 @@ const opts = {
   corruptedCount: 0,
 }
 
-describe("localDayKey", () => {
-  it("formats local calendar day", () => {
-    expect(localDayKey(new Date(2026, 7, 14, 23, 30).getTime())).toBe("2026-08-14")
-    expect(localDayKey(new Date(2026, 0, 5).getTime())).toBe("2026-01-05")
+describe('localDayKey', () => {
+  it('formats local calendar day', () => {
+    expect(localDayKey(new Date(2026, 7, 14, 23, 30).getTime())).toBe('2026-08-14')
+    expect(localDayKey(new Date(2026, 0, 5).getTime())).toBe('2026-01-05')
   })
 })
 
-describe("summarize", () => {
-  it("aggregates totals with peak/off split (15:00 local is peak)", () => {
+describe('summarize', () => {
+  it('aggregates totals with peak/off split (15:00 local is peak)', () => {
     const s = summarize([rec({ time: NOW, input: 2_000_000, output: 1_000_000 })], opts)
     expect(s.totals.requests).toBe(1)
     expect(s.totals.inputMiss).toBe(2_000_000)
@@ -42,8 +48,11 @@ describe("summarize", () => {
     expect(s.totals.models).toBe(1)
   })
   // dsh-llm TokenUsage 官方语义：inputTokens 是纯未命中；命中在 cacheReadTokens。
-  it("treats inputTokens as uncached-only (official TokenUsage semantics)", () => {
-    const s = summarize([rec({ time: NOW, input: 1_000_000, cacheRead: 2_000_000, output: 500_000 })], opts)
+  it('treats inputTokens as uncached-only (official TokenUsage semantics)', () => {
+    const s = summarize(
+      [rec({ time: NOW, input: 1_000_000, cacheRead: 2_000_000, output: 500_000 })],
+      opts,
+    )
     expect(s.totals.inputHit).toBe(2_000_000)
     expect(s.totals.inputMiss).toBe(1_000_000)
     expect(s.totals.output).toBe(500_000)
@@ -54,11 +63,16 @@ describe("summarize", () => {
     expect(m.tokens).toBe(3_500_000)
   })
   // Task 1: tokenPeak/tokenOff 拆分（与费用同源，按 isPeakHour 记账）
-  it("splits tokens by peak/off in daily and hourly rows", () => {
-    const peak = rec({ time: new Date(2026, 7, 14, 10, 0).getTime(), input: 1_000_000, cacheRead: 2_000_000, output: 500_000 })
+  it('splits tokens by peak/off in daily and hourly rows', () => {
+    const peak = rec({
+      time: new Date(2026, 7, 14, 10, 0).getTime(),
+      input: 1_000_000,
+      cacheRead: 2_000_000,
+      output: 500_000,
+    })
     const off = rec({ time: new Date(2026, 7, 14, 20, 0).getTime(), input: 1_000_000 })
-    const s = summarize([peak, off], { ...opts, range: "today" })
-    const d = s.daily.find((r) => r.day === "2026-08-14")!
+    const s = summarize([peak, off], { ...opts, range: 'today' })
+    const d = s.daily.find((r) => r.day === '2026-08-14')!
     expect(d.tokens).toBe(3_500_000 + 1_000_000)
     expect(d.tokenPeak).toBe(3_500_000)
     expect(d.tokenOff).toBe(1_000_000)
@@ -71,62 +85,62 @@ describe("summarize", () => {
     expect(h20.tokenOff).toBe(1_000_000)
     expect(h20.tokenPeak + h20.tokenOff).toBe(h20.tokens)
   })
-  it("zero-fills tokenPeak/tokenOff in empty hourly and daily buckets", () => {
-    const s = summarize([], { ...opts, range: "today" })
+  it('zero-fills tokenPeak/tokenOff in empty hourly and daily buckets', () => {
+    const s = summarize([], { ...opts, range: 'today' })
     expect(s.hourly.length).toBe(24)
     for (const h of s.hourly) {
       expect(h.tokenPeak).toBe(0)
       expect(h.tokenOff).toBe(0)
     }
-    const s7 = summarize([], { ...opts, range: "7d" })
+    const s7 = summarize([], { ...opts, range: '7d' })
     for (const d of s7.daily) {
       expect(d.tokenPeak).toBe(0)
       expect(d.tokenOff).toBe(0)
     }
   })
-  it("splits costs by peak window using each record hour", () => {
+  it('splits costs by peak window using each record hour', () => {
     const peak = rec({ time: new Date(2026, 7, 14, 10, 0).getTime(), input: 1_000_000 })
     const off = rec({ time: new Date(2026, 7, 14, 20, 0).getTime(), input: 1_000_000 })
     const s = summarize([peak, off], opts)
     expect(s.totals.costPeak).toBeCloseTo(3.0)
     expect(s.totals.costOff).toBeCloseTo(1.5)
   })
-  it("filters by range and fills zero days", () => {
+  it('filters by range and fills zero days', () => {
     const old = rec({ time: new Date(2026, 7, 1).getTime() })
-    const s7 = summarize([old], { ...opts, range: "7d" })
+    const s7 = summarize([old], { ...opts, range: '7d' })
     expect(s7.totals.requests).toBe(0)
     expect(s7.daily.length).toBe(7)
-    expect(s7.daily[6].day).toBe("2026-08-14")
-    expect(s7.daily[0].day).toBe("2026-08-08")
+    expect(s7.daily[6].day).toBe('2026-08-14')
+    expect(s7.daily[0].day).toBe('2026-08-08')
   })
-  it("builds 24 hourly buckets for today", () => {
-    const s = summarize([], { ...opts, range: "today" })
+  it('builds 24 hourly buckets for today', () => {
+    const s = summarize([], { ...opts, range: 'today' })
     expect(s.hourly.length).toBe(24)
     expect(s.hourly[15].hour).toBe(15)
   })
-  it("groups by model and lists unPricedModels", () => {
+  it('groups by model and lists unPricedModels', () => {
     const rows = [
-      rec({ time: NOW, model: "deepseek-v4-flash" }),
-      rec({ time: NOW, model: "some-other-model" }),
+      rec({ time: NOW, model: 'deepseek-v4-flash' }),
+      rec({ time: NOW, model: 'some-other-model' }),
     ]
     const s = summarize(rows, opts)
-    expect(s.byModel.map((m) => m.model)).toEqual(["deepseek-v4-flash", "some-other-model"])
-    expect(s.meta.unPricedModels).toEqual(["some-other-model"])
+    expect(s.byModel.map((m) => m.model)).toEqual(['deepseek-v4-flash', 'some-other-model'])
+    expect(s.meta.unPricedModels).toEqual(['some-other-model'])
     expect(s.byModel[1].cost).toBe(0)
   })
-  it("passes meta through", () => {
+  it('passes meta through', () => {
     const s = summarize([], { ...opts, enabled: false, corruptedCount: 3 })
     expect(s.meta.enabled).toBe(false)
     expect(s.meta.corruptedCount).toBe(3)
     expect(s.meta.since).toBeNull()
   })
-  it("computes meta.since ledger-wide, not from range-filtered records", () => {
+  it('computes meta.since ledger-wide, not from range-filtered records', () => {
     const old = rec({ time: new Date(2026, 7, 1).getTime() })
-    const s7 = summarize([old], { ...opts, range: "7d" })
+    const s7 = summarize([old], { ...opts, range: '7d' })
     expect(s7.totals.requests).toBe(0)
     expect(s7.meta.since).toBe(old.time)
   })
-  it("surfaces writeFailures in meta (defaults to 0)", () => {
+  it('surfaces writeFailures in meta (defaults to 0)', () => {
     const s = summarize([], { ...opts, writeFailures: 4 })
     expect(s.meta.writeFailures).toBe(4)
     expect(summarize([], opts).meta.writeFailures).toBe(0)

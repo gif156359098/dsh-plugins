@@ -25,6 +25,7 @@ describe('TurnFoldConfig schema', () => {
 
   it('非法 autoFold 类型被拒绝', () => {
     // 运行期输入未经 TS 校验（如外部配置源），故经 any 传入。
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 用例刻意模拟未经校验的外部配置源；unknown 无法通过 schemastery 可调用签名的编译检查
     const badInput: any = { autoFold: 'yes' }
     expect(() => Config(badInput)).toThrow()
   })
