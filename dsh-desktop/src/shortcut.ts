@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
-import { access, mkdir, rm, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { access, lstat, mkdir, readlink, rm, rmdir, writeFile } from "node:fs/promises"
+import { basename, dirname, join } from "node:path"
 import { homedir } from "node:os"
 
 export type ShortcutLocation = "desktop" | "start-menu" | "both"
@@ -77,6 +77,65 @@ export function win32ShortcutPaths(location: ShortcutLocation, name: string, des
   return paths
 }
 
+// ---- Windows 开始菜单磁贴修复（2026-08-21）----
+// 现象：exe 位于 node_modules 深层路径（.dsh/profiles/web/node_modules/@scope/...）时，
+// 从快捷方式"固定到开始屏幕"的磁贴点击无反应（固定无法持久化、explorer 激活静默失败），
+// 而桌面 .lnk 双击、干净路径磁贴、"所有应用"入口均正常——实测根因是路径特征
+// （node_modules 段）导致 explorer 磁贴解析失败，与 AUMID 属性无关（带 AUMID 仍失败）。
+// 修复：.lnk 的 TargetPath 经 %LOCALAPPDATA%\Programs\dsh-desktop-shell junction
+// （目录链接，mklink /J 无需管理员权限）映射到干净路径；junction 指向平台包目录，
+// 平台包更新后自动跟随，无需同步副本。
+
+/** 目标路径是否可能触发 explorer 磁贴解析失败：含 node_modules 段即视为需要清理。
+ *  （纯函数，可单测） */
+export function shortcutTargetNeedsCleanPath(target: string): boolean {
+  return target.split(/[\\/]/).includes("node_modules")
+}
+
+/** junction 所在目录：%LOCALAPPDATA%\Programs\dsh-desktop-shell（纯函数，可单测）。 */
+export function cleanJunctionPath(localAppData: string): string {
+  return join(localAppData, "Programs", "dsh-desktop-shell")
+}
+
+/** 把平台包目录映射到干净路径：确保 %LOCALAPPDATA%\Programs\dsh-desktop-shell 是指向
+ *  平台包根目录的 junction（不存在则创建；指向别处则重建），返回应写入 .lnk 的
+ *  TargetPath；任何失败返回 null（调用方回退原始路径，可用性优先）。 */
+export async function ensureCleanJunction(targetExe: string): Promise<string | null> {
+  const pkgDir = dirname(dirname(targetExe))
+  const junction = cleanJunctionPath(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"))
+  try {
+    const st = await lstat(junction)
+    if (st.isSymbolicLink()) {
+      // junction 在 Node 中 readlink 返回 reparse 目标（可能带 \??\ 前缀），规范化后比较
+      const linkTarget = (await readlink(junction)).replace(/^\\\\\?\?\\/, "")
+      if (linkTarget !== pkgDir) {
+        await rmdir(junction) // junction：rmdir 仅删链接，不触碰目标内容
+        await createJunction(junction, pkgDir)
+      }
+    } else {
+      // 已存在但非链接（被其他程序占用）→ 放弃清理，回退原始路径
+      return null
+    }
+  } catch {
+    // junction 不存在（或读取失败）：尝试创建
+    try {
+      await createJunction(junction, pkgDir)
+    } catch {
+      return null
+    }
+  }
+  return join(junction, "bin", basename(targetExe))
+}
+
+/** 创建 junction（mklink /J 无需管理员权限；父目录不存在时先创建）。 */
+async function createJunction(junction: string, pkgDir: string): Promise<void> {
+  await mkdir(dirname(junction), { recursive: true })
+  const r = await run("cmd", ["/c", "mklink", "/J", `"${junction}"`, `"${pkgDir}"`])
+  if (r.code !== 0) {
+    throw new Error(`mklink /J failed (${r.code}): ${r.stderr}`)
+  }
+}
+
 async function run(cmd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { shell: process.platform === "win32", windowsHide: true })
@@ -91,8 +150,15 @@ async function run(cmd: string, args: string[]): Promise<{ code: number; stdout:
 
 async function createOnWindows(target: string, name: string, destDir: string, startMenu: boolean): Promise<ShortcutResult> {
   const dir = startMenu ? startMenuDir() : destDir
+  // 磁贴修复（2026-08-21）：node_modules 深层路径经 junction 映射到干净路径，
+  // 否则"固定到开始屏幕"的磁贴点击无反应（explorer 激活静默失败，实测根因）
+  let lnkTarget = target
+  if (shortcutTargetNeedsCleanPath(target)) {
+    const viaJunction = await ensureCleanJunction(target)
+    if (viaJunction) lnkTarget = viaJunction
+  }
   // OneDrive 重定向兼容：桌面真实路径经 PowerShell 查询；此处 destDir 已由 getWindowsDesktop 解析
-  const ps = `$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -ComObject WScript.Shell).CreateShortcut('${dir.replace(/'/g, "''")}\\${name}.lnk');$s.TargetPath='${target.replace(/'/g, "''")}';$s.WorkingDirectory='${dirname(target).replace(/'/g, "''")}';$s.Save();`
+  const ps = `$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -ComObject WScript.Shell).CreateShortcut('${dir.replace(/'/g, "''")}\\${name}.lnk');$s.TargetPath='${lnkTarget.replace(/'/g, "''")}';$s.WorkingDirectory='${dirname(lnkTarget).replace(/'/g, "''")}';$s.Save();`
   const r = await run("powershell", ["-NoProfile", "-Command", ps])
   return r.code === 0 ? { ok: true } : { ok: false, error: `powershell failed (${r.code}): ${r.stderr}` }
 }

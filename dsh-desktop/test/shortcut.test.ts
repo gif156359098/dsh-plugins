@@ -1,9 +1,9 @@
 // 纯逻辑可测面：resolveShellBinary 的路径构造（注入 pluginModulePath + 临时目录搭平台包结构）
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
+import { access, mkdtemp, mkdir, readlink, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { linuxShortcutPaths, win32ShortcutPaths, resolveShellBinary, shortcutStatus, removeShortcut } from "../src/shortcut"
+import { linuxShortcutPaths, win32ShortcutPaths, resolveShellBinary, shortcutStatus, removeShortcut, shortcutTargetNeedsCleanPath, cleanJunctionPath, ensureCleanJunction } from "../src/shortcut"
 
 describe("resolveShellBinary", () => {
   let dir: string
@@ -97,3 +97,99 @@ describe("removeShortcut / shortcutStatus", () => {
     expect(r.ok).toBe(true)
   })
 })
+
+
+// Windows 开始菜单磁贴修复（2026-08-21）：exe 位于 node_modules 深层路径（.dsh/node_modules/@scope）
+// 时，explorer 的开始菜单磁贴激活静默失败——固定无法持久化、点击无反应（实测根因：
+// 桌面 .lnk 双击与干净路径磁贴均正常）。修复：.lnk 的 TargetPath 经
+// %LOCALAPPDATA%\Programs\dsh-desktop-shell junction（目录链接，无需管理员权限，
+// 平台包更新自动跟随）映射到干净路径。以下纯函数可跨平台单测。
+describe("shortcutTargetNeedsCleanPath", () => {
+  it("node_modules 深层路径（profile 平台包）→ true", () => {
+    expect(
+      shortcutTargetNeedsCleanPath(
+        join("C:", "Users", "Admin", ".dsh", "profiles", "web", "node_modules", "@gif156359098", "dsh-desktop-shell-win32-x64", "bin", "dsh-desktop-shell.exe"),
+      ),
+    ).toBe(true)
+  })
+  it("全局 npm node_modules → true", () => {
+    expect(
+      shortcutTargetNeedsCleanPath(
+        join("C:", "Users", "Admin", "AppData", "Roaming", "npm", "node_modules", "@gif156359098", "dsh-desktop-shell-win32-x64", "bin", "dsh-desktop-shell.exe"),
+      ),
+    ).toBe(true)
+  })
+  it("干净安装路径 → false", () => {
+    expect(shortcutTargetNeedsCleanPath(join("C:", "Program Files", "dsh-desktop", "dsh-desktop-shell.exe"))).toBe(false)
+    expect(shortcutTargetNeedsCleanPath(join("C:", "Users", "Admin", "Desktop", "dstest", "dsh-desktop-shell.exe"))).toBe(false)
+  })
+})
+
+describe("cleanJunctionPath", () => {
+  it("LOCALAPPDATA 下 Programs\\dsh-desktop-shell", () => {
+    expect(cleanJunctionPath(join("C:", "Users", "Admin", "AppData", "Local"))).toBe(
+      join("C:", "Users", "Admin", "AppData", "Local", "Programs", "dsh-desktop-shell"),
+    )
+  })
+})
+
+describe.skipIf(process.platform !== "win32")("ensureCleanJunction（win32 集成）", () => {
+  it("创建 junction 并在重复调用时幂等复用", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dsh-junction-"))
+    try {
+      const pkgDir = join(dir, "pkg")
+      const binDir = join(pkgDir, "bin")
+      await mkdir(binDir, { recursive: true })
+      const exe = join(binDir, "dsh-desktop-shell.exe")
+      await writeFile(exe, "")
+      const prev = process.env.LOCALAPPDATA
+      process.env.LOCALAPPDATA = join(dir, "local")
+      try {
+        const j1 = await ensureCleanJunction(exe)
+        const expected = join(dir, "local", "Programs", "dsh-desktop-shell", "bin", "dsh-desktop-shell.exe")
+        expect(j1).toBe(expected)
+        expect(await access(expected).then(() => true, () => false)).toBe(true)
+        const j2 = await ensureCleanJunction(exe)
+        expect(j2).toBe(expected)
+      } finally {
+        if (prev === undefined) delete process.env.LOCALAPPDATA
+        else process.env.LOCALAPPDATA = prev
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("junction 目标变化时重建（多 profile 切换）", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dsh-junction2-"))
+    try {
+      const mk = async (name: string) => {
+        const pkgDir = join(dir, name)
+        const binDir = join(pkgDir, "bin")
+        await mkdir(binDir, { recursive: true })
+        const exe = join(binDir, "dsh-desktop-shell.exe")
+        await writeFile(exe, "")
+        return exe
+      }
+      const exeA = await mk("pkgA")
+      const exeB = await mk("pkgB")
+      const prev = process.env.LOCALAPPDATA
+      process.env.LOCALAPPDATA = join(dir, "local")
+      try {
+        const j1 = await ensureCleanJunction(exeA)
+        // junction 路径固定，二次调用应重建并指向 pkgB（readlink 验证）
+        const j2 = await ensureCleanJunction(exeB)
+        expect(j2).toBe(j1)
+        const link = (await readlink(join(dir, "local", "Programs", "dsh-desktop-shell"))).replace(/^\\\\\\?\\?\\\\/, "")
+        expect(link).toBe(join(dir, "pkgB"))
+        expect(await access(j2!).then(() => true, () => false)).toBe(true)
+      } finally {
+        if (prev === undefined) delete process.env.LOCALAPPDATA
+        else process.env.LOCALAPPDATA = prev
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
