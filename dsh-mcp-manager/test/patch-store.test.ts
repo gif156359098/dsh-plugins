@@ -169,4 +169,12 @@ describe('createPatchStore', () => {
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.error).toContain('条目不存在')
   })
+  it('read 读失败（路径为目录）→ fileOk false + fileError，不崩溃', () => {
+    const dir = tmpDir() // 一个已存在的目录路径
+    const store = createPatchStore(dir) // 把目录当文件路径读
+    const snap = store.read()
+    expect(snap.fileOk).toBe(false)
+    expect(snap.fileError).toBeTruthy()
+    expect(snap.managed).toEqual([])
+  })
 })
