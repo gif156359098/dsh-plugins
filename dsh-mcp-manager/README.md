@@ -24,8 +24,8 @@ DSH web：MCP 服务器管理设置卡片（管理 MCP 服务器配置，设置 
 ```yaml
 # ── dsh-mcp-manager managed (start) ──
 - insert:
-    id: my-server
-    ...
+    - id: my-server
+      ...
 # ── dsh-mcp-manager managed (end) ──
 ```
 

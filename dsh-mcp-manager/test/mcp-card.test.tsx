@@ -57,14 +57,17 @@ function fakeScope() {
   }
 }
 
-function renderCard(fetchImpl: (input: string, init?: RequestInit) => Promise<Response>) {
+function renderCard(
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
+  locale: 'zh' | 'en' = 'zh',
+) {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   // McpCard 渲染 <li> 卡片，套一层 <ul> 模拟官方 settings.plugin.item 列表容器
   root.render(
     <ul>
-      <McpCard t={t} locale="zh" api={createMcpApi(fetchImpl)} scope={fakeScope()} />
+      <McpCard t={t} locale={locale} api={createMcpApi(fetchImpl)} scope={fakeScope()} />
     </ul>,
   )
   return { host, root }
@@ -175,6 +178,39 @@ describe('McpCard', () => {
       expect(host.querySelector('.dmm-testOk')).toBeTruthy()
     })
     expect((host.querySelector('.dmm-testOk') as HTMLElement).textContent).toContain('web_search')
+    // zh locale：工具列表以顿号分隔
+    expect((host.querySelector('.dmm-testOk') as HTMLElement).textContent).toContain(
+      'web_search、web_fetch',
+    )
+    root.unmount()
+    host.remove()
+  })
+  it('工具列表分隔符跟随 locale（en 用逗号空格）', async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, value: { ok: true, tools: ['web_search', 'web_fetch'] } }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, value: listValue }),
+      } as Response
+    })
+    const { host, root } = renderCard(fetchImpl, 'en')
+    await openCard(host)
+    const testBtn = host.querySelector('.dmm-test') as HTMLButtonElement
+    testBtn.click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dmm-testOk')).toBeTruthy()
+    })
+    expect((host.querySelector('.dmm-testOk') as HTMLElement).textContent).toContain(
+      'web_search, web_fetch',
+    )
+    expect((host.querySelector('.dmm-testOk') as HTMLElement).textContent).not.toContain('、')
     root.unmount()
     host.remove()
   })

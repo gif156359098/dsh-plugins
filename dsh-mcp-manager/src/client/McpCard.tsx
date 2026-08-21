@@ -48,7 +48,7 @@ async function copyEntry(entry: McpServerEntry): Promise<boolean> {
  * collapsed by default, disclosing the server list, per-row actions and the
  * add/editor entry points — the same chrome as the built-in plugin cards.
  */
-export function McpCard({ scope, t, api }: McpCardProps) {
+export function McpCard({ scope, t, api, locale }: McpCardProps) {
   const scopeState = useSyncExternalStore(scope.subscribe, scope.getSnapshot)
   const model = useMemo(() => createListModel(api), [api])
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot)
@@ -195,7 +195,9 @@ export function McpCard({ scope, t, api }: McpCardProps) {
                     <span className="dmm-testOk">
                       {t('card.testOk', { n: String(result.tools?.length ?? 0) })}
                       {result.tools !== undefined && result.tools.length > 0 && (
-                        <span className="dmm-tools">{result.tools.join('、')}</span>
+                        <span className="dmm-tools">
+                          {result.tools.join(locale === 'zh' ? '、' : ', ')}
+                        </span>
                       )}
                     </span>
                   ) : (
