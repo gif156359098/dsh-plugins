@@ -1,4 +1,4 @@
-import { parsePhrases } from './phrases.js'
+import { DEFAULT_PHRASES_EN, DEFAULT_PHRASES_ZH, parsePhrases } from './phrases.js'
 
 export type CardStatus = '' | 'saving' | 'saved' | 'error'
 
@@ -14,11 +14,33 @@ export function parseInterval(text: string): number | null {
   return n
 }
 
+/** 按 locale 选择内置短语列表（与 host resolvePhrases 的选择逻辑一致）。 */
+export function builtinFor(locale: 'zh' | 'en'): readonly string[] {
+  return locale === 'zh' ? DEFAULT_PHRASES_ZH : DEFAULT_PHRASES_EN
+}
+
+/**
+ * 归一化短语列表：空列表、或与内置列表逐项完全相同 → []（视为未自定义，
+ * 保持「空 = 内置」语义）；否则复制返回原列表。
+ */
+export function effectivePhrases(list: readonly string[], builtin: readonly string[]): string[] {
+  if (list.length === 0) return []
+  if (list.length === builtin.length && list.every((p, i) => p === builtin[i])) return []
+  return [...list]
+}
+
+/** 输入框显示文本：空列表 → 内置列表 join('\n')；否则原列表 join('\n')。 */
+export function displayText(list: readonly string[], builtin: readonly string[]): string {
+  return (list.length > 0 ? list : builtin).join('\n')
+}
+
 export interface CardModelSnapshot {
   ready: boolean
   writable: boolean
   enabled: boolean
   phrasesText: string
+  /** true = 当前输入框内容解析后为空或等于内置列表（即仍在使用内置默认短语）。 */
+  usingBuiltinPhrases: boolean
   refreshIntervalText: string
   refreshIntervalInvalid: boolean
   enabledOverridden: boolean
@@ -71,7 +93,12 @@ interface Baseline {
  * current value); the baseline refreshes on seed, discard, external publishes
  * and successful saves.
  */
-export function createCardModel(scope: SettingsScopeLike): CardModel {
+export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 'zh'): CardModel {
+  const builtin = builtinFor(locale)
+  /** 文本对应的有效短语列表（空/内置 → []）。 */
+  const effective = (text: string): string[] => effectivePhrases(parsePhrases(text), builtin)
+  /** 文本是否仍在使用内置默认短语。 */
+  const usingBuiltin = (text: string): boolean => effective(text).length === 0
   const listeners = new Set<() => void>()
   let snapshot: CardModelSnapshot
   let baseline: Baseline
@@ -92,11 +119,13 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
     const ready = s.status === 'ready'
     const value = (s.value ?? {}) as { enabled?: boolean; phrases?: string[]; refreshInterval?: number }
     const user = (s.user ?? {}) as Record<string, unknown>
+    const phrasesText = displayText(value.phrases ?? [], builtin)
     return {
       ready,
       writable: s.writable,
       enabled: value.enabled ?? true,
-      phrasesText: (value.phrases ?? []).join('\n'),
+      phrasesText,
+      usingBuiltinPhrases: usingBuiltin(phrasesText),
       refreshIntervalText: String(value.refreshInterval ?? DEFAULT_REFRESH_INTERVAL),
       refreshIntervalInvalid: false,
       enabledOverridden: Object.hasOwn(user, 'enabled'),
@@ -113,10 +142,12 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
 
   /** Recompute dirty from staged values vs the committed baseline. */
   const syncDirty = (): void => {
+    const staged = effective(snapshot.phrasesText).join('\n')
+    const committed = effective(baseline.phrasesText).join('\n')
     snapshot = {
       ...snapshot,
       dirty: snapshot.enabled !== baseline.enabled
-        || snapshot.phrasesText !== baseline.phrasesText
+        || staged !== committed
         || snapshot.refreshIntervalText !== baseline.refreshIntervalText,
     }
   }
@@ -159,7 +190,10 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       return () => { listeners.delete(listener); off() }
     },
     setEnabled: (value) => { snapshot = { ...snapshot, enabled: value, status: '' }; syncDirty(); publish() },
-    setPhrasesText: (value) => { snapshot = { ...snapshot, phrasesText: value, status: '' }; syncDirty(); publish() },
+    setPhrasesText: (value) => {
+      snapshot = { ...snapshot, phrasesText: value, usingBuiltinPhrases: usingBuiltin(value), status: '' }
+      syncDirty(); publish()
+    },
     setRefreshIntervalText: (value) => {
       snapshot = {
         ...snapshot,
@@ -178,18 +212,17 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       // during 'saving', so lazy reads across awaits would mix generations
       // (old enabled + new phrases) if the user edits mid-save.
       const enabled = snapshot.enabled
-      const phrases = parsePhrases(snapshot.phrasesText)
+      const phrases = effective(snapshot.phrasesText)
       snapshot = { ...snapshot, status: 'saving' }; publish()
       try {
         await scope.set('enabled', enabled)
         await scope.set('phrases', phrases)
         await scope.set('refreshInterval', interval)
         // Normalize the staged text to the parsed form so the card settles
-        // clean (dirty=false) even if the user typed extra whitespace/blank
-        // lines; the scope snapshot then matches the staged text.
-        const phrasesText = phrases.join('\n')
+        // clean (dirty=false); 空/内置 → 显示内置文本。
+        const phrasesText = displayText(phrases, builtin)
         const refreshIntervalText = String(interval)
-        snapshot = { ...snapshot, enabled, phrasesText, refreshIntervalText, status: 'saved' }
+        snapshot = { ...snapshot, enabled, phrasesText, usingBuiltinPhrases: phrases.length === 0, refreshIntervalText, status: 'saved' }
         baseline = { enabled, phrasesText, refreshIntervalText }
         syncDirty()
         publish()

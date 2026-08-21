@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createCardModel } from '../src/client/card-model.js'
+import { DEFAULT_PHRASES_EN, DEFAULT_PHRASES_ZH } from '../src/client/phrases.js'
 
 interface FakeScopeOptions {
   status?: string
@@ -196,6 +197,39 @@ describe('refreshInterval 字段', () => {
     model.setRefreshIntervalText('15')
     model.reset()
     expect(model.getSnapshot().refreshIntervalText).toBe('30')
+  })
+})
+describe('空配置预填内置短语（Task 1 展示层）', () => {
+  it('空配置 → phrasesText 显示内置 zh 文本，usingBuiltinPhrases=true，dirty=false', () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [] } })
+    const snap = createCardModel(f.scope).getSnapshot()
+    expect(snap.phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
+    expect(snap.usingBuiltinPhrases).toBe(true)
+    expect(snap.dirty).toBe(false)
+  })
+
+  it("locale 'en' → 显示内置 EN 文本", () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [] } })
+    const snap = createCardModel(f.scope, 'en').getSnapshot()
+    expect(snap.phrasesText).toBe(DEFAULT_PHRASES_EN.join('\n'))
+    expect(snap.usingBuiltinPhrases).toBe(true)
+  })
+
+  it('编辑内置内容 → usingBuiltinPhrases=false；改回空 → true', () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [] } })
+    const model = createCardModel(f.scope)
+    model.setPhrasesText('自定义一条')
+    expect(model.getSnapshot().usingBuiltinPhrases).toBe(false)
+    model.setPhrasesText('')
+    expect(model.getSnapshot().usingBuiltinPhrases).toBe(true)
+  })
+
+  it('非空配置 → 行为不变（显示配置 join，usingBuiltinPhrases=false）', () => {
+    const f = fakeScope({ value: { enabled: true, phrases: ['摸鱼中', '划水中'] } })
+    const snap = createCardModel(f.scope).getSnapshot()
+    expect(snap.phrasesText).toBe('摸鱼中\n划水中')
+    expect(snap.usingBuiltinPhrases).toBe(false)
+    expect(snap.dirty).toBe(false)
   })
 })
 
