@@ -8,9 +8,21 @@
     "dev:shell": "pnpm --filter @gif156359098/dsh-desktop-shell dev",
     "build": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell build",
     "build:shell:win": "pnpm --filter @gif156359098/dsh-desktop-shell build:win",
-    "publish-local":"node .\\scripts\\publish-local.mjs --pack-only",
-    "install-local":"node .\\scripts\\install-local.mjs",
+    "publish-local": "node .\\scripts\\publish-local.mjs --pack-only",
+    "install-local": "node .\\scripts\\install-local.mjs",
     "typecheck": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell typecheck",
-    "test": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell test"
+    "test": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell test",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:write": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.5.0",
+    "prettier": "^3.9.6",
+    "typescript-eslint": "^8.67.0"
   }
 }
