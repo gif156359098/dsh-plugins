@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { McpApi } from './api.js'
 import { createListModel } from './list-model.js'
+import { EntryEditor } from './EntryEditor.js'
 import type { McpServerEntry } from '../model.js'
 import type { ServerStatus } from '../status-tracker.js'
 import { ensureCardStyles } from './card-styles.js'
@@ -123,8 +124,6 @@ export function McpCard({ scope, t, api }: McpCardProps) {
           )}
           {entries.map(({ entry, external }) => {
             const dot = DOT_CLASS[snapshot.statuses[entry.id] ?? 'unknown']
-            const editingHere =
-              snapshot.editing?.kind === 'edit' && snapshot.editing.entry.id === entry.id
             const result = snapshot.testResult?.id === entry.id ? snapshot.testResult : undefined
             return (
               <div className="dmm-row" key={entry.id}>
@@ -223,7 +222,17 @@ export function McpCard({ scope, t, api }: McpCardProps) {
                     </p>
                   </div>
                 )}
-                {editingHere && <div className="dmm-editor" data-placeholder />}
+                {snapshot.editing?.kind === 'edit' && snapshot.editing.entry.id === entry.id && (
+                  <EntryEditor
+                    entry={snapshot.editing.entry}
+                    existingIds={entries.map(({ entry: e }) => e.id)}
+                    existingServerNames={entries.map(({ entry: e }) => e.serverName)}
+                    t={t}
+                    busy={snapshot.busy}
+                    onSave={(e) => void model.save(e)}
+                    onCancel={model.cancelEdit}
+                  />
+                )}
               </div>
             )
           })}
@@ -233,7 +242,17 @@ export function McpCard({ scope, t, api }: McpCardProps) {
               {t('card.add')}
             </button>
           )}
-          {snapshot.editing?.kind === 'new' && <div className="dmm-editor" data-placeholder />}
+          {snapshot.editing?.kind === 'new' && (
+            <EntryEditor
+              entry={null}
+              existingIds={entries.map(({ entry: e }) => e.id)}
+              existingServerNames={entries.map(({ entry: e }) => e.serverName)}
+              t={t}
+              busy={snapshot.busy}
+              onSave={(e) => void model.save(e)}
+              onCancel={model.cancelEdit}
+            />
+          )}
           <div className="dmm-footer">
             {snapshot.errorMessage !== undefined && (
               <p className="dmm-failed" role="status">

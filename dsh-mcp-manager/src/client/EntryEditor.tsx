@@ -1,0 +1,452 @@
+import { useRef, useState } from 'react'
+import { SERVER_NAME_PATTERN, type McpServerEntry } from '../model.js'
+
+export interface EntryEditorProps {
+  /** 编辑条目；null 表示新增模式（id 自动建议 mcp- 前缀，可改） */
+  entry: McpServerEntry | null
+  /** 全部现有条目 id（冲突检测，排除自身） */
+  existingIds: string[]
+  /** 全部现有条目 serverName（冲突检测，排除自身） */
+  existingServerNames: string[]
+  t: (key: string, params?: Record<string, string>) => string
+  busy: boolean
+  onSave(entry: McpServerEntry): void
+  onCancel(): void
+}
+
+interface KvRow {
+  key: string
+  value: string
+}
+
+interface EditorForm {
+  id: string
+  serverName: string
+  transport: 'stdio' | 'streamable-http'
+  command: string
+  argsText: string
+  envRows: KvRow[]
+  cwd: string
+  url: string
+  headersRows: KvRow[]
+  toolCallTimeoutMs: string
+  failOnStartupError: boolean
+  reconnectEnabled: boolean
+  reconnectInitialDelayMs: string
+  reconnectMaxDelayMs: string
+  reconnectMaxAttempts: string
+}
+
+const URL_PATTERN = /^https?:\/\//
+
+function initialForm(entry: McpServerEntry | null): EditorForm {
+  if (entry === null) {
+    return {
+      id: '',
+      serverName: '',
+      transport: 'stdio',
+      command: '',
+      argsText: '',
+      envRows: [{ key: '', value: '' }],
+      cwd: '',
+      url: '',
+      headersRows: [{ key: '', value: '' }],
+      toolCallTimeoutMs: '60000',
+      failOnStartupError: false,
+      reconnectEnabled: true,
+      reconnectInitialDelayMs: '500',
+      reconnectMaxDelayMs: '30000',
+      reconnectMaxAttempts: '10',
+    }
+  }
+  const envRows = Object.entries(entry.env).map(([key, value]) => ({ key, value }))
+  const headersRows = Object.entries(entry.headers).map(([key, value]) => ({ key, value }))
+  return {
+    id: entry.id,
+    serverName: entry.serverName,
+    transport: entry.transport,
+    command: entry.command ?? '',
+    argsText: entry.args.join('\n'),
+    // 空对象也保留一行空行，便于直接输入
+    envRows: envRows.length > 0 ? envRows : [{ key: '', value: '' }],
+    cwd: entry.cwd,
+    url: entry.url ?? '',
+    headersRows: headersRows.length > 0 ? headersRows : [{ key: '', value: '' }],
+    toolCallTimeoutMs: String(entry.toolCallTimeoutMs),
+    failOnStartupError: entry.failOnStartupError,
+    reconnectEnabled: entry.reconnect.enabled,
+    reconnectInitialDelayMs: String(entry.reconnect.initialDelayMs),
+    reconnectMaxDelayMs: String(entry.reconnect.maxDelayMs),
+    reconnectMaxAttempts: String(entry.reconnect.maxAttempts),
+  }
+}
+
+/**
+ * 行内编辑表单：transport 联动字段组、env/headers 键值行（值默认掩码）、
+ * 保存时校验（serverName 正则 / id·serverName 冲突 / stdio command / http url），
+ * 高级区（details 折叠）承载超时与重连配置。
+ */
+export function EntryEditor({
+  entry,
+  existingIds,
+  existingServerNames,
+  t,
+  busy,
+  onSave,
+  onCancel,
+}: EntryEditorProps): JSX.Element {
+  const [form, setForm] = useState<EditorForm>(() => initialForm(entry))
+  const [masked, setMasked] = useState(true)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  // 新增模式 id 建议：用户手改过 id 后不再自动覆盖
+  const idEditedRef = useRef(false)
+
+  const update = (patch: Partial<EditorForm>): void => {
+    setForm((f) => ({ ...f, ...patch }))
+  }
+
+  /** id/serverName 实时校验：正则 + 冲突（排除自身） */
+  const validateName = (field: 'id' | 'serverName', value: string): void => {
+    setErrors((prev) => {
+      const next = { ...prev }
+      if (field === 'serverName' && !SERVER_NAME_PATTERN.test(value)) {
+        next.serverName = t('form.serverNameInvalid')
+        return next
+      }
+      if (
+        field === 'serverName' &&
+        existingServerNames.includes(value) &&
+        value !== entry?.serverName
+      ) {
+        next.serverName = t('form.conflict', { field: t('form.serverName'), value })
+        return next
+      }
+      if (field === 'id' && existingIds.includes(value) && value !== entry?.id) {
+        next.id = t('form.conflict', { field: t('form.id'), value })
+        return next
+      }
+      delete next[field]
+      return next
+    })
+  }
+
+  const onServerNameChange = (value: string): void => {
+    setForm((f) => ({
+      ...f,
+      serverName: value,
+      id: entry === null && !idEditedRef.current ? 'mcp-' + value : f.id,
+    }))
+    validateName('serverName', value)
+  }
+
+  const onIdChange = (value: string): void => {
+    idEditedRef.current = true
+    setForm((f) => ({ ...f, id: value }))
+    validateName('id', value)
+  }
+
+  const updateRow = (rows: KvRow[], index: number, patch: Partial<KvRow>): KvRow[] =>
+    rows.map((row, i) => (i === index ? { ...row, ...patch } : row))
+
+  /** 保存时全量校验，返回错误表（空表表示通过） */
+  const validate = (): Record<string, string> => {
+    const next: Record<string, string> = {}
+    if (!SERVER_NAME_PATTERN.test(form.serverName)) {
+      next.serverName = t('form.serverNameInvalid')
+    } else if (
+      existingServerNames.includes(form.serverName) &&
+      form.serverName !== entry?.serverName
+    ) {
+      next.serverName = t('form.conflict', {
+        field: t('form.serverName'),
+        value: form.serverName,
+      })
+    }
+    if (existingIds.includes(form.id) && form.id !== entry?.id) {
+      next.id = t('form.conflict', { field: t('form.id'), value: form.id })
+    }
+    if (form.transport === 'stdio' && form.command.trim() === '') {
+      next.command = t('form.commandRequired')
+    }
+    if (form.transport === 'streamable-http') {
+      const url = form.url.trim()
+      if (url === '') next.url = t('form.urlRequired')
+      else if (!URL_PATTERN.test(url)) next.url = t('form.urlInvalid')
+    }
+    return next
+  }
+
+  const buildEntry = (): McpServerEntry => {
+    const args = form.argsText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '')
+    const collect = (rows: KvRow[]): Record<string, string> => {
+      const out: Record<string, string> = {}
+      for (const row of rows) {
+        const key = row.key.trim()
+        if (key !== '') out[key] = row.value
+      }
+      return out
+    }
+    return {
+      id: form.id,
+      serverName: form.serverName,
+      transport: form.transport,
+      command: form.transport === 'stdio' ? form.command : undefined,
+      args,
+      env: collect(form.envRows),
+      cwd: form.cwd,
+      url: form.transport === 'streamable-http' ? form.url : undefined,
+      headers: collect(form.headersRows),
+      toolCallTimeoutMs: Number(form.toolCallTimeoutMs),
+      failOnStartupError: form.failOnStartupError,
+      reconnect: {
+        enabled: form.reconnectEnabled,
+        initialDelayMs: Number(form.reconnectInitialDelayMs),
+        maxDelayMs: Number(form.reconnectMaxDelayMs),
+        maxAttempts: Number(form.reconnectMaxAttempts),
+      },
+      disabled: entry?.disabled ?? false,
+    }
+  }
+
+  const handleSave = (): void => {
+    const nextErrors = validate()
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) return
+    onSave(buildEntry())
+  }
+
+  const inputClass = (invalid: boolean): string =>
+    invalid ? 'dmm-input dmm-inputInvalid' : 'dmm-input'
+
+  const kvRow = (rows: KvRow[], onChange: (rows: KvRow[]) => void) =>
+    rows.map((row, i) => (
+      <div className="dmm-kvRow" key={i}>
+        <input
+          className="dmm-input dmm-kvKey"
+          value={row.key}
+          placeholder={t('form.envKey')}
+          onChange={(e) => onChange(updateRow(rows, i, { key: e.target.value }))}
+          disabled={busy}
+        />
+        <input
+          className="dmm-input dmm-kvValue"
+          type={masked ? 'password' : 'text'}
+          value={row.value}
+          placeholder={t('form.envValue')}
+          onChange={(e) => onChange(updateRow(rows, i, { value: e.target.value }))}
+          disabled={busy}
+        />
+        <button
+          type="button"
+          className="dmm-maskToggle"
+          onClick={() => setMasked(!masked)}
+          disabled={busy}
+        >
+          {masked ? t('form.show') : t('form.hide')}
+        </button>
+        <button
+          type="button"
+          className="dmm-removeRow"
+          aria-label={t('form.removeRow')}
+          onClick={() => onChange(rows.filter((_, j) => j !== i))}
+          disabled={busy}
+        >
+          ×
+        </button>
+      </div>
+    ))
+
+  return (
+    <div className="dmm-editor">
+      <p className="dmm-editorTitle">{t(entry === null ? 'editor.new' : 'editor.edit')}</p>
+      <div className="dmm-field">
+        <span className="dmm-label">{t('form.id')}</span>
+        <input
+          id="dmm-id"
+          className={inputClass(errors.id !== undefined)}
+          value={form.id}
+          placeholder={entry === null ? 'mcp-' : undefined}
+          onChange={(e) => onIdChange(e.target.value)}
+          disabled={busy}
+        />
+        {errors.id !== undefined && <p className="dmm-invalid">{errors.id}</p>}
+      </div>
+      <div className="dmm-field">
+        <span className="dmm-label">{t('form.serverName')}</span>
+        <input
+          id="dmm-serverName"
+          className={inputClass(errors.serverName !== undefined)}
+          value={form.serverName}
+          onChange={(e) => onServerNameChange(e.target.value)}
+          disabled={busy}
+        />
+        {errors.serverName !== undefined && <p className="dmm-invalid">{errors.serverName}</p>}
+      </div>
+      <div className="dmm-field">
+        <span className="dmm-label">{t('form.transport')}</span>
+        <div className="dmm-transportRow">
+          <label className="dmm-transportLabel">
+            <input
+              type="radio"
+              value="stdio"
+              checked={form.transport === 'stdio'}
+              onChange={() => update({ transport: 'stdio' })}
+              disabled={busy}
+            />
+            {t('form.transportStdio')}
+          </label>
+          <label className="dmm-transportLabel">
+            <input
+              type="radio"
+              value="streamable-http"
+              checked={form.transport === 'streamable-http'}
+              onChange={() => update({ transport: 'streamable-http' })}
+              disabled={busy}
+            />
+            {t('form.transportHttp')}
+          </label>
+        </div>
+      </div>
+      {form.transport === 'stdio' && (
+        <>
+          <div className="dmm-field">
+            <span className="dmm-label">{t('form.command')}</span>
+            <input
+              id="dmm-command"
+              className={inputClass(errors.command !== undefined)}
+              value={form.command}
+              onChange={(e) => update({ command: e.target.value })}
+              disabled={busy}
+            />
+            {errors.command !== undefined && <p className="dmm-invalid">{errors.command}</p>}
+          </div>
+          <div className="dmm-field">
+            <span className="dmm-label">{t('form.args')}</span>
+            <textarea
+              className="dmm-textarea"
+              value={form.argsText}
+              onChange={(e) => update({ argsText: e.target.value })}
+              disabled={busy}
+            />
+          </div>
+          <div className="dmm-field">
+            <span className="dmm-label">{t('form.env')}</span>
+            {kvRow(form.envRows, (rows) => update({ envRows: rows }))}
+            <button
+              type="button"
+              className="dmm-addRow"
+              onClick={() => update({ envRows: [...form.envRows, { key: '', value: '' }] })}
+              disabled={busy}
+            >
+              {t('form.addRow')}
+            </button>
+          </div>
+          <div className="dmm-field">
+            <span className="dmm-label">{t('form.cwd')}</span>
+            <input
+              className="dmm-input"
+              value={form.cwd}
+              onChange={(e) => update({ cwd: e.target.value })}
+              disabled={busy}
+            />
+          </div>
+        </>
+      )}
+      {form.transport === 'streamable-http' && (
+        <>
+          <div className="dmm-field">
+            <span className="dmm-label">{t('form.url')}</span>
+            <input
+              id="dmm-url"
+              className={inputClass(errors.url !== undefined)}
+              value={form.url}
+              onChange={(e) => update({ url: e.target.value })}
+              disabled={busy}
+            />
+            {errors.url !== undefined && <p className="dmm-invalid">{errors.url}</p>}
+          </div>
+          <div className="dmm-field">
+            <span className="dmm-label">{t('form.headers')}</span>
+            {kvRow(form.headersRows, (rows) => update({ headersRows: rows }))}
+            <button
+              type="button"
+              className="dmm-addRow"
+              onClick={() => update({ headersRows: [...form.headersRows, { key: '', value: '' }] })}
+              disabled={busy}
+            >
+              {t('form.addRow')}
+            </button>
+          </div>
+        </>
+      )}
+      <details className="dmm-advanced">
+        <summary className="dmm-advancedSummary">{t('form.advanced')}</summary>
+        <div className="dmm-field">
+          <span className="dmm-label">{t('form.toolCallTimeoutMs')}</span>
+          <input
+            className="dmm-input"
+            value={form.toolCallTimeoutMs}
+            onChange={(e) => update({ toolCallTimeoutMs: e.target.value })}
+            disabled={busy}
+          />
+        </div>
+        <label className="dmm-checkRow">
+          <input
+            type="checkbox"
+            checked={form.failOnStartupError}
+            onChange={(e) => update({ failOnStartupError: e.target.checked })}
+            disabled={busy}
+          />
+          {t('form.failOnStartupError')}
+        </label>
+        <label className="dmm-checkRow">
+          <input
+            type="checkbox"
+            checked={form.reconnectEnabled}
+            onChange={(e) => update({ reconnectEnabled: e.target.checked })}
+            disabled={busy}
+          />
+          {t('form.reconnectEnabled')}
+        </label>
+        <div className="dmm-field">
+          <span className="dmm-label">{t('form.reconnectInitialDelayMs')}</span>
+          <input
+            className="dmm-input"
+            value={form.reconnectInitialDelayMs}
+            onChange={(e) => update({ reconnectInitialDelayMs: e.target.value })}
+            disabled={busy}
+          />
+        </div>
+        <div className="dmm-field">
+          <span className="dmm-label">{t('form.reconnectMaxDelayMs')}</span>
+          <input
+            className="dmm-input"
+            value={form.reconnectMaxDelayMs}
+            onChange={(e) => update({ reconnectMaxDelayMs: e.target.value })}
+            disabled={busy}
+          />
+        </div>
+        <div className="dmm-field">
+          <span className="dmm-label">{t('form.reconnectMaxAttempts')}</span>
+          <input
+            className="dmm-input"
+            value={form.reconnectMaxAttempts}
+            onChange={(e) => update({ reconnectMaxAttempts: e.target.value })}
+            disabled={busy}
+          />
+        </div>
+      </details>
+      <div className="dmm-footer">
+        <button type="button" className="dmm-discard" onClick={onCancel} disabled={busy}>
+          {t('editor.discard')}
+        </button>
+        <button type="button" className="dmm-save" onClick={handleSave} disabled={busy}>
+          {busy ? t('editor.saving') : t('editor.save')}
+        </button>
+      </div>
+    </div>
+  )
+}

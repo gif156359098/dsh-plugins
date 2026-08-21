@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
+import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
+import { EntryEditor } from '../src/client/EntryEditor.js'
+import type { McpServerEntry } from '../src/model.js'
+
+const t = (k: string) => k
+
+function entry(over: Partial<McpServerEntry> = {}): McpServerEntry {
+  return {
+    id: 'mcp-a',
+    serverName: 'a',
+    transport: 'stdio',
+    command: 'npx',
+    args: [],
+    env: {},
+    headers: {},
+    cwd: '',
+    toolCallTimeoutMs: 60000,
+    failOnStartupError: false,
+    reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
+    disabled: false,
+    ...over,
+  }
+}
+
+function render(
+  over: Partial<McpServerEntry> | null,
+  props: Partial<Parameters<typeof EntryEditor>[0]> = {},
+) {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const onSave = vi.fn()
+  // createRoot 渲染是异步调度的，flushSync 同步提交，测试才能立即查询 DOM
+  flushSync(() => {
+    root.render(
+      <EntryEditor
+        entry={over === null ? null : entry(over)}
+        existingIds={[]}
+        existingServerNames={[]}
+        t={t}
+        busy={false}
+        onSave={onSave}
+        onCancel={() => {}}
+        {...props}
+      />,
+    )
+  })
+  return { host, root, onSave }
+}
+
+describe('EntryEditor', () => {
+  it('stdio 模式：command 必填校验；填后保存提交完整条目', async () => {
+    // 编辑一个 command 缺失的条目（预填后 command 为空），保存时必填校验拦截
+    const { host, root, onSave } = render({ command: undefined })
+    const save = host.querySelector('.dmm-save') as HTMLButtonElement
+    save.click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.commandRequired')
+    })
+    // React 受控输入必须经原生 value setter 赋值再派发 input 事件（直接
+    // input.value = 会被 React 的 value tracker 忽略）
+    const setValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set
+      setter?.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    setValue(host.querySelector('#dmm-command') as HTMLInputElement, 'npx')
+    save.click()
+    await vi.waitFor(() => {
+      expect(onSave).toHaveBeenCalled()
+    })
+    const submitted = onSave.mock.calls[0][0] as McpServerEntry
+    expect(submitted.command).toBe('npx')
+    expect(submitted.transport).toBe('stdio')
+    root.unmount()
+    host.remove()
+  })
+  it('transport 切换 → 字段组联动（stdio ↔ streamable-http）', async () => {
+    const { host, root } = render({})
+    expect(host.querySelector('#dmm-command')).toBeTruthy()
+    expect(host.querySelector('#dmm-url')).toBeNull()
+    const httpRadio = host.querySelector('input[value="streamable-http"]') as HTMLInputElement
+    httpRadio.click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('#dmm-url')).toBeTruthy()
+    })
+    expect(host.querySelector('#dmm-command')).toBeNull()
+    root.unmount()
+    host.remove()
+  })
+  it('密钥值默认掩码，点击显示切换为明文', async () => {
+    const { host, root } = render({ env: { API_KEY: 'secret' } })
+    const value = host.querySelector('.dmm-kvValue') as HTMLInputElement
+    expect(value.type).toBe('password')
+    const toggle = host.querySelector('.dmm-maskToggle') as HTMLButtonElement
+    toggle.click()
+    await vi.waitFor(() => {
+      expect((host.querySelector('.dmm-kvValue') as HTMLInputElement).type).toBe('text')
+    })
+    root.unmount()
+    host.remove()
+  })
+  it('serverName 非法/冲突 → 保存被拦截并提示', async () => {
+    const { host, root, onSave } = render({})
+    const name = host.querySelector('#dmm-serverName') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+    setter?.call(name, 'bad name')
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    ;(host.querySelector('.dmm-save') as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.serverNameInvalid')
+    })
+    expect(onSave).not.toHaveBeenCalled()
+    root.unmount()
+    host.remove()
+  })
+  it('env 键值行可增删', async () => {
+    const { host, root } = render({})
+    expect(host.querySelectorAll('.dmm-kvRow')).toHaveLength(1)
+    ;(host.querySelector('.dmm-addRow') as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll('.dmm-kvRow')).toHaveLength(2)
+    })
+    ;(host.querySelector('.dmm-removeRow') as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll('.dmm-kvRow')).toHaveLength(1)
+    })
+    root.unmount()
+    host.remove()
+  })
+})
