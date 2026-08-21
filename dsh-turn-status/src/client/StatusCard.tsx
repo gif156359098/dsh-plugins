@@ -26,7 +26,7 @@ export interface StatusCardProps {
  * chrome as the built-in Shell / Agent loop / Web search cards.
  */
 export function StatusCard({ scope, t, locale }: StatusCardProps) {
-  const model = useMemo(() => createCardModel(scope), [scope])
+  const model = useMemo(() => createCardModel(scope, locale), [scope, locale])
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot)
   const [open, setOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -120,7 +120,7 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
               disabled={!state.writable}
               onChange={(e) => model.setPhrasesText(e.target.value)}
             />
-            <p className="dts-hint">{t('card.phrasesHint')}</p>
+            <p className="dts-hint">{state.usingBuiltinPhrases ? t('card.phrasesBuiltinHint') : t('card.phrasesHint')}</p>
           </div>
           <div className="dts-field">
             <div className="dts-head">

@@ -80,7 +80,16 @@ describe('StatusCard AI generate integration', () => {
       // header 的「未保存」徽标（.dts-pending）——断言语义不变。
       expect(host.querySelector('.dts-pending')).toBeTruthy()
       expect(host.querySelector('.dts-dialog')).toBeNull()
+      expect((host.querySelector('.dts-hint') as HTMLElement).textContent).toBe('card.phrasesHint')
     })
+    root.unmount(); host.remove()
+  })
+  it('空配置 → hint 显示内置默认短语文案（card.phrasesBuiltinHint）', async () => {
+    const { host, root } = renderCard()
+    await waitForCard(host)
+    ;(host.querySelector('.dts-header') as HTMLButtonElement).click()
+    await vi.waitFor(() => { expect(host.querySelector('.dts-hint')).toBeTruthy() })
+    expect((host.querySelector('.dts-hint') as HTMLElement).textContent).toBe('card.phrasesBuiltinHint')
     root.unmount(); host.remove()
   })
 })
