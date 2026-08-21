@@ -86,14 +86,15 @@ describe('createCardModel', () => {
     expect(model.getSnapshot().dirty).toBe(true)
   })
 
-  it('reset 恢复默认 staged（enabled=true, phrasesText 空）', () => {
+  it('reset 恢复默认 staged（enabled=true, phrasesText=内置文本）', () => {
     const f = fakeScope({ value: { enabled: false, phrases: ['a'] } })
     const model = createCardModel(f.scope)
     model.reset()
     const snap = model.getSnapshot()
     expect(snap.enabled).toBe(true)
-    expect(snap.phrasesText).toBe('')
-    expect(snap.dirty).toBe(true)
+    expect(snap.phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
+    expect(snap.usingBuiltinPhrases).toBe(true)
+    expect(snap.dirty).toBe(true) // baseline 非空 → 仍视为有改动
   })
 
   it('resetEnabled / resetPhrases 只重置对应字段', () => {
@@ -106,7 +107,7 @@ describe('createCardModel', () => {
     model.discard()
     model.resetPhrases()
     expect(model.getSnapshot().enabled).toBe(false)
-    expect(model.getSnapshot().phrasesText).toBe('')
+    expect(model.getSnapshot().phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
   })
 
   it('scope 挂载即 ready 时，后续 publish 不覆盖 staged 草稿（回归）', () => {

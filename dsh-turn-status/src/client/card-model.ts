@@ -234,7 +234,8 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
       snapshot = {
         ...snapshot,
         enabled: true,
-        phrasesText: '',
+        phrasesText: displayText([], builtin),
+        usingBuiltinPhrases: true,
         refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL),
         refreshIntervalInvalid: false,
         status: '',
@@ -242,7 +243,7 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
       syncDirty(); publish()
     },
     resetEnabled: () => { snapshot = { ...snapshot, enabled: true, status: '' }; syncDirty(); publish() },
-    resetPhrases: () => { snapshot = { ...snapshot, phrasesText: '', status: '' }; syncDirty(); publish() },
+    resetPhrases: () => { snapshot = { ...snapshot, phrasesText: displayText([], builtin), usingBuiltinPhrases: true, status: '' }; syncDirty(); publish() },
     resetInterval: () => {
       snapshot = { ...snapshot, refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL), refreshIntervalInvalid: false, status: '' }
       syncDirty(); publish()
