@@ -123,6 +123,34 @@ describe('navStep', () => {
     expect(r2.draft).toBe('zero') // up 未激活 → 按新列表激活
     expect(r2.state.liveDraft).toBe(a.draft!)
   })
+  it('restarts from the newest when the draft was cleared under an active nav (send)', () => {
+    // 发送清空草稿是程序化 setDraft，不触发 input 事件 → navInterrupt 未执行，
+    // 且发送文本与最新一条相同（deriveEntries 连续去重）→ entries 内容不变。
+    // 按 ↑ 必须重新从最新一条激活，而不是在旧位置上继续步进（原 bug：切到第二条）。
+    const a = navStep(IDLE, 'up', '', entries)
+    expect(a.draft).toBe('third')
+    const r = navStep(a.state, 'up', '', entries) // 草稿已被清空，freshEntries 不变
+    expect(r.draft).toBe('third')
+    expect(r.state.cursor).toBe(2)
+    expect(r.state.liveDraft).toBe('')
+  })
+  it('keeps liveDraft empty when the draft was cleared under an active nav', () => {
+    const a = navStep(IDLE, 'up', 'typing', entries)
+    const r = navStep(a.state, 'up', '', entries) // 发送清空后按 ↑
+    expect(r.draft).toBe('third')
+    expect(r.state.liveDraft).toBe('')
+  })
+  it('does not treat the past-newest sentinel as a desynced draft', () => {
+    // liveDraft 非空时 ↓ 越过最新 → sentinel（cursor === entries.length），
+    // 草稿仍显示最新条目文本，不得触发脱节中断。
+    const a = navStep(IDLE, 'up', 'typing', entries)
+    const b = navStep(a.state, 'down', a.draft!, entries)
+    expect(b.state.cursor).toBe(entries.length) // sentinel
+    expect(b.draft).toBe('third')
+    const c = navStep(b.state, 'down', b.draft!, entries)
+    expect(c.draft).toBe('typing')
+    expect(c.state).toEqual(IDLE)
+  })
 })
 
 describe('navInterrupt / navReset', () => {

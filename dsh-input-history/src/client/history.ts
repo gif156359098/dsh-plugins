@@ -86,9 +86,17 @@ export function navStep(
   draft: string,
   freshEntries: readonly string[],
 ): StepResult {
-  const changed = state.cursor !== null && !sameEntries(state.entries, freshEntries)
+  // 激活状态与输入框内容脱节（发送等程序化 setDraft 不触发 input 事件，onInput 未及中断）：
+  // 视作导航已失效，先中断，本次按键按未激活处理（↑ 从最新重新开始）。
+  // 越过最新的 sentinel（cursor === entries.length）时 entries[cursor] 无定义，跳过。
+  const stale =
+    state.cursor !== null &&
+    state.cursor < state.entries.length &&
+    draft !== state.entries[state.cursor]
+  const base = stale ? navInterrupt(state) : state
+  const changed = base.cursor !== null && !sameEntries(base.entries, freshEntries)
   if (changed && dir === 'down') return { state: navReset(), draft: null }
-  const s = changed ? navReset() : state
+  const s = changed ? navReset() : base
 
   if (s.cursor === null) {
     if (dir === 'down') return { state: s, draft: null }
