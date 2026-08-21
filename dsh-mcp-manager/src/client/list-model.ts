@@ -1,0 +1,146 @@
+import type { McpApi } from './api.js'
+import type { McpServerEntry } from '../model.js'
+import type { ServerStatus } from '../status-tracker.js'
+
+export type EditingState = { kind: 'new' } | { kind: 'edit'; entry: McpServerEntry } | null
+
+export interface ListSnapshot {
+  status: 'loading' | 'ready' | 'error'
+  managed: McpServerEntry[]
+  external: McpServerEntry[]
+  statuses: Record<string, ServerStatus>
+  fileOk: boolean
+  fileError?: string
+  editing: EditingState
+  busy: boolean
+  testResult?: { id: string; ok: boolean; tools?: string[]; error?: string }
+  errorMessage?: string
+}
+
+export interface ListModel {
+  subscribe(fn: () => void): () => void
+  getSnapshot(): ListSnapshot
+  refresh(): Promise<void>
+  beginAdd(): void
+  beginEdit(entry: McpServerEntry): void
+  cancelEdit(): void
+  save(entry: McpServerEntry): Promise<boolean>
+  remove(id: string): Promise<boolean>
+  test(entry: McpServerEntry): Promise<void>
+}
+
+export function createListModel(
+  api: McpApi,
+  refreshMs = 5000,
+): ListModel & { startPolling(): void; stopPolling(): void } {
+  let snapshot: ListSnapshot = {
+    status: 'loading',
+    managed: [],
+    external: [],
+    statuses: {},
+    fileOk: true,
+    editing: null,
+    busy: false,
+  }
+  const listeners = new Set<() => void>()
+  const emit = (): void => {
+    for (const fn of [...listeners]) fn()
+  }
+  let timer: ReturnType<typeof setInterval> | undefined
+
+  const applyList = (value: {
+    managed: McpServerEntry[]
+    external: McpServerEntry[]
+    statuses: Record<string, ServerStatus>
+    fileOk: boolean
+    fileError?: string
+  }): void => {
+    snapshot = {
+      ...snapshot,
+      status: 'ready',
+      managed: value.managed,
+      external: value.external,
+      statuses: value.statuses,
+      fileOk: value.fileOk,
+      fileError: value.fileError,
+      errorMessage: undefined,
+    }
+    emit()
+  }
+
+  const refresh = async (): Promise<void> => {
+    const r = await api.list()
+    if (r.ok) applyList(r.value)
+    else {
+      snapshot = { ...snapshot, status: 'error', errorMessage: r.error.message }
+      emit()
+    }
+  }
+
+  return {
+    subscribe(fn) {
+      listeners.add(fn)
+      return () => {
+        listeners.delete(fn)
+      }
+    },
+    getSnapshot: () => snapshot,
+    refresh,
+    beginAdd() {
+      snapshot = { ...snapshot, editing: { kind: 'new' }, errorMessage: undefined }
+      emit()
+    },
+    beginEdit(entry) {
+      snapshot = { ...snapshot, editing: { kind: 'edit', entry }, errorMessage: undefined }
+      emit()
+    },
+    cancelEdit() {
+      snapshot = { ...snapshot, editing: null }
+      emit()
+    },
+    async save(entry) {
+      const r = await api.save(entry)
+      if (!r.ok) {
+        snapshot = { ...snapshot, errorMessage: r.error.message }
+        emit()
+        return false
+      }
+      await refresh()
+      snapshot = { ...snapshot, editing: null }
+      emit()
+      return true
+    },
+    async remove(id) {
+      const r = await api.remove(id)
+      if (!r.ok) {
+        snapshot = { ...snapshot, errorMessage: r.error.message }
+        emit()
+        return false
+      }
+      await refresh()
+      return true
+    },
+    async test(entry) {
+      snapshot = { ...snapshot, busy: true }
+      emit()
+      const r = await api.test(entry)
+      const result = r.ok
+        ? { id: entry.id, ok: r.value.ok, tools: r.value.tools, error: r.value.error }
+        : { id: entry.id, ok: false, error: r.error.message }
+      snapshot = { ...snapshot, busy: false, testResult: result }
+      emit()
+    },
+    startPolling() {
+      if (timer !== undefined) return
+      timer = setInterval(() => {
+        void refresh()
+      }, refreshMs)
+    },
+    stopPolling() {
+      if (timer !== undefined) {
+        clearInterval(timer)
+        timer = undefined
+      }
+    },
+  }
+}
