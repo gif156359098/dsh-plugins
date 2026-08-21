@@ -1,0 +1,127 @@
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createPatchStore } from '../src/patch-store.js'
+import type { McpServerEntry } from '../src/model.js'
+
+let dirs: string[] = []
+function tmpDir() {
+  const d = mkdtempSync(join(tmpdir(), 'mcp-store-'))
+  dirs.push(d)
+  return d
+}
+function entry(over: Partial<McpServerEntry>): McpServerEntry {
+  return {
+    id: 'mcp-a',
+    serverName: 'a',
+    transport: 'stdio',
+    command: 'npx',
+    args: [],
+    env: {},
+    cwd: '',
+    toolCallTimeoutMs: 60000,
+    failOnStartupError: false,
+    reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
+    disabled: false,
+    ...over,
+    headers: over.headers ?? {},
+  }
+}
+afterEach(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true })
+  dirs = []
+})
+
+describe('createPatchStore', () => {
+  it('文件不存在 → fileOk 空快照', () => {
+    const store = createPatchStore(join(tmpDir(), 'cordis.patch.yml'))
+    const snap = store.read()
+    expect(snap.fileOk).toBe(true)
+    expect(snap.managed).toEqual([])
+    expect(snap.external).toEqual([])
+  })
+  it('保存首个条目 → 创建文件（含区块标记），区块外手写内容逐字节保留', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(
+      file,
+      ['# 我的手写注释', '- id: ui-reference', '  disabled: true'].join('\n') + '\n',
+    )
+    const store = createPatchStore(file)
+    const r = store.saveEntry(entry({}), [])
+    expect(r.ok).toBe(true)
+    const content = readFileSync(file, 'utf8')
+    expect(content).toContain('# 我的手写注释')
+    expect(content).toContain('- id: ui-reference')
+    expect(content).toContain('# ── dsh-mcp-manager managed (start) ──')
+    expect(content).toContain("name: '@deepseek-ai/dsh-mcp-client'")
+    // 外部条目识别：手写的 mcp 条目不在区块内
+    const snap = store.read()
+    expect(snap.managed).toHaveLength(1)
+    expect(snap.managed[0].id).toBe('mcp-a')
+  })
+  it('区块外的手写 mcp-client 条目 → external（只读来源）', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(
+      file,
+      [
+        '- insert:',
+        '    - id: mcp-handmade',
+        "      name: '@deepseek-ai/dsh-mcp-client'",
+        '      config:',
+        '        serverName: handmade',
+        '        transport: stdio',
+        '        command: npx',
+      ].join('\n') + '\n',
+    )
+    const snap = createPatchStore(file).read()
+    expect(snap.managed).toEqual([])
+    expect(snap.external).toHaveLength(1)
+    expect(snap.external[0].id).toBe('mcp-handmade')
+  })
+  it('坏文件 → fileOk false + fileError，保存被拒绝且不写盘', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(file, '::: not yaml [')
+    const store = createPatchStore(file)
+    const snap = store.read()
+    expect(snap.fileOk).toBe(false)
+    expect(snap.fileError).toBeTruthy()
+    const r = store.saveEntry(entry({}), [])
+    expect(r.ok).toBe(false)
+    expect(readFileSync(file, 'utf8')).toBe('::: not yaml [') // 未覆盖
+  })
+  it('首次接管自动备份原文；后续保存不重复备份', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    const original = '# only comment\n[]\n'
+    writeFileSync(file, original)
+    const store = createPatchStore(file)
+    store.saveEntry(entry({}), [])
+    const bak = file + '.dsh-mcp-manager.bak'
+    expect(existsSync(bak)).toBe(true)
+    expect(readFileSync(bak, 'utf8')).toBe(original)
+    store.saveEntry(entry({ id: 'mcp-b', serverName: 'b' }), [])
+    expect(readFileSync(bak, 'utf8')).toBe(original) // 仍是首次原文
+  })
+  it('disabled 条目写入独立 disabled 行，删除后消失', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    const store = createPatchStore(file)
+    store.saveEntry(entry({ disabled: true }), [])
+    let content = readFileSync(file, 'utf8')
+    expect(content).toContain('disabled: true')
+    expect(store.read().managed[0].disabled).toBe(true)
+    const r = store.deleteEntry('mcp-a')
+    expect(r.ok).toBe(true)
+    content = readFileSync(file, 'utf8')
+    expect(content).not.toContain('mcp-a')
+    expect(store.read().managed).toEqual([])
+  })
+  it('冲突保存被拒绝（id 或 serverName 与 conflictWith 重复）', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    const store = createPatchStore(file)
+    const existing = entry({ id: 'mcp-x', serverName: 'x' })
+    store.saveEntry(existing, [])
+    expect(store.saveEntry(entry({ id: 'mcp-x', serverName: 'other' }), [existing]).ok).toBe(false)
+    expect(store.saveEntry(entry({ id: 'mcp-y', serverName: 'x' }), [existing]).ok).toBe(false)
+    expect(store.saveEntry(entry({ id: 'mcp-y', serverName: 'y' }), [existing]).ok).toBe(true)
+  })
+})

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeEntry, SERVER_NAME_PATTERN } from '../src/model.js'
+import { isEntryConflict, normalizeEntry, SERVER_NAME_PATTERN } from '../src/model.js'
+import type { McpServerEntry } from '../src/model.js'
 
 describe('SERVER_NAME_PATTERN', () => {
   it('接受字母数字下划线连字符，1-32 位', () => {
@@ -60,5 +61,22 @@ describe('normalizeEntry', () => {
   it('transport 缺失 → error', () => {
     const r = normalizeEntry({ id: 'm', serverName: 's' })
     expect(r).toHaveProperty('error')
+  })
+})
+
+describe('isEntryConflict', () => {
+  const mk = (id: string, serverName: string): McpServerEntry => {
+    const r = normalizeEntry({ id, serverName, transport: 'stdio', command: 'npx' })
+    if ('error' in r) throw new Error('fixture 非法: ' + r.error)
+    return r.value
+  }
+  it('id 冲突返回 { field: "id" }', () => {
+    expect(isEntryConflict(mk('a', 'a-name'), [mk('a', 'b-name')])).toEqual({ field: 'id' })
+  })
+  it('serverName 冲突返回 { field: "serverName" }', () => {
+    expect(isEntryConflict(mk('a', 'x'), [mk('b', 'x')])).toEqual({ field: 'serverName' })
+  })
+  it('无冲突返回 undefined', () => {
+    expect(isEntryConflict(mk('a', 'x'), [mk('b', 'y')])).toBeUndefined()
   })
 })
