@@ -63,6 +63,13 @@ export interface SessionRow {
   running?: boolean
   pendingInteraction?: PendingInteractionStatus
   completed?: boolean
+  /**
+   * fork/spawn 谱系父会话（宿主 SessionSummary.parentSessionId，sessions.d.ts:194；
+   * root 会话缺省）。区分子代理靠 origin，本字段仅类型忠实。
+   */
+  parentId?: string
+  /** 会话是否作为子代理创建（宿主 SessionSummary.origin，service.d.ts:45）。 */
+  origin?: 'subagent'
 }
 
 /** 单会话快照视图（真实来源 ConversationSnapshot，conversation.d.ts:367-417）。 */
@@ -183,9 +190,20 @@ export function createBridge(deps: BridgeDep) {
     // 下降沿只发生在回合结束（完成/出错/取消）；基线 pass 时 prev.running 为
     // undefined，已 idle 的会话不误报。排除 lastError（失败走 task-fail 分支）
     // 与 pendingInteraction（等待交互另有通知；防宿主版本差异把等待期置 idle）。
+    // 子代理排除（fix round 2）：origin: 'subagent' 的会话是主代理派发的子任务，
+    // 主代理可能一次性并行调多个子代理 —— 任一子代理完成都不等于主任务完成，
+    // 不冒充"任务完成"通知；approval/question/task-fail 对子代理仍正常通知
+    // （等待交互与失败仍需用户知情）。fork 子会话（有 parentId、无 subagent
+    // origin）是独立用户任务，不受影响。
     const completedEdge = summary.completed === true && prev.completed !== true
     const runningEdge = prev.running === true && summary.running === false
-    if (!lastError && !summary.pendingInteraction && (completedEdge || runningEdge)) {
+    const isSubagent = summary.origin === 'subagent'
+    if (
+      !isSubagent &&
+      !lastError &&
+      !summary.pendingInteraction &&
+      (completedEdge || runningEdge)
+    ) {
       emit('task-done', t('notif.taskDoneTitle'), t('notif.taskDoneBody', { title }), id)
     }
     seen.set(id, {

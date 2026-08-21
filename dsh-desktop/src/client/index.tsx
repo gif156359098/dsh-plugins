@@ -58,6 +58,10 @@ interface SessionSummaryRow {
   running: boolean
   pendingInteraction?: 'approval' | 'plan-review' | 'question'
   completed?: boolean
+  /** fork/spawn 谱系父会话（sessions.d.ts:194；root 会话缺省）。 */
+  parentId?: string
+  /** 会话是否作为子代理创建（service.d.ts:45）。 */
+  origin?: 'subagent'
 }
 interface ConversationSnapshotView {
   pending: readonly { kind: 'approval' | 'question' }[]
@@ -273,6 +277,9 @@ export function apply(ctx: ClientCtx): void {
             running: s.running,
             pendingInteraction: s.pendingInteraction,
             completed: s.completed,
+            // fix round 2：身份字段透传（通知桥用于排除子代理的 task-done）
+            parentId: s.parentId,
+            origin: s.origin,
           }))
       },
       subscribe: (fn) => ctx.sessions.list.subscribe(fn),

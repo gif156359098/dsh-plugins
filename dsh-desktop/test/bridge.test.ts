@@ -17,7 +17,13 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
   // 行状态：id → 摘要字段（模拟 SessionSummary 子集）
   const rows = new Map<
     string,
-    { pendingInteraction?: string; completed?: boolean; running?: boolean }
+    {
+      pendingInteraction?: string
+      completed?: boolean
+      running?: boolean
+      origin?: 'subagent'
+      parentId?: string
+    }
   >()
   // 单会话快照状态：id → 快照字段（模拟 ConversationSnapshot 子集）
   const snaps = new Map<string, { lastAgentError?: string | null }>()
@@ -34,6 +40,8 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
           running: r.running ?? false,
           pendingInteraction: r.pendingInteraction as SessionRow['pendingInteraction'],
           completed: r.completed,
+          parentId: r.parentId,
+          origin: r.origin,
         })),
       subscribe: (fn) => {
         subscriber = fn
@@ -102,6 +110,52 @@ describe('createBridge', () => {
     rows.set('s3', { completed: true })
     bridge.start()
     expect(calls.some((c) => c.type === 'task-done' && c.sessionId === 's3')).toBe(true)
+  })
+
+  // fix round 2：子代理（origin: 'subagent'）完成不代表主任务完成 —— 主代理可能
+  // 一次性并行派发多个子代理，任一子代理结束都不应冒充"任务完成"通知。
+  it('子代理（origin=subagent）completed 升沿不触发 task-done', () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('sa', { completed: true, origin: 'subagent' })
+    bridge.start()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+  })
+
+  it('子代理（origin=subagent）running 下降沿不触发 task-done', () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('sb', { running: true, origin: 'subagent' })
+    bridge.start()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+    rows.set('sb', { running: false, origin: 'subagent' })
+    emitChange()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+  })
+
+  it('fork 子会话（parentId 有、origin 无）仍触发 task-done', () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('sc', { completed: true, parentId: 'sp' })
+    bridge.start()
+    expect(calls.some((c) => c.type === 'task-done' && c.sessionId === 'sc')).toBe(true)
+  })
+
+  it('子代理（origin=subagent）approval 升沿仍触发 approval（仅排除 task-done）', () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('sd', { pendingInteraction: 'approval', origin: 'subagent' })
+    bridge.start()
+    expect(calls.some((c) => c.type === 'approval' && c.sessionId === 'sd')).toBe(true)
+  })
+
+  it('子代理（origin=subagent）失败仍触发 task-fail（仅排除 task-done）', () => {
+    const { deps, calls, rows, snaps } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('se', { origin: 'subagent' })
+    snaps.set('se', { lastAgentError: 'boom' })
+    bridge.start()
+    expect(calls.some((c) => c.type === 'task-fail' && c.sessionId === 'se')).toBe(true)
   })
 
   // bug 修复回归：当前（选中）会话内 AI 答完时 completed 恒为 false（官方只在
