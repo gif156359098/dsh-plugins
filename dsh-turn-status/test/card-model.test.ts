@@ -232,4 +232,53 @@ describe('空配置预填内置短语（Task 1 展示层）', () => {
     expect(snap.dirty).toBe(false)
   })
 })
+describe('空配置预填内置短语（Task 2 dirty 与保存归一化）', () => {
+  it('未改动直接 save → phrases 写 []，显示值仍为内置文本，dirty=false', async () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [] } })
+    const model = createCardModel(f.scope)
+    await model.save()
+    expect(f.calls).toEqual([['enabled', true], ['phrases', []], ['refreshInterval', 30]])
+    const snap = model.getSnapshot()
+    expect(snap.phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
+    expect(snap.usingBuiltinPhrases).toBe(true)
+    expect(snap.dirty).toBe(false)
+  })
+
+  it('删一条后 save → 写显式列表（少一条）', async () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [] } })
+    const model = createCardModel(f.scope)
+    const edited = DEFAULT_PHRASES_ZH.filter((_, i) => i !== 0)
+    model.setPhrasesText(edited.join('\n'))
+    await model.save()
+    expect(f.calls[1]).toEqual(['phrases', edited])
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+
+  it('加一条后 save → 写显式列表（多一条）', async () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [] } })
+    const model = createCardModel(f.scope)
+    const edited = [...DEFAULT_PHRASES_ZH, '自定义一条']
+    model.setPhrasesText(edited.join('\n'))
+    await model.save()
+    expect(f.calls[1]).toEqual(['phrases', edited])
+  })
+
+  it('自定义配置后清空输入框 save → 写 []（回到内置）', async () => {
+    const f = fakeScope({ value: { enabled: true, phrases: ['自定义'] } })
+    const model = createCardModel(f.scope)
+    model.setPhrasesText('')
+    await model.save()
+    expect(f.calls[1]).toEqual(['phrases', []])
+    expect(model.getSnapshot().usingBuiltinPhrases).toBe(true)
+  })
+
+  it('把内容改回内置 → dirty 回落 false', () => {
+    const f = fakeScope({ value: { enabled: true, phrases: [] } })
+    const model = createCardModel(f.scope)
+    model.setPhrasesText(DEFAULT_PHRASES_ZH.slice(0, -1).join('\n'))
+    expect(model.getSnapshot().dirty).toBe(true)
+    model.setPhrasesText(DEFAULT_PHRASES_ZH.join('\n'))
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+})
 
