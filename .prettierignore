@@ -1,0 +1,7 @@
+node_modules/
+lib/
+dist-tgz/
+.pnpm-store/
+src-tauri/target/
+docs/
+pnpm-lock.yaml
