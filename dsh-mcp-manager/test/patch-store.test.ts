@@ -124,4 +124,49 @@ describe('createPatchStore', () => {
     expect(store.saveEntry(entry({ id: 'mcp-y', serverName: 'x' }), [existing]).ok).toBe(false)
     expect(store.saveEntry(entry({ id: 'mcp-y', serverName: 'y' }), [existing]).ok).toBe(true)
   })
+  it('外部条目 disabled 标记不依赖行序（insert 行在前、disabled 标记在后）', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(
+      file,
+      [
+        '- insert:',
+        '    - id: mcp-handmade',
+        "      name: '@deepseek-ai/dsh-mcp-client'",
+        '      config:',
+        '        serverName: handmade',
+        '        transport: stdio',
+        '        command: npx',
+        '- id: mcp-handmade',
+        '  disabled: true',
+      ].join('\n') + '\n',
+    )
+    const snap = createPatchStore(file).read()
+    expect(snap.external).toHaveLength(1)
+    expect(snap.external[0].id).toBe('mcp-handmade')
+    expect(snap.external[0].disabled).toBe(true)
+  })
+  it('纯注释文件 → fileOk:true 且空快照', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(file, '# only comment\n')
+    const snap = createPatchStore(file).read()
+    expect(snap.fileOk).toBe(true)
+    expect(snap.managed).toEqual([])
+    expect(snap.external).toEqual([])
+  })
+  it('空文件首次保存不创建备份', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(file, '')
+    const store = createPatchStore(file)
+    const r = store.saveEntry(entry({}), [])
+    expect(r.ok).toBe(true)
+    expect(existsSync(file + '.dsh-mcp-manager.bak')).toBe(false)
+  })
+  it('deleteEntry 不存在的条目 → ok:false + 条目不存在', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    const store = createPatchStore(file)
+    store.saveEntry(entry({}), [])
+    const r = store.deleteEntry('no-such-id')
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('条目不存在')
+  })
 })

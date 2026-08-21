@@ -112,16 +112,27 @@ function parseAll(content: string): { snapshot: PatchSnapshot } | { error: strin
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
+  if (rows === null || rows === undefined) {
+    // 空文件 / 纯注释 / 显式 null：js-yaml 解析为空值而非数组，视为空快照
+    // （与 saveEntry 对空文件的放行行为对称），不判为坏文件。
+    return { snapshot: { managed: managed ?? [], external: [], fileOk: true } }
+  }
   if (!Array.isArray(rows)) return { error: 'top-level YAML must be an array' }
   const managedIds = new Set((managed ?? []).map((e) => e.id))
   const external: McpServerEntry[] = []
   const externalDisabled = new Set<string>()
+  // 第一遍收集外部 disabled 标记（与 parseBlock 同款，不依赖行顺序）
   for (const row of rows) {
     if (typeof row !== 'object' || row === null) continue
     const r = row as Record<string, unknown>
     if (typeof r.disabled === 'boolean' && typeof r.id === 'string' && !managedIds.has(r.id)) {
       externalDisabled.add(r.id)
     }
+  }
+  // 第二遍处理 insert 条目
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) continue
+    const r = row as Record<string, unknown>
     if (!Array.isArray(r.insert)) continue
     for (const item of r.insert) {
       if (typeof item !== 'object' || item === null) continue
@@ -184,7 +195,8 @@ export function createPatchStore(filePath: string) {
     if (content && 'error' in parseAll(content)) {
       return { ok: false, error: '配置文件无法解析，已拒绝写入' }
     }
-    ensureBackup(content)
+    // 文件不存在或内容为空（无信息量）时不创建空备份
+    if (content.trim() !== '') ensureBackup(content)
     const snap = parseAll(content)
     const managed = 'error' in snap ? [] : snap.snapshot.managed
     const next = managed.filter((e) => e.id !== entry.id).concat(normalized.value)
@@ -195,7 +207,8 @@ export function createPatchStore(filePath: string) {
     const content = existsSync(filePath) ? readFileSync(filePath, 'utf8') : ''
     if (content && 'error' in parseAll(content))
       return { ok: false, error: '配置文件无法解析，已拒绝写入' }
-    ensureBackup(content)
+    // 文件不存在或内容为空（无信息量）时不创建空备份
+    if (content.trim() !== '') ensureBackup(content)
     const snap = parseAll(content)
     const managed = 'error' in snap ? [] : snap.snapshot.managed
     const next = managed.filter((e) => e.id !== id)
