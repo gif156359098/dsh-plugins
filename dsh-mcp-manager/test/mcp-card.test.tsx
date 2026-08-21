@@ -127,6 +127,8 @@ describe('McpCard', () => {
     await openCard(host)
     expect(host.querySelector('.dmm-fileError')).toBeTruthy()
     expect(host.querySelector('.dmm-add')).toBeNull()
+    // 只读模式下测试按钮仍可用（排查配置错误的唯一途径）
+    expect(host.querySelector('.dmm-test')).toBeTruthy()
     root.unmount()
     host.remove()
   })

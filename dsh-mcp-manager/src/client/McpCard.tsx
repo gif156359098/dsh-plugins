@@ -30,10 +30,11 @@ const DOT_CLASS: Record<ServerStatus, string> = {
   unknown: 'dmm-dot dmm-dotUnknown',
 }
 
-/** 导出条目 JSON 到剪贴板；jsdom 无 clipboard 时静默失败。 */
+/** 导出条目 JSON 到剪贴板；clipboard 不可用时静默跳过，不显示「已复制」提示。 */
 async function copyEntry(entry: McpServerEntry): Promise<boolean> {
+  if (navigator.clipboard === undefined) return false
   try {
-    await navigator.clipboard?.writeText(JSON.stringify(entry, null, 2))
+    await navigator.clipboard.writeText(JSON.stringify(entry, null, 2))
     return true
   } catch {
     return false
@@ -75,6 +76,7 @@ export function McpCard({ scope, t, api }: McpCardProps) {
     ({ entry }) => !entry.disabled && snapshot.statuses[entry.id] === 'online',
   ).length
   const readOnly = snapshot.fileError !== undefined
+  const title = t('card.title')
 
   return (
     <li className={open ? 'dmm-card dmm-cardOpen' : 'dmm-card'}>
@@ -82,10 +84,11 @@ export function McpCard({ scope, t, api }: McpCardProps) {
         type="button"
         className="dmm-header"
         aria-expanded={open}
+        aria-label={`${t(open ? 'card.collapse' : 'card.expand')}: ${title}`}
         onClick={() => setOpen(!open)}
       >
         <span className="dmm-headText">
-          <span className="dmm-name">{t('card.title')}</span>
+          <span className="dmm-name">{title}</span>
           <span className="dmm-description">{t('card.description')}</span>
         </span>
         {totalCount > 0 && (
@@ -140,16 +143,15 @@ export function McpCard({ scope, t, api }: McpCardProps) {
                       {t('card.edit')}
                     </button>
                   )}
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      className="dmm-action dmm-test"
-                      disabled={snapshot.busy}
-                      onClick={() => void model.test(entry)}
-                    >
-                      {snapshot.busy ? t('card.testing') : t('card.test')}
-                    </button>
-                  )}
+                  {/* 只读（fileError）时仍保留测试按钮：测试连接是排查配置错误的唯一途径 */}
+                  <button
+                    type="button"
+                    className="dmm-action dmm-test"
+                    disabled={snapshot.busy}
+                    onClick={() => void model.test(entry)}
+                  >
+                    {snapshot.busy ? t('card.testing') : t('card.test')}
+                  </button>
                   {external && (
                     <button
                       type="button"
