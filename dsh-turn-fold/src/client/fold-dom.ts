@@ -164,7 +164,10 @@ export function buildTurnWork(flow: Element, tailRow: Element): TurnWork | null 
   let start = idx - 1
   for (; start >= 0; start--) {
     const kind = children[start].getAttribute('data-chat-flow-kind')
-    if (kind === 'user' || kind === 'steering') break
+    // turn-tail 也终止扫描：前一个 tail 已终结其之前的回合（scanFlow 中
+    // tail 把 current 置 null），连续 tail 时本段无行 → rows 为空 → null，
+    // 与 scanFlow 的提交条件一致（回归测试：fold-dom.test.ts「连续 tail」）。
+    if (kind === 'user' || kind === 'steering' || kind === 'turn-tail') break
   }
   const rows: WorkRow[] = []
   for (let i = start + 1; i < idx; i++) {
