@@ -153,6 +153,38 @@ describe('createPatchStore', () => {
     expect(snap.managed).toEqual([])
     expect(snap.external).toEqual([])
   })
+  it('空数组文件（[]）首写 → 整体替换为区块，read 仍 fileOk 且 managed 有条目', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(file, '[]\n')
+    const store = createPatchStore(file)
+    expect(store.saveEntry(entry({}), []).ok).toBe(true)
+    const snap = store.read()
+    expect(snap.fileOk).toBe(true)
+    expect(snap.managed).toHaveLength(1)
+    expect(snap.managed[0].id).toBe('mcp-a')
+  })
+  it('注释 + 空数组文件首写 → 同上（不再产出坏文件）', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(file, '# 注释\n[]\n')
+    const store = createPatchStore(file)
+    expect(store.saveEntry(entry({}), []).ok).toBe(true)
+    const snap = store.read()
+    expect(snap.fileOk).toBe(true)
+    expect(snap.managed).toHaveLength(1)
+    expect(snap.managed[0].id).toBe('mcp-a')
+  })
+  it('null / ~ 文件首写 → 同上', () => {
+    for (const body of ['null\n', '~\n']) {
+      const file = join(tmpDir(), 'cordis.patch.yml')
+      writeFileSync(file, body)
+      const store = createPatchStore(file)
+      expect(store.saveEntry(entry({}), []).ok).toBe(true)
+      const snap = store.read()
+      expect(snap.fileOk).toBe(true)
+      expect(snap.managed).toHaveLength(1)
+      expect(snap.managed[0].id).toBe('mcp-a')
+    }
+  })
   it('空文件首次保存不创建备份', () => {
     const file = join(tmpDir(), 'cordis.patch.yml')
     writeFileSync(file, '')

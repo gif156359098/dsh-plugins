@@ -151,7 +151,20 @@ function replaceBlock(content: string, block: string): string {
   const existing = extractBlock(content)
   if (existing !== null) return content.replace(existing, block)
   const trimmed = content.trimEnd()
-  return trimmed.length
+  // 空快照内容（[] / null / ~ / 纯注释，load 结果为空或非数组）不能走「追加区块」
+  // 路径：流式序列/空标量后直接跟块序列是非法的，js-yaml 重解析报
+  // "end of the stream or a document separator is expected"，使整个文件（含区块外
+  // 手写条目）进入坏文件只读态。此类内容一律按空文件整体替换为头部注释 + 区块。
+  let appendable = trimmed.length > 0
+  if (appendable) {
+    try {
+      const parsed = load(content)
+      appendable = Array.isArray(parsed) && parsed.length > 0
+    } catch {
+      appendable = false
+    }
+  }
+  return appendable
     ? `${trimmed}\n\n${block}\n`
     : `# dsh-mcp-manager — MCP server configuration, managed by the settings card\n${block}\n`
 }
