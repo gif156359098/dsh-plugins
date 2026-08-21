@@ -39,7 +39,7 @@ const ReconnectSchema = z.object({
 export const McpServerSchema = z.object({
   id: z.string().required(),
   serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
-  transport: z.union([z.const('stdio'), z.const('streamable-http')]),
+  transport: z.union([z.const('stdio'), z.const('streamable-http')]).required(),
   command: z.string().required(false),
   args: z.array(z.string()).default([]),
   env: z.dict(z.string()).default({}),

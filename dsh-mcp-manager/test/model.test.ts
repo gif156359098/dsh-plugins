@@ -57,4 +57,8 @@ describe('normalizeEntry', () => {
     const r = normalizeEntry({ serverName: 's', transport: 'stdio', command: 'x' })
     expect(r).toHaveProperty('error')
   })
+  it('transport 缺失 → error', () => {
+    const r = normalizeEntry({ id: 'm', serverName: 's' })
+    expect(r).toHaveProperty('error')
+  })
 })
