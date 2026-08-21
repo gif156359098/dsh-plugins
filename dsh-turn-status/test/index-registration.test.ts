@@ -37,6 +37,7 @@ describe('createRouteRegistrar', () => {
   })
 
   it('webServer 延迟注册 → loader.await 结算后再注册，不提前误报', async () => {
+    // eslint prefer-const 对「声明后置单次赋值」的 TS 误报，显式初始化规避
     let web: WebServerLike | undefined = undefined
     let resolveAwait: (() => void) | undefined
     const loader = {

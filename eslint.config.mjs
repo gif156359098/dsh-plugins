@@ -12,13 +12,14 @@ export default tseslint.config(
       '**/src-tauri/**',
       'docs/**',
       '**/*.min.js',
+      '.superpowers/**',
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{js,mjs,ts,tsx}'],
-    ignores: ['**/src/client/**'],
+    ignores: ['**/src/client/**', 'dsh-desktop-shell/ui/**'],
     languageOptions: {
       globals: { ...globals.node },
     },

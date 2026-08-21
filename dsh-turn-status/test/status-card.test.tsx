@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
-import { jsx } from 'react/jsx-runtime'
 import { createCardModel } from '../src/client/card-model.js'
 import { StatusCard } from '../src/client/StatusCard.js'
 
@@ -14,10 +13,13 @@ const okValue = {
 
 function fakeScope(options: { writable?: boolean; phrases?: string[] } = {}) {
   const state = {
-    status: 'ready',
+    status: 'ready' as const,
     writable: options.writable ?? true,
     value: { enabled: true, phrases: options.phrases ?? [], refreshInterval: 30 },
     user: {},
+    base: undefined,
+    revision: undefined,
+    mode: 'host' as const,
   }
   const listeners = new Set<() => void>()
   const scope = {
@@ -29,6 +31,7 @@ function fakeScope(options: { writable?: boolean; phrases?: string[] } = {}) {
       }
     },
     set: async () => {},
+    unset: async () => {},
   }
   return { scope }
 }
@@ -38,7 +41,7 @@ function renderCard(options: { writable?: boolean; phrases?: string[] } = {}) {
   document.body.appendChild(host)
   const root = createRoot(host)
   const model = createCardModel(fakeScope(options).scope)
-  root.render(jsx(StatusCard, { scope: fakeScope(options).scope, t, locale: 'zh' }) as never)
+  root.render(<StatusCard scope={fakeScope(options).scope} t={t} locale="zh" />)
   return { host, root, model }
 }
 

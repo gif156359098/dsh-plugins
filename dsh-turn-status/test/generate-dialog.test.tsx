@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
-import { jsx } from 'react/jsx-runtime'
 import { GenerateDialog } from '../src/client/generate-dialog.js'
 
 // 字典式 t：覆盖所有含 {count}/{message} 插值的 key，其余 key 原样返回
@@ -36,18 +35,18 @@ function render(props: Partial<Parameters<typeof GenerateDialog>[0]> = {}) {
   const used: string[][] = []
   const closed: boolean[] = []
   root.render(
-    jsx(GenerateDialog, {
-      locale: 'zh',
-      t,
-      existingCount: 0,
-      onUse: (p: string[]) => {
+    <GenerateDialog
+      locale="zh"
+      t={t}
+      existingCount={0}
+      onUse={(p: string[]) => {
         used.push(p)
-      },
-      onClose: () => {
+      }}
+      onClose={() => {
         closed.push(true)
-      },
-      ...props,
-    }) as never,
+      }}
+      {...props}
+    />,
   )
   return { host, root, used, closed }
 }

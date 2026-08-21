@@ -35,7 +35,7 @@
   `--jsx=automatic`，JSX 编译产物就是 jsx-runtime 调用，两种写法运行时完全等价，
   但 `@types/react` 18 的 `jsx(type, props: unknown)` 签名会**绕过全部属性类型检查**，
   只有 JSX 语法糖才能暴露真实类型错误（见教训记录：recharts Tooltip content）。
-- 判断是否已统一：grep `from "react/jsx-runtime"` 与 `\bjsxs?\(\s*["']`，命中即违规
+- 判断是否已统一：grep `from ['"]react/jsx-runtime['"]` 与 `\bjsxs?\(\s*[A-Za-z"']`，命中即违规
   （docs/ 下历史计划文档除外，不算代码）。
 
 ## UI 一致性（最高优先级，反复犯错项）
