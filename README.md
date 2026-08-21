@@ -46,6 +46,8 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 ```bash
 pnpm install / pnpm run install:pnpm                          # 一次性安装全部插件依赖（prepare 自动构建各插件 lib/）
 pnpm build && pnpm typecheck          # 全部插件构建 + 类型检查（自动排除 dsh-desktop-shell）
+pnpm lint && pnpm format             # ESLint 检查 + Prettier 格式检查（全仓库）
+pnpm lint:fix / pnpm format:write    # 自动修复/格式化
 pnpm test                             # 全部插件测试（vitest）
 
 # 桌面壳（Tauri 2；构建较重，单独命令；无 dev server，冒烟设 TAURI_CLI_NO_DEV_SERVER_WAIT=true）

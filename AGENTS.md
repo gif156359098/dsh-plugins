@@ -17,6 +17,17 @@
   禁止提交 package-lock.json 或子目录 pnpm-lock.yaml（dsh-desktop-shell 已于 2026-08 从 npm 迁移）。
 - 思考与注释默认使用简体中文，代码与专业名词保留原文。
 
+## 开发环境工具（根目录统一）
+
+- 工具：Prettier（`.prettierrc.json`：无分号/单引号/2 空格/printWidth 100/LF）+
+  ESLint 9 flat config（`eslint.config.mjs`：@eslint/js + typescript-eslint recommended +
+  eslint-config-prettier）+ `.editorconfig` + `.gitattributes`（eol=lf，工作区与仓库统一 LF）
+- 根聚合命令：`pnpm lint` / `pnpm lint:fix` / `pnpm format` / `pnpm format:write`；
+  编辑器（VS Code）已配置保存时 Prettier 格式化 + ESLint 自动修复，需安装
+  `.vscode/extensions.json` 推荐扩展
+- 提交前 `pnpm lint && pnpm format` 须通过；全仓库代码已于 2026-08-21 一次性格式化，
+  新代码同样受工具约束（docs/ 历史文档与 pnpm-lock.yaml 不在格式化范围）
+
 ## UI 代码风格统一（React）
 
 - **所有插件 client 的 React UI 一律使用 JSX 语法糖，文件扩展名 `.tsx`**；禁止手写
@@ -87,8 +98,7 @@ var(--dsw-alias-button-info-fill)`
 - **2026-08（仓库 pnpm workspace 化）**：此前 7 个目录各自独立安装（每个目录一份
   pnpm-lock.yaml + node_modules），拉取/更新后需逐个安装。已收敛为根目录 pnpm workspace
   （pnpm-workspace.yaml + 单一 lockfile + 聚合 build/typecheck/test 脚本），各插件目录的
-  install:pnpm 脚本删除。_*新插件直接放根目录（dsh-* 自动纳入 workspace），一律根目录
-  pnpm install，禁止子目录独立安装/建锁文件。_*
+  install:pnpm 脚本删除。**新插件直接放根目录（`dsh-*` 自动纳入 workspace），禁止子目录独立安装/建锁文件。**
 - **2026-08（pnpm workspace 构建回归）**：workspace 化后 prepare/构建报
   `Cannot locate the esbuild binary package`——pnpm 虚拟存储 node_modules/.pnpm 在
   **workspace 根**而非各插件目录内，build.mjs 的 fallback 只扫自身目录的 .pnpm。
