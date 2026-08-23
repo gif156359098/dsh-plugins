@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { join, dirname, normalize, sep } from 'node:path'
-import { DATA_FILES, ENC_FILENAME, META_FILENAME } from './model.js'
+import { ENC_FILENAME, META_FILENAME } from './model.js'
 import type { FileMap, ProfileBundle } from './model.js'
 
 const PROFILE_DIR = join('profiles', 'web')
