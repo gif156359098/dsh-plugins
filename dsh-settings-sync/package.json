@@ -8,7 +8,11 @@
     "./client": "./lib/client.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "src", "cordis.patch.yml"],
+  "files": [
+    "lib",
+    "src",
+    "cordis.patch.yml"
+  ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
@@ -16,8 +20,12 @@
     "prepare": "node scripts/build.mjs"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "platform": "web" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.1",
@@ -39,5 +47,8 @@
     "vitest": "^3.0.0"
   },
   "description": "DSH settings sync via GitHub Gist (类 VSCode 设置同步：GitHub 账号备份/还原 DSH 完整环境)",
-  "repository": { "type": "git", "url": "https://github.com/gif156359098/dsh-plugins.git" }
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gif156359098/dsh-plugins.git"
+  }
 }
