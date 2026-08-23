@@ -59,6 +59,7 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
   const listeners = new Set<() => void>()
   let timer: ReturnType<typeof setInterval> | undefined
   let pollingLogin = false
+  let disposed = false
 
   const emit = (): void => {
     for (const fn of listeners) fn()
@@ -80,11 +81,13 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
   }
 
   async function pollLogin(): Promise<void> {
-    if (pollingLogin) return
+    if (pollingLogin || disposed) return
     pollingLogin = true
     try {
       for (;;) {
+        if (disposed) return
         await new Promise((resolve) => setTimeout(resolve, 2000))
+        if (disposed) return
         const r = await api.loginStatus()
         if (!r.ok) continue
         if (r.value.state === 'success') {
@@ -118,6 +121,7 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
     },
     getSnapshot: () => snapshot,
     dispose() {
+      disposed = true
       if (timer !== undefined) clearInterval(timer)
       listeners.clear()
     },

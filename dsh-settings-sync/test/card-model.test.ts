@@ -87,4 +87,21 @@ describe('createCardModel', () => {
     expect(model.getSnapshot().installResult).toEqual({ installed: 0, failed: 1 })
     model.dispose()
   })
+  it('dispose 后 pollLogin 停止', async () => {
+    vi.useFakeTimers()
+    try {
+      const loginStatus = vi.fn<SyncApi['loginStatus']>(async () => ({
+        ok: true,
+        value: { state: 'pending' as const },
+      }))
+      const model = createCardModel(api({ loginStatus }), { pollMs: 0 })
+      await model.actions.startLogin()
+      model.dispose()
+      const callsAfterDispose = loginStatus.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(loginStatus.mock.calls.length).toBe(callsAfterDispose)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
