@@ -113,6 +113,25 @@ describe('applyRemoteFiles', () => {
     expect(readFileSync(join(home, 'plugins', 'a', 'config.json'), 'utf8')).toBe('{"x":1}')
     expect(existsSync(join(home, 'settings.yaml'))).toBe(false)
   })
+  it('同轮备份 plugins 与 usage 的 config.json 互不覆盖', async () => {
+    const home = tmpHome()
+    write(home, 'plugins/a/config.json', '{"old":"pa"}')
+    write(home, 'usage/config.json', '{"old":"ua"}')
+    const backupDir = join(home, 'backups', 't3')
+    await applyRemoteFiles(
+      home,
+      {
+        'dsh-settings.yaml': null,
+        'dsh-cordis-patch.yml': null,
+        'dsh-profile.json': null,
+        'dsh-plugins-config.json':
+          '{"plugins/a/config.json":"{\\"new\\":1}","usage/config.json":"{\\"new\\":2}"}',
+      },
+      backupDir,
+    )
+    expect(readFileSync(join(backupDir, 'plugins-a-config.json'), 'utf8')).toBe('{"old":"pa"}')
+    expect(readFileSync(join(backupDir, 'usage-config.json'), 'utf8')).toBe('{"old":"ua"}')
+  })
 })
 
 describe('extractProfile / splitPluginsConfig', () => {

@@ -88,7 +88,12 @@ export async function applyRemoteFiles(
       await applyPluginsConfig(dshHome, content, backupDir)
       continue
     }
-    await applyOne(join(dshHome, targetPathOf(name)), content, backupDir)
+    await applyOne(
+      join(dshHome, targetPathOf(name)),
+      content,
+      backupDir,
+      backupNameOf(targetPathOf(name)),
+    )
   }
 }
 
@@ -106,25 +111,30 @@ function targetPathOf(name: string): string {
   }
 }
 
-async function applyOne(file: string, content: string | null, backupDir: string): Promise<void> {
+async function applyOne(
+  file: string,
+  content: string | null,
+  backupDir: string,
+  backupName: string,
+): Promise<void> {
   const existing = await readMaybe(file)
   if (content === null) {
     if (existing !== null) {
       await mkdir(backupDir, { recursive: true })
-      await rename(file, join(backupDir, basenameSafe(file)))
+      await rename(file, join(backupDir, backupName))
     }
     return
   }
   if (existing !== null) {
     await mkdir(backupDir, { recursive: true })
-    await rename(file, join(backupDir, basenameSafe(file)))
+    await rename(file, join(backupDir, backupName))
   }
   await atomicWrite(file, content)
 }
 
-function basenameSafe(file: string): string {
-  const idx = file.lastIndexOf(sep)
-  return idx >= 0 ? file.slice(idx + 1) : file
+/** 备份名 = 源文件相对 $DSH_HOME 的路径，分隔符统一替换为 `-`（避免同名冲突）。 */
+function backupNameOf(rel: string): string {
+  return rel.replace(/[\\/]/g, '-')
 }
 
 async function atomicWrite(file: string, content: string): Promise<void> {
@@ -143,7 +153,7 @@ async function applyPluginsConfig(
   if (content === null) return
   const map = splitPluginsConfig(content)
   for (const [rel, body] of Object.entries(map)) {
-    await applyOne(join(dshHome, rel), body, backupDir)
+    await applyOne(join(dshHome, rel), body, backupDir, backupNameOf(rel))
   }
 }
 
