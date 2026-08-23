@@ -349,7 +349,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
             />
             {snapshot.errorMessage !== null && (
               <p className="dss-failed" role="alert">
-                {t('sync.restoreError', { message: snapshot.errorMessage })}
+                {t('sync.convertError', { message: snapshot.errorMessage })}
               </p>
             )}
             <div className="dss-row">

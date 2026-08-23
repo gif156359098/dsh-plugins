@@ -41,6 +41,7 @@ export const zh = {
   'sync.convertConfirm': '转换为明文',
   'sync.error': '同步出错：{message}',
   'sync.restoreError': '还原失败：{message}',
+  'sync.convertError': '转换失败：{message}',
   // 冲突区
   'conflict.title': '同步冲突',
   'conflict.desc': '本地与云端均有修改（本地 {localAt} / 云端 {remoteAt}），自动同步已暂停。',
@@ -111,6 +112,7 @@ export const en = {
   'sync.convertConfirm': 'Convert to plain text',
   'sync.error': 'Sync error: {message}',
   'sync.restoreError': 'Restore failed: {message}',
+  'sync.convertError': 'Convert failed: {message}',
   'conflict.title': 'Sync conflict',
   'conflict.desc':
     'Local and remote both changed (local {localAt} / remote {remoteAt}); auto sync paused.',

@@ -155,7 +155,11 @@ async function applyPluginsConfig(
 ): Promise<void> {
   if (content === null) return
   const map = splitPluginsConfig(content)
+  // 与 collectPluginsConfig 的排除对称：云端残留/旧版本携带的自身 config.json
+  // （含 clientId/passphrase）一律不写回，避免覆盖本机配置
+  const selfConfig = normalize(join('plugins', PLUGIN_DIR, 'config.json'))
   for (const [rel, body] of Object.entries(map)) {
+    if (rel === selfConfig) continue
     await applyOne(join(dshHome, rel), body, backupDir, backupNameOf(rel))
   }
 }

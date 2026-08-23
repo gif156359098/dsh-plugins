@@ -191,6 +191,60 @@ describe('SyncSection', () => {
     expect(host.textContent).toContain('已登录：tester')
     expect(host.textContent).not.toContain('授权失败')
   })
+  it('转换弹层失败 → 显示「转换失败」错误（不复用还原文案）', async () => {
+    const encrypted = {
+      autoSync: true,
+      encryption: { enabled: true, passphrase: 'secret' },
+      clientId: 'cid',
+    }
+    const status = async () => ({
+      ok: true as const,
+      value: {
+        loggedIn: true,
+        account: 'tester',
+        config: encrypted,
+        lastSyncAt: 't1',
+        lastRemoteAt: 't2',
+        conflict: null,
+        error: null,
+        syncing: false,
+      },
+    })
+    const getConfig = async () => ({ ok: true as const, value: encrypted })
+    const setConfig = vi.fn<SyncApi['setConfig']>(async () => ({
+      ok: false,
+      error: { code: 'internal', message: '口令错误' },
+    }))
+    const host = render(
+      <SyncSection close={() => {}} api={api({ status, getConfig, setConfig })} t={t} />,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flushSync(() => {})
+    const clearBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '清除口令',
+    )
+    clearBtn!.click()
+    flushSync(() => {})
+    const input = host.querySelector('input[type="password"]') as HTMLInputElement
+    const setValue = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      'value',
+    )!.set!
+    setValue.call(input, 'wrong')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync(() => {})
+    const convertBtn = Array.from(
+      host.querySelectorAll<HTMLButtonElement>('.dss-modalBox button'),
+    ).find((b) => b.textContent === '转换为明文')
+    convertBtn!.click()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    flushSync(() => {})
+    const alert = host.querySelector('[role="alert"]')
+    expect(alert).not.toBeNull()
+    expect(alert!.textContent).toContain('转换失败')
+    expect(alert!.textContent).toContain('口令错误')
+    expect(alert!.textContent).not.toContain('还原失败')
+  })
   it('命名空间未就绪（status 为 null）→ 仍渲染（页面自管就绪）', async () => {
     const host = render(<SyncSection close={() => {}} api={api()} t={t} />)
     expect(host.textContent).toContain('设置同步')

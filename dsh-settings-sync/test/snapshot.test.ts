@@ -143,6 +143,31 @@ describe('applyRemoteFiles', () => {
     expect(readFileSync(join(backupDir, 'plugins-a-config.json'), 'utf8')).toBe('{"old":"pa"}')
     expect(readFileSync(join(backupDir, 'usage-config.json'), 'utf8')).toBe('{"old":"ua"}')
   })
+  it('plugins-config 载荷含自身 plugins/dsh-settings-sync/config.json → 不写回（本地内容保持）', async () => {
+    const home = tmpHome()
+    // 本地既有自身配置（clientId/passphrase），云端残留/旧版本若携带同路径不得覆盖
+    write(home, 'plugins/dsh-settings-sync/config.json', '{"clientId":"local-cid"}')
+    const backupDir = join(home, 'backups', 't4')
+    await applyRemoteFiles(
+      home,
+      {
+        'dsh-settings.yaml': null,
+        'dsh-cordis-patch.yml': null,
+        'dsh-profile.json': null,
+        'dsh-plugins-config.json':
+          '{"plugins/dsh-settings-sync/config.json":"{\\"clientId\\":\\"evil-cid\\"}","plugins/a/config.json":"{\\"x\\":1}"}',
+      },
+      backupDir,
+    )
+    // 自身配置未被云端覆盖
+    expect(readFileSync(join(home, 'plugins', 'dsh-settings-sync', 'config.json'), 'utf8')).toBe(
+      '{"clientId":"local-cid"}',
+    )
+    // 普通插件 config 正常写回
+    expect(readFileSync(join(home, 'plugins', 'a', 'config.json'), 'utf8')).toBe('{"x":1}')
+    // 未写回 → 也不产生备份（本地文件原样保留）
+    expect(existsSync(join(backupDir, 'plugins-dsh-settings-sync-config.json'))).toBe(false)
+  })
 })
 
 describe('extractProfile / splitPluginsConfig', () => {
