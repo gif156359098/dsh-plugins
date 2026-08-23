@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { McpServerEntry } from '../src/model.js'
 import { createPatchStore } from '../src/patch-store.js'
-import { routeAdopt, routeEntry, routeList, routeTest, type McpRoutes } from '../src/routes.js'
+import { routeEntry, routeList, routeTest, type McpRoutes } from '../src/routes.js'
 import { createMcpRoutes, type McpWiring } from '../src/wiring.js'
 
 function entry(over: Partial<McpServerEntry>): McpServerEntry {
@@ -58,14 +58,12 @@ function fakeReq(method: string, body?: string, url = '/mcp-manager/list'): Inco
 function routes(over: Partial<McpRoutes> = {}): McpRoutes {
   return {
     list: async () => ({
-      managed: [entry({})],
-      external: [],
+      entries: [entry({})],
       statuses: { 'mcp-a': 'online' },
       fileOk: true,
     }),
     saveEntry: async () => ({ ok: true }),
     deleteEntry: async () => ({ ok: true }),
-    adopt: async () => ({ ok: true }),
     test: async () => ({ ok: true, tools: ['t1'] }),
     ...over,
   }
@@ -86,7 +84,7 @@ describe('routeList', () => {
     expect(res.status).toBe(200)
     const body = JSON.parse(res.body)
     expect(body.ok).toBe(true)
-    expect(body.value.managed[0].id).toBe('mcp-a')
+    expect(body.value.entries[0].id).toBe('mcp-a')
     expect(body.value.statuses['mcp-a']).toBe('online')
   })
   it('非 GET → 405', async () => {
@@ -179,47 +177,6 @@ describe('routeTest', () => {
   })
 })
 
-describe('routeAdopt', () => {
-  it('POST {id} → 透传 id 接管', async () => {
-    const seen: string[] = []
-    const res = await call(
-      routeAdopt(
-        routes({
-          adopt: async (id) => {
-            seen.push(id)
-            return { ok: true }
-          },
-        }),
-      ),
-      fakeReq('POST', JSON.stringify({ id: 'mcp-handmade' })),
-    )
-    expect(res.status).toBe(200)
-    expect(JSON.parse(res.body).ok).toBe(true)
-    expect(seen).toEqual(['mcp-handmade'])
-  })
-  it('缺 id / 接管失败 → ok:false', async () => {
-    const noId = await call(routeAdopt(routes()), fakeReq('POST', JSON.stringify({})))
-    expect(JSON.parse(noId.body).ok).toBe(false)
-    const failed = await call(
-      routeAdopt(
-        routes({
-          adopt: async () => ({ ok: false, error: '外部条目不存在: x' }),
-        }),
-      ),
-      fakeReq('POST', JSON.stringify({ id: 'x' })),
-    )
-    const body = JSON.parse(failed.body)
-    expect(body.ok).toBe(false)
-    expect(body.error.message).toContain('外部条目不存在')
-  })
-  it('坏 JSON / 非 POST → 400/405', async () => {
-    const bad = await call(routeAdopt(routes()), fakeReq('POST', 'not json'))
-    expect(JSON.parse(bad.body).error.code).toBe('bad-request')
-    const method = await call(routeAdopt(routes()), fakeReq('GET'))
-    expect(method.status).toBe(405)
-  })
-})
-
 describe('createMcpRoutes', () => {
   it('PUT 更新已有 id 的条目应成功（自身 id 不参与冲突检测）', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-mcp-manager-'))
@@ -240,8 +197,8 @@ describe('createMcpRoutes', () => {
       const updated = await routes.saveEntry(entry({ serverName: 'a-renamed' }))
       expect(updated.ok).toBe(true)
       const snap = store.read()
-      expect(snap.managed).toHaveLength(1)
-      expect(snap.managed[0].serverName).toBe('a-renamed')
+      expect(snap.entries).toHaveLength(1)
+      expect(snap.entries[0].serverName).toBe('a-renamed')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

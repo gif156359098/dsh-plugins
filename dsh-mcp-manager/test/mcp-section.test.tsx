@@ -6,39 +6,37 @@ import { createMcpApi } from '../src/client/api.js'
 
 const t = (k: string) => k
 
+const entryA = {
+  id: 'mcp-a',
+  serverName: 'exa',
+  transport: 'streamable-http',
+  url: 'https://mcp.exa.ai/mcp',
+  headers: {},
+  args: [],
+  env: {},
+  cwd: '',
+  toolCallTimeoutMs: 60000,
+  failOnStartupError: false,
+  reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
+  disabled: false,
+}
+const entryH = {
+  id: 'mcp-h',
+  serverName: 'handmade',
+  transport: 'stdio',
+  command: 'npx',
+  args: [],
+  env: {},
+  headers: {},
+  cwd: '',
+  toolCallTimeoutMs: 60000,
+  failOnStartupError: false,
+  reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
+  disabled: false,
+}
+
 const listValue = {
-  managed: [
-    {
-      id: 'mcp-a',
-      serverName: 'exa',
-      transport: 'streamable-http',
-      url: 'https://mcp.exa.ai/mcp',
-      headers: {},
-      args: [],
-      env: {},
-      cwd: '',
-      toolCallTimeoutMs: 60000,
-      failOnStartupError: false,
-      reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
-      disabled: false,
-    },
-  ],
-  external: [
-    {
-      id: 'mcp-h',
-      serverName: 'handmade',
-      transport: 'stdio',
-      command: 'npx',
-      args: [],
-      env: {},
-      headers: {},
-      cwd: '',
-      toolCallTimeoutMs: 60000,
-      failOnStartupError: false,
-      reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 },
-      disabled: false,
-    },
-  ],
+  entries: [entryA, entryH],
   statuses: { 'mcp-a': 'online', 'mcp-h': 'offline' },
   fileOk: true,
 }
@@ -99,23 +97,26 @@ afterEach(() => {
 })
 
 describe('McpSettingsSection', () => {
-  it('渲染列表：托管 + 外部徽标 + 状态点 + transport 胶囊 + 分组', async () => {
+  it('统一列表渲染：全部条目一行（无外部徽标/分组），状态点 + transport 胶囊', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
     const rows = host.querySelectorAll('.dmm-row')
     expect(rows).toHaveLength(2)
     const first = rows[0] as HTMLElement
     expect(first.textContent).toContain('exa')
-    // 第一行（托管）：transport 胶囊
+    // transport 胶囊（不再有「外部」徽标）
     expect(first.querySelector('.dmm-badge')?.textContent).toBe('streamable-http')
     const second = rows[1] as HTMLElement
     expect(second.textContent).toContain('handmade')
-    expect(second.querySelector('.dmm-badge')?.textContent).toBe('card.external') // 外部徽标
+    expect(second.querySelector('.dmm-badge')?.textContent).toBe('stdio')
     expect(host.querySelector('.dmm-dotOnline')).toBeTruthy()
     expect(host.querySelector('.dmm-dotOffline')).toBeTruthy()
-    // 分组标签 + 页面结构
+    // 单分组标签 + 页面结构
     expect(host.querySelector('.dmm-heading')?.textContent).toBe('nav')
-    expect(host.querySelectorAll('.dmm-groupLabel')).toHaveLength(2)
+    expect(host.querySelectorAll('.dmm-groupLabel')).toHaveLength(1)
+    // 手写条目同样可编辑（统一管理）：有编辑/删除/开关按钮
+    expect(second.querySelector('.dmm-action')?.textContent).toBe('card.edit')
+    expect(second.querySelector('.dmm-switch')).toBeTruthy()
     root.unmount()
     host.remove()
   })
@@ -245,82 +246,23 @@ describe('McpSettingsSection', () => {
     root.unmount()
     host.remove()
   })
-  it('外部条目查看 → 只读表单弹窗（字段值齐全且全部禁用）', async () => {
+  it('编辑手写条目 → 打开可编辑表单（不再只读）', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
     const extRow = host.querySelectorAll('.dmm-row')[1] as HTMLElement
-    const viewBtn = Array.from(extRow.querySelectorAll('button')).find(
-      (b) => b.textContent === 'card.view',
+    const editBtn = Array.from(extRow.querySelectorAll('button')).find(
+      (b) => b.textContent === 'card.edit',
     ) as HTMLButtonElement
-    viewBtn.click()
+    editBtn.click()
     await vi.waitFor(() => {
       expect(host.querySelector('.dmm-dialogOverlay')).toBeTruthy()
     })
-    // 只读表单：字段值完整呈现
-    expect((host.querySelector('#dmm-id') as HTMLInputElement).value).toBe('mcp-h')
+    // 表单字段可编辑且值完整
     expect((host.querySelector('#dmm-serverName') as HTMLInputElement).value).toBe('handmade')
     expect((host.querySelector('#dmm-command') as HTMLInputElement).value).toBe('npx')
-    // 所有输入/文本域禁用
     const fields = host.querySelectorAll('.dmm-editor input, .dmm-editor textarea')
     expect(fields.length).toBeGreaterThan(0)
-    for (const el of Array.from(fields)) {
-      expect((el as HTMLInputElement).disabled).toBe(true)
-    }
-    // 无保存/测试/增删行按钮；底部仅「关闭」
-    expect(host.querySelector('.dmm-testBtn')).toBeNull()
-    expect(host.querySelector('.dmm-addRow')).toBeNull()
-    expect(host.querySelector('.dmm-removeRow')).toBeNull()
-    expect(host.querySelector('.dmm-save')?.textContent).toBe('view.close')
-    root.unmount()
-    host.remove()
-  })
-  it('外部条目接管 → 点击「接管」发 POST，刷新后条目移至托管分组', async () => {
-    let adopted = false
-    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
-      if (init?.method === 'POST' && input === '/mcp-manager/adopt') {
-        const body = JSON.parse(String(init.body))
-        adopted = body.id === 'mcp-h'
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ ok: true, value: {} }),
-        } as Response
-      }
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          ok: true,
-          value: adopted
-            ? {
-                ...listValue,
-                managed: [...listValue.managed, { ...listValue.external[0], disabled: false }],
-                external: [],
-              }
-            : listValue,
-        }),
-      } as Response
-    })
-    const { host, root } = renderSection(fetchImpl)
-    await waitRows(host)
-    const extRow = host.querySelectorAll('.dmm-row')[1] as HTMLElement
-    const adoptBtn = Array.from(extRow.querySelectorAll('button')).find(
-      (b) => b.textContent === 'card.adopt',
-    ) as HTMLButtonElement
-    expect(adoptBtn).toBeTruthy()
-    adoptBtn.click()
-    await vi.waitFor(() => {
-      expect(adopted).toBe(true)
-    })
-    // 刷新后：handmade 出现在托管分组，外部组消失（只剩托管组标签）
-    await vi.waitFor(() => {
-      expect(host.querySelectorAll('.dmm-groupLabel')).toHaveLength(1)
-    })
-    const rows = host.querySelectorAll('.dmm-row')
-    expect(rows).toHaveLength(2)
-    // 托管列表 = [exa, handmade]；handmade 行无「外部」徽标（badge 是 transport）
-    expect((rows[1] as HTMLElement).textContent).toContain('handmade')
-    expect((rows[1] as HTMLElement).querySelector('.dmm-badge')?.textContent).toBe('stdio')
+    expect(Array.from(fields).some((el) => !(el as HTMLInputElement).disabled)).toBe(true)
     root.unmount()
     host.remove()
   })
@@ -340,7 +282,7 @@ describe('McpSettingsSection', () => {
         status: 200,
         json: async () => ({
           ok: true,
-          value: deleted ? { ...listValue, managed: [] } : listValue,
+          value: deleted ? { ...listValue, entries: [entryH] } : listValue,
         }),
       } as Response
     })
@@ -353,13 +295,13 @@ describe('McpSettingsSection', () => {
       expect(host.querySelector('.dmm-confirmBar')).toBeTruthy()
     })
     expect(fetchImpl.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
-    // 确认后发 DELETE，列表刷新为空
+    // 确认后发 DELETE，列表刷新为剩余条目
     ;(host.querySelector('.dmm-confirmBar .dmm-danger') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       expect(fetchImpl.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true)
     })
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.dmm-row')).toHaveLength(1) // 只剩外部行
+      expect(host.querySelectorAll('.dmm-row')).toHaveLength(1)
     })
     root.unmount()
     host.remove()
@@ -375,7 +317,7 @@ describe('McpSettingsSection', () => {
             ok: true,
             value: {
               ...listValue,
-              managed: [{ ...listValue.managed[0], disabled: body.disabled }],
+              entries: [{ ...listValue.entries[0], disabled: body.disabled }, entryH],
             },
           }),
         } as Response

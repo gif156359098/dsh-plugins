@@ -197,7 +197,7 @@ describe('EntryEditor', () => {
     for (const el of Array.from(fields)) {
       expect((el as HTMLInputElement).disabled).toBe(true)
     }
-    expect(host.querySelector('.dmm-save')?.textContent).toBe('view.close')
+    expect(host.querySelector('.dmm-save')?.textContent).toBe('modal.close')
     expect(host.querySelector('.dmm-testBtn')).toBeNull()
     expect(host.querySelector('.dmm-addRow')).toBeNull()
     expect(host.querySelector('.dmm-removeRow')).toBeNull()

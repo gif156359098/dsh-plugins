@@ -497,7 +497,7 @@ export function EntryEditor({
       <div className="dmm-dialogFoot">
         {readOnly ? (
           <button type="button" className="dmm-save" onClick={onCancel}>
-            {t('view.close')}
+            {t('modal.close')}
           </button>
         ) : (
           <>

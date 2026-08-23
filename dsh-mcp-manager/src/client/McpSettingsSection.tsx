@@ -5,7 +5,6 @@ import { McpEntryModal } from './McpEntryModal.js'
 import { EntryEditor } from './EntryEditor.js'
 import { McpServerRow } from './McpServerRow.js'
 import { McpTestDialog } from './McpTestDialog.js'
-import { McpViewDialog } from './McpViewDialog.js'
 import type { McpServerEntry } from '../model.js'
 import { ensureCardStyles } from './card-styles.js'
 
@@ -42,11 +41,12 @@ async function copyEntry(entry: McpServerEntry): Promise<boolean> {
 
 /**
  * The dsh-mcp-manager settings page, mounted as a `settings.section` entry
- * (sidebar nav "MCP servers"): toolbar + managed list + external read-only
- * list. Add/edit open a modal (EntryEditor inside McpEntryModal); test
- * results and external details open their own modals (McpTestDialog /
- * McpViewDialog) so the list rows stay compact; delete is a two-stage
- * inline confirm.
+ * (sidebar nav "MCP servers"): toolbar + unified server list (all MCP servers
+ * from ~/.dsh/cordis.patch.yml — managed and hand-written alike, no
+ * managed/external distinction). Add/edit open a modal (EntryEditor inside
+ * McpEntryModal); test results open McpTestDialog; delete is a two-stage
+ * inline confirm. Saving an entry physically moves it into the managed block
+ * so the config file never holds duplicate ids.
  */
 export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSectionProps) {
   // rc.2 起 settingsScope 的 getSnapshot/subscribe 是类原型方法（依赖 this），
@@ -60,7 +60,6 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot)
   const [exportedId, setExportedId] = useState<string | null>(null)
   const [testingId, setTestingId] = useState<string | null>(null)
-  const [viewedEntry, setViewedEntry] = useState<McpServerEntry | null>(null)
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const exportedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -84,11 +83,9 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
   if (!ready) return null
 
   const readOnly = snapshot.fileError !== undefined
-  const managed = snapshot.managed
-  const external = snapshot.external
+  const entries = snapshot.entries
   const editing = snapshot.editing
-  const allEntries = [...managed, ...external]
-  const testingEntry = testingId === null ? undefined : allEntries.find((e) => e.id === testingId)
+  const testingEntry = testingId === null ? undefined : entries.find((e) => e.id === testingId)
   const testResult =
     snapshot.testResult !== undefined && snapshot.testResult.id === testingId
       ? snapshot.testResult
@@ -104,7 +101,7 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
         </p>
       )}
       <div className="dmm-toolbar">
-        <span className="dmm-groupLabel">{t('section.managed')}</span>
+        <span className="dmm-groupLabel">{t('section.list')}</span>
         {!readOnly && (
           <button
             type="button"
@@ -117,12 +114,11 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
         )}
       </div>
       <div className="dmm-listBox">
-        {managed.length === 0 && <p className="dmm-empty">{t('section.emptyManaged')}</p>}
-        {managed.map((entry) => (
+        {entries.length === 0 && <p className="dmm-empty">{t('card.empty')}</p>}
+        {entries.map((entry) => (
           <McpServerRow
             key={entry.id}
             entry={entry}
-            external={false}
             status={snapshot.statuses[entry.id] ?? 'unknown'}
             busy={snapshot.busy}
             readOnly={readOnly}
@@ -135,8 +131,6 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
               setTestingId(entry.id)
               void model.test(entry)
             }}
-            onView={() => {}}
-            onAdopt={() => {}}
             onExport={() => {
               void copyEntry(entry).then((ok) => {
                 if (!ok) return
@@ -154,38 +148,6 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
           />
         ))}
       </div>
-      {external.length > 0 && (
-        <>
-          <span className="dmm-groupLabel">{t('section.externalGroup')}</span>
-          <div className="dmm-listBox">
-            {external.map((entry) => (
-              <McpServerRow
-                key={entry.id}
-                entry={entry}
-                external
-                status={snapshot.statuses[entry.id] ?? 'unknown'}
-                busy={snapshot.busy}
-                readOnly
-                t={t}
-                exported={false}
-                confirming={false}
-                onToggle={() => {}}
-                onEdit={() => {}}
-                onTest={() => {
-                  setTestingId(entry.id)
-                  void model.test(entry)
-                }}
-                onView={() => setViewedEntry(entry)}
-                onAdopt={() => void model.adopt(entry.id)}
-                onExport={() => {}}
-                onStartDelete={() => {}}
-                onCancelDelete={() => {}}
-                onConfirmDelete={() => {}}
-              />
-            ))}
-          </div>
-        </>
-      )}
       {editing !== null && (
         <McpEntryModal
           title={t(editing.kind === 'new' ? 'editor.new' : 'editor.edit')}
@@ -195,8 +157,8 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
         >
           <EntryEditor
             entry={editing.kind === 'new' ? null : editing.entry}
-            existingIds={allEntries.map((e) => e.id)}
-            existingServerNames={allEntries.map((e) => e.serverName)}
+            existingIds={entries.map((e) => e.id)}
+            existingServerNames={entries.map((e) => e.serverName)}
             t={t}
             busy={snapshot.busy}
             locale={locale}
@@ -217,14 +179,6 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
           result={testResult}
           t={t}
           onClose={() => setTestingId(null)}
-        />
-      )}
-      {viewedEntry !== null && (
-        <McpViewDialog
-          entry={viewedEntry}
-          t={t}
-          locale={locale}
-          onClose={() => setViewedEntry(null)}
         />
       )}
       {snapshot.errorMessage !== undefined && (

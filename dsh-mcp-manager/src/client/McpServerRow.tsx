@@ -10,8 +10,6 @@ const DOT_CLASS: Record<ServerStatus, string> = {
 
 export interface McpServerRowProps {
   entry: McpServerEntry
-  /** 外部条目（dsh 全局配置）只读展示，无编辑/删除/开关 */
-  external: boolean
   status: ServerStatus
   busy: boolean
   /** 配置文件解析失败等导致全局只读 */
@@ -23,9 +21,6 @@ export interface McpServerRowProps {
   onToggle(): void
   onEdit(): void
   onTest(): void
-  onView(): void
-  /** 接管：外部条目复制进托管区块（同 id），原条目被禁用 */
-  onAdopt(): void
   onExport(): void
   onStartDelete(): void
   onCancelDelete(): void
@@ -39,10 +34,9 @@ const STATUS_KEY: Record<ServerStatus, string> = {
   unknown: 'card.unknown',
 }
 
-/** 一行服务器：状态点 + 名称 + 徽标 + 开关（托管）+ 操作组（两段式删除）。 */
+/** 一行服务器：状态点 + 名称 + 徽标 + 开关 + 操作组（两段式删除）。 */
 export function McpServerRow({
   entry,
-  external,
   status,
   busy,
   readOnly,
@@ -52,19 +46,16 @@ export function McpServerRow({
   onToggle,
   onEdit,
   onTest,
-  onView,
-  onAdopt,
   onExport,
   onStartDelete,
   onCancelDelete,
   onConfirmDelete,
 }: McpServerRowProps): JSX.Element {
-  const editable = !external && !readOnly
+  const editable = !readOnly
   return (
     <div className="dmm-row">
       <span className={DOT_CLASS[status]} title={t(STATUS_KEY[status])} aria-hidden="true" />
       <span className="dmm-serverName">{entry.serverName}</span>
-      {external && <span className="dmm-badge">{t('card.external')}</span>}
       <span className="dmm-badge">{entry.transport}</span>
       {entry.disabled && <span className="dmm-badge">{t('card.disabled')}</span>}
       <span className="dmm-actions">
@@ -88,22 +79,6 @@ export function McpServerRow({
         <button type="button" className="dmm-action dmm-test" disabled={busy} onClick={onTest}>
           {t('card.test')}
         </button>
-        {external && (
-          <button type="button" className="dmm-action" onClick={onView} disabled={busy}>
-            {t('card.view')}
-          </button>
-        )}
-        {external && (
-          <button
-            type="button"
-            className="dmm-action dmm-adopt"
-            onClick={onAdopt}
-            disabled={busy}
-            title={t('row.adoptHint')}
-          >
-            {t('card.adopt')}
-          </button>
-        )}
         {editable && (
           <button type="button" className="dmm-action" onClick={onExport} disabled={busy}>
             {t('card.export')}

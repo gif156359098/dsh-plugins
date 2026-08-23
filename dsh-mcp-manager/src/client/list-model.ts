@@ -6,8 +6,7 @@ export type EditingState = { kind: 'new' } | { kind: 'edit'; entry: McpServerEnt
 
 export interface ListSnapshot {
   status: 'loading' | 'ready' | 'error'
-  managed: McpServerEntry[]
-  external: McpServerEntry[]
+  entries: McpServerEntry[]
   statuses: Record<string, ServerStatus>
   fileOk: boolean
   fileError?: string
@@ -26,7 +25,6 @@ export interface ListModel {
   cancelEdit(): void
   save(entry: McpServerEntry): Promise<boolean>
   remove(id: string): Promise<boolean>
-  adopt(id: string): Promise<boolean>
   test(entry: McpServerEntry): Promise<void>
 }
 
@@ -36,8 +34,7 @@ export function createListModel(
 ): ListModel & { startPolling(): void; stopPolling(): void } {
   let snapshot: ListSnapshot = {
     status: 'loading',
-    managed: [],
-    external: [],
+    entries: [],
     statuses: {},
     fileOk: true,
     editing: null,
@@ -50,8 +47,7 @@ export function createListModel(
   let timer: ReturnType<typeof setInterval> | undefined
 
   const applyList = (value: {
-    managed: McpServerEntry[]
-    external: McpServerEntry[]
+    entries: McpServerEntry[]
     statuses: Record<string, ServerStatus>
     fileOk: boolean
     fileError?: string
@@ -59,8 +55,7 @@ export function createListModel(
     snapshot = {
       ...snapshot,
       status: 'ready',
-      managed: value.managed,
-      external: value.external,
+      entries: value.entries,
       statuses: value.statuses,
       fileOk: value.fileOk,
       fileError: value.fileError,
@@ -113,16 +108,6 @@ export function createListModel(
     },
     async remove(id) {
       const r = await api.remove(id)
-      if (!r.ok) {
-        snapshot = { ...snapshot, errorMessage: r.error.message }
-        emit()
-        return false
-      }
-      await refresh()
-      return true
-    },
-    async adopt(id) {
-      const r = await api.adopt(id)
       if (!r.ok) {
         snapshot = { ...snapshot, errorMessage: r.error.message }
         emit()

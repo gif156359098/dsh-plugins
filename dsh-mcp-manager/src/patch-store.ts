@@ -6,16 +6,22 @@ export const BLOCK_START = '# ── dsh-mcp-manager managed (start) ──'
 export const BLOCK_END = '# ── dsh-mcp-manager managed (end) ──'
 export const BACKUP_SUFFIX = '.dsh-mcp-manager.bak'
 
+/**
+ * 统一快照：`entries` 是 `~/.dsh/cordis.patch.yml` 中**全部** MCP 服务器条目
+ * （托管区块内 + 区块外手写/官方配置的 insert 子项与独立条目合并，同 id 时
+ * 区块内优先）。插件对用户不区分「托管内/外」——所有条目统一展示、统一编辑；
+ * 编辑/删除时把目标条目物理移入托管区块（区块外原位置删除），数据始终只保留
+ * 一份在官方配置文件里，不会产生重复 loader entry id。
+ */
 export interface PatchSnapshot {
-  managed: McpServerEntry[]
-  external: McpServerEntry[]
+  entries: McpServerEntry[]
   fileOk: boolean
   fileError?: string
 }
 
 export type PatchResult = { ok: true; snapshot: PatchSnapshot } | { ok: false; error: string }
 
-function toPatchRow(entry: McpServerEntry): Record<string, unknown> {
+function toConfig(entry: McpServerEntry): Record<string, unknown> {
   const config: Record<string, unknown> = {
     serverName: entry.serverName,
     transport: entry.transport,
@@ -43,7 +49,12 @@ function toPatchRow(entry: McpServerEntry): Record<string, unknown> {
   for (const key of Object.keys(config)) {
     if (config[key] === undefined) delete config[key]
   }
-  return { id: entry.id, name: MCP_CLIENT_NAME, config }
+  return config
+}
+
+/** insert 子项行：托管区块内条目的唯一形态（区块外同 id 条目已物理移除，无重复）。 */
+function toPatchRow(entry: McpServerEntry): Record<string, unknown> {
+  return { id: entry.id, name: MCP_CLIENT_NAME, config: toConfig(entry) }
 }
 
 function renderBlock(entries: McpServerEntry[]): string {
@@ -52,8 +63,8 @@ function renderBlock(entries: McpServerEntry[]): string {
   if (entries.length === 0) return ''
   const rows: unknown[] = []
   // 所有条目（含 disabled）都保留完整 config 进 insert，disabled 条目再追加独立
-  // 标记行，保证 read() 后 managed 仍能还原完整条目（仅 config 无法 round-trip）。
-  if (entries.length) rows.push({ insert: entries.map(toPatchRow) })
+  // 标记行，保证 read() 后仍能还原完整条目（仅 config 无法 round-trip）。
+  rows.push({ insert: entries.map(toPatchRow) })
   for (const e of entries.filter((x) => x.disabled)) rows.push({ id: e.id, disabled: true })
   const body = dump(rows, { lineWidth: -1, noRefs: true }).replace(/\n$/, '')
   return `${BLOCK_START}\n${body}\n${BLOCK_END}`
@@ -83,29 +94,147 @@ function parseBlock(text: string): McpServerEntry[] | null {
   for (const row of rows) {
     if (typeof row !== 'object' || row === null) continue
     const r = row as Record<string, unknown>
-    if (typeof r.disabled === 'boolean' && typeof r.id === 'string') disabledIds.add(r.id)
+    if (typeof r.disabled === 'boolean' && typeof r.id === 'string' && r.config === undefined)
+      disabledIds.add(r.id)
   }
   const entries: McpServerEntry[] = []
   for (const row of rows) {
     if (typeof row !== 'object' || row === null) return null
     const r = row as Record<string, unknown>
-    if (typeof r.disabled === 'boolean' && typeof r.id === 'string') continue
-    if (!Array.isArray(r.insert)) return null
-    for (const item of r.insert) {
-      if (typeof item !== 'object' || item === null) return null
-      const it = item as Record<string, unknown>
-      const normalized = normalizeEntry({
-        ...((it.config ?? {}) as object),
-        id: it.id,
-      })
-      if ('error' in normalized) return null
-      entries.push({ ...normalized.value, disabled: disabledIds.has(String(it.id)) })
+    // disabled 标记行（无 config 无 insert）：跳过
+    if (
+      typeof r.disabled === 'boolean' &&
+      typeof r.id === 'string' &&
+      r.config === undefined &&
+      !Array.isArray(r.insert)
+    )
+      continue
+    if (Array.isArray(r.insert)) {
+      for (const item of r.insert) {
+        if (typeof item !== 'object' || item === null) return null
+        const it = item as Record<string, unknown>
+        const normalized = normalizeEntry({
+          ...((it.config ?? {}) as object),
+          id: it.id,
+        })
+        if ('error' in normalized) return null
+        entries.push({ ...normalized.value, disabled: disabledIds.has(String(it.id)) })
+      }
+      continue
     }
+    // 修改行（旧版生成的 `- id: x + config + disabled`）：兼容读取，按条目处理
+    if (typeof r.id === 'string' && r.config !== undefined) {
+      const normalized = normalizeEntry({ ...((r.config ?? {}) as object), id: r.id })
+      if ('error' in normalized) return null
+      entries.push({ ...normalized.value, disabled: r.disabled === true })
+      continue
+    }
+    return null
   }
   return entries
 }
 
-function parseAll(content: string): { snapshot: PatchSnapshot } | { error: string } {
+// ---- 区块外条目的文本级物理移除 ----
+
+const isBlank = (l: string): boolean => l.trim() === ''
+const indentOf = (l: string): number => l.length - l.trimStart().length
+const isTopEntry = (l: string): boolean =>
+  !isBlank(l) && indentOf(l) === 0 && /^-\s+/.test(l.trimStart())
+
+/** 从 `- id: xxx` 行解析 id（去引号）；非 id 行返回 null。 */
+function dashId(line: string): string | null {
+  const m = /^-\s+id:\s*(.+)$/.exec(line.trimStart())
+  if (!m) return null
+  let v = m[1].trim()
+  if (v.length >= 2) {
+    const q = v[0]
+    if ((q === '"' || q === "'") && v.endsWith(q)) v = v.slice(1, -1)
+  }
+  return v
+}
+
+/** 收敛连续空行为至多 1 个，并去掉文件首尾空行。 */
+function collapseBlankLines(lines: string[]): string[] {
+  const out: string[] = []
+  let prevBlank = true
+  for (const l of lines) {
+    if (isBlank(l)) {
+      if (prevBlank) continue
+      prevBlank = true
+      out.push('')
+    } else {
+      prevBlank = false
+      out.push(l)
+    }
+  }
+  if (out.length > 0 && out[out.length - 1] === '') out.pop()
+  return out
+}
+
+/**
+ * 从 patch 文本中物理移除 id 匹配的条目（区块外形态）：
+ * - 顶层 insert 数组中的子项（子项块删除；insert 变空则整个顶层行删除）
+ * - 顶层独立条目 / disabled 标记行（`- id: <id>` 块整体删除）
+ * 其余内容（注释、其他 insert 子项、其他条目）逐字节保留；空行收敛为至多 1 个。
+ * 调用方保证 content 不含托管区块（区块由 renderBlock 全权渲染）。
+ */
+export function removeEntryFromText(content: string, id: string): string {
+  const lines = content.split('\n')
+  const n = lines.length
+  const topIdx: number[] = []
+  for (let i = 0; i < n; i++) if (isTopEntry(lines[i])) topIdx.push(i)
+  const nextTop = (i: number): number => {
+    for (const k of topIdx) if (k > i) return k
+    return n
+  }
+  const drop = new Set<number>()
+  const dropRange = (a: number, b: number): void => {
+    for (let k = a; k < b; k++) drop.add(k)
+  }
+  for (const i of topIdx) {
+    const trimmed = lines[i].trimStart()
+    const end = nextTop(i)
+    if (trimmed.startsWith('- insert:')) {
+      // 子项行（缩进 > 0 且以 - 开头）
+      const childStarts: number[] = []
+      for (let j = i + 1; j < end; j++) {
+        const l = lines[j]
+        if (isBlank(l)) continue
+        if (indentOf(l) > 0 && /^-\s+/.test(l.trimStart())) childStarts.push(j)
+      }
+      let removedAny = false
+      for (let c = 0; c < childStarts.length; c++) {
+        const s = childStarts[c]
+        const e = c + 1 < childStarts.length ? childStarts[c + 1] : end
+        const v = dashId(lines[s])
+        if (v !== null && v === id) {
+          dropRange(s, e)
+          removedAny = true
+        }
+      }
+      // insert 内已无任何子项 → 整个顶层行删除
+      if (removedAny) {
+        const remaining = childStarts.some((s) => !drop.has(s))
+        if (!remaining) dropRange(i, end)
+      }
+    } else {
+      const v = dashId(trimmed)
+      if (v !== null && v === id) dropRange(i, end)
+    }
+  }
+  return collapseBlankLines(lines.filter((_, k) => !drop.has(k))).join('\n')
+}
+
+interface Parsed {
+  /** 区块内条目（受管，渲染进区块） */
+  managed: McpServerEntry[]
+  /** 区块外条目（手写/官方配置，只读展示，编辑即移入区块） */
+  external: McpServerEntry[]
+  /** 合并去重后的全部条目（同 id 区块内优先） */
+  entries: McpServerEntry[]
+}
+
+function parseAll(content: string): { snapshot: Parsed } | { error: string } {
   const block = extractBlock(content)
   const managed = block === null ? [] : parseBlock(block)
   if (block !== null && managed === null) return { error: 'managed block is malformed' }
@@ -118,24 +247,42 @@ function parseAll(content: string): { snapshot: PatchSnapshot } | { error: strin
   if (rows === null || rows === undefined) {
     // 空文件 / 纯注释 / 显式 null：js-yaml 解析为空值而非数组，视为空快照
     // （与 saveEntry 对空文件的放行行为对称），不判为坏文件。
-    return { snapshot: { managed: managed ?? [], external: [], fileOk: true } }
+    return {
+      snapshot: { managed: managed ?? [], external: [], entries: managed ?? [] },
+    }
   }
   if (!Array.isArray(rows)) return { error: 'top-level YAML must be an array' }
   const managedIds = new Set((managed ?? []).map((e) => e.id))
   const external: McpServerEntry[] = []
   const externalDisabled = new Set<string>()
-  // 第一遍收集外部 disabled 标记（与 parseBlock 同款，不依赖行顺序）
+  // 第一遍收集外部 disabled 标记（与 parseBlock 同款，不依赖行顺序；
+  // 带 config 的独立条目自身携带 disabled 字段，不入此集合）
   for (const row of rows) {
     if (typeof row !== 'object' || row === null) continue
     const r = row as Record<string, unknown>
-    if (typeof r.disabled === 'boolean' && typeof r.id === 'string' && !managedIds.has(r.id)) {
+    if (
+      typeof r.disabled === 'boolean' &&
+      typeof r.id === 'string' &&
+      r.config === undefined &&
+      !managedIds.has(r.id)
+    ) {
       externalDisabled.add(r.id)
     }
   }
-  // 第二遍处理 insert 条目
+  // 第二遍：insert 子项 + 顶层独立条目（`- id: x / name / config`）
   for (const row of rows) {
     if (typeof row !== 'object' || row === null) continue
     const r = row as Record<string, unknown>
+    if (typeof r.id === 'string' && typeof r.name === 'string' && r.name === MCP_CLIENT_NAME) {
+      if (managedIds.has(r.id)) continue
+      const normalized = normalizeEntry({ ...((r.config ?? {}) as object), id: r.id })
+      if ('error' in normalized) continue // 结构不符的外部条目跳过，不阻塞 UI
+      external.push({
+        ...normalized.value,
+        disabled: r.disabled === true || externalDisabled.has(r.id),
+      })
+      continue
+    }
     if (!Array.isArray(r.insert)) continue
     for (const item of r.insert) {
       if (typeof item !== 'object' || item === null) continue
@@ -147,7 +294,19 @@ function parseAll(content: string): { snapshot: PatchSnapshot } | { error: strin
       external.push({ ...normalized.value, disabled: externalDisabled.has(it.id) })
     }
   }
-  return { snapshot: { managed: managed ?? [], external, fileOk: true } }
+  // 合并去重：区块内优先（区块是插件写入的权威副本）
+  const seen = new Set<string>()
+  const entries: McpServerEntry[] = []
+  for (const e of managed ?? []) {
+    entries.push(e)
+    seen.add(e.id)
+  }
+  for (const e of external) {
+    if (seen.has(e.id)) continue
+    entries.push(e)
+    seen.add(e.id)
+  }
+  return { snapshot: { managed: managed ?? [], external, entries } }
 }
 
 function replaceBlock(content: string, block: string): string {
@@ -175,6 +334,15 @@ function replaceBlock(content: string, block: string): string {
     : `# dsh-mcp-manager — MCP server configuration, managed by the settings card\n${block}\n`
 }
 
+/** 剔除托管区块后，把所有将写入区块的条目 id 从区块外文本中物理移除。 */
+function purgeOutside(content: string, ids: Iterable<string>): string {
+  const block = extractBlock(content)
+  const outside = block === null ? content : content.replace(block, '')
+  let next = outside
+  for (const id of ids) next = removeEntryFromText(next, id)
+  return next
+}
+
 export function createPatchStore(filePath: string) {
   const ensureBackup = (content: string): void => {
     const bak = filePath + BACKUP_SUFFIX
@@ -187,18 +355,21 @@ export function createPatchStore(filePath: string) {
     renameSync(tmp, filePath)
   }
   const read = (): PatchSnapshot => {
-    if (!existsSync(filePath)) return { managed: [], external: [], fileOk: true }
+    if (!existsSync(filePath)) return { entries: [], fileOk: true }
     let content: string
     try {
       content = readFileSync(filePath, 'utf8')
     } catch (err) {
-      return { managed: [], external: [], fileOk: false, fileError: String(err) }
+      return { entries: [], fileOk: false, fileError: String(err) }
     }
     const parsed = parseAll(content)
-    if ('error' in parsed)
-      return { managed: [], external: [], fileOk: false, fileError: parsed.error }
-    return parsed.snapshot
+    if ('error' in parsed) return { entries: [], fileOk: false, fileError: parsed.error }
+    return { entries: parsed.snapshot.entries, fileOk: true }
   }
+  /**
+   * 保存（新增/编辑/启用/禁用）条目。目标条目无论当前在区块内还是区块外，
+   * 一律：区块外物理移除 → 区块内重渲染（唯一副本）。区块外其余条目不动。
+   */
   const saveEntry = (entry: McpServerEntry, conflictWith: McpServerEntry[]): PatchResult => {
     const normalized = normalizeEntry(entry)
     if ('error' in normalized) return { ok: false, error: normalized.error }
@@ -219,9 +390,11 @@ export function createPatchStore(filePath: string) {
     const snap = parseAll(content)
     const managed = 'error' in snap ? [] : snap.snapshot.managed
     const next = managed.filter((e) => e.id !== entry.id).concat(normalized.value)
-    atomicWrite(replaceBlock(content, renderBlock(next)))
+    const outside = purgeOutside(content, [entry.id, ...next.map((e) => e.id)])
+    atomicWrite(replaceBlock(outside, renderBlock(next)))
     return { ok: true, snapshot: read() }
   }
+  /** 删除条目：区块外物理移除 + 区块内移除（任何位置都不再保留）。 */
   const deleteEntry = (id: string): PatchResult => {
     const content = existsSync(filePath) ? readFileSync(filePath, 'utf8') : ''
     if (content && 'error' in parseAll(content))
@@ -229,50 +402,13 @@ export function createPatchStore(filePath: string) {
     // 文件不存在或内容为空（无信息量）时不创建空备份
     if (content.trim() !== '') ensureBackup(content)
     const snap = parseAll(content)
+    const entries = 'error' in snap ? [] : snap.snapshot.entries
+    if (!entries.some((e) => e.id === id)) return { ok: false, error: `条目不存在: ${id}` }
     const managed = 'error' in snap ? [] : snap.snapshot.managed
     const next = managed.filter((e) => e.id !== id)
-    if (next.length === managed.length) return { ok: false, error: `条目不存在: ${id}` }
-    atomicWrite(replaceBlock(content, renderBlock(next)))
+    const outside = purgeOutside(content, [id])
+    atomicWrite(replaceBlock(outside, renderBlock(next)))
     return { ok: true, snapshot: read() }
   }
-  /**
-   * 接管外部条目：把区块外手写/官方配置的 insert 条目复制进托管区块（同 id，
-   * 保留原 disabled 状态），并在区块外追加官方 disabled 标记行
-   * `- id: <id>\n  disabled: true`，使 dsh 不再加载原 insert——同一 id 由托管
-   * 区块生效，避免重复注册。手写内容本身不被修改。
-   * 删除托管条目后，原外部 insert 仍被 disabled 行压制，条目回到外部列表
-   * （带「已禁用」徽标），行为可预期。
-   */
-  const adoptEntry = (id: string): PatchResult => {
-    const content = existsSync(filePath) ? readFileSync(filePath, 'utf8') : ''
-    if (content && 'error' in parseAll(content))
-      return { ok: false, error: '配置文件无法解析，已拒绝写入' }
-    const snap = parseAll(content)
-    if ('error' in snap) return { ok: false, error: snap.error }
-    const { managed, external } = snap.snapshot
-    const entry = external.find((e) => e.id === id)
-    if (entry === undefined) return { ok: false, error: `外部条目不存在: ${id}` }
-    const conflict = isEntryConflict(entry, managed)
-    if (conflict) {
-      return {
-        ok: false,
-        error:
-          conflict.field === 'serverName'
-            ? `serverName 已存在: ${entry.serverName}`
-            : `id 已存在: ${entry.id}`,
-      }
-    }
-    // 文件不存在或内容为空（无信息量）时不创建空备份
-    if (content.trim() !== '') ensureBackup(content)
-    const next = managed.concat(entry)
-    let nextContent = replaceBlock(content, renderBlock(next))
-    // 原条目未被禁用时才需要追加 disabled 标记（external 的 disabled 来自
-    // 区块外已有的 disabled 行，此时原 insert 已被压制，追加会重复）
-    if (!entry.disabled) {
-      nextContent = `${nextContent.replace(/\s*$/, '')}\n- id: ${id}\n  disabled: true\n`
-    }
-    atomicWrite(nextContent)
-    return { ok: true, snapshot: read() }
-  }
-  return { read, saveEntry, deleteEntry, adoptEntry }
+  return { read, saveEntry, deleteEntry }
 }

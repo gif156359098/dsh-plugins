@@ -12,7 +12,7 @@ function okFetch(payload: unknown) {
 
 describe('createMcpApi', () => {
   it('list 解析响应', async () => {
-    const fetch = okFetch({ managed: [], external: [], statuses: {}, fileOk: true })
+    const fetch = okFetch({ entries: [], statuses: {}, fileOk: true })
     const api = createMcpApi(fetch)
     const r = await api.list()
     expect(r.ok).toBe(true)

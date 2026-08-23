@@ -70,10 +70,9 @@ export function createMcpRoutes(get: (name: string) => unknown): McpRoutes {
     list: async () => {
       const w = resolve()
       const snap = w.store.read()
-      w.tracker.setEntries([...snap.managed, ...snap.external])
+      w.tracker.setEntries(snap.entries)
       return {
-        managed: snap.managed,
-        external: snap.external,
+        entries: snap.entries,
         statuses: w.tracker.getStatuses(),
         fileOk: snap.fileOk,
         fileError: snap.fileError,
@@ -89,13 +88,11 @@ export function createMcpRoutes(get: (name: string) => unknown): McpRoutes {
       const normalized = normalizeEntry(raw)
       if ('error' in normalized) return { ok: false, error: normalized.error }
       const snap = w.store.read()
-      // 更新场景（UI 编辑后 PUT，id 不变）排除自身，避免与 managed 中的自己冲突
-      const conflictWith = [...snap.managed, ...snap.external].filter(
-        (e) => e.id !== normalized.value.id,
-      )
+      // 更新场景（UI 编辑后 PUT，id 不变）排除自身，避免与列表中的自己冲突
+      const conflictWith = snap.entries.filter((e) => e.id !== normalized.value.id)
       const result = w.store.saveEntry(normalized.value, conflictWith)
       if (!result.ok) return { ok: false, error: result.error }
-      w.tracker.setEntries([...result.snapshot.managed, ...result.snapshot.external])
+      w.tracker.setEntries(result.snapshot.entries)
       return { ok: true }
     },
     deleteEntry: async (id) => {
@@ -107,19 +104,7 @@ export function createMcpRoutes(get: (name: string) => unknown): McpRoutes {
       }
       const result = w.store.deleteEntry(id)
       if (!result.ok) return { ok: false, error: result.error }
-      w.tracker.setEntries([...result.snapshot.managed, ...result.snapshot.external])
-      return { ok: true }
-    },
-    adopt: async (id) => {
-      let w: McpWiring
-      try {
-        w = resolve()
-      } catch (err) {
-        return unwrap(err)
-      }
-      const result = w.store.adoptEntry(id)
-      if (!result.ok) return { ok: false, error: result.error }
-      w.tracker.setEntries([...result.snapshot.managed, ...result.snapshot.external])
+      w.tracker.setEntries(result.snapshot.entries)
       return { ok: true }
     },
     test: async (raw) => {
