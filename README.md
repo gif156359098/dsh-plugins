@@ -32,8 +32,8 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 - `scripts/build.mjs`：esbuild 双端构建 → `lib/index.js`（ESM）+ `lib/client.js`（loader 包装）
 - `lib/`、`node_modules/` 不入库（.gitignore）；依赖统一由根目录 `pnpm-lock.yaml`
   管理（pnpm workspace，子目录无锁文件）
-- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.0-rc.8、cordis 4.0.1、schemastery 3.18.1
-- rc.8 槽位契约：`settings.plugin.item` 为 **keyed** 槽位，client 注册用 `key`
+- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.1-rc.2、cordis 4.0.1、schemastery 3.18.1
+- 槽位契约：`settings.plugin.item` 为 **keyed** 槽位，client 注册用 `key`
   （= settings namespace，如 `at-file`），不再用 `id`；host 侧经
   `installSettingsSection` 注册的 namespace 自动被 settings.describe serve
   （rc.7 起已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
