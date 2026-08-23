@@ -46,9 +46,9 @@ export function createGitHubAuth(fetchImpl: AuthFetch) {
     return JSON.parse(await res.text())
   }
 
-  async function pollOnce(deviceCode: string): Promise<'done' | 'retry'> {
+  async function pollOnce(deviceCode: string, clientId: string): Promise<'done' | 'retry'> {
     const body = (await postForm(TOKEN_URL, {
-      client_id: '',
+      client_id: clientId,
       device_code: deviceCode,
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
     })) as Record<string, string>
@@ -66,7 +66,7 @@ export function createGitHubAuth(fetchImpl: AuthFetch) {
     return 'done'
   }
 
-  function schedule(deviceCode: string): void {
+  function schedule(deviceCode: string, clientId: string): void {
     if (handle === null || handle.timer !== undefined) return
     const tick = (): void => {
       handle!.timer = undefined
@@ -74,9 +74,11 @@ export function createGitHubAuth(fetchImpl: AuthFetch) {
         state = { state: 'failed', error: 'expired_token' }
         return
       }
-      void pollOnce(deviceCode).then((r) => {
+      void pollOnce(deviceCode, clientId).then((r) => {
         if (r === 'done') return
-        handle!.timer = setTimeout(tick, handle!.interval * 1000)
+        // cancelLogin 竞态保护：轮询挂起期间 handle 可能已被置 null，恢复后直接退出
+        if (handle === null) return
+        handle.timer = setTimeout(tick, handle.interval * 1000)
       })
     }
     // 首次轮询立即触发（interval=0），之后每次 tick 按 interval 链式调度
@@ -98,7 +100,7 @@ export function createGitHubAuth(fetchImpl: AuthFetch) {
         deadline: Date.now() + (Number(body.expires_in) || 900) * 1000,
       }
       state = { state: 'pending' }
-      schedule(body.device_code)
+      schedule(body.device_code, clientId)
       return {
         deviceCode: body.device_code,
         userCode: body.user_code,
