@@ -146,9 +146,25 @@ export function createSyncService(opts: {
     return meta
   }
 
+  /**
+   * 以远程为准应用：备份 → 写文件 → 基线=远程明文 hash → 状态推进（含冲突清除）。
+   * 基线统一存明文 hash：加密模式若存 enc blob hash，三方对比的 key 空间与
+   * local/remote（解密后明文）错开，decide 将永远判 conflict。
+   */
+  async function applyPull(files: FileMap, meta: SyncMeta, state: SyncState): Promise<void> {
+    const backupDir = join(dataDir, 'backups', now().replace(/[:.]/g, '-'))
+    await applyRemoteFiles(dshHome, files, backupDir)
+    state.baseline = hashFiles(files)
+    state.lastSyncAt = now()
+    state.lastRemoteAt = meta.updatedAt
+    state.conflict = null
+    await saveState(state)
+  }
+
   /** 同步主体：本地快照 vs 云端（解密后） vs 基线。 */
   async function syncNow(): Promise<{ result: 'pushed' | 'pulled' | 'no-change' | 'conflict' }> {
     if (syncing) return { result: 'no-change' }
+    error = null // 每次同步开始清除陈旧错误；失败由 catch 重新设置
     syncing = true
     try {
       const cfg = await loadConfig()
@@ -171,7 +187,7 @@ export function createSyncService(opts: {
       if (remote === null) {
         // 云端从未有数据 → 首次推送
         const meta = await pushFiles(local)
-        state.baseline = meta.files
+        state.baseline = hashFiles(local)
         state.lastSyncAt = now()
         state.lastRemoteAt = meta.updatedAt
         state.conflict = null
@@ -187,7 +203,7 @@ export function createSyncService(opts: {
       }
       if (decision.kind === 'push') {
         const meta = await pushFiles(local)
-        state.baseline = meta.files
+        state.baseline = hashFiles(local)
         state.lastSyncAt = now()
         state.lastRemoteAt = meta.updatedAt
         state.conflict = null
@@ -195,22 +211,13 @@ export function createSyncService(opts: {
         return { result: 'pushed' }
       }
       if (decision.kind === 'pull') {
-        const backupDir = join(dataDir, 'backups', now().replace(/[:.]/g, '-'))
-        await applyRemoteFiles(dshHome, remote, backupDir)
-        const nextBaseline = remoteMeta!.encrypted
-          ? { [ENC_FILENAME]: remoteRaw!.files[ENC_FILENAME]! }
-          : hashFiles(remote)
-        state.baseline = { ...nextBaseline }
-        state.lastSyncAt = now()
-        state.lastRemoteAt = remoteMeta!.updatedAt
-        state.conflict = null
-        await saveState(state)
+        await applyPull(remote, remoteMeta!, state)
         return { result: 'pulled' }
       }
       if (baseline === null) {
         // 双方一致但从未同步 → 首次推送
         const meta = await pushFiles(local)
-        state.baseline = meta.files
+        state.baseline = hashFiles(local)
         state.lastSyncAt = now()
         state.lastRemoteAt = meta.updatedAt
         await saveState(state)
@@ -285,16 +292,27 @@ export function createSyncService(opts: {
       if (choice === 'local') {
         const local = await collectLocalFiles(dshHome)
         const meta = await pushFiles(local)
-        state.baseline = meta.files
+        state.baseline = hashFiles(local)
         state.lastSyncAt = now()
         state.lastRemoteAt = meta.updatedAt
         state.conflict = null
+        error = null
         await saveState(state)
         return { result: 'pushed' }
       }
-      const r = await syncNow()
-      if (r.result !== 'pulled' && r.result !== 'no-change')
-        throw new Error(`resolve failed: ${r.result}`)
+      // remote：冲突态三方都变，decide 必然再判 conflict，须绕过三方对比直接以远程为准
+      const cfg = await loadConfig()
+      const raw = await provider.pull()
+      if (raw === null) throw new Error('remote unavailable')
+      const files = raw.meta.encrypted
+        ? await decryptRemote(
+            raw.files,
+            raw.meta,
+            cfg.encryption.enabled ? cfg.encryption.passphrase : null,
+          )
+        : raw.files
+      await applyPull(files, raw.meta, state)
+      error = null
       return { result: 'pulled' }
     },
 
@@ -315,9 +333,9 @@ export function createSyncService(opts: {
       }
       const backupDir = join(dataDir, 'backups', now().replace(/[:.]/g, '-'))
       await applyRemoteFiles(dshHome, files, backupDir)
-      // 基线 = 还原内容，立即推送（云端历史归位）
+      // 基线 = 还原内容（明文 hash），立即推送（云端历史归位）
       const pushedMeta = await pushFiles(files)
-      state.baseline = pushedMeta.files
+      state.baseline = hashFiles(files)
       state.lastSyncAt = now()
       state.lastRemoteAt = pushedMeta.updatedAt
       state.conflict = null
@@ -362,6 +380,7 @@ export function createSyncService(opts: {
     },
 
     async handleLocalChange() {
+      if (provider.getToken() === null) return // 未登录不触发同步（避免把"未登录"误记为错误）
       if (!(await loadConfig()).autoSync) return
       const state = await loadState()
       if (state.conflict !== null) return // 冲突期间不自动推送
@@ -378,7 +397,7 @@ export function createSyncService(opts: {
       if (typeof tok.accessToken === 'string' && tok.scope === 'gist') {
         provider.setToken({ accessToken: tok.accessToken, scope: 'gist' })
       }
-      // 会话恢复后按配置执行一次同步（autoSync 关闭时仅拉取不推送）
+      // 会话恢复后按配置执行一次同步（autoSync 关闭则跳过）
       if (provider.getToken() !== null && cfg.autoSync) {
         try {
           await syncNow()

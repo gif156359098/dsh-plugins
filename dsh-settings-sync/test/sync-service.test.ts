@@ -4,8 +4,10 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createSyncService } from '../src/sync-service.js'
 import type { SyncProvider } from '../src/provider.js'
+import { ENC_FILENAME } from '../src/model.js'
 import type { FileMap, SyncMeta } from '../src/model.js'
 import { hashFiles } from '../src/sync-engine.js'
+import { encryptBlob } from '../src/crypto.js'
 
 let dirs: string[] = []
 function tmpHome() {
@@ -23,10 +25,12 @@ function fakeProvider(initialRemote: FileMap | null = null): SyncProvider & {
   remote: FileMap | null
   meta: SyncMeta | null
   historyLog: { version: string; committedAt: string }[]
+  loginRequired: boolean
 } {
   let remote = initialRemote
   let meta: SyncMeta | null = null
   let token: { accessToken: string; scope: string } | null = null
+  let loginRequired = false
   const historyLog: { version: string; committedAt: string }[] = []
   return {
     kind: 'github',
@@ -41,7 +45,23 @@ function fakeProvider(initialRemote: FileMap | null = null): SyncProvider & {
     },
     account: async () => (token ? { login: 'tester' } : null),
     push: async (files, _m, passphrase) => {
-      if (passphrase !== null) throw new Error('encrypted push not supported in fake')
+      if (passphrase !== null) {
+        // 加密 push：真实 encryptBlob 生成 enc 载荷（与 GitHub provider 形状一致）
+        const enc = JSON.stringify(await encryptBlob(passphrase, JSON.stringify(files)))
+        meta = {
+          schemaVersion: 1,
+          machineId: 'm1',
+          updatedAt: 'now',
+          encrypted: true,
+          files: { [ENC_FILENAME]: hashFiles({ [ENC_FILENAME]: enc })[ENC_FILENAME]! },
+        }
+        remote = { [ENC_FILENAME]: enc }
+        historyLog.unshift({
+          version: 'v' + (historyLog.length + 1),
+          committedAt: 't' + (historyLog.length + 1),
+        })
+        return meta
+      }
       meta = {
         schemaVersion: 1,
         machineId: 'm1',
@@ -56,8 +76,10 @@ function fakeProvider(initialRemote: FileMap | null = null): SyncProvider & {
       })
       return meta
     },
-    pull: async () =>
-      remote === null || meta === null ? null : { files: { ...remote }, meta: meta! },
+    pull: async () => {
+      if (loginRequired && token === null) throw new Error('not logged in')
+      return remote === null || meta === null ? null : { files: { ...remote }, meta: meta! }
+    },
     listHistory: async () => [...historyLog],
     fetchVersion: async () => ({ files: { ...remote! }, meta: meta! }),
     setToken: (t) => {
@@ -75,6 +97,12 @@ function fakeProvider(initialRemote: FileMap | null = null): SyncProvider & {
     },
     set meta(v: SyncMeta | null) {
       meta = v
+    },
+    get loginRequired() {
+      return loginRequired
+    },
+    set loginRequired(v: boolean) {
+      loginRequired = v
     },
     historyLog,
   }
@@ -228,7 +256,102 @@ describe('createSyncService', () => {
     // 还原后立即推送（remote 再次为 b:2 的内容，meta 时间更新）
     expect(p.remote!['dsh-settings.yaml']).toBe('b: 2\n')
   })
-  it('setConfig 持久化；restoreSession 恢复 token 与 gistId', async () => {
+  it('瞬态失败后成功同步 → error 清除', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const p = fakeProvider()
+    p.loginRequired = true // 模拟真实 provider：未登录同步抛错
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll: async () => ({ attempted: [] }) },
+    })
+    await expect(svc.syncNow()).rejects.toThrow('not logged in')
+    expect((await svc.status()).error).toBe('not logged in')
+    p.loginRequired = false
+    const r = await svc.syncNow()
+    expect(r.result).toBe('pushed')
+    expect((await svc.status()).error).toBeNull()
+  })
+  it('resolveConflict remote → 拉取应用并清除冲突', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const p = fakeProvider()
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll: async () => ({ attempted: [] }) },
+    })
+    await svc.restoreSession()
+    await svc.syncNow() // 基线 = a:1
+    writeFileSync(join(home, 'settings.yaml'), 'mine: 1\n') // 本地改
+    p.remote = four({ 'dsh-settings.yaml': 'theirs: 1\n' }) // 云端改
+    p.meta = {
+      schemaVersion: 1,
+      machineId: 'm2',
+      updatedAt: 't7',
+      encrypted: false,
+      files: hashFiles(p.remote),
+    }
+    await svc.syncNow() // conflict
+    expect((await svc.status()).conflict).not.toBeNull()
+    const r = await svc.resolveConflict('remote')
+    expect(r.result).toBe('pulled')
+    expect(readFileSync(join(home, 'settings.yaml'), 'utf8')).toBe('theirs: 1\n') // 云端内容被应用
+    expect(p.remote!['dsh-settings.yaml']).toBe('theirs: 1\n') // 云端未被推送覆盖
+    expect((await svc.status()).conflict).toBeNull()
+  })
+  it('未登录 + autoSync on + handleLocalChange → 不抛错、error 保持 null', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const p = fakeProvider()
+    p.loginRequired = true // 模拟真实 provider：未登录同步抛错
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll: async () => ({ attempted: [] }) },
+    })
+    await svc.restoreSession()
+    writeFileSync(join(home, 'settings.yaml'), 'b: 2\n')
+    await expect(svc.handleLocalChange()).resolves.toBeUndefined()
+    expect((await svc.status()).error).toBeNull()
+  })
+  it('加密模式端到端：启用加密 → push → 云端变更 → pull 解密应用', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const p = fakeProvider()
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll: async () => ({ attempted: [] }) },
+    })
+    await svc.setConfig({ encryption: { enabled: true, passphrase: 'secret' } })
+    await svc.restoreSession()
+    const r1 = await svc.syncNow()
+    expect(r1.result).toBe('pushed')
+    expect(p.meta!.encrypted).toBe(true)
+    expect(typeof p.remote![ENC_FILENAME]).toBe('string')
+    // 云端被改（另一台机器用同一口令加密推送）
+    const remotePlain = four({ 'dsh-settings.yaml': 'c: 3\n' })
+    const enc = JSON.stringify(await encryptBlob('secret', JSON.stringify(remotePlain)))
+    p.remote = { [ENC_FILENAME]: enc }
+    p.meta = {
+      schemaVersion: 1,
+      machineId: 'm2',
+      updatedAt: 't8',
+      encrypted: true,
+      files: { [ENC_FILENAME]: hashFiles({ [ENC_FILENAME]: enc })[ENC_FILENAME]! },
+    }
+    const r2 = await svc.syncNow()
+    expect(r2.result).toBe('pulled')
+    expect(readFileSync(join(home, 'settings.yaml'), 'utf8')).toBe('c: 3\n')
+    expect((await svc.status()).conflict).toBeNull()
+  })
+  it('setConfig 持久化与重启恢复', async () => {
     const home = tmpHome()
     writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
     const p = fakeProvider()
