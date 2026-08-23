@@ -27,6 +27,8 @@ export function createWatcher(opts: WatcherOptions) {
       for (const dir of opts.dirs) {
         try {
           const w = watch(dir, { persistent: false }, () => schedule())
+          // 目录被删除/权限变化时 fs.watch 会 emit 'error'；无监听器将抛 uncaughtException 崩掉 host
+          w.on('error', opts.onError)
           watchers.push(w)
         } catch (err) {
           opts.onError(err)
