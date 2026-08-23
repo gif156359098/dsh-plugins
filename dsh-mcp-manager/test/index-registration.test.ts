@@ -18,6 +18,7 @@ function fakeRoutes(): McpRoutes {
     list: async () => ({ managed: [], external: [], statuses: {}, fileOk: true }),
     saveEntry: async () => ({ ok: true }),
     deleteEntry: async () => ({ ok: true }),
+    adopt: async () => ({ ok: true }),
     test: async () => ({ ok: true }),
   }
 }
@@ -25,7 +26,7 @@ function fakeRoutes(): McpRoutes {
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 describe('createRouteRegistrar', () => {
-  it('webServer 已就绪 → 注册全部 3 条 /mcp-manager/* 路由（幂等）', () => {
+  it('webServer 已就绪 → 注册全部 4 条 /mcp-manager/* 路由（幂等）', () => {
     const web = fakeWebServer()
     const get = (name: string) => {
       if (name === 'webServer') return web
@@ -35,10 +36,11 @@ describe('createRouteRegistrar', () => {
     const registrar = createRouteRegistrar(get)
     expect(registrar.register()).toBe(true)
     expect(registrar.register()).toBe(true) // 幂等：不重复注册
-    expect(web.calls).toHaveLength(3)
+    expect(web.calls).toHaveLength(4)
     expect(web.calls.every((c) => c.kind === 'exact')).toBe(true)
-    // DELETE 与 PUT 共用 /mcp-manager/entry（query 区分），唯一 path 为 3 条
+    // DELETE 与 PUT 共用 /mcp-manager/entry（query 区分），唯一 path 为 4 条
     expect(web.calls.map((c) => c.path).sort()).toEqual([
+      '/mcp-manager/adopt',
       '/mcp-manager/entry',
       '/mcp-manager/list',
       '/mcp-manager/test',
@@ -80,7 +82,7 @@ describe('createRouteRegistrar', () => {
     resolveAwait!()
     await settle()
     expect(missing).toHaveLength(0)
-    expect((web as unknown as { calls: unknown[] }).calls).toHaveLength(3)
+    expect((web as unknown as { calls: unknown[] }).calls).toHaveLength(4)
   })
 
   it('loader.await 拒绝 → 不崩溃、不误报', async () => {

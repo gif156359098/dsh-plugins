@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createPatchStore } from '../src/patch-store.js'
+import { BLOCK_START, createPatchStore } from '../src/patch-store.js'
 import type { McpServerEntry } from '../src/model.js'
 
 let dirs: string[] = []
@@ -208,5 +208,120 @@ describe('createPatchStore', () => {
     expect(snap.fileOk).toBe(false)
     expect(snap.fileError).toBeTruthy()
     expect(snap.managed).toEqual([])
+  })
+  it('adoptEntry：外部条目进入托管区块，追加 disabled 行压制原 insert', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(
+      file,
+      [
+        '# 手写区（原样保留）',
+        '- insert:',
+        '    - id: mcp-handmade',
+        "      name: '@deepseek-ai/dsh-mcp-client'",
+        '      config:',
+        '        serverName: handmade',
+        '        transport: stdio',
+        '        command: npx',
+      ].join('\n') + '\n',
+    )
+    const store = createPatchStore(file)
+    const r = store.adoptEntry('mcp-handmade')
+    expect(r.ok).toBe(true)
+    const content = readFileSync(file, 'utf8')
+    // 手写注释与原文保留
+    expect(content).toContain('# 手写区（原样保留）')
+    expect(content).toContain('- id: mcp-handmade')
+    // 托管区块出现该条目（完整 config）
+    expect(content).toContain('# ── dsh-mcp-manager managed (start) ──')
+    expect(content).toContain('serverName: handmade')
+    // 区块外追加 disabled 标记行（原 insert 被压制）
+    expect(content).toContain('- id: mcp-handmade\n  disabled: true')
+    // 读回：条目在 managed、external 消失
+    const snap = store.read()
+    expect(snap.managed).toHaveLength(1)
+    expect(snap.managed[0].id).toBe('mcp-handmade')
+    expect(snap.managed[0].disabled).toBe(false)
+    expect(snap.external).toEqual([])
+  })
+  it('adoptEntry：条目原本已禁用 → 不追加重复 disabled 行，托管保持禁用', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(
+      file,
+      [
+        '- insert:',
+        '    - id: mcp-handmade',
+        "      name: '@deepseek-ai/dsh-mcp-client'",
+        '      config:',
+        '        serverName: handmade',
+        '        transport: stdio',
+        '        command: npx',
+        '- id: mcp-handmade',
+        '  disabled: true',
+      ].join('\n') + '\n',
+    )
+    const store = createPatchStore(file)
+    expect(store.adoptEntry('mcp-handmade').ok).toBe(true)
+    const content = readFileSync(file, 'utf8')
+    // 区块之前（手写区）仅保留原有的 1 条 disabled 标记，未追加重复行
+    // （区块内会因托管条目 disabled 渲染自己的标记行，不计入手写区断言）
+    const before = content.slice(0, content.indexOf(BLOCK_START))
+    expect(before.match(/disabled: true/g)).toHaveLength(1)
+    const snap = store.read()
+    expect(snap.managed).toHaveLength(1)
+    expect(snap.managed[0].disabled).toBe(true)
+    expect(snap.external).toEqual([])
+  })
+  it('adoptEntry：serverName 与托管冲突 → 拒绝且文件不变', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(
+      file,
+      [
+        '- insert:',
+        '    - id: mcp-handmade',
+        "      name: '@deepseek-ai/dsh-mcp-client'",
+        '      config:',
+        '        serverName: handmade',
+        '        transport: stdio',
+        '        command: npx',
+      ].join('\n') + '\n',
+    )
+    const store = createPatchStore(file)
+    store.saveEntry(entry({ id: 'mcp-owned', serverName: 'handmade' }), [])
+    const before = readFileSync(file, 'utf8')
+    const r = store.adoptEntry('mcp-handmade')
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('serverName 已存在')
+    expect(readFileSync(file, 'utf8')).toBe(before)
+  })
+  it('adoptEntry：id 不在外部列表 → ok:false', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(file, '# only comment\n')
+    const store = createPatchStore(file)
+    const r = store.adoptEntry('no-such-id')
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.error).toContain('外部条目不存在')
+  })
+  it('adoptEntry 后 deleteEntry → 原外部条目回到外部列表（带禁用标记）', () => {
+    const file = join(tmpDir(), 'cordis.patch.yml')
+    writeFileSync(
+      file,
+      [
+        '- insert:',
+        '    - id: mcp-handmade',
+        "      name: '@deepseek-ai/dsh-mcp-client'",
+        '      config:',
+        '        serverName: handmade',
+        '        transport: stdio',
+        '        command: npx',
+      ].join('\n') + '\n',
+    )
+    const store = createPatchStore(file)
+    expect(store.adoptEntry('mcp-handmade').ok).toBe(true)
+    expect(store.deleteEntry('mcp-handmade').ok).toBe(true)
+    const snap = store.read()
+    expect(snap.managed).toEqual([])
+    expect(snap.external).toHaveLength(1)
+    expect(snap.external[0].id).toBe('mcp-handmade')
+    expect(snap.external[0].disabled).toBe(true) // 残留 disabled 行压制原 insert
   })
 })

@@ -17,6 +17,7 @@ export interface McpRoutes {
   list(): Promise<ListValue>
   saveEntry(entry: unknown): Promise<SaveValue>
   deleteEntry(id: string): Promise<DeleteValue>
+  adopt(id: string): Promise<SaveValue>
   test(entry: unknown): Promise<TestValue>
 }
 
@@ -106,6 +107,25 @@ export function routeTest(routes: McpRoutes): Handler {
       const parsed = await parseJson(req)
       if (!parsed.ok) return fail(res, 'bad-request', parsed.error)
       ok(res, await routes.test(parsed.body))
+    } catch (err) {
+      internal(res, err)
+    }
+  }
+}
+
+/** `/mcp-manager/adopt`：POST 接管外部条目（body `{ id }`）。 */
+export function routeAdopt(routes: McpRoutes): Handler {
+  return async (req, res) => {
+    if (req.method !== 'POST') return methodNotAllowed(res)
+    try {
+      const parsed = await parseJson(req)
+      if (!parsed.ok) return fail(res, 'bad-request', parsed.error)
+      const body = parsed.body as { id?: unknown }
+      const id = typeof body?.id === 'string' ? body.id : ''
+      if (id === '') return fail(res, 'bad-request', 'missing id')
+      const outcome = await routes.adopt(id)
+      if (outcome.ok) return ok(res, {})
+      fail(res, 'validation', outcome.error ?? 'adopt failed')
     } catch (err) {
       internal(res, err)
     }

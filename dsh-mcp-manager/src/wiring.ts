@@ -110,6 +110,18 @@ export function createMcpRoutes(get: (name: string) => unknown): McpRoutes {
       w.tracker.setEntries([...result.snapshot.managed, ...result.snapshot.external])
       return { ok: true }
     },
+    adopt: async (id) => {
+      let w: McpWiring
+      try {
+        w = resolve()
+      } catch (err) {
+        return unwrap(err)
+      }
+      const result = w.store.adoptEntry(id)
+      if (!result.ok) return { ok: false, error: result.error }
+      w.tracker.setEntries([...result.snapshot.managed, ...result.snapshot.external])
+      return { ok: true }
+    },
     test: async (raw) => {
       let w: McpWiring
       try {

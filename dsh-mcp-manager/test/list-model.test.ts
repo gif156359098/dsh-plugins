@@ -107,4 +107,64 @@ describe('createListModel', () => {
     await model.test(entry())
     expect(model.getSnapshot().testResult).toEqual({ id: 'mcp-a', ok: true, tools: ['t1'] })
   })
+  it('adopt 成功 → POST 透传 id 并回读列表；失败 → errorMessage', async () => {
+    let adopted = false
+    const fetch = vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && input === '/mcp-manager/adopt') {
+        const body = JSON.parse(String(init.body))
+        adopted = body.id === 'mcp-h'
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, value: {} }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          value: {
+            managed: adopted ? [entry({ id: 'mcp-h', serverName: 'handmade' })] : [],
+            external: adopted ? [] : [entry({ id: 'mcp-h', serverName: 'handmade' })],
+            statuses: {},
+            fileOk: true,
+          },
+        }),
+      } as Response
+    })
+    const model = createListModel(createMcpApi(fetch as never))
+    await model.refresh()
+    expect(model.getSnapshot().external).toHaveLength(1)
+    const ok1 = await model.adopt('mcp-h')
+    expect(ok1).toBe(true)
+    expect(adopted).toBe(true)
+    expect(model.getSnapshot().managed).toHaveLength(1)
+    expect(model.getSnapshot().external).toHaveLength(0)
+    // 失败路径
+    const failFetch = vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: false,
+            error: { code: 'validation', message: 'serverName 已存在' },
+          }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          value: { managed: [], external: [], statuses: {}, fileOk: true },
+        }),
+      } as Response
+    })
+    const failModel = createListModel(createMcpApi(failFetch as never))
+    const ok2 = await failModel.adopt('mcp-x')
+    expect(ok2).toBe(false)
+    expect(failModel.getSnapshot().errorMessage).toContain('serverName 已存在')
+  })
 })

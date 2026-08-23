@@ -19,7 +19,7 @@ function fakeCtx() {
         registered.push(['inject', slot])
         return fn()
       },
-      register: (opts: { name: string; key?: string }) => {
+      register: (opts: { name: string; id?: string; order?: number }) => {
         registered.push(['register', opts])
         return { dispose: () => {} }
       },
@@ -36,14 +36,20 @@ function fakeCtx() {
 }
 
 describe('client apply', () => {
-  it('注册 locale 与 settings.plugin.item keyed slot（key = mcp-manager）', () => {
+  it('注册 locale 与 settings.section 侧边栏条目（id=mcp-manager, order=16）', () => {
     const ctx = fakeCtx() as never
     apply(ctx)
     const keys = (ctx as unknown as { registered: unknown[] }).registered as Array<
       [string, unknown]
     >
     expect(keys.some(([kind, v]) => kind === 'locale' && v === 'mcp-manager')).toBe(true)
-    const reg = keys.find(([kind]) => kind === 'register')?.[1] as { key?: string }
-    expect(reg.key).toBe('mcp-manager')
+    const reg = keys.find(([kind]) => kind === 'register')?.[1] as {
+      name?: string
+      id?: string
+      order?: number
+    }
+    expect(reg.name).toBe('settings.section')
+    expect(reg.id).toBe('mcp-manager')
+    expect(reg.order).toBe(16)
   })
 })

@@ -1,6 +1,16 @@
 export const NS = 'mcp-manager'
 
 export const zh = {
+  nav: 'MCP 服务器',
+  'section.intro': '管理机器级 MCP 服务器配置（~/.dsh/cordis.patch.yml）',
+  'section.managed': '托管',
+  'section.externalGroup': '外部（全局配置，只读）',
+  'section.emptyManaged': '暂无托管服务器，点击「添加服务器」开始',
+  'row.enable': '启用',
+  'row.disable': '禁用',
+  'row.confirmDelete': '确认删除？',
+  'row.cancelDelete': '取消',
+  'modal.close': '关闭',
   'card.title': 'MCP 服务器管理',
   'card.description': '管理机器级 MCP 服务器配置（~/.dsh/cordis.patch.yml）',
   'card.pendingOnline': '在线 {n}/{m}',
@@ -22,6 +32,8 @@ export const zh = {
   'card.testFail': '连接失败：{message}',
   'card.export': '导出',
   'card.exported': '已复制配置 JSON',
+  'card.adopt': '接管',
+  'row.adoptHint': '复制进托管区块（可编辑），并禁用原外部条目',
   'card.delete': '删除',
   'card.deleteConfirm': '删除服务器「{id}」？',
   'card.collapse': '收起',
@@ -65,10 +77,28 @@ export const zh = {
   'editor.discard': '取消',
   'editor.new': '新增服务器',
   'editor.edit': '编辑服务器',
+  'editor.test': '测试连接',
+  'test.title': '测试结果',
+  'test.pending': '正在连接服务器…',
+  'test.okSummary': '连接成功，{n} 个工具',
+  'test.failSummary': '连接失败',
+  'view.title': '服务器详情',
+  'view.readOnlyHint': '外部全局配置，只读',
+  'view.close': '关闭',
 }
 export type McpManagerLocaleKey = keyof typeof zh
 
 export const en = {
+  nav: 'MCP servers',
+  'section.intro': 'Manage machine-wide MCP server configuration (~/.dsh/cordis.patch.yml)',
+  'section.managed': 'Managed',
+  'section.externalGroup': 'External (global config, read-only)',
+  'section.emptyManaged': 'No managed servers yet. Click "Add server" to start',
+  'row.enable': 'Enable',
+  'row.disable': 'Disable',
+  'row.confirmDelete': 'Confirm delete?',
+  'row.cancelDelete': 'Cancel',
+  'modal.close': 'Close',
   'card.title': 'MCP servers',
   'card.description': 'Manage machine-wide MCP server configuration (~/.dsh/cordis.patch.yml)',
   'card.pendingOnline': '{n}/{m} online',
@@ -91,6 +121,8 @@ export const en = {
   'card.testFail': 'Connection failed: {message}',
   'card.export': 'Export',
   'card.exported': 'Config JSON copied',
+  'card.adopt': 'Adopt',
+  'row.adoptHint': 'Copy into the managed block (editable) and disable the original',
   'card.delete': 'Delete',
   'card.deleteConfirm': 'Delete server "{id}"?',
   'card.collapse': 'Collapse',
@@ -134,6 +166,14 @@ export const en = {
   'editor.discard': 'Cancel',
   'editor.new': 'Add server',
   'editor.edit': 'Edit server',
+  'editor.test': 'Test connection',
+  'test.title': 'Test result',
+  'test.pending': 'Connecting to server…',
+  'test.okSummary': 'Connected, {n} tools',
+  'test.failSummary': 'Connection failed',
+  'view.title': 'Server details',
+  'view.readOnlyHint': 'External global config, read-only',
+  'view.close': 'Close',
 } satisfies Record<McpManagerLocaleKey, string>
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {

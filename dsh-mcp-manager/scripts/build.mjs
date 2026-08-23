@@ -86,12 +86,23 @@ function runEsbuild(args) {
 }
 
 // host half: node ESM
+//
+// The cordis plugin loader imports host bundles as native ESM. Bundled CJS
+// dependencies (e.g. cross-spawn inside @modelcontextprotocol/sdk) call
+// require() on Node builtins; esbuild rewrites those to a __require helper
+// that needs a real require. In native ESM there is no global require, so the
+// helper throws "Dynamic require of ... is not supported" and the whole plugin
+// tree fails to load (DSH 0.1.1-rc.2 loader). This banner installs one.
+const HOST_BANNER =
+  "import { createRequire as __dshCreateRequire } from 'node:module';\n" +
+  'const require = __dshCreateRequire(import.meta.url);\n'
 runEsbuild([
   join(ROOT, 'src/index.ts'),
   '--bundle',
   '--platform=node',
   '--format=esm',
   '--target=node20',
+  '--banner:js=' + HOST_BANNER,
   ...EXTERNAL.flatMap((e) => ['--external:' + e]),
   '--sourcemap',
   '--outfile=' + join(ROOT, 'lib/index.js'),

@@ -47,6 +47,9 @@ function toPatchRow(entry: McpServerEntry): Record<string, unknown> {
 }
 
 function renderBlock(entries: McpServerEntry[]): string {
+  // 空列表不渲染区块：裸 `[]` 只有作为文档主体（文件开头）才是合法 YAML，
+  // 位于手写条目之后会变成孤立的流式序列，整文件解析失败（坏文件只读态）。
+  if (entries.length === 0) return ''
   const rows: unknown[] = []
   // 所有条目（含 disabled）都保留完整 config 进 insert，disabled 条目再追加独立
   // 标记行，保证 read() 后 managed 仍能还原完整条目（仅 config 无法 round-trip）。
@@ -149,7 +152,10 @@ function parseAll(content: string): { snapshot: PatchSnapshot } | { error: strin
 
 function replaceBlock(content: string, block: string): string {
   const existing = extractBlock(content)
+  // 区块存在 → 直接替换（block 可能为空串：删除区块本身）
   if (existing !== null) return content.replace(existing, block)
+  // 无区块且新块为空 → 内容原样返回
+  if (block === '') return content
   const trimmed = content.trimEnd()
   // 空快照内容（[] / null / ~ / 纯注释，load 结果为空或非数组）不能走「追加区块」
   // 路径：流式序列/空标量后直接跟块序列是非法的，js-yaml 重解析报
@@ -229,5 +235,44 @@ export function createPatchStore(filePath: string) {
     atomicWrite(replaceBlock(content, renderBlock(next)))
     return { ok: true, snapshot: read() }
   }
-  return { read, saveEntry, deleteEntry }
+  /**
+   * 接管外部条目：把区块外手写/官方配置的 insert 条目复制进托管区块（同 id，
+   * 保留原 disabled 状态），并在区块外追加官方 disabled 标记行
+   * `- id: <id>\n  disabled: true`，使 dsh 不再加载原 insert——同一 id 由托管
+   * 区块生效，避免重复注册。手写内容本身不被修改。
+   * 删除托管条目后，原外部 insert 仍被 disabled 行压制，条目回到外部列表
+   * （带「已禁用」徽标），行为可预期。
+   */
+  const adoptEntry = (id: string): PatchResult => {
+    const content = existsSync(filePath) ? readFileSync(filePath, 'utf8') : ''
+    if (content && 'error' in parseAll(content))
+      return { ok: false, error: '配置文件无法解析，已拒绝写入' }
+    const snap = parseAll(content)
+    if ('error' in snap) return { ok: false, error: snap.error }
+    const { managed, external } = snap.snapshot
+    const entry = external.find((e) => e.id === id)
+    if (entry === undefined) return { ok: false, error: `外部条目不存在: ${id}` }
+    const conflict = isEntryConflict(entry, managed)
+    if (conflict) {
+      return {
+        ok: false,
+        error:
+          conflict.field === 'serverName'
+            ? `serverName 已存在: ${entry.serverName}`
+            : `id 已存在: ${entry.id}`,
+      }
+    }
+    // 文件不存在或内容为空（无信息量）时不创建空备份
+    if (content.trim() !== '') ensureBackup(content)
+    const next = managed.concat(entry)
+    let nextContent = replaceBlock(content, renderBlock(next))
+    // 原条目未被禁用时才需要追加 disabled 标记（external 的 disabled 来自
+    // 区块外已有的 disabled 行，此时原 insert 已被压制，追加会重复）
+    if (!entry.disabled) {
+      nextContent = `${nextContent.replace(/\s*$/, '')}\n- id: ${id}\n  disabled: true\n`
+    }
+    atomicWrite(nextContent)
+    return { ok: true, snapshot: read() }
+  }
+  return { read, saveEntry, deleteEntry, adoptEntry }
 }

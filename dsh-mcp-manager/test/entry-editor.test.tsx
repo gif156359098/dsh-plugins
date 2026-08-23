@@ -158,4 +158,58 @@ describe('EntryEditor', () => {
     root.unmount()
     host.remove()
   })
+  it('onTest：校验通过后以当前表单值测试并展示结果（zh 顿号）', async () => {
+    const seen: unknown[] = []
+    const { host, root } = render(
+      {},
+      {
+        onTest: async (e) => {
+          seen.push(e)
+          return { ok: true, tools: ['t1', 't2'] }
+        },
+      },
+    )
+    ;(host.querySelector('.dmm-testBtn') as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dmm-testOk')).toBeTruthy()
+    })
+    expect((host.querySelector('.dmm-testOk') as HTMLElement).textContent).toContain('t1、t2')
+    expect(seen).toHaveLength(1)
+    expect((seen[0] as { command: string }).command).toBe('npx')
+    root.unmount()
+    host.remove()
+  })
+  it('onTest：校验不过不发起测试（command 缺失被拦截）', async () => {
+    const onTest = vi.fn(async () => ({ ok: true, tools: [] }))
+    const { host, root } = render({ command: undefined }, { onTest })
+    ;(host.querySelector('.dmm-testBtn') as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.commandRequired')
+    })
+    expect(onTest).not.toHaveBeenCalled()
+    root.unmount()
+    host.remove()
+  })
+  it('readOnly 模式：字段全部禁用，无保存/测试/增删行，掩码切换保留，仅「关闭」', async () => {
+    const { host, root } = render({ env: { API_KEY: 'secret' } }, { readOnly: true })
+    const fields = host.querySelectorAll('.dmm-editor input, .dmm-editor textarea')
+    expect(fields.length).toBeGreaterThan(0)
+    for (const el of Array.from(fields)) {
+      expect((el as HTMLInputElement).disabled).toBe(true)
+    }
+    expect(host.querySelector('.dmm-save')?.textContent).toBe('view.close')
+    expect(host.querySelector('.dmm-testBtn')).toBeNull()
+    expect(host.querySelector('.dmm-addRow')).toBeNull()
+    expect(host.querySelector('.dmm-removeRow')).toBeNull()
+    // 敏感值掩码 + 显示切换仍可用（查看场景需要主动查看）
+    const toggle = host.querySelector('.dmm-maskToggle') as HTMLButtonElement
+    expect(toggle).toBeTruthy()
+    expect((host.querySelector('.dmm-kvValue') as HTMLInputElement).type).toBe('password')
+    toggle.click()
+    await vi.waitFor(() => {
+      expect((host.querySelector('.dmm-kvValue') as HTMLInputElement).type).toBe('text')
+    })
+    root.unmount()
+    host.remove()
+  })
 })

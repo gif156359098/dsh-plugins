@@ -26,6 +26,7 @@ export interface ListModel {
   cancelEdit(): void
   save(entry: McpServerEntry): Promise<boolean>
   remove(id: string): Promise<boolean>
+  adopt(id: string): Promise<boolean>
   test(entry: McpServerEntry): Promise<void>
 }
 
@@ -112,6 +113,16 @@ export function createListModel(
     },
     async remove(id) {
       const r = await api.remove(id)
+      if (!r.ok) {
+        snapshot = { ...snapshot, errorMessage: r.error.message }
+        emit()
+        return false
+      }
+      await refresh()
+      return true
+    },
+    async adopt(id) {
+      const r = await api.adopt(id)
       if (!r.ok) {
         snapshot = { ...snapshot, errorMessage: r.error.message }
         emit()

@@ -16,6 +16,8 @@ export interface McpApi {
   list(): Promise<ApiResult<ListPayload>>
   save(entry: McpServerEntry): Promise<ApiResult<Record<string, never>>>
   remove(id: string): Promise<ApiResult<Record<string, never>>>
+  /** 接管外部条目：复制进托管区块并用 disabled 标记压制原条目 */
+  adopt(id: string): Promise<ApiResult<Record<string, never>>>
   test(entry: McpServerEntry): Promise<ApiResult<{ ok: boolean; tools?: string[]; error?: string }>>
 }
 
@@ -69,6 +71,7 @@ export function createMcpApi(fetchImpl: FetchLike = (input, init) => fetch(input
     save: (entry) => call(fetchImpl, '/mcp-manager/entry', json(entry, 'PUT')),
     remove: (id) =>
       call(fetchImpl, `/mcp-manager/entry?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    adopt: (id) => call(fetchImpl, '/mcp-manager/adopt', json({ id }, 'POST')),
     test: (entry) => call(fetchImpl, '/mcp-manager/test', json(entry, 'POST')),
   }
 }

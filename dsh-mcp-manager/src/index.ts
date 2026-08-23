@@ -1,7 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
-import { routeEntry, routeList, routeTest } from './routes.js'
+import { routeAdopt, routeEntry, routeList, routeTest } from './routes.js'
 import type { McpRoutes } from './routes.js'
 import { createRuntime } from './runtime.js'
 
@@ -56,6 +56,11 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
       kind: 'exact',
       path: '/mcp-manager/test',
       handler: routeTest(runtime.routes) as never,
+    })
+    webServer.register({
+      kind: 'exact',
+      path: '/mcp-manager/adopt',
+      handler: routeAdopt(runtime.routes) as never,
     })
     registered = true
     return true
