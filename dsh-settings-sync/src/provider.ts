@@ -4,7 +4,7 @@ import { createGistStore } from './gist-store.js'
 import type { GistHistoryEntry } from './gist-store.js'
 import { encryptBlob } from './crypto.js'
 import type { EncryptedBlob } from './crypto.js'
-import { ENC_FILENAME, META_FILENAME, SCHEMA_VERSION } from './model.js'
+import { DATA_FILES, ENC_FILENAME, META_FILENAME, SCHEMA_VERSION } from './model.js'
 import type { FileMap, SyncMeta } from './model.js'
 import { hashFiles } from './sync-engine.js'
 
@@ -47,7 +47,13 @@ export function createGitHubProvider(opts: {
     if (content === undefined) return null
     try {
       const m = JSON.parse(content) as SyncMeta
-      if (m.schemaVersion !== SCHEMA_VERSION || typeof m.files !== 'object') return null
+      if (
+        m.schemaVersion !== SCHEMA_VERSION ||
+        m.files === null ||
+        Array.isArray(m.files) ||
+        typeof m.files !== 'object'
+      )
+        return null
       return m
     } catch {
       return null
@@ -91,7 +97,7 @@ export function createGitHubProvider(opts: {
         const { updatedAt } = await store.push(
           gistId,
           { [META_FILENAME]: JSON.stringify(pending), ...encFiles },
-          [],
+          [...DATA_FILES], // 清理历史明文文件（明文→加密切换后不残留）
         )
         return { ...pending, updatedAt }
       }
@@ -117,6 +123,8 @@ export function createGitHubProvider(opts: {
       if (snap === null) return null
       const meta = parseMeta(snap.files[META_FILENAME])
       if (meta === null) return null
+      // 时间线真源 = Gist 服务器 updated_at（meta 文件内的 updatedAt 仅为推送时占位）
+      meta.updatedAt = snap.updatedAt
       if (meta.encrypted) {
         const enc = snap.files[ENC_FILENAME]
         if (enc === undefined) return null
@@ -129,12 +137,7 @@ export function createGitHubProvider(opts: {
         files[name] = snap.files[name]
       }
       // 4 个数据文件缺失 → null（与本地快照形状一致）
-      for (const name of [
-        'dsh-settings.yaml',
-        'dsh-cordis-patch.yml',
-        'dsh-profile.json',
-        'dsh-plugins-config.json',
-      ]) {
+      for (const name of DATA_FILES) {
         if (!(name in files)) files[name] = null
       }
       return { files, meta }
@@ -159,6 +162,10 @@ export function createGitHubProvider(opts: {
       for (const [name, content] of Object.entries(raw)) {
         if (name === META_FILENAME) continue
         files[name] = content
+      }
+      // 4 个数据文件缺失 → null（与 pull 的明文形状一致）
+      for (const name of DATA_FILES) {
+        if (!(name in files)) files[name] = null
       }
       return { files, meta }
     },

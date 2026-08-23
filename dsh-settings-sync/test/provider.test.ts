@@ -75,31 +75,42 @@ describe('createGitHubProvider', () => {
   })
   it('push 加密模式：gist 只有 meta + enc，meta 记录 enc hash；pull 可解密还原明文', async () => {
     let encContent = ''
+    let metaContent = ''
     const provider = makeProvider((url, init) => {
       if (url === `${API}/gists?per_page=100`) return { status: 200, body: [] }
       if (url === `${API}/gists`) return { status: 201, body: { id: 'g1' } }
       if (url === `${API}/gists/g1` && init.method === 'PATCH') {
         const body = JSON.parse(init.body ?? '{}') as { files: Record<string, { content: string }> }
         const names = Object.keys(body.files).sort()
-        expect(names).toEqual([ENC_FILENAME, META_FILENAME])
+        expect(names).toEqual([
+          ENC_FILENAME,
+          'dsh-cordis-patch.yml',
+          'dsh-plugins-config.json',
+          'dsh-profile.json',
+          'dsh-settings.yaml',
+          META_FILENAME,
+        ])
+        // 明文→加密切换后清理旧明文文件（payload 中为 null 删除键）
+        for (const name of [
+          'dsh-settings.yaml',
+          'dsh-cordis-patch.yml',
+          'dsh-profile.json',
+          'dsh-plugins-config.json',
+        ]) {
+          expect(body.files[name]).toBeNull()
+        }
         encContent = body.files[ENC_FILENAME].content
+        metaContent = body.files[META_FILENAME].content
         return { status: 200, body: { updated_at: 't1' } }
       }
       if (url === `${API}/gists/g1` && init.method === 'GET') {
+        // 回放 push 实际写入的 meta 内容；时间线真源 = Gist 服务器 updated_at
         return {
           status: 200,
           body: {
             updated_at: 't1',
             files: {
-              [META_FILENAME]: {
-                content: JSON.stringify({
-                  schemaVersion: SCHEMA_VERSION,
-                  machineId: 'm1',
-                  updatedAt: 't1',
-                  encrypted: true,
-                  files: { [ENC_FILENAME]: 'h' },
-                }),
-              },
+              [META_FILENAME]: { content: metaContent },
               [ENC_FILENAME]: { content: encContent },
             },
           },
@@ -129,10 +140,76 @@ describe('createGitHubProvider', () => {
     const pulled = await provider.pull()
     expect(pulled).not.toBeNull()
     expect(pulled!.meta.encrypted).toBe(true)
+    // 时间线真源 = Gist 服务器 updated_at（回放快照的 updated_at），而非 meta 文件内的占位时间
+    expect(pulled!.meta.updatedAt).toBe('t1')
     // pull 不解密（解密由 sync-service 持口令完成）；此处验证 enc 载荷可被 crypto 解密
     const blob = JSON.parse(encContent) as Parameters<typeof decryptBlob>[1]
     const decrypted = JSON.parse(await decryptBlob('口令', blob)) as Record<string, string | null>
     expect(decrypted['dsh-settings.yaml']).toBe('secret: 1\n')
+  })
+  it('fetchVersion 明文：缺失数据文件补 null（与 pull 形状一致）', async () => {
+    const provider = makeProvider((url) => {
+      if (url === `${API}/gists?per_page=100`) return { status: 200, body: [] }
+      if (url === `${API}/gists`) return { status: 201, body: { id: 'g1' } }
+      if (url === `${API}/gists/g1/abc123`) {
+        return {
+          status: 200,
+          body: {
+            files: {
+              [META_FILENAME]: {
+                content: JSON.stringify({
+                  schemaVersion: SCHEMA_VERSION,
+                  machineId: 'm1',
+                  updatedAt: 't0',
+                  encrypted: false,
+                  files: { 'dsh-settings.yaml': 'h' },
+                }),
+              },
+              'dsh-settings.yaml': { content: 'a: 1\n' },
+            },
+          },
+        }
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    const v = await provider.fetchVersion('abc123')
+    expect(Object.keys(v.files).sort()).toEqual([
+      'dsh-cordis-patch.yml',
+      'dsh-plugins-config.json',
+      'dsh-profile.json',
+      'dsh-settings.yaml',
+    ])
+    expect(v.files['dsh-settings.yaml']).toBe('a: 1\n')
+    expect(v.files['dsh-cordis-patch.yml']).toBeNull()
+    expect(v.files['dsh-profile.json']).toBeNull()
+    expect(v.files['dsh-plugins-config.json']).toBeNull()
+  })
+  it('pull：meta.files 非法（null）→ null', async () => {
+    const provider = makeProvider((url) => {
+      if (url === `${API}/gists?per_page=100`) return { status: 200, body: [] }
+      if (url === `${API}/gists`) return { status: 201, body: { id: 'g1' } }
+      if (url === `${API}/gists/g1`) {
+        return {
+          status: 200,
+          body: {
+            updated_at: 't0',
+            files: {
+              [META_FILENAME]: {
+                content: JSON.stringify({
+                  schemaVersion: SCHEMA_VERSION,
+                  machineId: 'm1',
+                  updatedAt: 't0',
+                  encrypted: false,
+                  files: null,
+                }),
+              },
+            },
+          },
+        }
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    expect(await provider.pull()).toBeNull()
   })
   it('account：GET /user 返回 login', async () => {
     const provider = makeProvider((url) => {
