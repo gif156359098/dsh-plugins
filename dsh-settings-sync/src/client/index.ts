@@ -1,8 +1,39 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+// 类型级 import：拉入 settings.section 的 SlotMap 声明（dsh-client-ui-settings）与 ctx.settingsScope
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { SyncSection } from './SyncSection.js'
+import { createSyncApi } from './api.js'
+import { NS, en, zh } from './locales.js'
 
 export const inject = ['slots', 'locale', 'settingsScope']
 
-export function apply(_ctx: ClientContext): void {
-  void _ctx
-  // Task 15 完善：settings.section 注册
+export function apply(ctx: ClientContext): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-settings-sync: dictionaries')
+  const t = ctx.locale.bind(NS) as (key: string, params?: Record<string, string>) => string
+  const api = createSyncApi()
+
+  // settings.section（官方设置弹窗侧边栏页面，order 17 紧跟 MCP 服务）：
+  // 每页一个侧边栏条目，id 驱动导航、label 本地化。
+  ctx.slots.inject('settings.section', () =>
+    ctx.slots.register(
+      {
+        name: 'settings.section',
+        id: 'settings-sync',
+        order: 17,
+        label: () => t('nav'),
+        locale: NS,
+        inject: (): {
+          api: ReturnType<typeof createSyncApi>
+          t: (key: string, params?: Record<string, string>) => string
+        } => ({
+          api,
+          t,
+        }),
+      },
+      SyncSection,
+    ),
+  )
 }

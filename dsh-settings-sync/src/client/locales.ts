@@ -60,6 +60,13 @@ export const zh = {
   'common.close': '关闭',
 }
 
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    /** dsh-settings-sync settings.section 页面文案（扁平点分键）。 */
+    'settings-sync': keyof typeof zh
+  }
+}
+
 export const en = {
   nav: 'Settings Sync',
   intro:
