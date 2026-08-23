@@ -14,4 +14,10 @@ describe('locales', () => {
       )
     expect(flat(en).sort()).toEqual(flat(zh).sort())
   })
+  it('中英字典均为扁平点分键（无嵌套对象，兼容扁平 lookup）', () => {
+    const allStrings = (o: Record<string, unknown>): boolean =>
+      Object.values(o).every((v) => typeof v === 'string')
+    expect(allStrings(zh)).toBe(true)
+    expect(allStrings(en)).toBe(true)
+  })
 })
