@@ -31,7 +31,7 @@ export interface SyncApi {
   history(): Promise<ApiResult<HistoryEntry[]>>
   restore(version: string, passphrase?: string): Promise<ApiResult<RestoreResult>>
   getConfig(): Promise<ApiResult<PluginConfig>>
-  setConfig(patch: Partial<PluginConfig>): Promise<ApiResult<PluginConfig>>
+  setConfig(patch: Partial<PluginConfig>, oldPassphrase?: string): Promise<ApiResult<PluginConfig>>
 }
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
@@ -89,6 +89,10 @@ export function createSyncApi(fetchImpl: FetchLike = (input, init) => fetch(inpu
     restore: (version, passphrase) =>
       call(fetchImpl, '/dsh-settings-sync/restore', json({ version, passphrase }, 'POST')),
     getConfig: () => call(fetchImpl, '/dsh-settings-sync/config', { method: 'GET' }),
-    setConfig: (patch) => call(fetchImpl, '/dsh-settings-sync/config', json(patch, 'PUT')),
+    setConfig: (patch, oldPassphrase) => {
+      const body: Record<string, unknown> = { ...patch }
+      if (oldPassphrase !== undefined) body.oldPassphrase = oldPassphrase
+      return call(fetchImpl, '/dsh-settings-sync/config', json(body, 'PUT'))
+    },
   }
 }

@@ -96,4 +96,36 @@ describe('SyncSection', () => {
     const host = render(<SyncSection close={() => {}} api={api()} t={t} />)
     expect(host.textContent).toContain('设置同步')
   })
+  it('加密态点「清除口令」→ 弹出转换确认（convertHint）', async () => {
+    const encrypted = {
+      autoSync: true,
+      encryption: { enabled: true, passphrase: 'secret' },
+      clientId: 'cid',
+    }
+    const status = async () => ({
+      ok: true as const,
+      value: {
+        loggedIn: true,
+        account: 'tester',
+        config: encrypted,
+        lastSyncAt: 't1',
+        lastRemoteAt: 't2',
+        conflict: null,
+        error: null,
+        syncing: false,
+      },
+    })
+    const getConfig = async () => ({ ok: true as const, value: encrypted })
+    const host = render(<SyncSection close={() => {}} api={api({ status, getConfig })} t={t} />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flushSync(() => {})
+    const clearBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '清除口令',
+    )
+    expect(clearBtn).toBeDefined()
+    clearBtn!.click()
+    flushSync(() => {})
+    expect(host.textContent).toContain('云端当前为加密备份')
+    expect(host.textContent).toContain('转换为明文')
+  })
 })

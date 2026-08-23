@@ -9,6 +9,7 @@ import { createGistStore } from './gist-store.js'
 import type { GistFetch } from './gist-store.js'
 import { createInstaller } from './installer.js'
 import { createWatcher } from './watcher.js'
+import { createPollLoop } from './poll-loop.js'
 import { PLUGIN_DIR } from './model.js'
 import { createRouteRegistrar } from './index.js'
 import type { SyncRoutes } from './routes.js'
@@ -80,7 +81,7 @@ export function createRuntime(ctx: RuntimeContext): SyncRuntime {
     dispose() {},
   }
 
-  // 启动：恢复会话 + 本地变更监听
+  // 启动：恢复会话 + 本地变更监听 + 云端 5min 轮询
   void service.restoreSession()
   const watcher = createWatcher({
     dirs: [dshHome, join(dshHome, 'profiles', 'web'), join(dshHome, 'plugins')],
@@ -88,7 +89,22 @@ export function createRuntime(ctx: RuntimeContext): SyncRuntime {
     onError: () => {},
   })
   watcher.start()
-  runtime.dispose = () => watcher.stop()
+  const pollLoop = createPollLoop(
+    () => {
+      // 未登录不轮询：syncNow 在未登录时抛 'not logged in'，会污染页面 error 状态
+      if (provider.getToken() === null) return Promise.resolve()
+      return service.syncNow().then(
+        () => {},
+        () => {}, // 轮询错误吞掉，status 由 syncNow catch 内部记录
+      )
+    },
+    5 * 60 * 1000,
+  )
+  pollLoop.start()
+  runtime.dispose = () => {
+    watcher.stop()
+    pollLoop.stop()
+  }
 
   return runtime
 }

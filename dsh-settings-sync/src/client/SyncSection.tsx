@@ -184,7 +184,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
             <button
               type="button"
               className="dss-linkBtn"
-              onClick={() => void model.actions.clearPassphrase()}
+              onClick={() => model.actions.setPassphraseConvertPrompt(true)}
               disabled={snapshot.busy}
             >
               {t('sync.clearPassphrase')}
@@ -311,6 +311,38 @@ export function SyncSection({ api, t }: SyncSectionProps) {
                 type="button"
                 className="dss-secondaryBtn"
                 onClick={() => model.actions.setPassphrasePrompt(null)}
+              >
+                {t('common.close')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 口令转换确认弹层（清除加密口令 → 输入当前口令转明文） */}
+      {snapshot.passphraseConvertPrompt && (
+        <div className="dss-modal">
+          <div className="dss-modalBox">
+            <p>{t('sync.convertHint')}</p>
+            <input
+              className="dss-input"
+              type="password"
+              value={snapshot.passphraseInput}
+              onChange={(e) => model.actions.setPassphraseInput(e.target.value)}
+            />
+            <div className="dss-row">
+              <button
+                type="button"
+                className="dss-primaryBtn"
+                disabled={snapshot.passphraseInput === '' || snapshot.busy}
+                onClick={() => void model.actions.convertToPlain(snapshot.passphraseInput)}
+              >
+                {t('sync.convertConfirm')}
+              </button>
+              <button
+                type="button"
+                className="dss-secondaryBtn"
+                onClick={() => model.actions.setPassphraseConvertPrompt(false)}
               >
                 {t('common.close')}
               </button>

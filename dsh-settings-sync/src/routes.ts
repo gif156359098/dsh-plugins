@@ -19,7 +19,7 @@ export interface SyncRoutes {
     passphrase?: string,
   ): Promise<{ installed: { spec: string; ok: boolean; error?: string }[] }>
   getConfig(): Promise<PluginConfig>
-  setConfig(patch: Partial<PluginConfig>): Promise<PluginConfig>
+  setConfig(patch: Partial<PluginConfig>, oldPassphrase?: string): Promise<PluginConfig>
 }
 
 export type Handler = (req: IncomingMessage, res: ServerResponse) => void
@@ -178,7 +178,14 @@ export function routeConfig(routes: SyncRoutes): Handler {
       try {
         const parsed = await parseJson(req)
         if (!parsed.ok) return fail(res, 'bad-request', parsed.error)
-        ok(res, await routes.setConfig(parsed.body as Partial<PluginConfig>))
+        const body = parsed.body as Partial<PluginConfig> & { oldPassphrase?: unknown }
+        ok(
+          res,
+          await routes.setConfig(
+            body,
+            typeof body.oldPassphrase === 'string' ? body.oldPassphrase : undefined,
+          ),
+        )
       } catch (err) {
         internal(res, err)
       }

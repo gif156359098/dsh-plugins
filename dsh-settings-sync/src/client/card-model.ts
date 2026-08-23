@@ -14,6 +14,7 @@ export interface CardSnapshot {
   busy: boolean
   passphraseInput: string
   passphrasePrompt: string | null
+  passphraseConvertPrompt: boolean
   restoring: string | null
   installResult: { installed: number; failed: number } | null
   failedSpecs: string[]
@@ -35,8 +36,10 @@ export interface CardModel {
     setAutoSync(enabled: boolean): Promise<void>
     setPassphrase(passphrase: string | null): Promise<void>
     clearPassphrase(): Promise<void>
+    convertToPlain(passphrase: string): Promise<void>
     setPassphraseInput(value: string): void
     setPassphrasePrompt(version: string | null): void
+    setPassphraseConvertPrompt(v: boolean): void
   }
   dispose(): void
 }
@@ -52,6 +55,7 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
     busy: false,
     passphraseInput: '',
     passphrasePrompt: null,
+    passphraseConvertPrompt: false,
     restoring: null,
     installResult: null,
     failedSpecs: [],
@@ -216,11 +220,24 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
         if (r.ok) patch({ config: r.value })
         patch({ busy: false })
       },
+      /** 加密 → 明文转换：以当前口令解密云端并明文推送（口令错 → 页面错误，配置不保存）。 */
+      async convertToPlain(passphrase: string) {
+        patch({ busy: true })
+        const r = await api.setConfig(
+          { encryption: { enabled: false, passphrase: null } },
+          passphrase,
+        )
+        if (r.ok) patch({ config: r.value })
+        patch({ busy: false, passphraseConvertPrompt: false, passphraseInput: '' })
+      },
       setPassphraseInput(value) {
         patch({ passphraseInput: value })
       },
       setPassphrasePrompt(version) {
         patch({ passphrasePrompt: version })
+      },
+      setPassphraseConvertPrompt(v) {
+        patch({ passphraseConvertPrompt: v, passphraseInput: '' })
       },
     },
   }

@@ -34,7 +34,7 @@ export interface SyncService {
   history(): Promise<{ version: string; committedAt: string }[]>
   restore(version: string, passphrase?: string): Promise<{ installed: InstallOutcome[] }>
   getConfig(): Promise<PluginConfig>
-  setConfig(patch: Partial<PluginConfig>): Promise<PluginConfig>
+  setConfig(patch: Partial<PluginConfig>, oldPassphrase?: string): Promise<PluginConfig>
   handleLocalChange(): Promise<void>
   restoreSession(): Promise<void>
 }
@@ -232,6 +232,33 @@ export function createSyncService(opts: {
     }
   }
 
+  /**
+   * 加密 → 明文转换：云端加密数据先解密、以明文推送（新配置保存前执行）。
+   * 口令错/网络错 → 抛错，调用方不得保存新配置。
+   */
+  async function convertToPlain(oldPassphrase: string | null): Promise<void> {
+    const raw = await provider.pull()
+    if (raw === null || !raw.meta.encrypted) return // 云端无数据或已是明文 → 无需转换
+    const files = await decryptRemote(raw.files, raw.meta, oldPassphrase) // 口令错 → 抛错
+    const state = await loadState()
+    const meta = await provider.push(
+      files,
+      {
+        schemaVersion: 1,
+        machineId: state.machineId,
+        updatedAt: now(),
+        encrypted: false,
+        files: {},
+      },
+      null,
+    )
+    state.baseline = hashFiles(files)
+    state.lastSyncAt = now()
+    state.lastRemoteAt = meta.updatedAt
+    state.conflict = null
+    await saveState(state)
+  }
+
   return {
     async status(): Promise<SyncStatus> {
       const cfg = await loadConfig()
@@ -362,7 +389,7 @@ export function createSyncService(opts: {
       return loadConfig()
     },
 
-    async setConfig(patch: Partial<PluginConfig>) {
+    async setConfig(patch: Partial<PluginConfig>, oldPassphrase?: string) {
       const cfg = await loadConfig()
       const next: PluginConfig = {
         autoSync: patch.autoSync ?? cfg.autoSync,
@@ -374,6 +401,10 @@ export function createSyncService(opts: {
               : cfg.encryption.passphrase,
         },
         clientId: patch.clientId ?? cfg.clientId,
+      }
+      // 加密 → 明文：先转换云端（成功才保存新配置；失败抛错，配置保持加密态）
+      if (cfg.encryption.enabled === true && patch.encryption?.enabled === false) {
+        await convertToPlain(oldPassphrase ?? null)
       }
       await writeJsonAtomic(configPath(dataDir), next)
       return next

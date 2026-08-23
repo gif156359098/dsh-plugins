@@ -374,4 +374,74 @@ describe('createSyncService', () => {
     await svc2.restoreSession()
     expect((await svc2.getConfig()).clientId).toBe('cid123')
   })
+  it('加密态清除口令 + 正确 oldPassphrase → 云端转明文并保存配置', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const p = fakeProvider()
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll: async () => ({ attempted: [] }) },
+    })
+    await svc.setConfig({ encryption: { enabled: true, passphrase: 'secret' } })
+    await svc.restoreSession()
+    await svc.syncNow() // 加密推送 → 云端 = enc blob
+    expect(p.meta!.encrypted).toBe(true)
+    const cfg = await svc.setConfig({ encryption: { enabled: false, passphrase: null } }, 'secret')
+    expect(cfg.encryption.enabled).toBe(false)
+    // 云端已转明文：meta 不再标记加密，明文文件在云端
+    expect(p.meta!.encrypted).toBe(false)
+    expect(p.remote!['dsh-settings.yaml']).toBe('a: 1\n')
+    // 状态推进：基线 = 明文内容
+    const st = await svc.status()
+    expect(st.lastSyncAt).not.toBeNull()
+    expect(st.conflict).toBeNull()
+  })
+  it('加密态清除口令 + 错误口令 → 抛错且配置未保存', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const p = fakeProvider()
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll: async () => ({ attempted: [] }) },
+    })
+    await svc.setConfig({ encryption: { enabled: true, passphrase: 'secret' } })
+    await svc.restoreSession()
+    await svc.syncNow()
+    expect(p.meta!.encrypted).toBe(true)
+    await expect(
+      svc.setConfig({ encryption: { enabled: false, passphrase: null } }, 'wrong'),
+    ).rejects.toThrow()
+    // 配置未保存：仍是加密态；云端未转换
+    expect((await svc.getConfig()).encryption.enabled).toBe(true)
+    expect(p.meta!.encrypted).toBe(true)
+  })
+  it('明文态清除口令 → 无转换直接保存（云端加密数据不受影响）', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const p = fakeProvider()
+    // 云端是加密数据（模拟另一台机器加密过，本机为明文态）
+    const enc = JSON.stringify(await encryptBlob('secret', JSON.stringify(four())))
+    p.remote = { [ENC_FILENAME]: enc }
+    p.meta = {
+      schemaVersion: 1,
+      machineId: 'm2',
+      updatedAt: 't9',
+      encrypted: true,
+      files: { [ENC_FILENAME]: hashFiles({ [ENC_FILENAME]: enc })[ENC_FILENAME]! },
+    }
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll: async () => ({ attempted: [] }) },
+    })
+    const cfg = await svc.setConfig({ encryption: { enabled: false, passphrase: null } })
+    expect(cfg.encryption.enabled).toBe(false)
+    // 未触发转换：云端保持加密
+    expect(p.meta!.encrypted).toBe(true)
+  })
 })

@@ -36,6 +36,8 @@ export const zh = {
   'sync.savePassphrase': '启用加密',
   'sync.disableEncryption': '关闭加密',
   'sync.clearPassphrase': '清除口令',
+  'sync.convertHint': '云端当前为加密备份，请输入当前口令以转换为明文。',
+  'sync.convertConfirm': '转换为明文',
   'sync.error': '同步出错：{message}',
   // 冲突区
   'conflict.title': '同步冲突',
@@ -101,6 +103,9 @@ export const en = {
   'sync.savePassphrase': 'Enable encryption',
   'sync.disableEncryption': 'Disable encryption',
   'sync.clearPassphrase': 'Clear passphrase',
+  'sync.convertHint':
+    'The cloud backup is encrypted. Enter the current passphrase to convert to plain text.',
+  'sync.convertConfirm': 'Convert to plain text',
   'sync.error': 'Sync error: {message}',
   'conflict.title': 'Sync conflict',
   'conflict.desc':

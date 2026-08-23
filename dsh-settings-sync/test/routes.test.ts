@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { routeConfig, routeLogin, routeSyncNow, routeStatus } from '../src/routes.js'
 import type { SyncRoutes } from '../src/routes.js'
@@ -107,6 +107,22 @@ describe('routes', () => {
     const put = collect()
     routeConfig(service)(req('PUT', '/dsh-settings-sync/config', { clientId: 'x' }), put.res)
     expect((await put.done).body).toMatchObject({ ok: true })
+  })
+  it('routeConfig PUT 带 oldPassphrase → 透传 setConfig 第二参数', async () => {
+    const setConfig = vi.fn(async () => ({
+      autoSync: true,
+      encryption: { enabled: false, passphrase: null },
+      clientId: 'cid',
+    }))
+    const svc = { ...service, setConfig } as unknown as SyncRoutes
+    const { res, done } = collect()
+    routeConfig(svc)(
+      req('PUT', '/dsh-settings-sync/config', { clientId: 'x', oldPassphrase: 'secret' }),
+      res,
+    )
+    const r = await done
+    expect(r.body).toMatchObject({ ok: true })
+    expect(setConfig).toHaveBeenCalledWith({ clientId: 'x', oldPassphrase: 'secret' }, 'secret')
   })
   it('非法 method → 405', async () => {
     const { res, done } = collect()

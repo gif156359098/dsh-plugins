@@ -104,4 +104,29 @@ describe('createCardModel', () => {
       vi.useRealTimers()
     }
   })
+  it('convertToPlain → 以 oldPassphrase 调用 setConfig 并刷新、关闭弹层', async () => {
+    const setConfig = vi.fn<SyncApi['setConfig']>(async () => ({
+      ok: true,
+      value: { autoSync: true, encryption: { enabled: false, passphrase: null }, clientId: '' },
+    }))
+    const model = createCardModel(api({ setConfig }), { pollMs: 0 })
+    model.actions.setPassphraseConvertPrompt(true)
+    await model.actions.convertToPlain('secret')
+    expect(setConfig).toHaveBeenCalledWith(
+      { encryption: { enabled: false, passphrase: null } },
+      'secret',
+    )
+    expect(model.getSnapshot().passphraseConvertPrompt).toBe(false)
+    expect(model.getSnapshot().passphraseInput).toBe('')
+    model.dispose()
+  })
+  it('setPassphraseConvertPrompt 切换快照', async () => {
+    const model = createCardModel(api(), { pollMs: 0 })
+    expect(model.getSnapshot().passphraseConvertPrompt).toBe(false)
+    model.actions.setPassphraseConvertPrompt(true)
+    expect(model.getSnapshot().passphraseConvertPrompt).toBe(true)
+    model.actions.setPassphraseConvertPrompt(false)
+    expect(model.getSnapshot().passphraseConvertPrompt).toBe(false)
+    model.dispose()
+  })
 })
