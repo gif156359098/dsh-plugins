@@ -27,6 +27,22 @@ export interface SyncRuntime {
   dispose(): void
 }
 
+/** routes 胶水（纯函数，便于单测逐一断言透传；不得吞参数）。 */
+export function createRoutesFrom(service: SyncService): SyncRoutes {
+  return {
+    status: () => service.status(),
+    startLogin: () => service.startLogin(),
+    loginStatus: () => service.loginStatus(),
+    logout: () => service.logout(),
+    syncNow: () => service.syncNow(),
+    resolveConflict: (choice) => service.resolveConflict(choice),
+    history: () => service.history(),
+    restore: (version, passphrase) => service.restore(version, passphrase),
+    getConfig: () => service.getConfig(),
+    setConfig: (patch, oldPassphrase) => service.setConfig(patch, oldPassphrase),
+  }
+}
+
 /** host 装配：service + 路由 + webServer 延迟注册 + watcher。 */
 export function createRuntime(ctx: RuntimeContext): SyncRuntime {
   const dshHome = resolveDshHome()
@@ -52,24 +68,12 @@ export function createRuntime(ctx: RuntimeContext): SyncRuntime {
   const provider = createGitHubProvider({
     auth,
     store,
-    machineId: crypto.randomUUID(),
     fetchImpl: authFetch,
   })
   const installer = createInstaller()
   const service = createSyncService({ dshHome, dataDir, provider, installer })
 
-  const routes: SyncRoutes = {
-    status: () => service.status(),
-    startLogin: () => service.startLogin(),
-    loginStatus: () => service.loginStatus(),
-    logout: () => service.logout(),
-    syncNow: () => service.syncNow(),
-    resolveConflict: (choice) => service.resolveConflict(choice),
-    history: () => service.history(),
-    restore: (version, passphrase) => service.restore(version, passphrase),
-    getConfig: () => service.getConfig(),
-    setConfig: (patch) => service.setConfig(patch),
-  }
+  const routes: SyncRoutes = createRoutesFrom(service)
 
   const registrar = createRouteRegistrar((name) =>
     name === 'syncRuntime' ? runtime : ctx.get(name),

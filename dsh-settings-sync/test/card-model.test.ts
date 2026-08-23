@@ -66,6 +66,26 @@ describe('createCardModel', () => {
     expect(snap.login.userCode).toBe('UC')
     model.dispose()
   })
+  it('retryLogin → 重置 login 态后重新 startLogin（登录失败后可重试）', async () => {
+    const startLogin = vi.fn<SyncApi['startLogin']>()
+    startLogin
+      .mockResolvedValueOnce({ ok: false, error: { code: 'boom', message: 'boom' } })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          userCode: 'UC',
+          verificationUri: 'https://github.com/login/device',
+          expiresIn: 900,
+        },
+      })
+    const model = createCardModel(api({ startLogin }), { pollMs: 0 })
+    await model.actions.startLogin()
+    expect(model.getSnapshot().login.state).toBe('failed')
+    await model.actions.retryLogin()
+    expect(startLogin).toHaveBeenCalledTimes(2)
+    expect(model.getSnapshot().login.state).toBe('authorizing')
+    model.dispose()
+  })
   it('resolveConflict → 调用 API 后刷新', async () => {
     const resolveConflict = vi.fn(api().resolveConflict)
     const model = createCardModel(api({ resolveConflict }), { pollMs: 0 })
@@ -85,6 +105,45 @@ describe('createCardModel', () => {
     )
     await model.actions.restore('v1')
     expect(model.getSnapshot().installResult).toEqual({ installed: 0, failed: 1 })
+    model.dispose()
+  })
+  it('restore 失败 → errorMessage 记录，login.state 不被污染为 failed', async () => {
+    const model = createCardModel(
+      api({
+        restore: async () => ({ ok: false, error: { code: 'internal', message: '口令错误' } }),
+      }),
+      { pollMs: 0 },
+    )
+    await model.actions.restore('v1', 'wrong')
+    const snap = model.getSnapshot()
+    expect(snap.errorMessage).toBe('口令错误')
+    // 账号区保持 idle，不能把还原失败渲染成授权失败
+    expect(snap.login.state).toBe('idle')
+    model.dispose()
+  })
+  it('restore 成功 → errorMessage 清空', async () => {
+    const restore = vi.fn<SyncApi['restore']>()
+    restore
+      .mockResolvedValueOnce({ ok: false, error: { code: 'internal', message: '口令错误' } })
+      .mockResolvedValueOnce({ ok: true, value: { installed: [] } })
+    const model = createCardModel(api({ restore }), { pollMs: 0 })
+    await model.actions.restore('v1', 'wrong')
+    expect(model.getSnapshot().errorMessage).toBe('口令错误')
+    await model.actions.restore('v1', 'secret')
+    expect(model.getSnapshot().errorMessage).toBeNull()
+    model.dispose()
+  })
+  it('关闭口令弹层（setPassphrasePrompt(null)）→ errorMessage 清空', async () => {
+    const restore = vi.fn<SyncApi['restore']>(async () => ({
+      ok: false,
+      error: { code: 'internal', message: '口令错误' },
+    }))
+    const model = createCardModel(api({ restore }), { pollMs: 0 })
+    model.actions.setPassphrasePrompt('v1')
+    await model.actions.restore('v1', 'wrong')
+    expect(model.getSnapshot().errorMessage).toBe('口令错误')
+    model.actions.setPassphrasePrompt(null)
+    expect(model.getSnapshot().errorMessage).toBeNull()
     model.dispose()
   })
   it('dispose 后 pollLogin 停止', async () => {

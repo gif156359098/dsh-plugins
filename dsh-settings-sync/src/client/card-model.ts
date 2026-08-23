@@ -15,6 +15,8 @@ export interface CardSnapshot {
   passphraseInput: string
   passphrasePrompt: string | null
   passphraseConvertPrompt: boolean
+  /** 口令弹层内的还原/转换失败错误（与 login.state 无关，不污染账号区）。 */
+  errorMessage: string | null
   restoring: string | null
   installResult: { installed: number; failed: number } | null
   failedSpecs: string[]
@@ -26,6 +28,7 @@ export interface CardModel {
   actions: {
     refresh(): Promise<void>
     startLogin(): Promise<void>
+    retryLogin(): Promise<void>
     pollLogin(): Promise<void>
     logout(): Promise<void>
     syncNow(): Promise<void>
@@ -56,6 +59,7 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
     passphraseInput: '',
     passphrasePrompt: null,
     passphraseConvertPrompt: false,
+    errorMessage: null,
     restoring: null,
     installResult: null,
     failedSpecs: [],
@@ -109,6 +113,30 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
     }
   }
 
+  async function startLogin(): Promise<void> {
+    patch({ busy: true, login: { state: 'authorizing' }, installResult: null, failedSpecs: [] })
+    const r = await api.startLogin()
+    if (r.ok) {
+      patch({
+        busy: false,
+        login: {
+          state: 'authorizing',
+          userCode: r.value.userCode,
+          verificationUri: r.value.verificationUri,
+        },
+      })
+      void pollLogin()
+    } else {
+      patch({ busy: false, login: { state: 'failed', error: r.error.message } })
+    }
+  }
+
+  /** 授权失败后的重试入口：重置登录态为 idle 再重新发起（避免残留 failed 态误导）。 */
+  async function retryLogin(): Promise<void> {
+    patch({ login: IDLE_LOGIN })
+    await startLogin()
+  }
+
   startPolling()
 
   return {
@@ -131,23 +159,8 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
     },
     actions: {
       refresh,
-      async startLogin() {
-        patch({ busy: true, login: { state: 'authorizing' }, installResult: null, failedSpecs: [] })
-        const r = await api.startLogin()
-        if (r.ok) {
-          patch({
-            busy: false,
-            login: {
-              state: 'authorizing',
-              userCode: r.value.userCode,
-              verificationUri: r.value.verificationUri,
-            },
-          })
-          void pollLogin()
-        } else {
-          patch({ busy: false, login: { state: 'failed', error: r.error.message } })
-        }
-      },
+      startLogin,
+      retryLogin,
       pollLogin,
       async logout() {
         patch({ busy: true })
@@ -172,13 +185,14 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
         return r.ok ? r.value : []
       },
       async restore(version, passphrase) {
-        patch({ busy: true, restoring: version })
+        patch({ busy: true, restoring: version, errorMessage: null })
         const r = await api.restore(version, passphrase)
         if (r.ok) {
           const failed = r.value.installed.filter((i) => !i.ok)
           patch({
             busy: false,
             restoring: null,
+            passphrasePrompt: null,
             installResult: {
               installed: r.value.installed.length - failed.length,
               failed: failed.length,
@@ -188,11 +202,8 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
             ),
           })
         } else {
-          patch({
-            busy: false,
-            restoring: null,
-            login: { ...snapshot.login, state: 'failed', error: r.error.message },
-          })
+          // 还原失败：错误进 errorMessage（弹层保持打开以重试），不再污染 login.state
+          patch({ busy: false, restoring: null, errorMessage: r.error.message })
         }
         await refresh()
       },
@@ -220,24 +231,34 @@ export function createCardModel(api: SyncApi, opts: { pollMs?: number } = {}): C
         if (r.ok) patch({ config: r.value })
         patch({ busy: false })
       },
-      /** 加密 → 明文转换：以当前口令解密云端并明文推送（口令错 → 页面错误，配置不保存）。 */
+      /** 加密 → 明文转换：以当前口令解密云端并明文推送（口令错 → 弹层内错误，配置不保存）。 */
       async convertToPlain(passphrase: string) {
-        patch({ busy: true })
+        patch({ busy: true, errorMessage: null })
         const r = await api.setConfig(
           { encryption: { enabled: false, passphrase: null } },
           passphrase,
         )
-        if (r.ok) patch({ config: r.value })
-        patch({ busy: false, passphraseConvertPrompt: false, passphraseInput: '' })
+        if (r.ok) {
+          patch({
+            config: r.value,
+            busy: false,
+            passphraseConvertPrompt: false,
+            passphraseInput: '',
+          })
+        } else {
+          // 口令错：弹层保持打开并显示错误，便于重试
+          patch({ busy: false, errorMessage: r.error.message })
+        }
       },
       setPassphraseInput(value) {
         patch({ passphraseInput: value })
       },
       setPassphrasePrompt(version) {
-        patch({ passphrasePrompt: version })
+        // 打开/关闭弹层都清空上一次的弹层错误
+        patch({ passphrasePrompt: version, errorMessage: null })
       },
       setPassphraseConvertPrompt(v) {
-        patch({ passphraseConvertPrompt: v, passphraseInput: '' })
+        patch({ passphraseConvertPrompt: v, passphraseInput: '', errorMessage: null })
       },
     },
   }

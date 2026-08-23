@@ -26,7 +26,9 @@ export function createWatcher(opts: WatcherOptions) {
     start(): void {
       for (const dir of opts.dirs) {
         try {
-          const w = watch(dir, { persistent: false }, () => schedule())
+          // recursive：plugins/*/config.json、usage/config.json 等孙级文件变更也能触发
+          // （Node 20+ Windows 经 ReadDirectoryChangesW 支持；目录被删时 watcher 自行关闭并 emit error）
+          const w = watch(dir, { persistent: false, recursive: true }, () => schedule())
           // 目录被删除/权限变化时 fs.watch 会 emit 'error'；无监听器将抛 uncaughtException 崩掉 host
           w.on('error', opts.onError)
           watchers.push(w)

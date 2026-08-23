@@ -30,7 +30,9 @@ export interface SyncService {
   }>
   logout(): Promise<void>
   syncNow(): Promise<{ result: 'pushed' | 'pulled' | 'no-change' | 'conflict' }>
-  resolveConflict(choice: 'local' | 'remote'): Promise<{ result: 'pushed' | 'pulled' }>
+  resolveConflict(
+    choice: 'local' | 'remote',
+  ): Promise<{ result: 'pushed' | 'pulled'; installed?: InstallOutcome[] }>
   history(): Promise<{ version: string; committedAt: string }[]>
   restore(version: string, passphrase?: string): Promise<{ installed: InstallOutcome[] }>
   getConfig(): Promise<PluginConfig>
@@ -259,6 +261,21 @@ export function createSyncService(opts: {
     await saveState(state)
   }
 
+  /** 从快照文件解出插件清单并自动安装（dsh-profile.json → bundles/deps → installAll）。 */
+  async function installFromProfile(files: FileMap): Promise<InstallOutcome[]> {
+    const profileRaw = files['dsh-profile.json']
+    if (typeof profileRaw !== 'string') return []
+    const profile = JSON.parse(profileRaw) as { packageJson?: unknown }
+    if (typeof profile.packageJson !== 'string') return []
+    const pkg = JSON.parse(profile.packageJson) as {
+      dsh?: { profile?: { bundles?: string[] } }
+      dependencies?: Record<string, string>
+    }
+    const bundles = pkg.dsh?.profile?.bundles ?? []
+    const deps = pkg.dependencies ?? {}
+    return (await installer.installAll(bundles, deps)).attempted
+  }
+
   return {
     async status(): Promise<SyncStatus> {
       const cfg = await loadConfig()
@@ -313,7 +330,9 @@ export function createSyncService(opts: {
     },
 
     syncNow,
-    async resolveConflict(choice: 'local' | 'remote'): Promise<{ result: 'pushed' | 'pulled' }> {
+    async resolveConflict(
+      choice: 'local' | 'remote',
+    ): Promise<{ result: 'pushed' | 'pulled'; installed?: InstallOutcome[] }> {
       const state = await loadState()
       if (state.conflict === null) throw new Error('no conflict')
       if (choice === 'local') {
@@ -340,7 +359,9 @@ export function createSyncService(opts: {
         : raw.files
       await applyPull(files, raw.meta, state)
       error = null
-      return { result: 'pulled' }
+      // 新机首同步冲突选「用云端」：按远程清单自动安装插件（与 restore 一致）
+      const installed = await installFromProfile(files)
+      return { result: 'pulled', installed }
     },
 
     async history() {
@@ -368,20 +389,7 @@ export function createSyncService(opts: {
       state.conflict = null
       await saveState(state)
       // 插件安装：从 dsh-profile.json 解出 bundles/deps
-      const profileRaw = files['dsh-profile.json']
-      let installed: InstallOutcome[] = []
-      if (typeof profileRaw === 'string') {
-        const profile = JSON.parse(profileRaw) as { packageJson?: unknown }
-        if (typeof profile.packageJson === 'string') {
-          const pkg = JSON.parse(profile.packageJson) as {
-            dsh?: { profile?: { bundles?: string[] } }
-            dependencies?: Record<string, string>
-          }
-          const bundles = pkg.dsh?.profile?.bundles ?? []
-          const deps = pkg.dependencies ?? {}
-          installed = (await installer.installAll(bundles, deps)).attempted
-        }
-      }
+      const installed = await installFromProfile(files)
       return { installed }
     },
 

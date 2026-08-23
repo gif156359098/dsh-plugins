@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { join, dirname, normalize, sep } from 'node:path'
-import { ENC_FILENAME, META_FILENAME } from './model.js'
+import { ENC_FILENAME, META_FILENAME, PLUGIN_DIR } from './model.js'
 import type { FileMap, ProfileBundle } from './model.js'
 
 const PROFILE_DIR = join('profiles', 'web')
@@ -49,6 +49,9 @@ async function collectPluginsConfig(dshHome: string): Promise<string> {
     const entries = await readdir(pluginsDir, { withFileTypes: true })
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
+      // 排除插件自身：config.json 含 clientId/autoSync/passphrase，
+      // 上传后会在另一台机器覆盖该机配置（口令仅本机保存）
+      if (entry.name === PLUGIN_DIR) continue
       const cfg = join(pluginsDir, entry.name, 'config.json')
       const content = await readMaybe(cfg)
       if (content !== null) out[`plugins/${entry.name}/config.json`] = content

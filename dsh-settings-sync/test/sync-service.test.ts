@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSyncService } from '../src/sync-service.js'
 import type { SyncProvider } from '../src/provider.js'
 import { ENC_FILENAME } from '../src/model.js'
@@ -301,6 +301,56 @@ describe('createSyncService', () => {
     expect(r.result).toBe('pulled')
     expect(readFileSync(join(home, 'settings.yaml'), 'utf8')).toBe('theirs: 1\n') // 云端内容被应用
     expect(p.remote!['dsh-settings.yaml']).toBe('theirs: 1\n') // 云端未被推送覆盖
+    expect((await svc.status()).conflict).toBeNull()
+  })
+  it('resolveConflict remote → 应用远程后按 dsh-profile.json 自动安装插件并返回 installed', async () => {
+    const home = tmpHome()
+    writeFileSync(join(home, 'settings.yaml'), 'a: 1\n')
+    const installAll = vi.fn(async () => ({
+      attempted: [{ spec: 'my-plugin@1.0.0', ok: true }],
+    }))
+    const p = fakeProvider()
+    const svc = createSyncService({
+      dshHome: home,
+      dataDir: join(home, 'plugins', 'dsh-settings-sync'),
+      provider: p,
+      installer: { installAll },
+    })
+    await svc.restoreSession()
+    await svc.syncNow() // 基线 = a:1
+    writeFileSync(join(home, 'settings.yaml'), 'mine: 1\n') // 本地改
+    p.remote = four({
+      'dsh-settings.yaml': 'theirs: 1\n', // 云端改
+      'dsh-profile.json': JSON.stringify({
+        packageJson: JSON.stringify({
+          name: 'dsh-profile-web',
+          dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', 'my-plugin'] } },
+          dependencies: { 'my-plugin': '1.0.0', '@deepseek-ai/dsh-base': '0.1.1' },
+        }),
+        workspaceYaml: 'packages: []\n',
+        profilePatch: '[]\n',
+      }),
+    })
+    p.meta = {
+      schemaVersion: 1,
+      machineId: 'm2',
+      updatedAt: 't7',
+      encrypted: false,
+      files: hashFiles(p.remote),
+    }
+    await svc.syncNow() // conflict
+    const r = await svc.resolveConflict('remote')
+    expect(r.result).toBe('pulled')
+    // 安装结果随返回值透传；installer 收到解析出的 bundles/deps
+    expect(r.installed).toEqual([{ spec: 'my-plugin@1.0.0', ok: true }])
+    expect(installAll).toHaveBeenCalledWith(['@deepseek-ai/dsh-base', 'my-plugin'], {
+      'my-plugin': '1.0.0',
+      '@deepseek-ai/dsh-base': '0.1.1',
+    })
+    // 远程插件清单已应用回本地 profiles/web/package.json
+    expect(readFileSync(join(home, 'profiles', 'web', 'package.json'), 'utf8')).toContain(
+      'my-plugin',
+    )
     expect((await svc.status()).conflict).toBeNull()
   })
   it('未登录 + autoSync on + handleLocalChange → 不抛错、error 保持 null', async () => {

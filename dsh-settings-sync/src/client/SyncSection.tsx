@@ -89,9 +89,21 @@ export function SyncSection({ api, t }: SyncSectionProps) {
             <p className="dss-waiting">{t('login.waiting')}</p>
           </>
         ) : snapshot.login.state === 'failed' ? (
-          <p className="dss-failed" role="alert">
-            {t('login.failed', { error: snapshot.login.error ?? '' })}
-          </p>
+          <>
+            <p className="dss-failed" role="alert">
+              {t('login.failed', { error: snapshot.login.error ?? '' })}
+            </p>
+            <div className="dss-row">
+              <button
+                type="button"
+                className="dss-primaryBtn"
+                onClick={() => void model.actions.retryLogin()}
+                disabled={snapshot.busy}
+              >
+                {t('login.retry')}
+              </button>
+            </div>
+          </>
         ) : loggedIn ? (
           <div className="dss-row">
             <span className="dss-account">
@@ -293,15 +305,20 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               value={snapshot.passphraseInput}
               onChange={(e) => model.actions.setPassphraseInput(e.target.value)}
             />
+            {snapshot.errorMessage !== null && (
+              <p className="dss-failed" role="alert">
+                {t('sync.restoreError', { message: snapshot.errorMessage })}
+              </p>
+            )}
             <div className="dss-row">
               <button
                 type="button"
                 className="dss-primaryBtn"
-                disabled={snapshot.passphraseInput === ''}
+                disabled={snapshot.passphraseInput === '' || snapshot.busy}
                 onClick={() => {
                   const v = snapshot.passphrasePrompt
                   if (v === null) return
-                  model.actions.setPassphrasePrompt(null)
+                  // 不预先关闭弹层：失败时保持打开并显示错误，成功时由模型关闭
                   void model.actions.restore(v, snapshot.passphraseInput)
                 }}
               >
@@ -330,6 +347,11 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               value={snapshot.passphraseInput}
               onChange={(e) => model.actions.setPassphraseInput(e.target.value)}
             />
+            {snapshot.errorMessage !== null && (
+              <p className="dss-failed" role="alert">
+                {t('sync.restoreError', { message: snapshot.errorMessage })}
+              </p>
+            )}
             <div className="dss-row">
               <button
                 type="button"

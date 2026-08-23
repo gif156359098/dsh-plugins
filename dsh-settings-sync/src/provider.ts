@@ -30,15 +30,15 @@ export interface SyncProvider {
 export function createGitHubProvider(opts: {
   auth: ReturnType<typeof createGitHubAuth>
   store: ReturnType<typeof createGistStore>
-  machineId: string
   fetchImpl: AuthFetch
 }): SyncProvider {
-  const { auth, store, machineId, fetchImpl } = opts
+  const { auth, store, fetchImpl } = opts
 
   function buildMeta(
     updatedAt: string,
     encrypted: boolean,
     files: Record<string, string>,
+    machineId: string,
   ): SyncMeta {
     return { schemaVersion: SCHEMA_VERSION, machineId, updatedAt, encrypted, files }
   }
@@ -93,7 +93,12 @@ export function createGitHubProvider(opts: {
         if (passphrase === null) throw new Error('passphrase required for encrypted sync')
         const blob: EncryptedBlob = await encryptBlob(passphrase, JSON.stringify(files))
         const encFiles = { [ENC_FILENAME]: JSON.stringify(blob) }
-        const pending = buildMeta(new Date().toISOString(), true, hashFiles(encFiles))
+        const pending = buildMeta(
+          new Date().toISOString(),
+          true,
+          hashFiles(encFiles),
+          meta.machineId,
+        )
         const { updatedAt } = await store.push(
           gistId,
           { [META_FILENAME]: JSON.stringify(pending), ...encFiles },
@@ -106,7 +111,12 @@ export function createGitHubProvider(opts: {
         if (content !== null) plainFiles[name] = content
       }
       const deleteNames = Object.keys(files).filter((n) => files[n] === null)
-      const pending = buildMeta(new Date().toISOString(), false, hashFiles(plainFiles))
+      const pending = buildMeta(
+        new Date().toISOString(),
+        false,
+        hashFiles(plainFiles),
+        meta.machineId,
+      )
       const { updatedAt } = await store.push(
         gistId,
         { [META_FILENAME]: JSON.stringify(pending), ...plainFiles },

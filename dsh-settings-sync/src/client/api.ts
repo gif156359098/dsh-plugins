@@ -27,7 +27,12 @@ export interface SyncApi {
   >
   logout(): Promise<ApiResult<Record<string, never>>>
   syncNow(): Promise<ApiResult<{ result: 'pushed' | 'pulled' | 'no-change' | 'conflict' }>>
-  resolveConflict(choice: 'local' | 'remote'): Promise<ApiResult<{ result: 'pushed' | 'pulled' }>>
+  resolveConflict(choice: 'local' | 'remote'): Promise<
+    ApiResult<{
+      result: 'pushed' | 'pulled'
+      installed?: { spec: string; ok: boolean; error?: string }[]
+    }>
+  >
   history(): Promise<ApiResult<HistoryEntry[]>>
   restore(version: string, passphrase?: string): Promise<ApiResult<RestoreResult>>
   getConfig(): Promise<ApiResult<PluginConfig>>

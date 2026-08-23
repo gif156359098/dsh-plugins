@@ -68,6 +68,17 @@ describe('collectLocalFiles', () => {
     expect(files['dsh-cordis-patch.yml']).toBeNull()
     expect(files['dsh-plugins-config.json']).toBe('{}')
   })
+  it('插件自身 dsh-settings-sync/config.json 不纳入快照（避免跨机覆盖自身配置/口令上传）', async () => {
+    const home = tmpHome()
+    write(home, 'settings.yaml', 'a: 1\n')
+    write(home, 'plugins/dsh-settings-sync/config.json', '{"clientId":"cid","autoSync":true}')
+    write(home, 'plugins/dsh-desktop/config.json', '{"shortcut":true}')
+    const files = await collectLocalFiles(home)
+    const plugins = JSON.parse(files['dsh-plugins-config.json'] as string) as Record<string, string>
+    expect(plugins['plugins/dsh-desktop/config.json']).toBe('{"shortcut":true}')
+    // 自身 config.json（含 clientId/autoSync/passphrase）绝不能随 blob 上传
+    expect('plugins/dsh-settings-sync/config.json' in plugins).toBe(false)
+  })
   it('settings.yaml 损坏（解析失败不算，原样打包）；package.json 损坏 → 抛错', async () => {
     const home = tmpHome()
     write(home, 'settings.yaml', '{broken yaml: [')

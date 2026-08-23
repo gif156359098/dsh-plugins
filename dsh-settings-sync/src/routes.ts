@@ -12,7 +12,10 @@ export interface SyncRoutes {
   }>
   logout(): Promise<void>
   syncNow(): Promise<{ result: 'pushed' | 'pulled' | 'no-change' | 'conflict' }>
-  resolveConflict(choice: 'local' | 'remote'): Promise<{ result: 'pushed' | 'pulled' }>
+  resolveConflict(choice: 'local' | 'remote'): Promise<{
+    result: 'pushed' | 'pulled'
+    installed?: { spec: string; ok: boolean; error?: string }[]
+  }>
   history(): Promise<{ version: string; committedAt: string }[]>
   restore(
     version: string,

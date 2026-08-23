@@ -20,6 +20,7 @@ export const zh = {
   'login.copied': '已复制',
   'login.waiting': '等待授权…',
   'login.failed': '授权失败：{error}',
+  'login.retry': '重新登录',
   'login.loggedInAs': '已登录：{login}',
   'login.logout': '登出',
   // 同步状态区
@@ -39,6 +40,7 @@ export const zh = {
   'sync.convertHint': '云端当前为加密备份，请输入当前口令以转换为明文。',
   'sync.convertConfirm': '转换为明文',
   'sync.error': '同步出错：{message}',
+  'sync.restoreError': '还原失败：{message}',
   // 冲突区
   'conflict.title': '同步冲突',
   'conflict.desc': '本地与云端均有修改（本地 {localAt} / 云端 {remoteAt}），自动同步已暂停。',
@@ -87,6 +89,7 @@ export const en = {
   'login.copied': 'Copied',
   'login.waiting': 'Waiting for authorization…',
   'login.failed': 'Authorization failed: {error}',
+  'login.retry': 'Retry login',
   'login.loggedInAs': 'Signed in as {login}',
   'login.logout': 'Sign out',
   'sync.title': 'Sync status',
@@ -107,6 +110,7 @@ export const en = {
     'The cloud backup is encrypted. Enter the current passphrase to convert to plain text.',
   'sync.convertConfirm': 'Convert to plain text',
   'sync.error': 'Sync error: {message}',
+  'sync.restoreError': 'Restore failed: {message}',
   'conflict.title': 'Sync conflict',
   'conflict.desc':
     'Local and remote both changed (local {localAt} / remote {remoteAt}); auto sync paused.',

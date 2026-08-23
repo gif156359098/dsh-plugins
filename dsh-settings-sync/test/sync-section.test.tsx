@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { SyncSection } from '../src/client/SyncSection.js'
@@ -91,6 +91,105 @@ describe('SyncSection', () => {
     expect(host.textContent).toContain('用本地覆盖云端')
     expect(host.textContent).toContain('用云端覆盖本地')
     expect(host.textContent).toContain('tester')
+  })
+  it('登录失败 → 显示「重新登录」按钮，点击重新发起登录', async () => {
+    const startLogin = vi.fn<SyncApi['startLogin']>()
+    startLogin
+      .mockResolvedValueOnce({ ok: false, error: { code: 'boom', message: '网络错误' } })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          userCode: 'UC',
+          verificationUri: 'https://github.com/login/device',
+          expiresIn: 900,
+        },
+      })
+    const getConfig = async () => ({
+      ok: true as const,
+      value: { autoSync: true, encryption: { enabled: false, passphrase: null }, clientId: 'cid' },
+    })
+    const host = render(<SyncSection close={() => {}} api={api({ startLogin, getConfig })} t={t} />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flushSync(() => {})
+    const loginBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '使用 GitHub 登录',
+    )
+    expect(loginBtn).toBeDefined()
+    loginBtn!.click()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    flushSync(() => {})
+    // 失败态：错误文案 + 重新登录按钮（不再只剩文案、无入口）
+    expect(host.textContent).toContain('授权失败')
+    const retryBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '重新登录',
+    )
+    expect(retryBtn).toBeDefined()
+    retryBtn!.click()
+    flushSync(() => {})
+    expect(startLogin).toHaveBeenCalledTimes(2)
+  })
+  it('口令弹层内显示还原失败错误（role=alert，不污染账号区）', async () => {
+    const encrypted = {
+      autoSync: true,
+      encryption: { enabled: true, passphrase: 'secret' },
+      clientId: 'cid',
+    }
+    const status = async () => ({
+      ok: true as const,
+      value: {
+        loggedIn: true,
+        account: 'tester',
+        config: encrypted,
+        lastSyncAt: 't1',
+        lastRemoteAt: 't2',
+        conflict: null,
+        error: null,
+        syncing: false,
+      },
+    })
+    const getConfig = async () => ({ ok: true as const, value: encrypted })
+    const history = async () => ({
+      ok: true as const,
+      value: [{ version: 'v1', committedAt: 't1' }],
+    })
+    const restore = vi.fn<SyncApi['restore']>(async () => ({
+      ok: false,
+      error: { code: 'internal', message: '口令错误' },
+    }))
+    const host = render(
+      <SyncSection close={() => {}} api={api({ status, getConfig, history, restore })} t={t} />,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flushSync(() => {})
+    // 加密态：点历史「还原」→ 弹层
+    const restoreLink = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '还原',
+    )
+    restoreLink!.click()
+    flushSync(() => {})
+    const input = host.querySelector('input[type="password"]') as HTMLInputElement
+    // React 受控 input：须用 native setter 绕过 value tracker 才能触发 onChange
+    const setValue = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      'value',
+    )!.set!
+    setValue.call(input, 'wrong')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync(() => {})
+    // 弹层内确认还原
+    const confirmBtn = Array.from(
+      host.querySelectorAll<HTMLButtonElement>('.dss-modalBox button'),
+    ).find((b) => b.textContent === '还原')
+    confirmBtn!.click()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    flushSync(() => {})
+    // 错误显示在弹层内（role=alert），账号区仍为「已登录」
+    const alert = host.querySelector('[role="alert"]')
+    expect(alert).not.toBeNull()
+    expect(alert!.textContent).toContain('还原失败')
+    expect(alert!.textContent).toContain('口令错误')
+    expect(host.textContent).toContain('已登录：tester')
+    expect(host.textContent).not.toContain('授权失败')
   })
   it('命名空间未就绪（status 为 null）→ 仍渲染（页面自管就绪）', async () => {
     const host = render(<SyncSection close={() => {}} api={api()} t={t} />)

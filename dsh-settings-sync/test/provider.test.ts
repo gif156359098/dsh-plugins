@@ -27,7 +27,7 @@ function makeProvider(
   const auth = createGitHubAuth(authFetch)
   auth.setToken({ accessToken: 'tok', scope: 'gist' })
   const store = createGistStore({ getToken: () => auth.getToken(), fetchImpl: gistFetch })
-  return createGitHubProvider({ auth, store, machineId: 'm1', fetchImpl: authFetch })
+  return createGitHubProvider({ auth, store, fetchImpl: authFetch })
 }
 
 describe('createGitHubProvider', () => {
@@ -72,6 +72,33 @@ describe('createGitHubProvider', () => {
     )
     expect(meta.updatedAt).toBe('t1')
     expect(Object.keys(meta.files)).toHaveLength(1)
+  })
+  it('push 明文模式：meta.machineId 采用传入值（持久化 state 的 machineId），而非创建时闭包', async () => {
+    const provider = makeProvider((url, init) => {
+      if (url === `${API}/gists?per_page=100`) return { status: 200, body: [] }
+      if (url === `${API}/gists`) return { status: 201, body: { id: 'g1' } }
+      if (url === `${API}/gists/g1`) {
+        const body = JSON.parse(init.body ?? '{}') as { files: Record<string, { content: string }> }
+        const meta = JSON.parse(body.files[META_FILENAME].content) as SyncMeta
+        // meta 文件里写入的 machineId 必须与传入一致（持久化 state 真源）
+        expect(meta.machineId).toBe('m2')
+        return { status: 200, body: { updated_at: 't1' } }
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    const meta = await provider.push(
+      { 'dsh-settings.yaml': 'a: 1\n' },
+      {
+        schemaVersion: SCHEMA_VERSION,
+        machineId: 'm2',
+        updatedAt: 'now',
+        encrypted: false,
+        files: {},
+      },
+      null,
+    )
+    // 返回值 machineId 必须与传入一致，而非闭包 'm1'（修复前每次重启都变）
+    expect(meta.machineId).toBe('m2')
   })
   it('push 加密模式：gist 只有 meta + enc，meta 记录 enc hash；pull 可解密还原明文', async () => {
     let encContent = ''

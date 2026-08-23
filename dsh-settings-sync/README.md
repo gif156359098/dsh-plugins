@@ -2,7 +2,7 @@
 
 DSH 设置同步（类 VSCode Settings Sync）：GitHub 账号 + 私有 Gist，自动同步 DSH 完整环境到云端，换新电脑一键还原。
 
-- 同步范围：`settings.yaml`、`cordis.patch.yml`、`profiles/web/`（package.json / pnpm-workspace.yaml / cordis.patch.yml）、全部插件与 usage 的 `config.json`
+- 同步范围：`settings.yaml`、`cordis.patch.yml`、`profiles/web/`（package.json / pnpm-workspace.yaml / cordis.patch.yml）、全部插件与 usage 的 `config.json`（**dsh-settings-sync 自身 `config.json` 除外**——Client ID、口令等仅保存在本机，不上云）
 - 自动同步：本地变更停止 5 秒后自动推送；云端每 5 分钟轮询拉取；冲突时暂停并手动解决；历史版本可随时还原
 - 可选加密：设置口令后云端只存元数据 + 加密数据（AES-256-GCM + scrypt）
 - 还原自动装插件：从备份的 profile 解析插件清单逐个 `dsh plugin add`，失败项给出可复制命令
@@ -37,7 +37,7 @@ DSH 设置同步（类 VSCode Settings Sync）：GitHub 账号 + 私有 Gist，�
 
 ### 2. 自动同步行为
 
-- **本地变更 → 推送**：监听 `~/.dsh`（settings.yaml / cordis.patch.yml）、`profiles/web/`、`plugins/` 目录，变更停止 **5 秒**（debounce）后自动执行同步
+- **本地变更 → 推送**：递归监听 `~/.dsh`（settings.yaml / cordis.patch.yml）、`profiles/web/`、`plugins/` 目录——含 `plugins/*/config.json`、`usage/config.json` 等子级文件，变更停止 **5 秒**（debounce）后自动执行同步
 - **云端变更 → 拉取**：后台每 **5 分钟**自动轮询一次，检测到云端更新即拉取；也可点 **[立即同步]** 立即拉取，或由任意本地变更触发同步顺带拉取
 - **三方对比**：以「上次同步基线」为锚对比本地与云端——只有一边变 → 快进合并；**两边都变 → 冲突**
 - **冲突**：自动同步暂停，页面冲突区显示两端修改时间，选择 **[用本地覆盖云端]** 或 **[用云端覆盖本地]** 后恢复自动同步
@@ -50,6 +50,8 @@ DSH 设置同步（类 VSCode Settings Sync）：GitHub 账号 + 私有 Gist，�
 3. 点 **[立即同步]** 拉取最新环境；或从「历史版本」列表选一个版本 **[还原]**（加密模式需输入口令）
 4. 还原会先把当前文件备份到 `backups/<时间戳>/`，再应用云端内容
 5. **插件自动安装**：从备份的 `dsh-profile.json` 解析插件清单，逐个执行 `dsh plugin --profile web add <spec>`（官方 core 除外，失败不阻塞）；安装失败的项会列出**可复制命令**，手动执行即可
+
+> **新机遇到冲突**：若新机本地已产生过文件（如预装插件写入配置），登录后的首次同步会停在冲突状态。此时在页面冲突区选 **[用云端覆盖本地]** 即可拉取云端完整环境，并**自动安装**云端清单中的插件（与「还原」走同一安装通道），无需手动逐个安装。
 
 ## 加密口令（可选）
 
