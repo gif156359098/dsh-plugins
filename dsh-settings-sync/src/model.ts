@@ -1,5 +1,7 @@
 /** 插件数据目录名（相对 $DSH_HOME/plugins/）。 */
 export const PLUGIN_DIR = 'dsh-settings-sync'
+/** 本地源 spec 协议前缀：指向开发者本机路径/workspace，跨机不可达，同步时剥离/跳过。 */
+export const LOCAL_SOURCE_PREFIXES = ['file:', 'link:', 'workspace:']
 /** Gist 识别标记（description 精确匹配）。 */
 export const GIST_DESCRIPTION = 'DSH Settings Sync Backup'
 export const META_FILENAME = 'dsh-sync-meta.json'

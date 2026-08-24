@@ -9,19 +9,23 @@ describe('buildInstallCommands', () => {
     )
     expect(cmds).toEqual(['@gif156359098/dsh-at-file'])
   })
-  it('git 源 spec 原样保留；file: 源降级为包名@版本；无 deps 用裸包名', () => {
+  it('git 源 spec 原样保留；file:/link:/workspace: 本地源跳过；无 deps 用裸包名', () => {
     const cmds = buildInstallCommands(
-      ['@gif156359098/dsh-a', '@gif156359098/dsh-b', 'dsh-chat-timeline'],
+      [
+        '@gif156359098/dsh-a',
+        '@gif156359098/dsh-b',
+        '@gif156359098/dsh-c',
+        '@gif156359098/dsh-d',
+        'dsh-chat-timeline',
+      ],
       {
         '@gif156359098/dsh-a': 'github:gif156359098/dsh-plugins#release/dsh-a',
         '@gif156359098/dsh-b': 'file:F:/x/dsh-b-0.1.0.tgz',
+        '@gif156359098/dsh-c': 'link:F:/workspace/dsh-plugins/dsh-c',
+        '@gif156359098/dsh-d': 'workspace:*',
       },
     )
-    expect(cmds).toEqual([
-      'github:gif156359098/dsh-plugins#release/dsh-a',
-      '@gif156359098/dsh-b@0.1.0',
-      'dsh-chat-timeline',
-    ])
+    expect(cmds).toEqual(['github:gif156359098/dsh-plugins#release/dsh-a', 'dsh-chat-timeline'])
   })
 })
 

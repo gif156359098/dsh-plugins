@@ -7,6 +7,7 @@ import {
   applyRemoteFiles,
   extractProfile,
   splitPluginsConfig,
+  stripLocalDeps,
 } from '../src/snapshot.js'
 import type { ProfileBundle } from '../src/model.js'
 
@@ -84,6 +85,74 @@ describe('collectLocalFiles', () => {
     write(home, 'settings.yaml', '{broken yaml: [')
     write(home, 'profiles/web/package.json', '{oops')
     await expect(collectLocalFiles(home)).rejects.toThrow()
+  })
+  it('package.json 含本地源依赖 → 上传的 dsh-profile.json 已剥离并联动移除 bundles', async () => {
+    const home = tmpHome()
+    write(
+      home,
+      'profiles/web/package.json',
+      JSON.stringify({
+        name: 'dsh-profile-web',
+        dsh: {
+          profile: {
+            bundles: ['@deepseek-ai/dsh-base', '@gif156359098/dsh-local'],
+          },
+        },
+        dependencies: {
+          '@deepseek-ai/dsh-base': '0.1.1-rc.2',
+          '@gif156359098/dsh-local': 'link:F:/workspace/dsh-plugins/dsh-local',
+        },
+      }),
+    )
+    const files = await collectLocalFiles(home)
+    const profile = JSON.parse(files['dsh-profile.json'] as string) as ProfileBundle
+    const pkg = JSON.parse(profile.packageJson)
+    expect(pkg.dependencies).toEqual({ '@deepseek-ai/dsh-base': '0.1.1-rc.2' })
+    expect(pkg.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base'])
+  })
+})
+
+describe('stripLocalDeps', () => {
+  it('无本地源 → 原样返回原文（hash 稳定，不触发多余同步）', () => {
+    const raw = JSON.stringify({ name: 'p', dependencies: { a: '1.0.0' } })
+    expect(stripLocalDeps(raw)).toBe(raw)
+  })
+  it('file:/link:/workspace: 依赖剥离，bundles 联动移除；github:/npm 保留；devDependencies 不动', () => {
+    const out = JSON.parse(
+      stripLocalDeps(
+        JSON.stringify({
+          name: 'p',
+          dsh: {
+            profile: {
+              bundles: [
+                '@deepseek-ai/dsh-base',
+                '@gif156359098/dsh-remote',
+                '@gif156359098/dsh-local',
+                '@gif156359098/dsh-tgz',
+                '@gif156359098/dsh-ws',
+              ],
+            },
+          },
+          dependencies: {
+            '@deepseek-ai/dsh-base': '0.1.1-rc.2',
+            '@gif156359098/dsh-remote': 'github:gif156359098/dsh-plugins#release/dsh-remote',
+            '@gif156359098/dsh-local': 'link:F:/x/dsh-local',
+            '@gif156359098/dsh-tgz': 'file:F:/x/dsh-tgz-0.2.0.tgz',
+            '@gif156359098/dsh-ws': 'workspace:*',
+            'dsh-chat-timeline': '^1.0.0',
+          },
+          devDependencies: { '@gif156359098/dsh-dev': 'file:F:/x/dev.tgz' },
+        }),
+      ),
+    )
+    expect(out.dependencies).toEqual({
+      '@deepseek-ai/dsh-base': '0.1.1-rc.2',
+      '@gif156359098/dsh-remote': 'github:gif156359098/dsh-plugins#release/dsh-remote',
+      'dsh-chat-timeline': '^1.0.0',
+    })
+    expect(out.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', '@gif156359098/dsh-remote'])
+    // devDependencies 不参与 bundle，原文保留
+    expect(out.devDependencies).toEqual({ '@gif156359098/dsh-dev': 'file:F:/x/dev.tgz' })
   })
 })
 

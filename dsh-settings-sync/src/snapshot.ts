@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { join, dirname, normalize, sep } from 'node:path'
-import { ENC_FILENAME, META_FILENAME, PLUGIN_DIR } from './model.js'
+import { ENC_FILENAME, LOCAL_SOURCE_PREFIXES, META_FILENAME, PLUGIN_DIR } from './model.js'
 import type { FileMap, ProfileBundle } from './model.js'
 
 const PROFILE_DIR = join('profiles', 'web')
@@ -38,7 +38,35 @@ async function collectProfile(dshHome: string): Promise<string | null> {
   JSON.parse(pkg) // 损坏即抛错（同步暂停，由状态错误提示）
   const ws = (await readMaybe(join(dshHome, PROFILE_WS))) ?? ''
   const patch = (await readMaybe(join(dshHome, PROFILE_PATCH))) ?? ''
-  return extractProfile(pkg, ws, patch)
+  return extractProfile(stripLocalDeps(pkg), ws, patch)
+}
+
+/** spec 是否为本地源（file:/link:/workspace:）。 */
+function isLocalSource(spec: string): boolean {
+  return LOCAL_SOURCE_PREFIXES.some((p) => spec.startsWith(p))
+}
+
+/**
+ * 从 profile package.json 原文剥离本地源依赖（file:/link:/workspace:）：
+ * 移除 dependencies 中对应条目，并从 dsh.profile.bundles 联动移除包名。
+ * 无本地源时原样返回原文（hash 稳定，不触发多余同步）；devDependencies 不参与 bundle，不动。
+ */
+export function stripLocalDeps(packageJsonRaw: string): string {
+  const pkg = JSON.parse(packageJsonRaw) as {
+    dependencies?: Record<string, string>
+    dsh?: { profile?: { bundles?: string[] } }
+  }
+  const deps = pkg.dependencies
+  if (deps === undefined) return packageJsonRaw
+  const entries = Object.entries(deps)
+  const kept = entries.filter(([, spec]) => !isLocalSource(spec))
+  if (kept.length === entries.length) return packageJsonRaw
+  const strippedNames = new Set(entries.filter(([, spec]) => isLocalSource(spec)).map(([n]) => n))
+  pkg.dependencies = Object.fromEntries(kept)
+  if (pkg.dsh?.profile?.bundles !== undefined) {
+    pkg.dsh.profile.bundles = pkg.dsh.profile.bundles.filter((b) => !strippedNames.has(b))
+  }
+  return JSON.stringify(pkg, null, 2)
 }
 
 /** 枚举 plugins 各子目录 config.json + usage/config.json → 相对路径映射 JSON。 */

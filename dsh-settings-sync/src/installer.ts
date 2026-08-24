@@ -1,20 +1,22 @@
 import { spawn } from 'node:child_process'
+import { LOCAL_SOURCE_PREFIXES } from './model.js'
 
 export const CORE_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 
-/** 还原用安装命令列表：排除官方 core；deps 提供原始 spec。 */
+/** spec 是否为本地源（file:/link:/workspace:）：指向开发者本机路径/workspace，跨机不可达。 */
+function isLocalSource(spec: string): boolean {
+  return LOCAL_SOURCE_PREFIXES.some((p) => spec.startsWith(p))
+}
+
+/** 还原用安装命令列表：排除官方 core 与本地源；deps 提供原始 spec。 */
 export function buildInstallCommands(bundles: string[], deps: Record<string, string>): string[] {
   const out: string[] = []
   for (const pkg of bundles) {
     if (CORE_BUNDLES.includes(pkg)) continue
     const spec = deps[pkg]
-    if (spec === undefined || spec.startsWith('file:')) {
-      // file: 源指向旧机器路径，降级为包名@版本（或裸包名）
-      const version = spec?.match(/-(\d+\.\d+\.\d+.*)\.tgz$/)?.[1]
-      out.push(version !== undefined ? `${pkg}@${version}` : pkg)
-    } else {
-      out.push(spec)
-    }
+    if (spec !== undefined && isLocalSource(spec)) continue
+    // 无 spec → 裸包名（由 npm 解析）
+    out.push(spec ?? pkg)
   }
   return out
 }
