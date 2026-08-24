@@ -469,6 +469,17 @@ fn handle_external(app: &AppHandle, url: &tauri::Url) {
     }
 }
 
+/// 页面侧外部链接打开的入口（2026-08-25 修复）：BRIDGE_SCRIPT 的 capture click
+/// 拦截器发现异源 http/https/mailto/tel 链接后 invoke 本命令。scheme 白名单与
+/// open_in_browser 复用 handle_external（与 on_navigation/on_new_window 路径一致）。
+/// 返回 Ok 而非 Err（URL 非法时记日志静默），避免页面侧 catch 链产生噪音。
+#[tauri::command]
+fn shell_open_external(app: AppHandle, url: String) -> Result<(), String> {
+    let u: tauri::Url = url.parse().map_err(|e| format!("无效 URL {url}: {e}"))?;
+    handle_external(&app, &u);
+    Ok(())
+}
+
 // 骨架页淡出完成后调用：导航 content webview 到目标服务 URL（Task 8 就绪握手）。
 #[tauri::command]
 fn shell_navigate(app: AppHandle, url: String) -> Result<(), String> {
@@ -540,6 +551,31 @@ const BRIDGE_SCRIPT: &str = r#"
   window.addEventListener('load', function () {
     window.__dshDesktop.mark('webui_load')
   })
+  // 外部链接拦截（2026-08-25 修复，tauri issue #15872）：WebView2 的
+  // on_new_window 对 target="_blank" 链接点击不触发（注册了回调也静默无反应），
+  // 点击外链"什么都不发生"的根因。改在文档 capture 阶段拦截异源
+  // http/https/mailto/tel 链接：preventDefault 取消默认行为（新窗口请求/导航），
+  // 再 invoke shell_open_external 交给系统默认程序打开。同源链接不拦截
+  // （内部导航照常）；javascript:/data:/file: 等 scheme 不拦截（保持默认行为）。
+  // 注：仅顶层文档生效（AddScriptToExecuteOnDocumentCreated 不注入 iframe），
+  // 官方 Web UI 无 iframe 场景；on_navigation/on_new_window 保留作 Rust 侧兜底。
+  document.addEventListener('click', (e) => {
+    const t = e.target
+    const a = t && t.closest ? t.closest('a[href]') : null
+    if (!a) return
+    let u
+    try {
+      u = new URL(a.href)
+    } catch {
+      return
+    }
+    if (u.origin === location.origin) return
+    const p = u.protocol
+    if (p !== 'http:' && p !== 'https:' && p !== 'mailto:' && p !== 'tel:') return
+    e.preventDefault()
+    e.stopPropagation()
+    window.__TAURI_INTERNALS__.invoke('shell_open_external', { url: u.href }).catch(() => {})
+  }, true)
 "#;
 
 // 禁用浏览器原生右键菜单（Task 8）：WebView2 / WKWebView 的默认上下文菜单均由
@@ -938,6 +974,7 @@ pub fn run() {
             shell_get_state,
             shell_mark,
             shell_navigate,
+            shell_open_external,
             notify
         ])
         .setup(|app| {
@@ -1615,6 +1652,18 @@ mod bridge_script_tests {
         assert!(s.contains("removeAttribute"), "退出沉浸时移除属性");
         assert!(s.contains("mark"), "mark 上报方法（A5）");
         assert!(s.contains("webui_load"), "页面加载完成自动上报（A5）");
+        assert!(
+            s.contains("shell_open_external"),
+            "外部链接拦截 invoke（2026-08-25 修复）"
+        );
+        assert!(
+            s.contains("closest('a[href]')"),
+            "外部链接拦截器锚点查找"
+        );
+        assert!(
+            s.contains("u.origin === location.origin"),
+            "外部链接拦截器同源放行"
+        );
     }
 }
 

@@ -9,6 +9,7 @@ fn main() {
                 "shell_get_state",
                 "shell_navigate",
                 "shell_mark",
+                "shell_open_external",
                 "notify",
             ])),
     )
