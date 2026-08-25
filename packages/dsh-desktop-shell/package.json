@@ -8,8 +8,7 @@
     "build": "tauri build",
     "build:win": "node scripts/build.mjs win32-x64",
     "build:mac": "node scripts/build.mjs darwin-universal",
-    "build:linux": "node scripts/build.mjs linux-x64",
-    "publish:pkg": "node scripts/publish.mjs"
+    "build:linux": "node scripts/build.mjs linux-x64"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4"

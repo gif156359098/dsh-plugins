@@ -9,15 +9,15 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 
 ## 目录
 
-| 包                            | 说明                                                                                                                                                                    |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/dsh-at-file/`       | 输入框 `@` 快捷引用工作区文件/目录（rc.8 非胶囊引用渲染，完整路径显示；目录逐级补全；快速索引过滤）                                                                     |
-| `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                            |
-| `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                         |
-| `packages/dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌） |
-| `packages/dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）          |
-| `packages/dsh-desktop/`       | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下）                                                                                   |
-| `packages/dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 npm 平台包发布                                             |
+| 包                            | 说明                                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/dsh-at-file/`       | 输入框 `@` 快捷引用工作区文件/目录（rc.8 非胶囊引用渲染，完整路径显示；目录逐级补全；快速索引过滤）                                                                       |
+| `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                              |
+| `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                           |
+| `packages/dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌）   |
+| `packages/dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）            |
+| `packages/dsh-desktop/`       | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下）                                                                                     |
+| `packages/dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 `optionalDependencies` 随 dsh-desktop 解析安装（未上架 npm） |
 
 | 目录                | 说明                                                                                                                                                        |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,7 +40,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 
 > `packages/dsh-desktop-shell/` 不适用插件骨架（Rust/Tauri 源码在 `src-tauri/`，详见其
 > `README.md`），但已纳入根 workspace 统一 pnpm 管理；`packages/dsh-desktop/` 通过
-> `optionalDependencies` 按平台引用其发布的壳二进制。
+> `optionalDependencies` 按平台引用其壳二进制。
 
 ## 构建与测试（根目录统一，pnpm workspace）
 
@@ -124,45 +124,6 @@ dsh plugin --profile web add 'github:gif156359098/dsh-plugins#release/dsh-at-fil
 仓库在任意位置，`dsh plugin --profile web add link:<仓库绝对路径>/packages/dsh-at-file`，
 然后 `dsh web --port 3080`。
 
-## 本地模拟 npm 发布/安装（scripts/publish-local.mjs）
-
-插件未上 npm 前，用 `scripts/publish-local.mjs` 在本地完整模拟
-「打包 → 发布 → 下载 → 安装」流程。原理：`dsh plugin add` 是 pnpm 转发器
-（profile 目录跑 pnpm add + reconcile bundles），只要把 pnpm 的下载来源指向
-本地 registry，就能以与 npm 完全相同的路径验证发布内容（files 白名单、
-exports 解析、bundle patch 声明）与安装行为（HTTP 拉取、integrity 校验、
-版本解析）——这些是 link/git 方式永远测不到的。
-
-```bash
-# 路线 A：只打包（npm pack 会自动跑 prepare 构建），本地 tarball 安装
-node scripts/publish-local.mjs --pack-only   # 插件 + dsh-desktop-shell 平台包
-node scripts/install-local.mjs               # 一键安装 dist-tgz/ 下全部插件
-# 等价手写命令（逐个）：
-dsh plugin --profile web add "C:\...\dsh-plugins\dist-tgz\gif156359098-dsh-at-file-0.1.0.tgz"
-
-# 路线 C：完整模拟（需先装并启动 verdaccio，见脚本头注释）
-npm install -g verdaccio && verdaccio      # http://localhost:4873
-npm adduser --registry http://localhost:4873   # 任意账号密码（首次）
-node scripts/publish-local.mjs              # pack + publish + 写 profile .npmrc + 打印命令
-dsh plugin --profile web add @gif156359098/dsh-at-file
-
-# 演练：bump 版本 → 重跑脚本 → dsh plugin --profile web add <pkg>@<version>
-# 回退：删除 profile .npmrc 中 @gif156359098:registry= 一行即恢复走 npmjs
-```
-
-说明：tarball 统一输出到仓库根 `dist-tgz/`（已 gitignore）；脚本只增改 profile
-.npmrc 中 `<scope>:registry=` 这一行，不动其他配置；registry 安装**不需要**
-allowBuilds 批准（prepare 只在 git 依赖安装时触发）。
-
-**dsh-desktop 的壳**：`optionalDependencies` 保持 npm 上架形态（版本号 spec，
-如 `"@gif156359098/dsh-desktop-shell-win32-x64": "0.1.0"`）。`publish-local.mjs`
-把 `packages/dsh-desktop-shell/dist/<platform>/pkg` 打成平台包 tarball（并校验与
-dsh-desktop 声明的版本一致）；`install-local.mjs` 在 profile 的
-`pnpm-workspace.yaml` 写入 overrides 把该 spec 重定向到本地壳 tarball——本地与
-npm 同为一条 `dsh plugin add <dsh-desktop>` 命令，壳自动随依赖解析装入
-（`node_modules/@gif156359098/dsh-desktop-shell-<platform>/bin/`，运行时
-`resolveShellBinary` 上溯 scope 命中）。`--no-shell` 可跳过壳打包。
-
 ## 环境补丁（scripts/）
 
 > **rc.7 起已不需要**：`WEB_SETTINGS_NAMESPACES` 白名单在 0.1.0-rc.7 中被移除，
@@ -183,10 +144,13 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
 - **保留原因**：删除脚本不影响已打过的补丁，但会丢失升级后重打的能力；
   建议保留（无依赖，成本极低）
 
-## 开源计划
+## 发布计划
 
-改发 npm：插件包加 `prepare` 脚本（构建），发布到 npm 后 `dsh plugin add` 直接装；
-npm 未发布前保持 link 方式。桌面壳已按 npm 平台包发布
-（`@gif156359098/dsh-desktop-shell-<platform>`，win32-x64 已就绪）。
+插件与桌面壳**从未发布 npm**（无任何发布脚本；本地曾用于模拟发布的
+`publish-local` / `install-local` 及 `dist-tgz/` 产物已删除）。当前分发方式
+只有 git 直装（`release/<pkg>` 分支）与 link 直连两种，见「跨电脑私有使用」。
+
+计划：待插件稳定、且 DSH 官方出正式稳定版后，再按 npm 上架（届时重建发布脚本
+与桌面壳平台包流程，`dsh plugin add` 直接安装）。
 
 > **环境补丁**：rc.7 起无需（白名单已移除），见上文「环境补丁（scripts/）」。

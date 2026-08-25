@@ -8,10 +8,9 @@ WebView：40px 标题栏 + 内容区）、骨架页加载体验、自动拉起 d
 
 ```
 packages/dsh-desktop-shell/
-├── package.json          # npm 脚本（dev/build:win/build:mac/build:linux/publish:pkg）
+├── package.json          # npm 脚本（dev/build:win/build:mac/build:linux）
 ├── scripts/
-│   ├── build.mjs         # 调 tauri build 并把产物复制到 dist/<platform>/bin/
-│   └── publish.mjs       # 生成 npm 平台包（dist/<platform>/pkg/ = package.json + 复制 bin/）
+│   └── build.mjs         # 调 tauri build 并把产物复制到 dist/<platform>/bin/
 ├── src-tauri/            # Rust + Tauri 工程
 │   ├── src/              # main.rs / lib.rs / launcher.rs / server.rs
 │   ├── icons/            # 官方品牌图标全套（source.svg 为源图，见"图标"节）
@@ -56,24 +55,6 @@ x86_64-apple-darwin` 并在 macOS 上执行。Windows 目标（msvc 工具链）
   原生构建，Linux 主机交叉构建 Windows 需额外配置 mingw 工具链（非默认支持）。
 - 本机已有产物时可用 `DSH_SHELL_SKIP_TAURI_BUILD=1 node scripts/build.mjs <platform>`
   只跑产物收集（测试/CI 辅助；会打印产物 mtime 警告提示可能陈旧）。
-
-## npm 平台包发布（供插件 optionalDependencies 引用）
-
-```bash
-node scripts/publish.mjs win32-x64 0.1.0     # 生成 dist/win32-x64/pkg/（package.json + 复制 bin/）
-node scripts/publish.mjs darwin-universal 0.1.0
-node scripts/publish.mjs linux-x64 0.1.0
-cd dist/<platform>/pkg && npm publish --access public   # 按需手动发布（scoped 包必须 --access public）
-```
-
-- 平台包命名：`@gif156359098/dsh-desktop-shell-win32-x64` /
-  `-darwin-universal` / `-linux-x64`（`package.json` 含 `os`/`cpu` 约束）。
-- `publish.mjs` 会把 `dist/<platform>/bin/` 复制进 `pkg/bin/`（bin 目录缺失直接报错），
-  即 **发布前必须先执行对应平台 `pnpm run build:<platform>`**。
-- Plan 2 的 `@gif156359098/dsh-desktop` 插件通过 `optionalDependencies` 按平台引用
-  对应包，运行时解出 `bin/` 下的壳可执行文件写入 launcher.json。
-- scoped 包默认私有，发布须 `npm publish --access public`（或 `package.json` 加
-  `"publishConfig": { "access": "public" }` 免每次传参）。
 
 ## 签名说明
 

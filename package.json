@@ -8,8 +8,6 @@
     "dev:shell": "pnpm --filter @gif156359098/dsh-desktop-shell dev",
     "build": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell build",
     "build:shell:win": "pnpm --filter @gif156359098/dsh-desktop-shell build:win",
-    "publish-local": "node .\\scripts\\publish-local.mjs --pack-only",
-    "install-local": "node .\\scripts\\install-local.mjs",
     "typecheck": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell typecheck",
     "test": "pnpm -r --filter=!@gif156359098/dsh-desktop-shell test",
     "lint": "eslint .",

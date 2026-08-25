@@ -16,6 +16,10 @@
   其 Tauri 构建单独 `pnpm run build:shell` / `pnpm run dev:shell`）。禁止子目录独立 install、
   禁止提交 package-lock.json 或子目录 pnpm-lock.yaml（dsh-desktop-shell 已于 2026-08 从 npm 迁移）。
 - 思考与注释默认使用简体中文，代码与专业名词保留原文。
+- **发布状态：插件与桌面壳从未发布 npm，仓库内没有任何 npm 发布脚本**（曾用于本地
+  模拟发布的 `publish-local` / `install-local` 及 `dist-tgz/` 产物已删除，勿再引用）；
+  npm 上架计划在插件稳定且 DSH 官方出正式稳定版后启动。跨电脑分发仅用 git 直装
+  （`scripts/publish-git.mjs` → `release/<pkg>` 分支）与 link 直连。
 
 ## 开发环境工具（根目录统一）
 
@@ -106,7 +110,8 @@ var(--dsw-alias-button-info-fill)`
   精确匹配二进制。**改依赖布局/目录结构时注意构建脚本对 .pnpm 位置的假设。**
 - **2026-08-25（仓库 packages/ 化）**：9 个 `dsh-*` 目录由根目录平铺收拢到
   `packages/`（回归官方 deepseek-ai/deepseek-harness 布局，见
-  docs/superpowers/specs/2026-08-25-packages-layout-design.md）。三个发布/安装脚本
-  （publish-local / install-local / publish-git）的包发现统一扫 `packages/` 子目录；
-  eslint 的 `dsh-desktop-shell/ui/**` 路径同步加前缀。**新插件一律放 `packages/`，
+  docs/superpowers/specs/2026-08-25-packages-layout-design.md）。git 直装发布脚本
+  publish-git.mjs 的包发现统一扫 `packages/` 子目录（同批的 publish-local /
+  install-local 模拟发布脚本已删除，见「通用」节发布状态）；eslint 的
+  `dsh-desktop-shell/ui/**` 路径同步加前缀。**新插件一律放 `packages/`，
   禁止在根目录新建 `dsh-*` 目录；改目录布局时必须同步检查脚本的包发现逻辑。**
