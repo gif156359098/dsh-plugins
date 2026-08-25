@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import {
+  cpSync,
+  rmSync,
   writeFileSync,
   readFileSync,
   renameSync,
@@ -8,7 +10,7 @@ import {
   readdirSync,
   existsSync,
 } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -98,15 +100,35 @@ runEsbuild([
   '--log-level=info',
 ])
 
-// client half: CJS bundle wrapped into the module-loader format
-const raw = join(ROOT, 'lib/client.raw.js')
+// client half: CSS Modules 编译 + 副本替换 + esbuild CLI 打包
+// 官方在 tsdown 里用 dsh-css rollup 插件处理 .module.css；esbuild CLI 无插件
+// 机制（--alias: 实测拒绝相对路径 key），故先把 src/client 复制到 lib/.css-src
+// 副本，把每个 .module.css 编译为同名 .mjs，再把 import 路径字符串替换过去。
+const { compileCssModule } = await import('./css-modules.mjs')
+const CSS_BUILD = join(ROOT, 'lib', '.css-src')
+rmSync(CSS_BUILD, { recursive: true, force: true })
+cpSync(join(ROOT, 'src', 'client'), CSS_BUILD, { recursive: true })
+const entries = readdirSync(CSS_BUILD, { recursive: true }).map((e) => join(CSS_BUILD, e))
+for (const file of entries) {
+  if (!file.endsWith('.module.css')) continue
+  const source = readFileSync(file, 'utf8')
+  const out = compileCssModule({ source, pkgId: pkg.name, fileId: basename(file) })
+  writeFileSync(file + '.mjs', out)
+}
+for (const file of entries) {
+  if (!/\.(ts|tsx)$/.test(file)) continue
+  let code = readFileSync(file, 'utf8')
+  code = code.replace(/(from\s+['"])\.\/([^'"`]+\.module\.css)(['"])/g, '$1./$2.mjs$3')
+  writeFileSync(file, code)
+}
+const raw = join(ROOT, 'lib', 'client.raw.js')
 runEsbuild([
-  join(ROOT, 'src/client/index.ts'),
+  join(CSS_BUILD, 'index.ts'),
+  // 其余参数与现有一致：--bundle --platform=browser --format=cjs --jsx=automatic
+  // --external 列表、--sourcemap、--outfile=raw、--log-level=error
   '--bundle',
   '--platform=browser',
   '--format=cjs',
-  // automatic JSX runtime: emitted JSX imports react/jsx-runtime (external,
-  // resolved by the loader's static table) instead of a bare React global.
   '--jsx=automatic',
   ...EXTERNAL.flatMap((e) => ['--external:' + e]),
   '--sourcemap',
