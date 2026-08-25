@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { FoldController, type FoldControllerOptions } from '../src/client/fold-controller.js'
 import { createFoldDom } from '../src/client/fold-dom.js'
-import { ensureFoldBarStyles } from '../src/client/fold-bar.js'
 import { FoldEngine } from '../src/client/fold-engine.js'
 
 afterEach(() => {
@@ -22,7 +21,6 @@ function setup(overrides: Partial<FoldControllerOptions> = {}) {
       String(params?.[name] ?? ''),
     )
   }
-  ensureFoldBarStyles(document)
   const dom = createFoldDom(document, {
     t,
     makeLabel: (turn: number, expanded: boolean) => `${expanded ? 'collapse' : 'expand'}:${turn}`,

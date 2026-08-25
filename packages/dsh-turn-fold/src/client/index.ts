@@ -10,7 +10,6 @@ import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-se
 import { FoldCard } from './FoldCard.js'
 import { FoldController } from './fold-controller.js'
 import { createFoldDom } from './fold-dom.js'
-import { ensureFoldBarStyles } from './fold-bar.js'
 import { FoldEngine } from './fold-engine.js'
 import { createExpandedStore, type ExpandedStore, type StorageLike } from './persistence.js'
 import { parseFoldSettings, type FoldSettings } from './settings.js'
@@ -94,7 +93,6 @@ export function apply(ctx: ClientContext): void {
 
   ctx.effect(() => {
     if (typeof document === 'undefined') return () => {}
-    ensureFoldBarStyles(document)
     const wiring = createFoldWiring({
       root: document,
       storage: window.localStorage,

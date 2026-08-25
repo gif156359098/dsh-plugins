@@ -1,11 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 import { createFoldCardModel } from './card-model.js'
-import { ensureCardStyles } from './card-styles.js'
-
-// The card chrome is a self-contained mirror of the official ui-plugin-config
-// PluginCard; inject its stylesheet once, before the card can render.
-ensureCardStyles()
+import styles from './card.module.css'
 
 export interface FoldCardProps {
   /** Injected by the slot registration: settingsScope.bind({ namespace: 'turn-fold' }) */
@@ -24,21 +20,21 @@ export function FoldCard({ scope, t }: FoldCardProps) {
   const dirty = state.dirty
 
   return (
-    <li className={open ? 'dtfc-card dtfc-cardOpen' : 'dtfc-card'}>
+    <li className={open ? `${styles.card} ${styles.cardOpen}` : styles.card}>
       <button
         type="button"
-        className="dtfc-header"
+        className={styles.header}
         aria-expanded={open}
         aria-label={`${t(open ? 'card.collapse' : 'card.expand')}: ${t('card.title')}`}
         onClick={() => setOpen(!open)}
       >
-        <span className="dtfc-headText">
-          <span className="dtfc-name">{t('card.title')}</span>
-          <span className="dtfc-description">{t('card.description')}</span>
+        <span className={styles.headText}>
+          <span className={styles.name}>{t('card.title')}</span>
+          <span className={styles.description}>{t('card.description')}</span>
         </span>
-        {dirty && <span className="dtfc-pending">{t('card.unsaved')}</span>}
+        {dirty && <span className={styles.pending}>{t('card.unsaved')}</span>}
         <svg
-          className={open ? 'dtfc-chevron dtfc-chevronOpen' : 'dtfc-chevron'}
+          className={open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron}
           width={14}
           height={14}
           viewBox="0 0 14 14"
@@ -53,15 +49,15 @@ export function FoldCard({ scope, t }: FoldCardProps) {
         </svg>
       </button>
       {open && (
-        <div className="dtfc-body">
+        <div className={styles.body}>
           {!state.writable && (
-            <p className="dtfc-readOnly" role="status">
+            <p className={styles.readOnly} role="status">
               {t('card.readOnly')}
             </p>
           )}
-          <div className="dtfc-field">
-            <div className="dtfc-head">
-              <label className="dtfc-checkRow" htmlFor="dtfc-enabled">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.checkRow} htmlFor="dtfc-enabled">
                 <input
                   id="dtfc-enabled"
                   type="checkbox"
@@ -72,11 +68,11 @@ export function FoldCard({ scope, t }: FoldCardProps) {
                 {t('card.enabled')}
               </label>
               {state.enabledOverridden && (
-                <span className="dtfc-badges">
-                  <span className="dtfc-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="dtfc-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetEnabled}
                   >
@@ -86,9 +82,9 @@ export function FoldCard({ scope, t }: FoldCardProps) {
               )}
             </div>
           </div>
-          <div className="dtfc-field">
-            <div className="dtfc-head">
-              <label className="dtfc-checkRow" htmlFor="dtfc-autoFold">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.checkRow} htmlFor="dtfc-autoFold">
                 <input
                   id="dtfc-autoFold"
                   type="checkbox"
@@ -99,11 +95,11 @@ export function FoldCard({ scope, t }: FoldCardProps) {
                 {t('card.autoFold')}
               </label>
               {state.autoFoldOverridden && (
-                <span className="dtfc-badges">
-                  <span className="dtfc-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="dtfc-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetAutoFold}
                   >
@@ -112,17 +108,17 @@ export function FoldCard({ scope, t }: FoldCardProps) {
                 </span>
               )}
             </div>
-            <p className="dtfc-hint">{t('card.autoFoldHint')}</p>
+            <p className={styles.hint}>{t('card.autoFoldHint')}</p>
           </div>
-          <div className="dtfc-footer">
+          <div className={styles.footer}>
             {state.status === 'error' && (
-              <p className="dtfc-failed" role="status">
+              <p className={styles.failed} role="status">
                 {t('card.saveFailed')}
               </p>
             )}
             <button
               type="button"
-              className="dtfc-discard"
+              className={styles.discard}
               disabled={!dirty || saving}
               onClick={model.discard}
             >
@@ -130,7 +126,7 @@ export function FoldCard({ scope, t }: FoldCardProps) {
             </button>
             <button
               type="button"
-              className="dtfc-save"
+              className={styles.save}
               disabled={!dirty || saving}
               onClick={() => void model.save()}
             >

@@ -1,9 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildFoldBar, ensureFoldBarStyles, foldBarText } from '../src/client/fold-bar.js'
+import { buildFoldBar, foldBarText } from '../src/client/fold-bar.js'
 
 afterEach(() => {
   document.head.innerHTML = ''
+})
+
+// 副作用导入（import './fold-bar.css'）在模块加载时把样式注入 document.head；
+// 注入只发生一次，afterEach 清空 head 后不会重现，故本断言必须是第一个测试。
+describe('fold-bar.css 副作用导入', () => {
+  it('import 后样式已注入 document.head（含 .dtf-bar 规则）', () => {
+    const style = Array.from(document.head.querySelectorAll('style')).find((s) =>
+      s.textContent.includes('.dtf-bar'),
+    )
+    expect(style).toBeTruthy()
+  })
 })
 
 describe('foldBarText', () => {
@@ -59,14 +70,5 @@ describe('buildFoldBar', () => {
     const bar = buildFoldBar({ turn: 1, text: '<img src=x>', expanded: false, label: 'x' })
     expect(bar.querySelector('img')).toBeNull()
     expect(bar.querySelector('.dtf-text')?.textContent).toBe('<img src=x>')
-  })
-})
-
-describe('ensureFoldBarStyles', () => {
-  it('幂等注入 style[data-plugin-css="dsh-turn-fold/fold-bar"]', () => {
-    ensureFoldBarStyles(document)
-    ensureFoldBarStyles(document)
-    const tags = document.head.querySelectorAll('style[data-plugin-css="dsh-turn-fold/fold-bar"]')
-    expect(tags).toHaveLength(1)
   })
 })

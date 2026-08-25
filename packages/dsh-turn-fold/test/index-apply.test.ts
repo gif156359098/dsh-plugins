@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import { createFoldWiring } from '../src/client/index.js'
-import { ensureFoldBarStyles } from '../src/client/fold-bar.js'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -77,7 +76,6 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 describe('createFoldWiring', () => {
   it('完整装配：回合完成自动折叠；展开记忆写 localStorage', async () => {
-    ensureFoldBarStyles(document)
     const scope = fakeScope()
     const wiring = createFoldWiring({
       root: document,
@@ -120,7 +118,6 @@ describe('createFoldWiring', () => {
   })
 
   it('enabled=false（设置发布）→ 全部展开且停止折叠', async () => {
-    ensureFoldBarStyles(document)
     const scope = fakeScope({ value: { enabled: true } })
     const wiring = createFoldWiring({
       root: document,
@@ -162,7 +159,6 @@ describe('createFoldWiring', () => {
   })
 
   it('会话切换（sessions 订阅重置）→ 旧会话状态清除、新会话记忆被咨询、新回合仍折叠', async () => {
-    ensureFoldBarStyles(document)
     const scope = fakeScope()
     let sid = 's1'
     let sessionListener: (() => void) | null = null
