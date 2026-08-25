@@ -1,14 +1,9 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 import { createCardModel } from './card-model.js'
-import { ensureCardStyles } from './card-styles.js'
 import { parsePhrases } from './phrases.js'
 import { GenerateDialog } from './generate-dialog.js'
-
-// The card chrome is a self-contained mirror of the official
-// ui-plugin-config PluginCard (see card-styles.ts for why); inject its
-// stylesheet once, before the card can render.
-ensureCardStyles()
+import styles from './card.module.css'
 
 export interface StatusCardProps {
   /** Injected by the slot registration: settingsScope.bind({ namespace: 'turn-status' }) */
@@ -37,24 +32,24 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
   const dirty = state.dirty
 
   return (
-    <li className={open ? 'dts-card dts-cardOpen' : 'dts-card'}>
+    <li className={open ? styles.card + ' ' + styles.cardOpen : styles.card}>
       <button
         type="button"
-        className="dts-header"
+        className={styles.header}
         aria-expanded={open}
         aria-label={`${t(open ? 'card.collapse' : 'card.expand')}: ${title}`}
         onClick={() => setOpen(!open)}
       >
-        <span className="dts-headText">
-          <span className="dts-name">{title}</span>
-          <span className="dts-description">{t('card.description')}</span>
+        <span className={styles.headText}>
+          <span className={styles.name}>{title}</span>
+          <span className={styles.description}>{t('card.description')}</span>
         </span>
-        {dirty && <span className="dts-pending">{t('card.unsaved')}</span>}
+        {dirty && <span className={styles.pending}>{t('card.unsaved')}</span>}
         {/* ic_ds_chevron_down_outline_14 — pixel-identical to the official
             IconChevronDownOutline14 (dsh-client-ui-primitives), inlined so the
             plugin bundle stays dependency-free. */}
         <svg
-          className={open ? 'dts-chevron dts-chevronOpen' : 'dts-chevron'}
+          className={open ? styles.chevron + ' ' + styles.chevronOpen : styles.chevron}
           width={14}
           height={14}
           viewBox="0 0 14 14"
@@ -69,15 +64,15 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
         </svg>
       </button>
       {open && (
-        <div className="dts-body">
+        <div className={styles.body}>
           {!state.writable && (
-            <p className="dts-readOnly" role="status">
+            <p className={styles.readOnly} role="status">
               {t('card.readOnly')}
             </p>
           )}
-          <div className="dts-field">
-            <div className="dts-head">
-              <label className="dts-checkRow" htmlFor="dts-turn-status-enabled">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.checkRow} htmlFor="dts-turn-status-enabled">
                 <input
                   id="dts-turn-status-enabled"
                   type="checkbox"
@@ -88,11 +83,11 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
                 {t('card.enabled')}
               </label>
               {state.enabledOverridden && (
-                <span className="dts-badges">
-                  <span className="dts-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="dts-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetEnabled}
                   >
@@ -102,17 +97,17 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
               )}
             </div>
           </div>
-          <div className="dts-field">
-            <div className="dts-head">
-              <label className="dts-label" htmlFor="dts-turn-status-phrases">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.label} htmlFor="dts-turn-status-phrases">
                 {t('card.phrases')}
               </label>
               {state.phrasesOverridden && (
-                <span className="dts-badges">
-                  <span className="dts-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="dts-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetPhrases}
                   >
@@ -122,7 +117,7 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
               )}
               <button
                 type="button"
-                className="dts-gen"
+                className={styles.gen}
                 disabled={!state.writable}
                 onClick={() => setDialogOpen(true)}
               >
@@ -131,26 +126,26 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
             </div>
             <textarea
               id="dts-turn-status-phrases"
-              className="dts-textarea"
+              className={styles.textarea}
               value={state.phrasesText}
               disabled={!state.writable}
               onChange={(e) => model.setPhrasesText(e.target.value)}
             />
-            <p className="dts-hint">
+            <p className={styles.hint}>
               {state.usingBuiltinPhrases ? t('card.phrasesBuiltinHint') : t('card.phrasesHint')}
             </p>
           </div>
-          <div className="dts-field">
-            <div className="dts-head">
-              <label className="dts-label" htmlFor="dts-turn-status-interval">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.label} htmlFor="dts-turn-status-interval">
                 {t('card.interval')}
               </label>
               {state.intervalOverridden && (
-                <span className="dts-badges">
-                  <span className="dts-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="dts-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetInterval}
                   >
@@ -163,24 +158,28 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
               id="dts-turn-status-interval"
               type="text"
               inputMode="numeric"
-              className={state.refreshIntervalInvalid ? 'dts-input dts-inputInvalid' : 'dts-input'}
+              className={
+                state.refreshIntervalInvalid
+                  ? styles.input + ' ' + styles.inputInvalid
+                  : styles.input
+              }
               value={state.refreshIntervalText}
               disabled={!state.writable}
               onChange={(e) => model.setRefreshIntervalText(e.target.value)}
             />
-            <p className={state.refreshIntervalInvalid ? 'dts-invalid' : 'dts-hint'}>
+            <p className={state.refreshIntervalInvalid ? styles.invalid : styles.hint}>
               {state.refreshIntervalInvalid ? t('card.intervalInvalid') : t('card.intervalHint')}
             </p>
           </div>
-          <div className="dts-footer">
+          <div className={styles.footer}>
             {state.status === 'error' && (
-              <p className="dts-failed" role="status">
+              <p className={styles.failed} role="status">
                 {t('card.saveFailed')}
               </p>
             )}
             <button
               type="button"
-              className="dts-discard"
+              className={styles.discard}
               disabled={!dirty || saving}
               onClick={model.discard}
             >
@@ -188,7 +187,7 @@ export function StatusCard({ scope, t, locale }: StatusCardProps) {
             </button>
             <button
               type="button"
-              className="dts-save"
+              className={styles.save}
               disabled={!dirty || saving}
               onClick={() => void model.save()}
             >

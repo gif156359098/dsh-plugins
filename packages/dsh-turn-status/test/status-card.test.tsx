@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { createCardModel } from '../src/client/card-model.js'
 import { StatusCard } from '../src/client/StatusCard.js'
+import styles from '../src/client/card.module.css'
+import dialogStyles from '../src/client/dialog.module.css'
 
 const t = (k: string) => k
 
@@ -48,7 +50,7 @@ function renderCard(options: { writable?: boolean; phrases?: string[] } = {}) {
 /** createRoot 首次挂载也是调度异步（macrotask），与 Task 7 同款 waitFor 驱动。 */
 async function waitForCard(host: HTMLElement): Promise<void> {
   await vi.waitFor(() => {
-    expect(host.querySelector('.dts-header')).toBeTruthy()
+    expect(host.querySelector('.' + styles.header)).toBeTruthy()
   })
 }
 
@@ -63,21 +65,21 @@ describe('StatusCard AI generate integration', () => {
   it('渲染 ✨ AI 生成 按钮（只读时禁用）', async () => {
     const a = renderCard()
     await waitForCard(a.host)
-    ;(a.host.querySelector('.dts-header') as HTMLButtonElement).click()
+    ;(a.host.querySelector('.' + styles.header) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(a.host.querySelector('.dts-gen')).toBeTruthy()
+      expect(a.host.querySelector('.' + styles.gen)).toBeTruthy()
     })
-    const btn = a.host.querySelector('.dts-gen') as HTMLButtonElement
+    const btn = a.host.querySelector('.' + styles.gen) as HTMLButtonElement
     expect(btn.disabled).toBe(false)
     a.root.unmount()
     a.host.remove()
     const b = renderCard({ writable: false })
     await waitForCard(b.host)
-    ;(b.host.querySelector('.dts-header') as HTMLButtonElement).click()
+    ;(b.host.querySelector('.' + styles.header) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(b.host.querySelector('.dts-gen')).toBeTruthy()
+      expect(b.host.querySelector('.' + styles.gen)).toBeTruthy()
     })
-    expect((b.host.querySelector('.dts-gen') as HTMLButtonElement).disabled).toBe(true)
+    expect((b.host.querySelector('.' + styles.gen) as HTMLButtonElement).disabled).toBe(true)
     b.root.unmount()
     b.host.remove()
   })
@@ -91,13 +93,13 @@ describe('StatusCard AI generate integration', () => {
     )
     const { host, root } = renderCard()
     await waitForCard(host)
-    ;(host.querySelector('.dts-header') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.header) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-gen')).toBeTruthy()
+      expect(host.querySelector('.' + styles.gen)).toBeTruthy()
     })
-    ;(host.querySelector('.dts-gen') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.gen) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialog')).toBeTruthy()
+      expect(host.querySelector('.' + dialogStyles.dialog)).toBeTruthy()
     })
     await vi.waitFor(() => {
       expect(host.querySelector('.dts-dialogUse')).toBeTruthy()
@@ -107,10 +109,12 @@ describe('StatusCard AI generate integration', () => {
       const textarea = host.querySelector('#dts-turn-status-phrases') as HTMLTextAreaElement
       expect(textarea.value).toBe(okValue.phrases.join('\n'))
       // 卡片的 dirty 是内部 model 的状态，外部拿不到该实例；其 DOM 表现是
-      // header 的「未保存」徽标（.dts-pending）——断言语义不变。
-      expect(host.querySelector('.dts-pending')).toBeTruthy()
-      expect(host.querySelector('.dts-dialog')).toBeNull()
-      expect((host.querySelector('.dts-hint') as HTMLElement).textContent).toBe('card.phrasesHint')
+      // header 的「未保存」徽标（styles.pending）——断言语义不变。
+      expect(host.querySelector('.' + styles.pending)).toBeTruthy()
+      expect(host.querySelector('.' + dialogStyles.dialog)).toBeNull()
+      expect((host.querySelector('.' + styles.hint) as HTMLElement).textContent).toBe(
+        'card.phrasesHint',
+      )
     })
     root.unmount()
     host.remove()
@@ -118,11 +122,11 @@ describe('StatusCard AI generate integration', () => {
   it('空配置 → hint 显示内置默认短语文案（card.phrasesBuiltinHint）', async () => {
     const { host, root } = renderCard()
     await waitForCard(host)
-    ;(host.querySelector('.dts-header') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.header) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-hint')).toBeTruthy()
+      expect(host.querySelector('.' + styles.hint)).toBeTruthy()
     })
-    expect((host.querySelector('.dts-hint') as HTMLElement).textContent).toBe(
+    expect((host.querySelector('.' + styles.hint) as HTMLElement).textContent).toBe(
       'card.phrasesBuiltinHint',
     )
     root.unmount()

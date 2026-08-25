@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import styles from './card.module.css'
+import dialogStyles from './dialog.module.css'
 import { generatePhrasesApi, type GenerateLocale, type GenerateResult } from './generate-api.js'
 
 export type DialogPhase = 'loading' | 'preview' | 'error'
@@ -76,7 +78,7 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
 
   return (
     <div
-      className="dts-dialogOverlay"
+      className={dialogStyles.dialogOverlay}
       role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
@@ -84,40 +86,48 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
     >
       <div
         ref={ref}
-        className="dts-dialog"
+        className={dialogStyles.dialog}
         role="dialog"
         aria-modal="true"
         aria-label={t('dialog.title')}
         tabIndex={-1}
       >
-        <div className="dts-dialogTitle">{t('dialog.title')}</div>
-        {phase === 'loading' && <div className="dts-dialogLoading">{t('dialog.loading')}</div>}
+        <div className={dialogStyles.dialogTitle}>{t('dialog.title')}</div>
+        {phase === 'loading' && (
+          <div className={dialogStyles.dialogLoading}>{t('dialog.loading')}</div>
+        )}
         {phase === 'preview' && result !== null && (
           <>
-            {replaceHint !== null && <div className="dts-dialogHint">{replaceHint}</div>}
-            <ol className="dts-dialogList">
+            {replaceHint !== null && <div className={dialogStyles.dialogHint}>{replaceHint}</div>}
+            <ol className={dialogStyles.dialogList}>
               {result.phrases.map((phrase, i) => (
-                <li key={i} className="dts-dialogItem">
+                <li key={i} className={dialogStyles.dialogItem}>
                   {phrase}
                 </li>
               ))}
             </ol>
-            {sourcesText !== null && <div className="dts-dialogSources">{sourcesText}</div>}
-            <div className="dts-dialogActions">
+            {sourcesText !== null && (
+              <div className={dialogStyles.dialogSources}>{sourcesText}</div>
+            )}
+            <div className={dialogStyles.dialogActions}>
               <button
                 type="button"
-                className="dts-discard dts-dialogRegenerate"
+                className={styles.discard + ' dts-dialogRegenerate'}
                 disabled={busy}
                 onClick={() => void generate()}
               >
                 {t('dialog.regenerate')}
               </button>
-              <button type="button" className="dts-discard dts-dialogCancel" onClick={onClose}>
+              <button
+                type="button"
+                className={styles.discard + ' dts-dialogCancel'}
+                onClick={onClose}
+              >
                 {t('dialog.cancel')}
               </button>
               <button
                 type="button"
-                className="dts-save dts-dialogUse"
+                className={styles.save + ' dts-dialogUse'}
                 onClick={() => {
                   onUse(result.phrases)
                   onClose()
@@ -130,11 +140,11 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
         )}
         {phase === 'error' && error !== null && (
           <>
-            <div className="dts-dialogError">{errorText}</div>
-            <div className="dts-dialogActions">
+            <div className={dialogStyles.dialogError}>{errorText}</div>
+            <div className={dialogStyles.dialogActions}>
               <button
                 type="button"
-                className="dts-discard dts-dialogCancel"
+                className={styles.discard + ' dts-dialogCancel'}
                 disabled={busy}
                 onClick={onClose}
               >
@@ -142,7 +152,7 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
               </button>
               <button
                 type="button"
-                className="dts-save dts-dialogRetry"
+                className={styles.save + ' dts-dialogRetry'}
                 disabled={busy}
                 onClick={() => void generate()}
               >

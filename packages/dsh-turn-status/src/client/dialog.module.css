@@ -1,0 +1,67 @@
+.dialogOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+.dialog {
+  width: min(560px, calc(100vw - 48px));
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialogTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dialogLoading {
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dialogHint {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dialogList {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dialogItem {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+}
+.dialogSources {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dialogError {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-error);
+}
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* 原规则 .dialogActions .save:disabled 跨文件引用 card.module.css 的
+   哈希类名会失配（CSS Modules 同文件类名共享同前缀哈希），改按元素选择器，
+   dialog 操作区只有 save/discard 两个按钮，视觉行为等价。 */
+.dialogActions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

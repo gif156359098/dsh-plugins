@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { GenerateDialog } from '../src/client/generate-dialog.js'
+import dialogStyles from '../src/client/dialog.module.css'
 
 // 字典式 t：覆盖所有含 {count}/{message} 插值的 key，其余 key 原样返回
 const copy: Record<string, string> = {
@@ -69,12 +70,12 @@ describe('GenerateDialog', () => {
     await vi.waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })
-    expect(host.querySelector('.dts-dialogLoading')).toBeTruthy()
+    expect(host.querySelector('.' + dialogStyles.dialogLoading)).toBeTruthy()
     resolveFetch!(okResponse())
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.dts-dialogItem').length).toBe(12)
+      expect(host.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)
     })
-    expect(host.querySelector('.dts-dialogSources')!.textContent).toContain('1')
+    expect(host.querySelector('.' + dialogStyles.dialogSources)!.textContent).toContain('1')
     root.unmount()
     host.remove()
   })
@@ -126,12 +127,12 @@ describe('GenerateDialog', () => {
     )
     const { host, root } = render()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogError')).toBeTruthy()
+      expect(host.querySelector('.' + dialogStyles.dialogError)).toBeTruthy()
     })
     fail = false
     ;(host.querySelector('.dts-dialogRetry') as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.dts-dialogItem').length).toBe(12)
+      expect(host.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)
     })
     root.unmount()
     host.remove()
@@ -160,7 +161,7 @@ describe('GenerateDialog', () => {
     )
     const { host, root } = render({ existingCount: 5 })
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogHint')!.textContent).toContain('5')
+      expect(host.querySelector('.' + dialogStyles.dialogHint)!.textContent).toContain('5')
     })
     root.unmount()
     host.remove()
@@ -179,9 +180,9 @@ describe('GenerateDialog', () => {
     )
     const { host, root } = render()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogError')!.textContent).toContain('检索失败')
+      expect(host.querySelector('.' + dialogStyles.dialogError)!.textContent).toContain('检索失败')
     })
-    expect(host.querySelector('.dts-dialogError')!.textContent!).toContain('boom')
+    expect(host.querySelector('.' + dialogStyles.dialogError)!.textContent!).toContain('boom')
     root.unmount()
     host.remove()
   })
