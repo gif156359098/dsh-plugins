@@ -42,6 +42,10 @@
   只有 JSX 语法糖才能暴露真实类型错误（见教训记录：recharts Tooltip content）。
 - 判断是否已统一：grep `from ['"]react/jsx-runtime['"]` 与 `\bjsxs?\(\s*[A-Za-z"']`，命中即违规
   （docs/ 下历史计划文档除外，不算代码）。
+- **样式一律 CSS Modules（`.module.css`）+ 构建期 lightningcss 编译（官方 dsh-css
+  同构：`[hash]_[local]` 哈希类名 + `data-plugin-css` 去重注入 + 类名映射）**；
+  禁止再手写 CSS 字符串常量 + `ensureCardStyles()` 式手动注入（dsh-turn-status
+  已于 2026-08-25 完成试点迁移，其余插件按 `docs/superpowers/specs/2026-08-25-plugin-css-modules-design.md` 推广）。
 
 ## UI 一致性（最高优先级，反复犯错项）
 
