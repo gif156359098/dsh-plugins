@@ -109,17 +109,45 @@ const CSS_BUILD = join(ROOT, 'lib', '.css-src')
 rmSync(CSS_BUILD, { recursive: true, force: true })
 cpSync(join(ROOT, 'src', 'client'), CSS_BUILD, { recursive: true })
 const entries = readdirSync(CSS_BUILD, { recursive: true }).map((e) => join(CSS_BUILD, e))
+const cssModules = []
 for (const file of entries) {
   if (!file.endsWith('.module.css')) continue
   const source = readFileSync(file, 'utf8')
   const out = compileCssModule({ source, pkgId: pkg.name, fileId: basename(file) })
   writeFileSync(file + '.mjs', out)
+  cssModules.push(file)
 }
 for (const file of entries) {
   if (!/\.(ts|tsx)$/.test(file)) continue
   let code = readFileSync(file, 'utf8')
   code = code.replace(/(from\s+['"])\.\/([^'"`]+\.module\.css)(['"])/g, '$1./$2.mjs$3')
   writeFileSync(file, code)
+}
+// fail-fast：替换后若副本内仍有未处理的 .module.css import（../ 相对、模板
+// 字符串、副作用/动态 import 等形式），直接报错——否则 esbuild 会把 .css
+// 静默按普通 CSS 打包，样式缺失到运行期才暴露（推广阶段防呆）。
+// 跳过 .d.ts：css.d.ts 的 `declare module '*.module.css'` 是环境声明而非 import，
+// esbuild 不参与依赖图、不会按 CSS 打包。
+for (const file of entries) {
+  if (!/\.(ts|tsx)$/.test(file) || file.endsWith('.d.ts')) continue
+  const code = readFileSync(file, 'utf8')
+  const m = code.match(/\.module\.css(?!\.mjs)(['"`])/)
+  if (m) {
+    throw new Error(
+      `unhandled .module.css import in ${file}: 只支持 from './x.module.css' 直接相对形式（Task 3 硬约束）`,
+    )
+  }
+}
+// 未引用告警（不阻断）：编译出的 .mjs 未被任何组件 import 时提示（样式文件
+// 漏接入，样式会静默失效），防推广阶段漏迁移。
+const allCode = entries
+  .filter((f) => /\.(ts|tsx)$/.test(f))
+  .map((f) => readFileSync(f, 'utf8'))
+  .join('\n')
+for (const file of cssModules) {
+  if (!allCode.includes(basename(file) + '.mjs')) {
+    console.warn(`[css-modules] ${basename(file)} 未被任何组件 import（样式未生效）`)
+  }
 }
 const raw = join(ROOT, 'lib', 'client.raw.js')
 runEsbuild([

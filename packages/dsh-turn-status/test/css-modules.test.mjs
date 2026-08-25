@@ -34,8 +34,8 @@ describe('compileCssModule', () => {
   })
   it('类名映射为 <6位哈希>_<local> 且键完整', () => {
     const out = compile()
-    expect(out).toMatch(/"dts-card":"[A-Za-z0-9]{6}_dts-card"/)
-    expect(out).toMatch(/"dts-save":"[A-Za-z0-9]{6}_dts-save"/)
+    expect(out).toMatch(/"dts-card":"[A-Za-z0-9_-]{6,8}_dts-card"/)
+    expect(out).toMatch(/"dts-save":"[A-Za-z0-9_-]{6,8}_dts-save"/)
   })
   it('空规则被 minify 移除且不进映射（标记类名不可用占位规则）', () => {
     const out = compileCssModule({

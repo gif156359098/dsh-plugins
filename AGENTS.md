@@ -57,11 +57,13 @@
 1. 官方样式来源：`@deepseek-ai/dsh-client-ui-settings-plugins`（`node_modules/.pnpm/.../lib/client.js`
    中 `PluginCard.module.css` + `fields.module.css` 的编译产物，以及 `lib/types/client/*.d.ts`）。
    该包运行时只导出类型，组件不可 import，因此做法是**逐字镜像其 CSS**（结构与设计 token 完全一致），
-   只把哈希类名前缀换成插件专属前缀（如 `dtfc-`、`dts-`、`atf-`）。
-2. 已获批准的参考模板（直接照抄改前缀即可）：
-   - `packages/dsh-at-file/src/client/card-styles.ts`（`atf-` 前缀）
-   - `packages/dsh-turn-status/src/client/card-styles.ts`（`dts-` 前缀）
-   - 对应 TSX：`packages/dsh-at-file/src/client/AtFileSettingsCard.tsx`、`packages/dsh-turn-status/src/client/StatusCard.tsx`
+   以 `.module.css` 源码 + 构建期哈希 scoping 承载（见「UI 代码风格统一」样式条目），类名无需插件前缀。
+2. 已获批准的参考模板（照抄即可）：
+   - `packages/dsh-turn-status/src/client/card.module.css` + `dialog.module.css`
+     （2026-08-25 试点迁移完成，官方同构哈希类名）
+   - 对应 TSX：`packages/dsh-turn-status/src/client/StatusCard.tsx`、
+     `packages/dsh-turn-status/src/client/generate-dialog.tsx`
+   - 其余插件迁移见 `docs/superpowers/specs/2026-08-25-plugin-css-modules-design.md`（推广阶段）
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
    - 卡片容器：`--dsw-alias-border-l2`、`--dsw-alias-bg-layer-3`、展开态 `--dsw-alias-bg-layer-2`、
      hover 边框 `--dsw-alias-label-dimmed`、`border-radius: 12px`
@@ -93,7 +95,8 @@ var(--dsw-alias-button-info-fill)`
   （`--dsw-alias-border-l1`/16px 圆角/`--dsw-alias-accent-solid` 保存按钮等），与官方
   PluginCard 不一致；此前 dsh-at-file、dsh-turn-status 也曾犯同样错误。已全部改为官方
   PluginCard.module.css + fields.module.css 镜像（`dtfc-` 前缀）。**新卡片一律以
-  dsh-at-file/dsh-turn-status 的 card-styles.ts 为模板，禁止再自造样式。**
+  dsh-turn-status 的 card.module.css 为模板（CSS Modules，见「UI 代码风格统一」），
+  禁止再自造样式、禁止回退 card-styles.ts 字符串写法。**
 - **2026-08（dsh-usage-stats / dsh-desktop）**：dsh-usage-stats 的 client UI 全部手写
   `jsx/jsxs`（charts/usage-card/trigger/dashboard 及 3 个测试文件），dsh-desktop 的
   client 入口 `index.ts` 手写 `createElement`（因 .ts 扩展名无 JSX）。手写 `jsx()`
