@@ -44,8 +44,11 @@
   （docs/ 下历史计划文档除外，不算代码）。
 - **样式一律 CSS Modules（`.module.css`）+ 构建期 lightningcss 编译（官方 dsh-css
   同构：`[hash]_[local]` 哈希类名 + `data-plugin-css` 去重注入 + 类名映射）**；
-  禁止再手写 CSS 字符串常量 + `ensureCardStyles()` 式手动注入（dsh-turn-status
-  已于 2026-08-25 完成试点迁移，其余插件按 `docs/superpowers/specs/2026-08-25-plugin-css-modules-design.md` 推广）。
+  禁止再手写 CSS 字符串常量 + `ensureCardStyles()` 式手动注入。全部 6 个插件
+  （dsh-turn-status / dsh-at-file / dsh-settings-sync / dsh-mcp-manager /
+  dsh-turn-fold / dsh-usage-stats）已于 2026-08-25 完成迁移；注入到**任意
+  Document root** 的全局样式（如 dsh-turn-fold 的 fold-bar）走非 module `.css` +
+  `cssModules: false` 分支（类名不哈希、仅全局注入），见 `packages/dsh-turn-fold/src/client/fold-bar.css`。
 
 ## UI 一致性（最高优先级，反复犯错项）
 
@@ -58,12 +61,14 @@
    中 `PluginCard.module.css` + `fields.module.css` 的编译产物，以及 `lib/types/client/*.d.ts`）。
    该包运行时只导出类型，组件不可 import，因此做法是**逐字镜像其 CSS**（结构与设计 token 完全一致），
    以 `.module.css` 源码 + 构建期哈希 scoping 承载（见「UI 代码风格统一」样式条目），类名无需插件前缀。
-2. 已获批准的参考模板（照抄即可）：
-   - `packages/dsh-turn-status/src/client/card.module.css` + `dialog.module.css`
-     （2026-08-25 试点迁移完成，官方同构哈希类名）
-   - 对应 TSX：`packages/dsh-turn-status/src/client/StatusCard.tsx`、
-     `packages/dsh-turn-status/src/client/generate-dialog.tsx`
-   - 其余插件迁移见 `docs/superpowers/specs/2026-08-25-plugin-css-modules-design.md`（推广阶段）
+2. 已获批准的参考模板（照抄即可，均 2026-08-25 迁移完成、官方同构哈希类名）：
+   - `packages/dsh-turn-status/src/client/card.module.css` + `dialog.module.css`；
+     对应 TSX：`StatusCard.tsx` + `generate-dialog.tsx`
+   - 其余插件：`dsh-at-file`/`dsh-settings-sync`/`dsh-turn-fold` 的 `card.module.css`；
+     `dsh-mcp-manager` 按组件拆 `mcp-section/mcp-row/mcp-editor/mcp-modal/mcp-test-dialog.module.css`；
+     `dsh-usage-stats` 按组件拆 `usage-card/trigger/dashboard/charts.module.css`
+     （recharts 第三方类用 `:global(...)` 包裹）
+   - 全局样式参考：`packages/dsh-turn-fold/src/client/fold-bar.css`（非 module，类名不哈希）
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
    - 卡片容器：`--dsw-alias-border-l2`、`--dsw-alias-bg-layer-3`、展开态 `--dsw-alias-bg-layer-2`、
      hover 边框 `--dsw-alias-label-dimmed`、`border-radius: 12px`
