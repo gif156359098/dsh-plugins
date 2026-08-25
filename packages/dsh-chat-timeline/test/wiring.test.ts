@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createTimelineWiring, type TimelineWiringDeps } from '../src/client/wiring.js'
 import { MOUNT_ATTR } from '../src/client/timeline-dom.js'
+import styles from '../src/client/rail.module.css'
 import type { ConversationNodeLike } from '../src/client/timeline-model.js'
 
 function node(kind: string, seq: number): ConversationNodeLike {
@@ -79,23 +80,74 @@ describe('createTimelineWiring', () => {
     wiring.dispose()
   })
 
-  it('enabled=false 时不挂载，置 true 后挂载', async () => {
+  it('enabled=false 时不挂载', () => {
     buildDom()
-    let settings = { enabled: false, side: 'right' as const }
     const deps = fakeDeps({
       settingsScope: {
-        getSnapshot: () => ({ value: settings }),
+        getSnapshot: () => ({ value: { enabled: false, side: 'right' as const } }),
         subscribe: () => () => {},
       },
     })
     const wiring = createTimelineWiring(deps)
     wiring.start()
     expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
-    settings = { enabled: true, side: 'right' }
-    // settings 变更走 controller/订阅链：直接调用 wiring 内部订阅不易——改为
-    // 通过 settingsScope.subscribe 的 listener 触发（见下），此处用 dispose 验证幂等。
     wiring.dispose()
     expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+  })
+
+  it('enabled 从 false 切 true 挂载、true 切 false 卸载', async () => {
+    buildDom()
+    let settings = { enabled: false, side: 'right' as const }
+    const settingsListeners: (() => void)[] = []
+    const deps = fakeDeps({
+      settingsScope: {
+        getSnapshot: () => ({ value: settings }),
+        subscribe: (l) => {
+          settingsListeners.push(l)
+          return () => {}
+        },
+      },
+    })
+    const wiring = createTimelineWiring(deps)
+    wiring.start()
+    expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    settings = { enabled: true, side: 'right' }
+    settingsListeners.forEach((l) => l())
+    await vi.waitFor(() => expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeTruthy())
+    settings = { enabled: false, side: 'right' }
+    settingsListeners.forEach((l) => l())
+    await vi.waitFor(() => expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull())
+    wiring.dispose()
+  })
+
+  it('side 变更实时生效（rail 切换左右类名）', async () => {
+    buildDom()
+    let settings = { enabled: true, side: 'right' as const }
+    const settingsListeners: (() => void)[] = []
+    const deps = fakeDeps({
+      settingsScope: {
+        getSnapshot: () => ({ value: settings }),
+        subscribe: (l) => {
+          settingsListeners.push(l)
+          return () => {}
+        },
+      },
+    })
+    const wiring = createTimelineWiring(deps)
+    wiring.start()
+    await vi.waitFor(() => {
+      const mount = document.querySelector('[' + MOUNT_ATTR + ']')
+      expect(mount).toBeTruthy()
+      expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
+    })
+    const nav = () =>
+      document.querySelector('[' + MOUNT_ATTR + ']')!.querySelector('[role="navigation"]')!
+    // 初始 side=right → railRight；切 left 后实时变 railLeft（无重挂载）
+    expect(nav().classList.contains(styles.railRight)).toBe(true)
+    settings = { enabled: true, side: 'left' }
+    settingsListeners.forEach((l) => l())
+    await vi.waitFor(() => expect(nav().classList.contains(styles.railLeft)).toBe(true))
+    wiring.dispose()
   })
 
   it('快照变化（新增消息）后指示线数量更新', async () => {
