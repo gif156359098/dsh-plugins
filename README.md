@@ -124,6 +124,25 @@ dsh plugin --profile web add 'github:gif156359098/dsh-plugins#release/dsh-at-fil
 仓库在任意位置，`dsh plugin --profile web add link:<仓库绝对路径>/packages/dsh-at-file`，
 然后 `dsh web --port 3080`。
 
+### 本地打包搬运（tarball，开发期频繁同步）
+
+开发期改完代码想同步到另一台电脑（家/公司），不 push 分支、不依赖网络：
+
+```bash
+pnpm pack:local              # 打包全部插件 + 壳平台包 → dist-tgz/（git-ignored）
+# 拷贝 dist-tgz/ 到目标电脑（U盘/网盘/聊天工具均可）
+pnpm install:local           # 目标电脑：一键安装 dist-tgz/ 下全部插件
+```
+
+- 单包：`node scripts/pack-local.mjs dsh-at-file` / `node scripts/install-local.mjs dsh-at-file`
+- **更新**：脚本强制重装同版本（add 前删 profile node_modules 下旧包目录），
+  版本号不变改动也生效——开发期频繁迭代的核心
+- **壳**：dsh-desktop-shell 平台包自动随 dsh-desktop 装入（install-local 写 profile
+  overrides 重定向到本地 tarball），无需单独操作；需先构建过壳
+  （`pnpm run build:shell:win` 等）
+- 目标 profile 默认 `web`，可 `--profile <name>` 指定；`--dry-run` 预览全部命令
+- 与 git 直装二选一：tarball 适合快速迭代；git 直装适合有网络时保持多机一致
+
 ## 环境补丁（scripts/）
 
 > **rc.7 起已不需要**：`WEB_SETTINGS_NAMESPACES` 白名单在 0.1.0-rc.7 中被移除，
