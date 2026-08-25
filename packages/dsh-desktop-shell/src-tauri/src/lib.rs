@@ -1147,6 +1147,21 @@ pub fn run() {
                     }
                 }
                 if let WindowEvent::Resized(size) = event {
+                    // 最小化时 Windows 把客户区收缩为任务栏残留尺寸（实测 144×20），
+                    // tao 仍发 Resized；若照常同步 content webview bounds，页面视口会
+                    // 收到 <1024 的 resize，触发 DSH Web AppFrame 的响应式断点
+                    // （SIDEBAR_AUTO_COLLAPSE=1024）自动折叠侧边栏——浏览器最小化时
+                    // 布局视口保持不变，无此问题（2026-08-26 修复；现场证据：最小化
+                    // → 视口 144×20 → frame data-sidebar-collapsed=true → 折叠，
+                    // 恢复 → 1280×800 → 展开）。最小化期间窗口不可见，webview 尺寸
+                    // 无需跟随；恢复时 Resized 带真实尺寸照常同步。
+                    let minimized = app_handle
+                        .get_window("main")
+                        .map(|w| w.is_minimized().unwrap_or(false))
+                        .unwrap_or(false);
+                    if minimized {
+                        return;
+                    }
                     // Resized 为物理像素，先按当前缩放换算为逻辑尺寸再布局。
                     let scale = app_handle
                         .get_window("main")

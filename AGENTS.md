@@ -136,3 +136,21 @@ var(--dsw-alias-button-info-fill)`
   壳 overrides + 同版本强制重装），根命令 `pnpm pack:local` / `pnpm install:local`。
   **打包/安装是开发工具，线上发布是发布工具——删除脚本前先确认其能力是否仍被工作流
   使用，两者分开对待。**
+- **2026-08-26（dsh-desktop-shell 最小化视口同步 → DSH Web 侧边栏折叠）**：Windows
+  最小化时客户区收缩为任务栏残留尺寸（实测 144×20），tao 仍发 `Resized`；壳
+  `lib.rs` 的 Resized 处理器无条件把 content webview `set_bounds` 成客户区尺寸 →
+  页面视口被迫 144×20（>0）→ DSH Web AppFrame 的 ResizeObserver（`width>0` 即更新
+  viewport）→ 低于 SIDEBAR_AUTO_COLLAPSE=1024 断点 → 侧边栏自动折叠，恢复时再展开
+  （浏览器最小化时布局视口不变，故只有壳内出现）。已修复：Resized 处理器跳过
+  `is_minimized()` 状态。**窗口事件处理必须区分"用户真实 resize"与"最小化/隐藏等
+  系统状态变更的伪 resize"；WebView2 视口被宿主 set_bounds 同步时无浏览器那种布局
+  视口保护，页面响应式断点会被触发。**
+- **2026-08-26（packages/ 化后 tauri 构建缓存残留旧路径）**：cargo 把 build script
+  输出（含 tauri 权限文件路径，`tauri-*-permission-files`）缓存在
+  `target/*/build/tauri-*` + `.fingerprint/`；tauri crate 的 build.rs 在 Windows 桌面
+  构建无 rerun-if-changed，仓库根目录平铺迁移到 `packages/` 后缓存里的旧路径
+  （无 `packages\`）仍在生效，导致 tauri-build 报 `failed to read plugin permissions
+  ... app_hide.toml`（debug/release 均失败）。修复：删除 target 下全部 `tauri-*`
+  的 `build/` 与 `.fingerprint/` 缓存强制重跑。**改目录布局后 cargo 构建报"找不到
+  旧路径下的文件"时，优先怀疑 build script 陈旧缓存，清 tauri-* 缓存即可，不要
+  怀疑文件系统/沙箱。**
