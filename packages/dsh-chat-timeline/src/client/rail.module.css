@@ -1,0 +1,138 @@
+/* dsh-chat-timeline
+   时间线竖轨与悬停预览面板：DSH design token，与官方界面一致。 */
+.rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 0;
+  box-sizing: border-box;
+  z-index: 1;
+}
+.railLeft {
+  left: 0;
+}
+.railRight {
+  right: 0;
+}
+.hidden {
+  display: none;
+}
+.tick {
+  appearance: none;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l2);
+  cursor: pointer;
+  transition:
+    width 0.16s,
+    height 0.16s,
+    background 0.16s;
+}
+.tick:hover,
+.tick:focus-visible {
+  width: 8px;
+  height: 8px;
+  background: var(--dsw-alias-label-dimmed);
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.current {
+  width: 8px;
+  height: 8px;
+  background: var(--dsw-alias-brand-primary);
+}
+.panel {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  width: 240px;
+  max-height: 420px;
+  display: flex;
+  flex-direction: column;
+  background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  overflow: hidden;
+  z-index: 10;
+}
+.panelLeft {
+  left: 14px;
+}
+.panelRight {
+  right: 14px;
+}
+.panelTitle {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.list {
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.item {
+  appearance: none;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--dsw-alias-label-primary);
+  padding: 6px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.item:hover,
+.item:focus-visible {
+  background: var(--dsw-alias-bg-layer-2);
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+.itemCurrent {
+  background: var(--dsw-alias-bg-layer-2);
+}
+.itemTime {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.itemPreview {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.empty {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+  padding: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tick {
+    transition: none;
+  }
+}
