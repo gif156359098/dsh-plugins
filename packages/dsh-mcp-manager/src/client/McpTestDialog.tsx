@@ -1,5 +1,6 @@
 import type { TestOutcome } from './EntryEditor.js'
 import { McpEntryModal } from './McpEntryModal.js'
+import styles from './mcp-test-dialog.module.css'
 
 export interface McpTestDialogProps {
   /** 被测服务器名（确认测的是哪一台） */
@@ -23,20 +24,20 @@ export function McpTestDialog({ serverName, result, t, onClose }: McpTestDialogP
       busy={false}
       onClose={onClose}
     >
-      <p className="dmm-testTarget">{serverName}</p>
+      <p className={styles.testTarget}>{serverName}</p>
       {result === undefined ? (
-        <p className="dmm-testPending" role="status">
+        <p className={styles.testPending} role="status">
           {t('test.pending')}
         </p>
       ) : result.ok ? (
         <>
-          <p className="dmm-testSummary">
+          <p className={styles.testSummary}>
             {t('test.okSummary', { n: String(result.tools?.length ?? 0) })}
           </p>
           {result.tools !== undefined && result.tools.length > 0 && (
-            <ul className="dmm-toolChips">
+            <ul className={styles.toolChips}>
               {result.tools.map((tool) => (
-                <li key={tool} className="dmm-toolChip">
+                <li key={tool} className={styles.toolChip}>
                   {tool}
                 </li>
               ))}
@@ -45,9 +46,11 @@ export function McpTestDialog({ serverName, result, t, onClose }: McpTestDialogP
         </>
       ) : (
         <>
-          <p className="dmm-testSummary dmm-testSummaryError">{t('test.failSummary')}</p>
+          <p className={styles.testSummary + ' ' + styles.testSummaryError}>
+            {t('test.failSummary')}
+          </p>
           {result.error !== undefined && result.error !== '' && (
-            <p className="dmm-testError">{result.error}</p>
+            <p className={styles.testError}>{result.error}</p>
           )}
         </>
       )}

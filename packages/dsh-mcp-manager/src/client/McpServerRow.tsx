@@ -1,11 +1,12 @@
 import type { McpServerEntry } from '../model.js'
 import type { ServerStatus } from '../status-tracker.js'
+import styles from './mcp-row.module.css'
 
 const DOT_CLASS: Record<ServerStatus, string> = {
-  online: 'dmm-dot dmm-dotOnline',
-  offline: 'dmm-dot dmm-dotOffline',
-  invalid: 'dmm-dot dmm-dotInvalid',
-  unknown: 'dmm-dot dmm-dotUnknown',
+  online: styles.dot + ' ' + styles.dotOnline,
+  offline: styles.dot + ' ' + styles.dotOffline,
+  invalid: styles.dot + ' ' + styles.dotInvalid,
+  unknown: styles.dot + ' ' + styles.dotUnknown,
 }
 
 export interface McpServerRowProps {
@@ -53,16 +54,16 @@ export function McpServerRow({
 }: McpServerRowProps): JSX.Element {
   const editable = !readOnly
   return (
-    <div className="dmm-row">
+    <div className={styles.row}>
       <span className={DOT_CLASS[status]} title={t(STATUS_KEY[status])} aria-hidden="true" />
-      <span className="dmm-serverName">{entry.serverName}</span>
-      <span className="dmm-badge">{entry.transport}</span>
-      {entry.disabled && <span className="dmm-badge">{t('card.disabled')}</span>}
-      <span className="dmm-actions">
+      <span className={styles.serverName}>{entry.serverName}</span>
+      <span className={styles.badge}>{entry.transport}</span>
+      {entry.disabled && <span className={styles.badge}>{t('card.disabled')}</span>}
+      <span className={styles.actions}>
         {editable && (
           <input
             type="checkbox"
-            className="dmm-switch"
+            className={styles.switch}
             checked={!entry.disabled}
             aria-label={entry.disabled ? t('row.enable') : t('row.disable')}
             title={entry.disabled ? t('row.enable') : t('row.disable')}
@@ -71,39 +72,49 @@ export function McpServerRow({
           />
         )}
         {editable && (
-          <button type="button" className="dmm-action" onClick={onEdit} disabled={busy}>
+          <button type="button" className={styles.action} onClick={onEdit} disabled={busy}>
             {t('card.edit')}
           </button>
         )}
         {/* 只读（fileError）时仍保留测试按钮：测试连接是排查配置错误的唯一途径 */}
-        <button type="button" className="dmm-action dmm-test" disabled={busy} onClick={onTest}>
+        <button
+          type="button"
+          className={styles.action + ' dmm-test'}
+          disabled={busy}
+          onClick={onTest}
+        >
           {t('card.test')}
         </button>
         {editable && (
-          <button type="button" className="dmm-action" onClick={onExport} disabled={busy}>
+          <button type="button" className={styles.action} onClick={onExport} disabled={busy}>
             {t('card.export')}
           </button>
         )}
         {editable &&
           (confirming ? (
-            <span className="dmm-confirmBar">
-              <span className="dmm-confirmText">{t('row.confirmDelete')}</span>
+            <span className={styles.confirmBar}>
+              <span className={styles.confirmText}>{t('row.confirmDelete')}</span>
               <button
                 type="button"
-                className="dmm-action dmm-danger"
+                className={styles.action + ' ' + styles.danger}
                 onClick={onConfirmDelete}
                 disabled={busy}
               >
                 {t('card.delete')}
               </button>
-              <button type="button" className="dmm-action" onClick={onCancelDelete} disabled={busy}>
+              <button
+                type="button"
+                className={styles.action}
+                onClick={onCancelDelete}
+                disabled={busy}
+              >
                 {t('row.cancelDelete')}
               </button>
             </span>
           ) : (
             <button
               type="button"
-              className="dmm-action dmm-danger"
+              className={styles.action + ' ' + styles.danger}
               onClick={onStartDelete}
               disabled={busy}
             >
@@ -111,7 +122,7 @@ export function McpServerRow({
             </button>
           ))}
       </span>
-      {exported && <span className="dmm-exported">{t('card.exported')}</span>}
+      {exported && <span className={styles.exported}>{t('card.exported')}</span>}
     </div>
   )
 }

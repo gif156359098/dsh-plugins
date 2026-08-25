@@ -1,0 +1,149 @@
+/* dsh-mcp-manager
+   服务器列表行（非镜像，仅官方 design token；badge 为官方 fields.module.css
+   镜像）。2026-08-25 由 card-styles.ts 迁移为 CSS Modules（推广阶段）。 */
+.row {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  display: flex;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.row:first-child {
+  border-top: 0;
+}
+.dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  display: inline-block;
+  flex: none;
+}
+.dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.1;
+}
+.dot::after {
+  content: '';
+  position: absolute;
+  top: 20%;
+  right: 20%;
+  bottom: 20%;
+  left: 20%;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dotOnline {
+  color: var(--dsw-alias-state-success-primary);
+}
+.dotOffline {
+  color: var(--dsw-alias-label-tertiary);
+}
+.dotInvalid {
+  color: var(--dsw-alias-state-error-primary);
+}
+.dotUnknown {
+  color: var(--dsw-alias-label-tertiary);
+}
+.dotUnknown::after {
+  background: transparent;
+  border: 1px dashed currentColor;
+}
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  opacity: 0.35;
+  transition: opacity 0.16s;
+}
+.row:hover .actions,
+.actions:focus-within {
+  opacity: 1;
+}
+.action {
+  appearance: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  padding: 4px 10px;
+}
+.action:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+.action:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.serverName {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+/* fields — official fields.module.css verbatim（本插件仅用 badge 一条） */
+.badge {
+  white-space: nowrap;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+}
+.switch {
+  accent-color: var(--dsw-alias-button-info-fill);
+  margin: 0;
+  cursor: pointer;
+  flex: none;
+}
+.switch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.danger:hover:not(:disabled) {
+  color: var(--dsw-alias-label-error);
+  border-color: var(--dsw-alias-label-error);
+}
+.confirmBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.confirmText {
+  color: var(--dsw-alias-label-error);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .actions {
+    transition: none;
+  }
+}
+.exported {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  flex: none;
+}

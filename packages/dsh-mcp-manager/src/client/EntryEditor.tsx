@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { McpServerEntry } from '../model.js'
+import styles from './mcp-editor.module.css'
 
 // 与 ../model.ts 的 SERVER_NAME_PATTERN 保持一致的本地副本：client 模块表
 // （dsh-client-modules）不提供 @deepseek-ai/schemastery，不能运行时引入 model.ts
@@ -264,20 +265,20 @@ export function EntryEditor({
   }
 
   const inputClass = (invalid: boolean): string =>
-    invalid ? 'dmm-input dmm-inputInvalid' : 'dmm-input'
+    invalid ? styles.input + ' ' + styles.inputInvalid : styles.input
 
   const kvRow = (rows: KvRow[], onChange: (rows: KvRow[]) => void) =>
     rows.map((row, i) => (
-      <div className="dmm-kvRow" key={i}>
+      <div className={styles.kvRow} key={i}>
         <input
-          className="dmm-input dmm-kvKey"
+          className={styles.input + ' ' + styles.kvKey}
           value={row.key}
           placeholder={t('form.envKey')}
           onChange={(e) => onChange(updateRow(rows, i, { key: e.target.value }))}
           disabled={locked}
         />
         <input
-          className="dmm-input dmm-kvValue"
+          className={styles.input + ' ' + styles.kvValue}
           type={masked ? 'password' : 'text'}
           value={row.value}
           placeholder={t('form.envValue')}
@@ -287,7 +288,7 @@ export function EntryEditor({
         {/* 掩码切换编辑/查看均保留且可用（查看场景需要主动查看敏感值）；删除行仅编辑模式 */}
         <button
           type="button"
-          className="dmm-maskToggle"
+          className={styles.maskToggle}
           onClick={() => setMasked(!masked)}
           disabled={busy}
         >
@@ -296,7 +297,7 @@ export function EntryEditor({
         {!readOnly && (
           <button
             type="button"
-            className="dmm-removeRow"
+            className={styles.removeRow}
             aria-label={t('form.removeRow')}
             onClick={() => onChange(rows.filter((_, j) => j !== i))}
             disabled={locked}
@@ -308,9 +309,9 @@ export function EntryEditor({
     ))
 
   return (
-    <div className="dmm-editor">
-      <div className="dmm-field">
-        <span className="dmm-label">{t('form.id')}</span>
+    <div className={styles.editor}>
+      <div className={styles.field}>
+        <span className={styles.label}>{t('form.id')}</span>
         <input
           id="dmm-id"
           className={inputClass(errors.id !== undefined)}
@@ -319,10 +320,10 @@ export function EntryEditor({
           onChange={(e) => onIdChange(e.target.value)}
           disabled={locked}
         />
-        {errors.id !== undefined && <p className="dmm-invalid">{errors.id}</p>}
+        {errors.id !== undefined && <p className={styles.invalid}>{errors.id}</p>}
       </div>
-      <div className="dmm-field">
-        <span className="dmm-label">{t('form.serverName')}</span>
+      <div className={styles.field}>
+        <span className={styles.label}>{t('form.serverName')}</span>
         <input
           id="dmm-serverName"
           className={inputClass(errors.serverName !== undefined)}
@@ -330,12 +331,12 @@ export function EntryEditor({
           onChange={(e) => onServerNameChange(e.target.value)}
           disabled={locked}
         />
-        {errors.serverName !== undefined && <p className="dmm-invalid">{errors.serverName}</p>}
+        {errors.serverName !== undefined && <p className={styles.invalid}>{errors.serverName}</p>}
       </div>
-      <div className="dmm-field">
-        <span className="dmm-label">{t('form.transport')}</span>
-        <div className="dmm-transportRow">
-          <label className="dmm-transportLabel">
+      <div className={styles.field}>
+        <span className={styles.label}>{t('form.transport')}</span>
+        <div className={styles.transportRow}>
+          <label className={styles.transportLabel}>
             <input
               type="radio"
               name="dmm-transport"
@@ -346,7 +347,7 @@ export function EntryEditor({
             />
             {t('form.transportStdio')}
           </label>
-          <label className="dmm-transportLabel">
+          <label className={styles.transportLabel}>
             <input
               type="radio"
               name="dmm-transport"
@@ -361,8 +362,8 @@ export function EntryEditor({
       </div>
       {form.transport === 'stdio' && (
         <>
-          <div className="dmm-field">
-            <span className="dmm-label">{t('form.command')}</span>
+          <div className={styles.field}>
+            <span className={styles.label}>{t('form.command')}</span>
             <input
               id="dmm-command"
               className={inputClass(errors.command !== undefined)}
@@ -370,24 +371,24 @@ export function EntryEditor({
               onChange={(e) => update({ command: e.target.value })}
               disabled={locked}
             />
-            {errors.command !== undefined && <p className="dmm-invalid">{errors.command}</p>}
+            {errors.command !== undefined && <p className={styles.invalid}>{errors.command}</p>}
           </div>
-          <div className="dmm-field">
-            <span className="dmm-label">{t('form.args')}</span>
+          <div className={styles.field}>
+            <span className={styles.label}>{t('form.args')}</span>
             <textarea
-              className="dmm-textarea"
+              className={styles.textarea}
               value={form.argsText}
               onChange={(e) => update({ argsText: e.target.value })}
               disabled={locked}
             />
           </div>
-          <div className="dmm-field">
-            <span className="dmm-label">{t('form.env')}</span>
+          <div className={styles.field}>
+            <span className={styles.label}>{t('form.env')}</span>
             {kvRow(form.envRows, (rows) => update({ envRows: rows }))}
             {!readOnly && (
               <button
                 type="button"
-                className="dmm-addRow"
+                className={styles.addRow}
                 onClick={() => update({ envRows: [...form.envRows, { key: '', value: '' }] })}
                 disabled={locked}
               >
@@ -395,10 +396,10 @@ export function EntryEditor({
               </button>
             )}
           </div>
-          <div className="dmm-field">
-            <span className="dmm-label">{t('form.cwd')}</span>
+          <div className={styles.field}>
+            <span className={styles.label}>{t('form.cwd')}</span>
             <input
-              className="dmm-input"
+              className={styles.input}
               value={form.cwd}
               onChange={(e) => update({ cwd: e.target.value })}
               disabled={locked}
@@ -408,8 +409,8 @@ export function EntryEditor({
       )}
       {form.transport === 'streamable-http' && (
         <>
-          <div className="dmm-field">
-            <span className="dmm-label">{t('form.url')}</span>
+          <div className={styles.field}>
+            <span className={styles.label}>{t('form.url')}</span>
             <input
               id="dmm-url"
               className={inputClass(errors.url !== undefined)}
@@ -417,15 +418,15 @@ export function EntryEditor({
               onChange={(e) => update({ url: e.target.value })}
               disabled={locked}
             />
-            {errors.url !== undefined && <p className="dmm-invalid">{errors.url}</p>}
+            {errors.url !== undefined && <p className={styles.invalid}>{errors.url}</p>}
           </div>
-          <div className="dmm-field">
-            <span className="dmm-label">{t('form.headers')}</span>
+          <div className={styles.field}>
+            <span className={styles.label}>{t('form.headers')}</span>
             {kvRow(form.headersRows, (rows) => update({ headersRows: rows }))}
             {!readOnly && (
               <button
                 type="button"
-                className="dmm-addRow"
+                className={styles.addRow}
                 onClick={() =>
                   update({ headersRows: [...form.headersRows, { key: '', value: '' }] })
                 }
@@ -437,18 +438,18 @@ export function EntryEditor({
           </div>
         </>
       )}
-      <details className="dmm-advanced">
-        <summary className="dmm-advancedSummary">{t('form.advanced')}</summary>
-        <div className="dmm-field">
-          <span className="dmm-label">{t('form.toolCallTimeoutMs')}</span>
+      <details className={styles.advanced}>
+        <summary className={styles.advancedSummary}>{t('form.advanced')}</summary>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('form.toolCallTimeoutMs')}</span>
           <input
-            className="dmm-input"
+            className={styles.input}
             value={form.toolCallTimeoutMs}
             onChange={(e) => update({ toolCallTimeoutMs: e.target.value })}
             disabled={locked}
           />
         </div>
-        <label className="dmm-checkRow">
+        <label className={styles.checkRow}>
           <input
             type="checkbox"
             checked={form.failOnStartupError}
@@ -457,7 +458,7 @@ export function EntryEditor({
           />
           {t('form.failOnStartupError')}
         </label>
-        <label className="dmm-checkRow">
+        <label className={styles.checkRow}>
           <input
             type="checkbox"
             checked={form.reconnectEnabled}
@@ -466,58 +467,58 @@ export function EntryEditor({
           />
           {t('form.reconnectEnabled')}
         </label>
-        <div className="dmm-field">
-          <span className="dmm-label">{t('form.reconnectInitialDelayMs')}</span>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('form.reconnectInitialDelayMs')}</span>
           <input
-            className="dmm-input"
+            className={styles.input}
             value={form.reconnectInitialDelayMs}
             onChange={(e) => update({ reconnectInitialDelayMs: e.target.value })}
             disabled={locked}
           />
         </div>
-        <div className="dmm-field">
-          <span className="dmm-label">{t('form.reconnectMaxDelayMs')}</span>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('form.reconnectMaxDelayMs')}</span>
           <input
-            className="dmm-input"
+            className={styles.input}
             value={form.reconnectMaxDelayMs}
             onChange={(e) => update({ reconnectMaxDelayMs: e.target.value })}
             disabled={locked}
           />
         </div>
-        <div className="dmm-field">
-          <span className="dmm-label">{t('form.reconnectMaxAttempts')}</span>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('form.reconnectMaxAttempts')}</span>
           <input
-            className="dmm-input"
+            className={styles.input}
             value={form.reconnectMaxAttempts}
             onChange={(e) => update({ reconnectMaxAttempts: e.target.value })}
             disabled={locked}
           />
         </div>
       </details>
-      <div className="dmm-dialogFoot">
+      <div className={styles.dialogFoot}>
         {readOnly ? (
-          <button type="button" className="dmm-save" onClick={onCancel}>
+          <button type="button" className={styles.save} onClick={onCancel}>
             {t('modal.close')}
           </button>
         ) : (
           <>
             {testOutcome !== undefined &&
               (testOutcome.ok ? (
-                <p className="dmm-testResult dmm-testOk">
+                <p className={styles.testResult + ' ' + styles.testOk}>
                   {t('card.testOk', { n: String(testOutcome.tools?.length ?? 0) })}
                   {testOutcome.tools !== undefined && testOutcome.tools.length > 0 && (
-                    <span className="dmm-tools"> {testOutcome.tools.join(localeSeparator)}</span>
+                    <span className={styles.tools}> {testOutcome.tools.join(localeSeparator)}</span>
                   )}
                 </p>
               ) : (
-                <p className="dmm-testResult dmm-testFail">
+                <p className={styles.testResult + ' ' + styles.testFail}>
                   {t('card.testFail', { message: testOutcome.error ?? '' })}
                 </p>
               ))}
             {onTest !== undefined && (
               <button
                 type="button"
-                className="dmm-testBtn"
+                className={styles.testBtn}
                 onClick={() => void handleTest()}
                 disabled={locked || testing}
               >
@@ -526,7 +527,7 @@ export function EntryEditor({
             )}
             <button
               type="button"
-              className="dmm-discard"
+              className={styles.discard}
               onClick={onCancel}
               disabled={locked || testing}
             >
@@ -534,7 +535,7 @@ export function EntryEditor({
             </button>
             <button
               type="button"
-              className="dmm-save"
+              className={styles.save}
               onClick={handleSave}
               disabled={locked || testing}
             >

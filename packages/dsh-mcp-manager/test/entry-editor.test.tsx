@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { EntryEditor } from '../src/client/EntryEditor.js'
+import editorStyles from '../src/client/mcp-editor.module.css'
 import type { McpServerEntry } from '../src/model.js'
 
 const t = (k: string) => k
@@ -55,10 +56,12 @@ describe('EntryEditor', () => {
   it('stdio 模式：command 必填校验；填后保存提交完整条目', async () => {
     // 编辑一个 command 缺失的条目（预填后 command 为空），保存时必填校验拦截
     const { host, root, onSave } = render({ command: undefined })
-    const save = host.querySelector('.dmm-save') as HTMLButtonElement
+    const save = host.querySelector('.' + editorStyles.save) as HTMLButtonElement
     save.click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.commandRequired')
+      expect(host.querySelector('.' + editorStyles.invalid)?.textContent).toBe(
+        'form.commandRequired',
+      )
     })
     // React 受控输入必须经原生 value setter 赋值再派发 input 事件（直接
     // input.value = 会被 React 的 value tracker 忽略）
@@ -96,12 +99,12 @@ describe('EntryEditor', () => {
   })
   it('密钥值默认掩码，点击显示切换为明文', async () => {
     const { host, root } = render({ env: { API_KEY: 'secret' } })
-    const value = host.querySelector('.dmm-kvValue') as HTMLInputElement
+    const value = host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement
     expect(value.type).toBe('password')
-    const toggle = host.querySelector('.dmm-maskToggle') as HTMLButtonElement
+    const toggle = host.querySelector('.' + editorStyles.maskToggle) as HTMLButtonElement
     toggle.click()
     await vi.waitFor(() => {
-      expect((host.querySelector('.dmm-kvValue') as HTMLInputElement).type).toBe('text')
+      expect((host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement).type).toBe('text')
     })
     root.unmount()
     host.remove()
@@ -112,9 +115,11 @@ describe('EntryEditor', () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
     setter?.call(name, 'bad name')
     name.dispatchEvent(new Event('input', { bubbles: true }))
-    ;(host.querySelector('.dmm-save') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + editorStyles.save) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.serverNameInvalid')
+      expect(host.querySelector('.' + editorStyles.invalid)?.textContent).toBe(
+        'form.serverNameInvalid',
+      )
     })
     expect(onSave).not.toHaveBeenCalled()
     root.unmount()
@@ -126,9 +131,9 @@ describe('EntryEditor', () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
     setter?.call(idInput, '')
     idInput.dispatchEvent(new Event('input', { bubbles: true }))
-    ;(host.querySelector('.dmm-save') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + editorStyles.save) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.idRequired')
+      expect(host.querySelector('.' + editorStyles.invalid)?.textContent).toBe('form.idRequired')
     })
     expect(onSave).not.toHaveBeenCalled()
     root.unmount()
@@ -146,14 +151,14 @@ describe('EntryEditor', () => {
   })
   it('env 键值行可增删', async () => {
     const { host, root } = render({})
-    expect(host.querySelectorAll('.dmm-kvRow')).toHaveLength(1)
-    ;(host.querySelector('.dmm-addRow') as HTMLButtonElement).click()
+    expect(host.querySelectorAll('.' + editorStyles.kvRow)).toHaveLength(1)
+    ;(host.querySelector('.' + editorStyles.addRow) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.dmm-kvRow')).toHaveLength(2)
+      expect(host.querySelectorAll('.' + editorStyles.kvRow)).toHaveLength(2)
     })
-    ;(host.querySelector('.dmm-removeRow') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + editorStyles.removeRow) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.dmm-kvRow')).toHaveLength(1)
+      expect(host.querySelectorAll('.' + editorStyles.kvRow)).toHaveLength(1)
     })
     root.unmount()
     host.remove()
@@ -169,11 +174,13 @@ describe('EntryEditor', () => {
         },
       },
     )
-    ;(host.querySelector('.dmm-testBtn') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + editorStyles.testBtn) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-testOk')).toBeTruthy()
+      expect(host.querySelector('.' + editorStyles.testOk)).toBeTruthy()
     })
-    expect((host.querySelector('.dmm-testOk') as HTMLElement).textContent).toContain('t1、t2')
+    expect((host.querySelector('.' + editorStyles.testOk) as HTMLElement).textContent).toContain(
+      't1、t2',
+    )
     expect(seen).toHaveLength(1)
     expect((seen[0] as { command: string }).command).toBe('npx')
     root.unmount()
@@ -182,9 +189,11 @@ describe('EntryEditor', () => {
   it('onTest：校验不过不发起测试（command 缺失被拦截）', async () => {
     const onTest = vi.fn(async () => ({ ok: true, tools: [] }))
     const { host, root } = render({ command: undefined }, { onTest })
-    ;(host.querySelector('.dmm-testBtn') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + editorStyles.testBtn) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-invalid')?.textContent).toBe('form.commandRequired')
+      expect(host.querySelector('.' + editorStyles.invalid)?.textContent).toBe(
+        'form.commandRequired',
+      )
     })
     expect(onTest).not.toHaveBeenCalled()
     root.unmount()
@@ -192,22 +201,26 @@ describe('EntryEditor', () => {
   })
   it('readOnly 模式：字段全部禁用，无保存/测试/增删行，掩码切换保留，仅「关闭」', async () => {
     const { host, root } = render({ env: { API_KEY: 'secret' } }, { readOnly: true })
-    const fields = host.querySelectorAll('.dmm-editor input, .dmm-editor textarea')
+    const fields = host.querySelectorAll(
+      '.' + editorStyles.editor + ' input, .' + editorStyles.editor + ' textarea',
+    )
     expect(fields.length).toBeGreaterThan(0)
     for (const el of Array.from(fields)) {
       expect((el as HTMLInputElement).disabled).toBe(true)
     }
-    expect(host.querySelector('.dmm-save')?.textContent).toBe('modal.close')
-    expect(host.querySelector('.dmm-testBtn')).toBeNull()
-    expect(host.querySelector('.dmm-addRow')).toBeNull()
-    expect(host.querySelector('.dmm-removeRow')).toBeNull()
+    expect(host.querySelector('.' + editorStyles.save)?.textContent).toBe('modal.close')
+    expect(host.querySelector('.' + editorStyles.testBtn)).toBeNull()
+    expect(host.querySelector('.' + editorStyles.addRow)).toBeNull()
+    expect(host.querySelector('.' + editorStyles.removeRow)).toBeNull()
     // 敏感值掩码 + 显示切换仍可用（查看场景需要主动查看）
-    const toggle = host.querySelector('.dmm-maskToggle') as HTMLButtonElement
+    const toggle = host.querySelector('.' + editorStyles.maskToggle) as HTMLButtonElement
     expect(toggle).toBeTruthy()
-    expect((host.querySelector('.dmm-kvValue') as HTMLInputElement).type).toBe('password')
+    expect((host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement).type).toBe(
+      'password',
+    )
     toggle.click()
     await vi.waitFor(() => {
-      expect((host.querySelector('.dmm-kvValue') as HTMLInputElement).type).toBe('text')
+      expect((host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement).type).toBe('text')
     })
     root.unmount()
     host.remove()

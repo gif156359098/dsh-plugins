@@ -3,6 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { McpSettingsSection } from '../src/client/McpSettingsSection.js'
 import { createMcpApi } from '../src/client/api.js'
+import rowStyles from '../src/client/mcp-row.module.css'
+import sectionStyles from '../src/client/mcp-section.module.css'
+import modalStyles from '../src/client/mcp-modal.module.css'
+import editorStyles from '../src/client/mcp-editor.module.css'
+import testStyles from '../src/client/mcp-test-dialog.module.css'
 
 const t = (k: string) => k
 
@@ -88,7 +93,7 @@ function listFetch(value: unknown = listValue) {
 
 async function waitRows(host: HTMLElement): Promise<void> {
   await vi.waitFor(() => {
-    expect(host.querySelector('.dmm-row')).toBeTruthy()
+    expect(host.querySelector('.' + rowStyles.row)).toBeTruthy()
   })
 }
 
@@ -100,23 +105,23 @@ describe('McpSettingsSection', () => {
   it('统一列表渲染：全部条目一行（无外部徽标/分组），状态点 + transport 胶囊', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
-    const rows = host.querySelectorAll('.dmm-row')
+    const rows = host.querySelectorAll('.' + rowStyles.row)
     expect(rows).toHaveLength(2)
     const first = rows[0] as HTMLElement
     expect(first.textContent).toContain('exa')
     // transport 胶囊（不再有「外部」徽标）
-    expect(first.querySelector('.dmm-badge')?.textContent).toBe('streamable-http')
+    expect(first.querySelector('.' + rowStyles.badge)?.textContent).toBe('streamable-http')
     const second = rows[1] as HTMLElement
     expect(second.textContent).toContain('handmade')
-    expect(second.querySelector('.dmm-badge')?.textContent).toBe('stdio')
-    expect(host.querySelector('.dmm-dotOnline')).toBeTruthy()
-    expect(host.querySelector('.dmm-dotOffline')).toBeTruthy()
+    expect(second.querySelector('.' + rowStyles.badge)?.textContent).toBe('stdio')
+    expect(host.querySelector('.' + rowStyles.dotOnline)).toBeTruthy()
+    expect(host.querySelector('.' + rowStyles.dotOffline)).toBeTruthy()
     // 单分组标签 + 页面结构
-    expect(host.querySelector('.dmm-heading')?.textContent).toBe('nav')
-    expect(host.querySelectorAll('.dmm-groupLabel')).toHaveLength(1)
+    expect(host.querySelector('.' + sectionStyles.heading)?.textContent).toBe('nav')
+    expect(host.querySelectorAll('.' + sectionStyles.groupLabel)).toHaveLength(1)
     // 手写条目同样可编辑（统一管理）：有编辑/删除/开关按钮
-    expect(second.querySelector('.dmm-action')?.textContent).toBe('card.edit')
-    expect(second.querySelector('.dmm-switch')).toBeTruthy()
+    expect(second.querySelector('.' + rowStyles.action)?.textContent).toBe('card.edit')
+    expect(second.querySelector('.' + rowStyles.switch)).toBeTruthy()
     root.unmount()
     host.remove()
   })
@@ -125,8 +130,8 @@ describe('McpSettingsSection', () => {
       listFetch({ ...listValue, fileOk: false, fileError: 'boom' }),
     )
     await waitRows(host)
-    expect(host.querySelector('.dmm-fileError')).toBeTruthy()
-    expect(host.querySelector('.dmm-primaryBtn')).toBeNull()
+    expect(host.querySelector('.' + sectionStyles.fileError)).toBeTruthy()
+    expect(host.querySelector('.' + sectionStyles.primaryBtn)).toBeNull()
     // 只读模式下测试按钮仍可用（排查配置错误的唯一途径）
     expect(host.querySelector('.dmm-test')).toBeTruthy()
     root.unmount()
@@ -135,18 +140,18 @@ describe('McpSettingsSection', () => {
   it('点击添加 → 弹窗打开（不内联在列表中）', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
-    expect(host.querySelector('.dmm-dialogOverlay')).toBeNull()
-    ;(host.querySelector('.dmm-primaryBtn') as HTMLButtonElement).click()
+    expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
+    ;(host.querySelector('.' + sectionStyles.primaryBtn) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-dialogOverlay')).toBeTruthy()
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
     })
-    expect(host.querySelector('.dmm-editor')).toBeTruthy()
+    expect(host.querySelector('.' + editorStyles.editor)).toBeTruthy()
     // 弹窗内是编辑器（含保存按钮），列表行数不变
-    expect(host.querySelectorAll('.dmm-row')).toHaveLength(2)
+    expect(host.querySelectorAll('.' + rowStyles.row)).toHaveLength(2)
     // Esc 关闭弹窗
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-dialogOverlay')).toBeNull()
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
     })
     root.unmount()
     host.remove()
@@ -172,19 +177,19 @@ describe('McpSettingsSection', () => {
     testBtn.click()
     // 弹窗出现，工具以胶囊列表展示在弹窗内
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-toolChips')).toBeTruthy()
+      expect(host.querySelector('.' + testStyles.toolChips)).toBeTruthy()
     })
-    const chips = host.querySelectorAll('.dmm-toolChip')
+    const chips = host.querySelectorAll('.' + testStyles.toolChip)
     expect(chips).toHaveLength(2)
     expect((chips[0] as HTMLElement).textContent).toBe('web_search')
     expect((chips[1] as HTMLElement).textContent).toBe('web_fetch')
     // 列表行内无测试结果残留
-    expect(host.querySelector('.dmm-row .dmm-testOk')).toBeNull()
-    expect(host.querySelector('.dmm-row .dmm-tools')).toBeNull()
+    expect(host.querySelector('.' + rowStyles.row + ' .' + editorStyles.testOk)).toBeNull()
+    expect(host.querySelector('.' + rowStyles.row + ' .' + editorStyles.tools)).toBeNull()
     // Esc 关闭弹窗
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-dialogOverlay')).toBeNull()
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
     })
     root.unmount()
     host.remove()
@@ -208,9 +213,9 @@ describe('McpSettingsSection', () => {
     await waitRows(host)
     ;(host.querySelector('.dmm-test') as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-toolChips')).toBeTruthy()
+      expect(host.querySelector('.' + testStyles.toolChips)).toBeTruthy()
     })
-    const chips = host.querySelectorAll('.dmm-toolChip')
+    const chips = host.querySelectorAll('.' + testStyles.toolChip)
     expect(chips).toHaveLength(2)
     expect((chips[0] as HTMLElement).textContent).toBe('web_search')
     root.unmount()
@@ -235,12 +240,12 @@ describe('McpSettingsSection', () => {
     await waitRows(host)
     ;(host.querySelector('.dmm-test') as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-testSummaryError')).toBeTruthy()
+      expect(host.querySelector('.' + testStyles.testSummaryError)).toBeTruthy()
     })
-    expect((host.querySelector('.dmm-testSummaryError') as HTMLElement).textContent).toBe(
+    expect((host.querySelector('.' + testStyles.testSummaryError) as HTMLElement).textContent).toBe(
       'test.failSummary',
     )
-    expect((host.querySelector('.dmm-testError') as HTMLElement).textContent).toContain(
+    expect((host.querySelector('.' + testStyles.testError) as HTMLElement).textContent).toContain(
       'ECONNREFUSED boom',
     )
     root.unmount()
@@ -249,18 +254,20 @@ describe('McpSettingsSection', () => {
   it('编辑手写条目 → 打开可编辑表单（不再只读）', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
-    const extRow = host.querySelectorAll('.dmm-row')[1] as HTMLElement
+    const extRow = host.querySelectorAll('.' + rowStyles.row)[1] as HTMLElement
     const editBtn = Array.from(extRow.querySelectorAll('button')).find(
       (b) => b.textContent === 'card.edit',
     ) as HTMLButtonElement
     editBtn.click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-dialogOverlay')).toBeTruthy()
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
     })
     // 表单字段可编辑且值完整
     expect((host.querySelector('#dmm-serverName') as HTMLInputElement).value).toBe('handmade')
     expect((host.querySelector('#dmm-command') as HTMLInputElement).value).toBe('npx')
-    const fields = host.querySelectorAll('.dmm-editor input, .dmm-editor textarea')
+    const fields = host.querySelectorAll(
+      '.' + editorStyles.editor + ' input, .' + editorStyles.editor + ' textarea',
+    )
     expect(fields.length).toBeGreaterThan(0)
     expect(Array.from(fields).some((el) => !(el as HTMLInputElement).disabled)).toBe(true)
     root.unmount()
@@ -289,19 +296,23 @@ describe('McpSettingsSection', () => {
     const { host, root } = renderSection(fetchImpl)
     await waitRows(host)
     // 第一次点击：只出现确认条，不发 DELETE
-    const del = host.querySelector('.dmm-row .dmm-danger') as HTMLButtonElement
+    const del = host.querySelector(
+      '.' + rowStyles.row + ' .' + rowStyles.danger,
+    ) as HTMLButtonElement
     del.click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dmm-confirmBar')).toBeTruthy()
+      expect(host.querySelector('.' + rowStyles.confirmBar)).toBeTruthy()
     })
     expect(fetchImpl.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
     // 确认后发 DELETE，列表刷新为剩余条目
-    ;(host.querySelector('.dmm-confirmBar .dmm-danger') as HTMLButtonElement).click()
+    ;(
+      host.querySelector('.' + rowStyles.confirmBar + ' .' + rowStyles.danger) as HTMLButtonElement
+    ).click()
     await vi.waitFor(() => {
       expect(fetchImpl.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true)
     })
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.dmm-row')).toHaveLength(1)
+      expect(host.querySelectorAll('.' + rowStyles.row)).toHaveLength(1)
     })
     root.unmount()
     host.remove()
@@ -330,7 +341,7 @@ describe('McpSettingsSection', () => {
     })
     const { host, root } = renderSection(fetchImpl)
     await waitRows(host)
-    ;(host.querySelector('.dmm-switch') as HTMLInputElement).click()
+    ;(host.querySelector('.' + rowStyles.switch) as HTMLInputElement).click()
     await vi.waitFor(() => {
       const put = fetchImpl.mock.calls.find(([, init]) => init?.method === 'PUT')
       expect(put).toBeTruthy()

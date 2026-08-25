@@ -6,11 +6,7 @@ import { EntryEditor } from './EntryEditor.js'
 import { McpServerRow } from './McpServerRow.js'
 import { McpTestDialog } from './McpTestDialog.js'
 import type { McpServerEntry } from '../model.js'
-import { ensureCardStyles } from './card-styles.js'
-
-// The section chrome mirrors the official ui-settings PluginsSettingsSection
-// (see card-styles.ts for why); inject its stylesheet once, before render.
-ensureCardStyles()
+import styles from './mcp-section.module.css'
 
 export interface McpSettingsSectionProps {
   /** Owner share (SettingsSectionOwnerProps): close the settings panel. */
@@ -92,20 +88,20 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
       : undefined
 
   return (
-    <div className="dmm-section">
-      <h2 className="dmm-heading">{t('nav')}</h2>
-      <p className="dmm-intro">{t('section.intro')}</p>
+    <div className={styles.section}>
+      <h2 className={styles.heading}>{t('nav')}</h2>
+      <p className={styles.intro}>{t('section.intro')}</p>
       {snapshot.fileError !== undefined && (
-        <p className="dmm-fileError" role="alert">
+        <p className={styles.fileError} role="alert">
           {t('card.fileError', { message: snapshot.fileError })}
         </p>
       )}
-      <div className="dmm-toolbar">
-        <span className="dmm-groupLabel">{t('section.list')}</span>
+      <div className={styles.toolbar}>
+        <span className={styles.groupLabel}>{t('section.list')}</span>
         {!readOnly && (
           <button
             type="button"
-            className="dmm-primaryBtn"
+            className={styles.primaryBtn}
             onClick={model.beginAdd}
             disabled={snapshot.busy}
           >
@@ -113,8 +109,8 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
           </button>
         )}
       </div>
-      <div className="dmm-listBox">
-        {entries.length === 0 && <p className="dmm-empty">{t('card.empty')}</p>}
+      <div className={styles.listBox}>
+        {entries.length === 0 && <p className={styles.empty}>{t('card.empty')}</p>}
         {entries.map((entry) => (
           <McpServerRow
             key={entry.id}
@@ -182,7 +178,7 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
         />
       )}
       {snapshot.errorMessage !== undefined && (
-        <p className="dmm-failed" role="status">
+        <p className={styles.failed} role="status">
           {t('card.saveFailed', { message: snapshot.errorMessage })}
         </p>
       )}

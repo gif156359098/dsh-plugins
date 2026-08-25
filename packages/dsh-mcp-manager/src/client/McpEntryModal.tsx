@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import styles from './mcp-modal.module.css'
 
 export interface McpEntryModalProps {
   /** 弹窗标题（新增/编辑文案由调用方决定） */
@@ -40,7 +41,7 @@ export function McpEntryModal({
 
   return (
     <div
-      className="dmm-dialogOverlay"
+      className={styles.dialogOverlay}
       role="presentation"
       onClick={() => {
         if (!busy) onClose()
@@ -48,18 +49,18 @@ export function McpEntryModal({
     >
       <div
         ref={dialogRef}
-        className="dmm-dialog"
+        className={styles.dialog}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="dmm-dialogHead">
-          <h2 className="dmm-dialogTitle">{title}</h2>
+        <div className={styles.dialogHead}>
+          <h2 className={styles.dialogTitle}>{title}</h2>
           <button
             type="button"
-            className="dmm-dialogClose"
+            className={styles.dialogClose}
             aria-label={closeLabel}
             disabled={busy}
             onClick={onClose}

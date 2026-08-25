@@ -1,0 +1,408 @@
+/* dsh-mcp-manager
+   编辑表单（官方 fields.module.css 镜像 + Task 12 追加类，追加部分仅用官方
+   design token；dialogActions 为死代码保留，其规则引用同文件的 save/discard）。
+   2026-08-25 由 card-styles.ts 迁移为 CSS Modules（推广阶段）。 */
+.editor {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.editorTitle {
+  color: var(--dsw-alias-label-primary);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 12px 0 0;
+}
+/* fields — official fields.module.css verbatim */
+.field {
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  display: flex;
+}
+.field + .field {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.head {
+  align-items: center;
+  gap: 8px;
+  display: flex;
+}
+.label {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.badges {
+  align-items: center;
+  gap: 8px;
+  display: inline-flex;
+}
+.reset {
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.reset:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+.reset:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.checkRow {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  margin: 0;
+}
+.checkRow input {
+  accent-color: var(--dsw-alias-button-info-fill);
+  margin: 0;
+  cursor: pointer;
+}
+.checkRow input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.input {
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-3);
+  height: 34px;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.input:focus-visible {
+  border-color: var(--dsw-alias-brand-primary);
+  outline: none;
+}
+.input:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+.inputInvalid {
+  border-color: var(--dsw-alias-label-error);
+}
+.invalid {
+  color: var(--dsw-alias-label-error);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.hint {
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.textarea {
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-3);
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 96px;
+  resize: vertical;
+}
+.textarea:focus-visible {
+  border-color: var(--dsw-alias-brand-primary);
+  outline: none;
+}
+.textarea:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+.footer {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 4px;
+  display: flex;
+}
+.discard,
+.save {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 5px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.discard {
+  border-color: var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+}
+.save {
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-3);
+}
+.discard:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-label-dimmed);
+}
+.discard:focus-visible,
+.save:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.discard:disabled,
+.save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* 弹窗基础区 dialogActions（死代码保留，规则引用同文件 save/discard） */
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dialogActions .save:disabled,
+.dialogActions .discard:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* -- 追加类（非镜像，仅官方 token）-- */
+.add {
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  align-self: flex-start;
+}
+.add:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+.add:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.testOk {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.testFail {
+  color: var(--dsw-alias-label-error);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tools {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* -- Task 12 编辑表单追加类（非镜像，仅官方 token）-- */
+.transportRow {
+  display: flex;
+  gap: 16px;
+}
+.transportLabel {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  margin: 0;
+}
+.transportLabel input {
+  accent-color: var(--dsw-alias-button-info-fill);
+  margin: 0;
+  cursor: pointer;
+}
+.transportLabel input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.kvRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kvRow + .kvRow {
+  margin-top: 8px;
+}
+.kvKey {
+  flex: 1;
+}
+.kvValue {
+  flex: 1.5;
+}
+.maskToggle {
+  appearance: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  padding: 4px 10px;
+  flex: none;
+}
+.maskToggle:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+.maskToggle:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.maskToggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.removeRow {
+  appearance: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  padding: 4px 10px;
+  flex: none;
+}
+.removeRow:hover:not(:disabled) {
+  color: var(--dsw-alias-label-error);
+  border-color: var(--dsw-alias-label-error);
+}
+.removeRow:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.removeRow:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.addRow {
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  align-self: flex-start;
+}
+.addRow:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+.addRow:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.advanced {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  margin: 0;
+  padding: 12px 0;
+}
+.advancedSummary {
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+}
+.advancedSummary::-webkit-details-marker {
+  display: none;
+}
+.advancedSummary:hover {
+  color: var(--dsw-alias-label-primary);
+}
+/* -- 弹窗扩展底部（dialogOverlay/dialog 之上扩展头部与底部）-- */
+.dialogFoot {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  margin-top: 4px;
+}
+.dialogFoot .testResult {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.dialogFoot .discard,
+.dialogFoot .save {
+  flex: none;
+}
+.testBtn {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  padding: 5px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  flex: none;
+}
+.testBtn:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-label-dimmed);
+}
+.testBtn:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.testBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.testResult {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+}

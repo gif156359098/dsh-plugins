@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import {
+  cpSync,
+  rmSync,
   writeFileSync,
   readFileSync,
   renameSync,
@@ -8,7 +10,7 @@ import {
   readdirSync,
   existsSync,
 } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -109,15 +111,72 @@ runEsbuild([
   '--log-level=info',
 ])
 
-// client half: CJS bundle wrapped into the module-loader format
-const raw = join(ROOT, 'lib/client.raw.js')
+// client half: CSS 编译 + 副本替换 + esbuild CLI 打包
+// 官方在 tsdown 里用 dsh-css rollup 插件处理 .module.css（cssModules 哈希映射）
+// 与普通 .css（cssModules:false 全局注入）；esbuild CLI 无插件机制（--alias:
+// 实测拒绝相对路径 key），故先把 src/client 复制到 lib/.css-src 副本，把每个
+// .css 编译为同名 .mjs，再把 import 路径字符串替换过去。
+const { compileCssModule } = await import('./css-modules.mjs')
+const CSS_BUILD = join(ROOT, 'lib', '.css-src')
+rmSync(CSS_BUILD, { recursive: true, force: true })
+cpSync(join(ROOT, 'src', 'client'), CSS_BUILD, { recursive: true })
+const entries = readdirSync(CSS_BUILD, { recursive: true }).map((e) => join(CSS_BUILD, e))
+const cssModules = []
+for (const file of entries) {
+  if (!/\.css$/.test(file)) continue
+  const source = readFileSync(file, 'utf8')
+  // .module.css → 官方同构类名映射；普通 .css → 全局注入（modules:false 分支，
+  // 无映射，如 fold-bar 的 dtf-* 全局样式）。
+  const out = compileCssModule({
+    source,
+    pkgId: pkg.name,
+    fileId: basename(file),
+    modules: file.endsWith('.module.css'),
+  })
+  writeFileSync(file + '.mjs', out)
+  cssModules.push(file)
+}
+for (const file of entries) {
+  if (!/\.(ts|tsx)$/.test(file)) continue
+  let code = readFileSync(file, 'utf8')
+  // 覆盖 from './x.css'（默认导入）与 import './x.css'（副作用导入）两种形式。
+  code = code.replace(/((?:from|import)\s+['"])\.\/([^'"`]+\.css)(['"])/g, '$1./$2.mjs$3')
+  writeFileSync(file, code)
+}
+// fail-fast：替换后若副本内仍有未处理的 .css import（../ 相对、模板字符串、
+// 副作用/动态 import 等形式，含括号式动态 import），直接报错——否则 esbuild
+// 会把 .css 静默按普通 CSS 打包，样式缺失到运行期才暴露（推广阶段防呆）。
+// 跳过 .d.ts：css.d.ts 的 `declare module '*.css'` 是环境声明而非 import，
+// esbuild 不参与依赖图、不会按 CSS 打包。
+for (const file of entries) {
+  if (!/\.(ts|tsx)$/.test(file) || file.endsWith('.d.ts')) continue
+  const code = readFileSync(file, 'utf8')
+  const m = code.match(/\.css(?!\.mjs)(['"`)])/)
+  if (m) {
+    throw new Error(
+      `unhandled .css import in ${file}: 只支持 from './x.css' 直接相对形式（Task 3 硬约束）`,
+    )
+  }
+}
+// 未引用告警（不阻断）：编译出的 .mjs 未被任何组件 import 时提示（样式文件
+// 漏接入，样式会静默失效），防推广阶段漏迁移。
+const allCode = entries
+  .filter((f) => /\.(ts|tsx)$/.test(f))
+  .map((f) => readFileSync(f, 'utf8'))
+  .join('\n')
+for (const file of cssModules) {
+  if (!allCode.includes(basename(file) + '.mjs')) {
+    console.warn(`[css-modules] ${basename(file)} 未被任何组件 import（样式未生效）`)
+  }
+}
+const raw = join(ROOT, 'lib', 'client.raw.js')
 runEsbuild([
-  join(ROOT, 'src/client/index.ts'),
+  join(CSS_BUILD, 'index.ts'),
+  // 其余参数与现有一致：--bundle --platform=browser --format=cjs --jsx=automatic
+  // --external 列表、--sourcemap、--outfile=raw、--log-level=error
   '--bundle',
   '--platform=browser',
   '--format=cjs',
-  // automatic JSX runtime: emitted JSX imports react/jsx-runtime (external,
-  // resolved by the loader's static table) instead of a bare React global.
   '--jsx=automatic',
   ...EXTERNAL.flatMap((e) => ['--external:' + e]),
   '--sourcemap',
