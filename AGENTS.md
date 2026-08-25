@@ -50,9 +50,9 @@
    该包运行时只导出类型，组件不可 import，因此做法是**逐字镜像其 CSS**（结构与设计 token 完全一致），
    只把哈希类名前缀换成插件专属前缀（如 `dtfc-`、`dts-`、`atf-`）。
 2. 已获批准的参考模板（直接照抄改前缀即可）：
-   - `dsh-at-file/src/client/card-styles.ts`（`atf-` 前缀）
-   - `dsh-turn-status/src/client/card-styles.ts`（`dts-` 前缀）
-   - 对应 TSX：`dsh-at-file/src/client/AtFileSettingsCard.tsx`、`dsh-turn-status/src/client/StatusCard.tsx`
+   - `packages/dsh-at-file/src/client/card-styles.ts`（`atf-` 前缀）
+   - `packages/dsh-turn-status/src/client/card-styles.ts`（`dts-` 前缀）
+   - 对应 TSX：`packages/dsh-at-file/src/client/AtFileSettingsCard.tsx`、`packages/dsh-turn-status/src/client/StatusCard.tsx`
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
    - 卡片容器：`--dsw-alias-border-l2`、`--dsw-alias-bg-layer-3`、展开态 `--dsw-alias-bg-layer-2`、
      hover 边框 `--dsw-alias-label-dimmed`、`border-radius: 12px`
@@ -98,9 +98,15 @@ var(--dsw-alias-button-info-fill)`
 - **2026-08（仓库 pnpm workspace 化）**：此前 7 个目录各自独立安装（每个目录一份
   pnpm-lock.yaml + node_modules），拉取/更新后需逐个安装。已收敛为根目录 pnpm workspace
   （pnpm-workspace.yaml + 单一 lockfile + 聚合 build/typecheck/test 脚本），各插件目录的
-  install:pnpm 脚本删除。**新插件直接放根目录（`dsh-*` 自动纳入 workspace），禁止子目录独立安装/建锁文件。**
+  install:pnpm 脚本删除。**新插件放 `packages/`（`packages/*` 自动纳入 workspace），禁止在根目录新建 `dsh-*` 目录、禁止子目录独立安装/建锁文件。**
 - **2026-08（pnpm workspace 构建回归）**：workspace 化后 prepare/构建报
   `Cannot locate the esbuild binary package`——pnpm 虚拟存储 node_modules/.pnpm 在
   **workspace 根**而非各插件目录内，build.mjs 的 fallback 只扫自身目录的 .pnpm。
   已修复：findPnpmRoot() 从插件目录向上查找虚拟存储 + 按 esbuild 主包实际版本
   精确匹配二进制。**改依赖布局/目录结构时注意构建脚本对 .pnpm 位置的假设。**
+- **2026-08-25（仓库 packages/ 化）**：9 个 `dsh-*` 目录由根目录平铺收拢到
+  `packages/`（回归官方 deepseek-ai/deepseek-harness 布局，见
+  docs/superpowers/specs/2026-08-25-packages-layout-design.md）。三个发布/安装脚本
+  （publish-local / install-local / publish-git）的包发现统一扫 `packages/` 子目录；
+  eslint 的 `dsh-desktop-shell/ui/**` 路径同步加前缀。**新插件一律放 `packages/`，
+  禁止在根目录新建 `dsh-*` 目录；改目录布局时必须同步检查脚本的包发现逻辑。**

@@ -27,7 +27,7 @@ importers:
         specifier: ^8.67.0
         version: 8.67.0(eslint@9.39.5(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
 
-  dsh-at-file:
+  packages/dsh-at-file:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1
@@ -75,7 +75,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jsdom@26.1.0(supports-color@7.2.0))(supports-color@7.2.0)
 
-  dsh-desktop:
+  packages/dsh-desktop:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1
@@ -132,13 +132,13 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jsdom@26.1.0(supports-color@7.2.0))(supports-color@7.2.0)
 
-  dsh-desktop-shell:
+  packages/dsh-desktop-shell:
     devDependencies:
       '@tauri-apps/cli':
         specifier: ^2.11.4
         version: 2.11.4
 
-  dsh-input-history:
+  packages/dsh-input-history:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1
@@ -174,7 +174,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jsdom@26.1.0(supports-color@7.2.0))(supports-color@7.2.0)
 
-  dsh-mcp-manager:
+  packages/dsh-mcp-manager:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1
@@ -240,7 +240,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jsdom@26.1.0(supports-color@7.2.0))(supports-color@7.2.0)
 
-  dsh-settings-sync:
+  packages/dsh-settings-sync:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1
@@ -294,7 +294,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jsdom@26.1.0(supports-color@7.2.0))(supports-color@7.2.0)
 
-  dsh-turn-fold:
+  packages/dsh-turn-fold:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1
@@ -351,7 +351,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jsdom@26.1.0(supports-color@7.2.0))(supports-color@7.2.0)
 
-  dsh-turn-status:
+  packages/dsh-turn-status:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1
@@ -411,7 +411,7 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.1)(jsdom@26.1.0(supports-color@7.2.0))(supports-color@7.2.0)
 
-  dsh-usage-stats:
+  packages/dsh-usage-stats:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.0.1

@@ -7,7 +7,7 @@ WebView：40px 标题栏 + 内容区）、骨架页加载体验、自动拉起 d
 ## 目录结构
 
 ```
-dsh-desktop-shell/
+packages/dsh-desktop-shell/
 ├── package.json          # npm 脚本（dev/build:win/build:mac/build:linux/publish:pkg）
 ├── scripts/
 │   ├── build.mjs         # 调 tauri build 并把产物复制到 dist/<platform>/bin/

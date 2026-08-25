@@ -1,7 +1,7 @@
 # @gif156359098/dsh-desktop
 
 DeepSeek Harness 桌面客户端插件：安装后可在桌面创建客户端快捷方式，获得
-自定义标题栏 + 原生通知的桌面体验（壳为独立二进制，见 dsh-desktop-shell/）。
+自定义标题栏 + 原生通知的桌面体验（壳为独立二进制，见 packages/dsh-desktop-shell/）。
 
 ## 安装
 
@@ -15,12 +15,12 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 安装插件时 pnpm 自动装好当前平台对应的壳，无需手动安装第二步。
 
 > 平台包发布状态：`win32-x64` 已就绪；`darwin-universal` / `linux-x64`
-> 需在对应平台构建后发布（发布方式见 `dsh-desktop-shell/scripts/publish.mjs`）。
+> 需在对应平台构建后发布（发布方式见 `packages/dsh-desktop-shell/scripts/publish.mjs`）。
 > 未发布前，macOS/Linux 上创建快捷方式会提示"壳二进制未找到"。
 >
 > 本地开发（`dsh plugin add <路径>` 的 link 安装）：把平台包放进
 > 插件目录的 `node_modules/@gif156359098/` 即可被解析（当前开发机已挂载
-> `dsh-desktop-shell/dist/win32-x64/pkg` 的 junction）。
+> `packages/dsh-desktop-shell/dist/win32-x64/pkg` 的 junction）。
 
 安装后打开 Web 版，首次会询问是否创建桌面快捷方式；也可在
 设置 → 插件 → dsh-desktop 卡片中随时创建/移除。
@@ -99,7 +99,7 @@ rc.7 运行时 register() 白名单仍丢弃 `immersive` 字段、layout 无聚�
 
 ## 端到端手动验证清单
 
-1. `dsh plugin --profile web add F:\workspace\dsh-plugins\dsh-desktop`（安装）
+1. `dsh plugin --profile web add F:\workspace\dsh-plugins\packages\dsh-desktop`（安装）
 2. 重启 dsh web，刷新页面 → 首次弹窗出现 → [创建快捷方式]
 3. 桌面出现"DeepSeek Harness"快捷方式（Windows .lnk）
 4. 双击快捷方式 → 壳窗口（标题栏 + 骨架 → 内容加载）

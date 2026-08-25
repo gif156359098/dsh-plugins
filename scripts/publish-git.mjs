@@ -82,12 +82,13 @@ if (rootProbe.status !== 0 || !rootProbe.stdout) {
 const ROOT = rootProbe.stdout
 const headSha = git(['rev-parse', 'HEAD'], { dryRun: false }).stdout
 
-// 发现包：顶层目录中 package.json 声明了 dsh.bundle.patch 的目录
-const candidates = readdirSync(ROOT, { withFileTypes: true })
+// 发现包：packages/ 子目录中 package.json 声明了 dsh.bundle.patch 的目录
+const packagesRoot = join(ROOT, 'packages')
+const candidates = readdirSync(packagesRoot, { withFileTypes: true })
   .filter((e) => e.isDirectory())
   .map((e) => e.name)
   .filter((name) => {
-    const p = join(ROOT, name, 'package.json')
+    const p = join(packagesRoot, name, 'package.json')
     try {
       return JSON.parse(readFileSync(p, 'utf8')).dsh?.bundle?.patch !== undefined
     } catch {
@@ -123,7 +124,7 @@ if (dirty) {
 
 for (const pkg of packages) {
   const branch = `release/${pkg}`
-  const prefixCheck = git(['rev-parse', '-q', '--verify', `HEAD:${pkg}`], {
+  const prefixCheck = git(['rev-parse', '-q', '--verify', `HEAD:packages/${pkg}`], {
     dryRun: false,
     silent: true,
   })
@@ -131,17 +132,17 @@ for (const pkg of packages) {
     console.error(`publish-git: 仓库根没有目录 "${pkg}"，跳过`)
     continue
   }
-  const pkgJson = JSON.parse(readFileSync(join(ROOT, pkg, 'package.json'), 'utf8'))
+  const pkgJson = JSON.parse(readFileSync(join(ROOT, 'packages', pkg, 'package.json'), 'utf8'))
   console.log(`\n== ${pkg} (${pkgJson.version}) -> ${branch} ==`)
 
   // 1) 优先 git subtree split（保留包历史）；失败回退纯 git 管道快照分支
   git(['branch', '-D', branch], { silent: true }) // 已存在则删除，保证每次重新生成
-  const split = git(['subtree', 'split', `--prefix=${pkg}`, '-b', branch])
+  const split = git(['subtree', 'split', `--prefix=packages/${pkg}`, '-b', branch])
   if (split.status !== 0) {
     console.warn(
       `  subtree split 不可用（${split.status === 127 ? 'git subtree 未安装' : '执行失败'}），回退 commit-tree 快照分支`,
     )
-    const tree = git(['rev-parse', `HEAD:${pkg}`], { dryRun: false }).stdout
+    const tree = git(['rev-parse', `HEAD:packages/${pkg}`], { dryRun: false }).stdout
     const parent =
       git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { dryRun: false, silent: true })
         .stdout || null
@@ -188,7 +189,9 @@ for (const pkg of packages) {
 if (flags.tag) {
   console.log('\n固定版本安装（--tag 产物）：')
   for (const pkg of packages) {
-    const ver = JSON.parse(readFileSync(join(ROOT, pkg, 'package.json'), 'utf8')).version
+    const ver = JSON.parse(
+      readFileSync(join(ROOT, 'packages', pkg, 'package.json'), 'utf8'),
+    ).version
     const spec = installSpec ? `${installSpec}#${pkg}@${ver}` : `git+<origin-url>#${pkg}@${ver}`
     console.log(`  dsh plugin --profile web add '${spec}'`)
   }

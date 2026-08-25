@@ -51,7 +51,7 @@ pnpm build && pnpm typecheck && pnpm test
 自动 reconcile）。
 
 方式二（跨电脑/跨盘，私有期推荐）：仓库在任意位置，
-`dsh plugin --profile web add link:<仓库绝对路径>/dsh-mcp-manager`。
+`dsh plugin --profile web add link:<仓库绝对路径>/packages/dsh-mcp-manager`。
 
 注意：reconcile 会把**所有**声明 `dsh.bundle` 的依赖加入 bundles；若某依赖的 bundle
 层加载失败，从 profile `package.json` 的 `dsh.profile.bundles` 移除即可（依赖本身可保留）。

@@ -128,12 +128,13 @@ if (rootProbe.status !== 0 || !rootProbe.stdout) {
 }
 const ROOT = rootProbe.stdout
 
-// 发现包：顶层目录中 package.json 声明了 dsh.bundle.patch 的目录
-const candidates = readdirSync(ROOT, { withFileTypes: true })
+// 发现包：packages/ 子目录中 package.json 声明了 dsh.bundle.patch 的目录
+const packagesRoot = join(ROOT, 'packages')
+const candidates = readdirSync(packagesRoot, { withFileTypes: true })
   .filter((e) => e.isDirectory())
   .map((e) => e.name)
   .filter((name) => {
-    const p = join(ROOT, name, 'package.json')
+    const p = join(packagesRoot, name, 'package.json')
     try {
       return JSON.parse(readFileSync(p, 'utf8')).dsh?.bundle?.patch !== undefined
     } catch {
@@ -160,7 +161,7 @@ if (!flags.dryRun) mkdirSync(stageDir, { recursive: true })
 const scopes = new Set()
 const packed = []
 for (const pkg of packages) {
-  const dir = join(ROOT, pkg)
+  const dir = join(packagesRoot, pkg)
   const pkgJson = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   const scope = pkgJson.name.startsWith('@') ? pkgJson.name.split('/')[0] : null
   if (scope) scopes.add(scope)
@@ -244,9 +245,9 @@ for (const pkg of packages) {
 // tarball，安装命令与 npm 完全一致（单条 dsh plugin add dsh-desktop）。
 const shellPacked = []
 if (flags.shell) {
-  const shellRoot = join(ROOT, 'dsh-desktop-shell')
+  const shellRoot = join(ROOT, 'packages', 'dsh-desktop-shell')
   const distRoot = join(shellRoot, 'dist')
-  const desktopJson = join(ROOT, 'dsh-desktop', 'package.json')
+  const desktopJson = join(ROOT, 'packages', 'dsh-desktop', 'package.json')
   const desktopDeps = existsSync(desktopJson)
     ? (JSON.parse(readFileSync(desktopJson, 'utf8')).optionalDependencies ?? {})
     : {}

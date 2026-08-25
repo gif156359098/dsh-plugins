@@ -72,20 +72,20 @@ try {
 
   // ---- collectPackages ---------------------------------------------------
   const repo = join(dir, 'repo')
-  mkdirSync(join(repo, 'dsh-desktop'), { recursive: true })
+  mkdirSync(join(repo, 'packages', 'dsh-desktop'), { recursive: true })
   writeFileSync(
-    join(repo, 'dsh-desktop', 'package.json'),
+    join(repo, 'packages', 'dsh-desktop', 'package.json'),
     JSON.stringify({ name: '@gif156359098/dsh-desktop', version: '0.1.0' }),
   )
-  mkdirSync(join(repo, 'foo'), { recursive: true })
+  mkdirSync(join(repo, 'packages', 'foo'), { recursive: true })
   writeFileSync(
-    join(repo, 'foo', 'package.json'),
+    join(repo, 'packages', 'foo', 'package.json'),
     JSON.stringify({ name: 'foo', version: '1.2.3' }),
   )
-  mkdirSync(join(repo, 'empty'), { recursive: true })
-  mkdirSync(join(repo, 'node_modules'), { recursive: true })
+  mkdirSync(join(repo, 'packages', 'empty'), { recursive: true })
+  mkdirSync(join(repo, 'packages', 'node_modules'), { recursive: true })
   writeFileSync(
-    join(repo, 'node_modules', 'package.json'),
+    join(repo, 'packages', 'node_modules', 'package.json'),
     JSON.stringify({ name: 'junk', version: '0.0.1' }),
   )
 

@@ -92,16 +92,16 @@ export function resolvePnpmStoreDir(profileDir) {
   return dirname(storeDir).replace(/\\/g, '/')
 }
 
-// 扫描仓库根下各包目录，建立 tarball 文件名 -> 包信息的映射，
+// 扫描 packages/ 下各包目录，建立 tarball 文件名 -> 包信息的映射，
 // 命名规则与 publish-local.mjs 一致：@scope/name -> scope-name-<version>.tgz。
 // 用于 add 前定位 node_modules 里的顶层包目录（同版本跳过保护）。
 export function collectPackages(rootDir) {
   const out = new Map()
-  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+  for (const entry of readdirSync(join(rootDir, 'packages'), { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
     if (entry.name === 'node_modules' || entry.name === 'dist-tgz' || entry.name.startsWith('.'))
       continue
-    const pkgJsonPath = join(rootDir, entry.name, 'package.json')
+    const pkgJsonPath = join(rootDir, 'packages', entry.name, 'package.json')
     if (!existsSync(pkgJsonPath)) continue
     let pkgJson
     try {

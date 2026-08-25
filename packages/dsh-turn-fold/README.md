@@ -15,7 +15,7 @@ DSH web 插件：回合完成后自动把该回合的工具调用、思考、上
 ```bash
 git clone <仓库> F:\workspace\dsh-plugins
 cd <profile 目录>
-dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-turn-fold
+dsh plugin --profile web add link:F:\workspace\dsh-plugins\packages\dsh-turn-fold
 ```
 
 > **环境补丁（旧版 dsh 必需）**：旧版 dsh 的 Web 设置页只显示 dsh-host-apiproxy
@@ -27,7 +27,7 @@ dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-turn-fold
 ## 开发
 
 ```bash
-cd dsh-turn-fold
+cd packages/dsh-turn-fold
 pnpm install
 pnpm build && pnpm typecheck && pnpm test
 ```

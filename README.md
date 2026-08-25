@@ -4,20 +4,20 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 **双面包**结构：host 侧（`src/index.ts`，node ESM，注册设置/路由/服务）+ 浏览器侧
 （`src/client/`，bundle 后包装为 `window.__ModuleLoader__.load({ id, factory })`
 格式，经 `/plugins/<id>/client.js` 运行时加载，client-hmr 自动热更）。
-`dsh-desktop-shell/` 是配套的 Tauri 2 桌面壳（独立二进制，非插件包），
+`packages/dsh-desktop-shell/` 是配套的 Tauri 2 桌面壳（独立二进制，非插件包），
 `docs/`、`scripts/` 为支持目录。
 
 ## 目录
 
-| 包                   | 说明                                                                                                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dsh-at-file/`       | 输入框 `@` 快捷引用工作区文件/目录（rc.8 非胶囊引用渲染，完整路径显示；目录逐级补全；快速索引过滤）                                                                     |
-| `dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                            |
-| `dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                         |
-| `dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌） |
-| `dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）          |
-| `dsh-desktop/`       | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下）                                                                                   |
-| `dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 npm 平台包发布                                             |
+| 包                            | 说明                                                                                                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/dsh-at-file/`       | 输入框 `@` 快捷引用工作区文件/目录（rc.8 非胶囊引用渲染，完整路径显示；目录逐级补全；快速索引过滤）                                                                     |
+| `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                            |
+| `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                         |
+| `packages/dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌） |
+| `packages/dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）          |
+| `packages/dsh-desktop/`       | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下）                                                                                   |
+| `packages/dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 npm 平台包发布                                             |
 
 | 目录                | 说明                                                                                                                                                        |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -38,8 +38,8 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
   `installSettingsSection` 注册的 namespace 自动被 settings.describe serve
   （rc.7 起已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
 
-> `dsh-desktop-shell/` 不适用插件骨架（Rust/Tauri 源码在 `src-tauri/`，详见其
-> `README.md`），但已纳入根 workspace 统一 pnpm 管理；`dsh-desktop/` 通过
+> `packages/dsh-desktop-shell/` 不适用插件骨架（Rust/Tauri 源码在 `src-tauri/`，详见其
+> `README.md`），但已纳入根 workspace 统一 pnpm 管理；`packages/dsh-desktop/` 通过
 > `optionalDependencies` 按平台引用其发布的壳二进制。
 
 ## 构建与测试（根目录统一，pnpm workspace）
@@ -54,7 +54,7 @@ pnpm test                             # 全部插件测试（vitest）
 # 桌面壳（Tauri 2；构建较重，单独命令；无 dev server，冒烟设 TAURI_CLI_NO_DEV_SERVER_WAIT=true）
 pnpm run build:shell                  # tauri build → src-tauri/target/release/bundle/
 pnpm run dev:shell                    # tauri dev
-cd dsh-desktop-shell/src-tauri && cargo test   # 壳纯逻辑单测
+cd packages/dsh-desktop-shell/src-tauri && cargo test   # 壳纯逻辑单测
 
 # 单个插件：pnpm --filter @gif156359098/dsh-xxx build|typecheck|test
 # 环境补丁脚本测试
@@ -68,7 +68,7 @@ node scripts/patch-cli-settings-allowlist.test.mjs
 自动 reconcile）。
 
 方式二（跨电脑/跨盘，私有期推荐）：仓库在任意位置，
-`dsh plugin --profile web add link:<仓库绝对路径>/dsh-at-file`。
+`dsh plugin --profile web add link:<仓库绝对路径>/packages/dsh-at-file`。
 
 注意：reconcile 会把**所有**声明 `dsh.bundle` 的依赖加入 bundles；若某依赖的 bundle
 层加载失败（如 @linxin666/dsh-web-ui-all 的 dsh-pet chunk 缺失），从 profile
@@ -121,7 +121,7 @@ dsh plugin --profile web add 'github:gif156359098/dsh-plugins#release/dsh-at-fil
 
 ### 兜底：link 直连（跨电脑/跨盘）
 
-仓库在任意位置，`dsh plugin --profile web add link:<仓库绝对路径>/dsh-at-file`，
+仓库在任意位置，`dsh plugin --profile web add link:<仓库绝对路径>/packages/dsh-at-file`，
 然后 `dsh web --port 3080`。
 
 ## 本地模拟 npm 发布/安装（scripts/publish-local.mjs）
@@ -156,7 +156,7 @@ allowBuilds 批准（prepare 只在 git 依赖安装时触发）。
 
 **dsh-desktop 的壳**：`optionalDependencies` 保持 npm 上架形态（版本号 spec，
 如 `"@gif156359098/dsh-desktop-shell-win32-x64": "0.1.0"`）。`publish-local.mjs`
-把 `dsh-desktop-shell/dist/<platform>/pkg` 打成平台包 tarball（并校验与
+把 `packages/dsh-desktop-shell/dist/<platform>/pkg` 打成平台包 tarball（并校验与
 dsh-desktop 声明的版本一致）；`install-local.mjs` 在 profile 的
 `pnpm-workspace.yaml` 写入 overrides 把该 spec 重定向到本地壳 tarball——本地与
 npm 同为一条 `dsh plugin add <dsh-desktop>` 命令，壳自动随依赖解析装入

@@ -17,7 +17,7 @@ DSH profile web 输入框的键盘历史导航插件：↑/↓ 切换当前会�
 接入 profile：
 
 ```bash
-dsh plugin --profile web add link:F:/workspace/dsh-plugins/dsh-input-history
+dsh plugin --profile web add link:F:/workspace/dsh-plugins/packages/dsh-input-history
 ```
 
 重启 `dsh web` 后生效；此后 client 侧改动走 HMR。

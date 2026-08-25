@@ -22,7 +22,7 @@ DSH web 插件：在输入框输入 `@` 快捷引用工作区文件与目录。
 ## 开发
 
 ```bash
-cd dsh-at-file
+cd packages/dsh-at-file
 pnpm install
 pnpm build        # 改 client 后 HMR 自动热更（无需刷新浏览器）
 pnpm test         # vitest（search/handler/source 三套）
@@ -37,7 +37,7 @@ pnpm typecheck
 dsh plugin --profile web add @gif156359098/dsh-at-file
 
 # 跨电脑/跨盘（home 布局）：直接用 link 绝对路径
-dsh plugin --profile web add link:F:\workspace\dsh-plugins\dsh-at-file
+dsh plugin --profile web add link:F:\workspace\dsh-plugins\packages\dsh-at-file
 ```
 
 改 host 代码后需重启 `dsh web`；改 client 代码只需 `pnpm build`（client-hmr 轮询 bundle mtime）。
