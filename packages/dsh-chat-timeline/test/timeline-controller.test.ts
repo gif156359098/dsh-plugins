@@ -1,15 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createTimelineController } from '../src/client/timeline-controller.js'
 import type { ConversationNodeLike } from '../src/client/timeline-model.js'
-
-// jsdom 的 window.innerHeight 为 0，currentSeq 按视口计算前先固定为 600，用例结束后恢复
-const ORIGINAL_INNER_HEIGHT = window.innerHeight
-Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true })
-
-afterEach(() => {
-  Object.defineProperty(window, 'innerHeight', { value: ORIGINAL_INNER_HEIGHT, configurable: true })
-})
 
 const nodes = (kinds: [string, number][]): ConversationNodeLike[] =>
   kinds.map(([kind, seq]) => ({
@@ -33,7 +25,7 @@ function setup(overrides: Partial<Parameters<typeof createTimelineController>[0]
         ['user', 2],
       ]),
     resolveRows: () => [fakeRow(1, 0), fakeRow(2, 500)],
-    resolveScroll: () => ({ scrollTop: 100 }),
+    resolveScroll: () => ({ scrollTop: 100, viewportHeight: 600 }),
     getSide: () => 'right' as const,
     ...overrides,
   }

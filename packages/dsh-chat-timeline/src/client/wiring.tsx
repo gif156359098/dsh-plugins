@@ -68,7 +68,10 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
     return createTimelineController({
       resolveNodes: () => deps.snapshot()?.nodes ?? [],
       resolveRows: () => dom.collectRows(resolveSeq),
-      resolveScroll: () => ({ scrollTop: scrollport?.scrollTop ?? 0 }),
+      resolveScroll: () => ({
+        scrollTop: scrollport?.scrollTop ?? 0,
+        viewportHeight: scrollport?.clientHeight ?? window.innerHeight,
+      }),
       getSide: () => settings.side,
     })
   }
@@ -80,6 +83,7 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
         entries={state.entries}
         tops={state.tops}
         currentSeq={state.currentSeq}
+        viewportHeight={state.viewportHeight}
         side={state.side}
         hidden={state.hidden}
         t={deps.t}
@@ -103,6 +107,8 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       observer.disconnect()
       observer = null
     }
+    // 成对移除滚动监听（refresh 为稳定引用），防止 disable/会话切换后泄漏
+    if (scrollport !== null) scrollport.removeEventListener('scroll', refresh)
     if (root !== null) {
       root.unmount()
       root = null
@@ -168,6 +174,11 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
   }
 
   const resetForSession = (): void => {
+    // 会话切换：快照订阅绑定的是订阅时刻的会话（index.ts 按 current 取
+    // session），旧订阅会随会话切换失效/泄漏——先退订再对当前会话重订，
+    // 否则新会话的流式更新不再触发 refresh。
+    offSnapshot?.()
+    offSnapshot = deps.subscribeSnapshot(refresh)
     teardownRail()
     controller = createController()
     mountRail()

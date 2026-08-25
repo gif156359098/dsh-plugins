@@ -16,6 +16,7 @@ const base: TimelineRailProps = {
     { seq: 2, top: 400 },
   ],
   currentSeq: 1,
+  viewportHeight: 600,
   side: 'right',
   hidden: false,
   t,

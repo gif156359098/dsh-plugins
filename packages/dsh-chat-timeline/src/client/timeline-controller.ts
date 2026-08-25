@@ -10,6 +10,8 @@ export interface RailState {
   /** 指示线偏移（px，相对滚动容器可视区顶部 = offsetTop − scrollTop）。 */
   tops: readonly { seq: number; top: number }[]
   currentSeq: number | null
+  /** 滚动容器可视区高度（px，scrollport 实测而非 window），供指示线 clamp 使用。 */
+  viewportHeight: number
   /** 用户消息少于 2 条时隐藏（官方行为）。 */
   hidden: boolean
   side: 'left' | 'right'
@@ -18,7 +20,7 @@ export interface RailState {
 export interface TimelineControllerDeps {
   resolveNodes(): readonly ConversationNodeLike[]
   resolveRows(): { seq: number; element: HTMLElement }[]
-  resolveScroll(): { scrollTop: number }
+  resolveScroll(): { scrollTop: number; viewportHeight: number }
   getSide(): 'left' | 'right'
 }
 
@@ -39,7 +41,7 @@ export function createTimelineController(deps: TimelineControllerDeps): Timeline
 
   const read = (): RailState => {
     const entries = extractTimeline(deps.resolveNodes())
-    const scrollTop = deps.resolveScroll().scrollTop
+    const { scrollTop, viewportHeight } = deps.resolveScroll()
     const rowMap = new Map(deps.resolveRows().map((r) => [r.seq, r.element]))
     const tops: { seq: number; top: number }[] = []
     for (const e of entries) {
@@ -50,7 +52,8 @@ export function createTimelineController(deps: TimelineControllerDeps): Timeline
     return {
       entries,
       tops,
-      currentSeq: pickCurrentSeq(tops, scrollTop, window.innerHeight),
+      viewportHeight,
+      currentSeq: pickCurrentSeq(tops, scrollTop, viewportHeight),
       hidden: entries.length < 2,
       side: deps.getSide(),
     }

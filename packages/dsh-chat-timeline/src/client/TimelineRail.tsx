@@ -7,6 +7,8 @@ export interface TimelineRailProps {
   /** 指示线相对滚动容器可视区顶部的偏移（px），组件内部 clamp 到竖轨高度内。 */
   tops: readonly { seq: number; top: number }[]
   currentSeq: number | null
+  /** 滚动容器可视区高度（px，scrollport 实测），用于 clamp 指示线位置。 */
+  viewportHeight: number
   side: 'left' | 'right'
   hidden: boolean
   t: (key: string, params?: Record<string, unknown>) => string
@@ -35,6 +37,7 @@ export function TimelineRail({
   entries,
   tops,
   currentSeq,
+  viewportHeight,
   side,
   hidden,
   t,
@@ -59,11 +62,15 @@ export function TimelineRail({
     }
   }, [])
 
-  const topOf = (seq: number): number => {
-    const found = tops.find((x) => x.seq === seq)
-    if (found === undefined) return 0
-    return Math.max(0, Math.min(found.top, window.innerHeight - 8))
+  /** 指示线纵坐标 clamp：不可见视口（<=0）退回 0，负值归 0，超底边收进 8px。 */
+  const clampTop = (top: number): number => {
+    if (viewportHeight <= 0) return 0
+    return Math.max(0, Math.min(top, viewportHeight - 8))
   }
+
+  // 指示线只渲染有 DOM 锚点的条目（tops 由 controller 从行派生），
+  // 避免快照有而 DOM 未渲染的 seq 在顶部堆出幻影指示线。
+  const tickOrdinal = new Map(entries.map((e, i) => [e.seq, i]))
 
   const preview = entries.slice(-PREVIEW_LIMIT)
 
@@ -85,17 +92,21 @@ export function TimelineRail({
       }}
       onPointerLeave={scheduleClose}
     >
-      {entries.map((e, i) => (
+      {tops.map((tick) => (
         <button
-          key={e.seq}
+          key={tick.seq}
           type="button"
           data-tick=""
-          aria-label={t('rail.jumpAria', { n: i + 1 })}
-          className={e.seq === currentSeq ? styles.tick + ' ' + styles.current : styles.tick}
-          style={{ top: topOf(e.seq) + 'px' }}
-          onClick={() => onJump(e.seq)}
+          aria-label={t('rail.jumpAria', { n: (tickOrdinal.get(tick.seq) ?? -1) + 1 })}
+          className={tick.seq === currentSeq ? styles.tick + ' ' + styles.current : styles.tick}
+          style={{ top: clampTop(tick.top) + 'px' }}
+          onClick={() => onJump(tick.seq)}
           onKeyDown={(ev) => {
-            if (ev.key === 'Enter') onJump(e.seq)
+            if (ev.key === 'Enter') {
+              // 阻止原生按钮的合成 click，避免 Enter 双触发 onJump
+              ev.preventDefault()
+              onJump(tick.seq)
+            }
           }}
         />
       ))}
