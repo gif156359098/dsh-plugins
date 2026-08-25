@@ -122,7 +122,7 @@ describe('createTimelineWiring', () => {
 
   it('side 变更实时生效（rail 切换左右类名）', async () => {
     buildDom()
-    let settings = { enabled: true, side: 'right' as const }
+    let settings = { enabled: true, side: 'right' }
     const settingsListeners: (() => void)[] = []
     const deps = fakeDeps({
       settingsScope: {
