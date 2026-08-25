@@ -1,10 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 import { createCardModel } from './card-model.js'
-import { ensureCardStyles } from './card-styles.js'
-
-// 卡片外观自包含镜像官方 PluginCard（见 card-styles.ts）；样式表单次注入。
-ensureCardStyles()
+import styles from './card.module.css'
 
 export interface AtFileSettingsCardProps {
   /** Injected by the slot registration: settingsScope.bind({ namespace: 'at-file' }) */
@@ -28,22 +25,22 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
   const dirty = state.dirty
 
   return (
-    <li className={open ? 'atf-card atf-cardOpen' : 'atf-card'}>
+    <li className={open ? styles.card + ' ' + styles.cardOpen : styles.card}>
       <button
         type="button"
-        className="atf-header"
+        className={styles.header}
         aria-expanded={open}
         aria-label={`${t(open ? 'card.collapse' : 'card.expand')}: ${title}`}
         onClick={() => setOpen(!open)}
       >
-        <span className="atf-headText">
-          <span className="atf-name">{title}</span>
-          <span className="atf-description">{t('card.description')}</span>
+        <span className={styles.headText}>
+          <span className={styles.name}>{title}</span>
+          <span className={styles.description}>{t('card.description')}</span>
         </span>
-        {dirty && <span className="atf-pending">{t('card.unsaved')}</span>}
+        {dirty && <span className={styles.pending}>{t('card.unsaved')}</span>}
         {/* ic_ds_chevron_down_outline_14 — 官方 IconChevronDownOutline14 同款 */}
         <svg
-          className={open ? 'atf-chevron atf-chevronOpen' : 'atf-chevron'}
+          className={open ? styles.chevron + ' ' + styles.chevronOpen : styles.chevron}
           width={14}
           height={14}
           viewBox="0 0 14 14"
@@ -58,15 +55,15 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
         </svg>
       </button>
       {open && (
-        <div className="atf-body">
+        <div className={styles.body}>
           {!state.writable && (
-            <p className="atf-readOnly" role="status">
+            <p className={styles.readOnly} role="status">
               {t('card.readOnly')}
             </p>
           )}
-          <div className="atf-field">
-            <div className="atf-head">
-              <label className="atf-checkRow" htmlFor="dsh-at-file-enabled">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.checkRow} htmlFor="dsh-at-file-enabled">
                 <input
                   id="dsh-at-file-enabled"
                   type="checkbox"
@@ -77,11 +74,11 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
                 {t('card.enabled')}
               </label>
               {state.enabledOverridden && (
-                <span className="atf-badges">
-                  <span className="atf-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="atf-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetEnabled}
                   >
@@ -91,9 +88,9 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               )}
             </div>
           </div>
-          <div className="atf-field">
-            <div className="atf-head">
-              <label className="atf-checkRow" htmlFor="dsh-at-file-include-dirs">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.checkRow} htmlFor="dsh-at-file-include-dirs">
                 <input
                   id="dsh-at-file-include-dirs"
                   type="checkbox"
@@ -104,11 +101,11 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
                 {t('card.includeDirs')}
               </label>
               {state.includeDirsOverridden && (
-                <span className="atf-badges">
-                  <span className="atf-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="atf-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetIncludeDirs}
                   >
@@ -118,15 +115,15 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               )}
             </div>
           </div>
-          <div className="atf-field">
-            <div className="atf-head">
-              <span className="atf-label">{t('card.fastReject')}</span>
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <span className={styles.label}>{t('card.fastReject')}</span>
               {state.fastRejectOverridden && (
-                <span className="atf-badges">
-                  <span className="atf-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="atf-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetFastReject}
                   >
@@ -135,7 +132,7 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
                 </span>
               )}
             </div>
-            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-cjk">
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-cjk">
               <input
                 id="dsh-at-file-fr-cjk"
                 type="checkbox"
@@ -145,8 +142,8 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               />
               {t('card.fastRejectCjk')}
             </label>
-            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-minlen">
-              <span className="atf-label">{t('card.fastRejectMinLength')}</span>
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-minlen">
+              <span className={styles.label}>{t('card.fastRejectMinLength')}</span>
               <input
                 id="dsh-at-file-fr-minlen"
                 type="number"
@@ -159,7 +156,7 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
                 }
               />
             </label>
-            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-dot">
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-dot">
               <input
                 id="dsh-at-file-fr-dot"
                 type="checkbox"
@@ -169,7 +166,7 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               />
               {t('card.fastRejectDotExempt')}
             </label>
-            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-slash">
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-slash">
               <input
                 id="dsh-at-file-fr-slash"
                 type="checkbox"
@@ -181,7 +178,7 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               />
               {t('card.fastRejectSlashExempt')}
             </label>
-            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-invalid">
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-invalid">
               <input
                 id="dsh-at-file-fr-invalid"
                 type="checkbox"
@@ -193,7 +190,7 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               />
               {t('card.fastRejectInvalidChar')}
             </label>
-            <label className="atf-checkRow" htmlFor="dsh-at-file-fr-index">
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-index">
               <input
                 id="dsh-at-file-fr-index"
                 type="checkbox"
@@ -205,19 +202,19 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               />
               {t('card.fastRejectIndex')}
             </label>
-            <p className="atf-hint">{t('card.fastRejectHint')}</p>
+            <p className={styles.hint}>{t('card.fastRejectHint')}</p>
           </div>
-          <div className="atf-field">
-            <div className="atf-head">
-              <label className="atf-label" htmlFor="dsh-at-file-exclude">
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <label className={styles.label} htmlFor="dsh-at-file-exclude">
                 {t('card.exclude')}
               </label>
               {state.excludeOverridden && (
-                <span className="atf-badges">
-                  <span className="atf-badge">{t('card.overridden')}</span>
+                <span className={styles.badges}>
+                  <span className={styles.badge}>{t('card.overridden')}</span>
                   <button
                     type="button"
-                    className="atf-reset"
+                    className={styles.reset}
                     disabled={!state.writable}
                     onClick={model.resetExclude}
                   >
@@ -228,22 +225,22 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
             </div>
             <textarea
               id="dsh-at-file-exclude"
-              className="atf-textarea"
+              className={styles.textarea}
               value={state.excludeText}
               disabled={!state.writable}
               onChange={(e) => model.setExcludeText(e.target.value)}
             />
-            <p className="atf-hint">{t('card.excludeHint')}</p>
+            <p className={styles.hint}>{t('card.excludeHint')}</p>
           </div>
-          <div className="atf-footer">
+          <div className={styles.footer}>
             {state.status === 'error' && (
-              <p className="atf-failed" role="status">
+              <p className={styles.failed} role="status">
                 {t('card.saveFailed')}
               </p>
             )}
             <button
               type="button"
-              className="atf-discard"
+              className={styles.discard}
               disabled={!dirty || saving}
               onClick={model.discard}
             >
@@ -251,7 +248,7 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
             </button>
             <button
               type="button"
-              className="atf-save"
+              className={styles.save}
               disabled={!dirty || saving}
               onClick={() => void model.save()}
             >
