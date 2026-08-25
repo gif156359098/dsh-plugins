@@ -11,6 +11,7 @@ import {
   formatTokensCn,
   formatYuan,
 } from '../src/client/charts'
+import styles from '../src/client/charts.module.css'
 
 const t = (k: string) => k
 
@@ -75,7 +76,7 @@ describe('HourlyBars (recharts)', () => {
       }) as never,
     )
     await settle()
-    const chart = host.querySelector('.ust-chart')!
+    const chart = host.querySelector('.' + styles.chart)!
     expect(chart.getAttribute('aria-label')).toBe('usage-stats.chart.hourlyTitle')
     const svg = chart.querySelector('svg')!
     // 刻度文本渲染在 svg 顶层（recharts 3 结构），按内容区分 X（小时数字）/ Y（¥ 金额）
@@ -119,11 +120,11 @@ describe('HourlyBars (recharts)', () => {
     const wrapper = host.querySelector('.recharts-wrapper')!
     wrapper.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 300, clientY: 60 }))
     await settle()
-    const tip = host.querySelector('.ust-tooltip')
+    const tip = host.querySelector('.' + styles.tooltip)
     if (tip !== null) {
       // 悬浮到有数据的柱上时展示峰谷拆分与合计
-      expect(host.querySelectorAll('.ust-tooltipRow').length).toBeGreaterThan(0)
-      expect(host.querySelector('.ust-tooltipTotal')).toBeTruthy()
+      expect(host.querySelectorAll('.' + styles.tooltipRow).length).toBeGreaterThan(0)
+      expect(host.querySelector('.' + styles.tooltipTotal)).toBeTruthy()
     }
     root.unmount()
     host.remove()
@@ -166,7 +167,7 @@ describe('DailyBars (recharts)', () => {
     const root = createRoot(host)
     root.render(DailyBars({ rows, t, metric: 'cost', unit: 'km' }) as never)
     await settle()
-    const chart = host.querySelector('.ust-chart')!
+    const chart = host.querySelector('.' + styles.chart)!
     expect(chart.getAttribute('aria-label')).toBe('usage-stats.chart.dailyTitle')
     const svg = chart.querySelector('svg')!
     const tickTexts = (): string[] =>
@@ -188,7 +189,7 @@ describe('DailyBars (recharts)', () => {
 
 describe('chart metric/unit toggles (recharts)', () => {
   const tickTexts = (host: HTMLElement): string[] => {
-    const svg = host.querySelector('.ust-chart svg')!
+    const svg = host.querySelector('.' + styles.chart + ' svg')!
     return Array.from(svg.querySelectorAll('text.recharts-cartesian-axis-tick-value')).map(
       (el) => el.textContent ?? '',
     )
@@ -295,10 +296,12 @@ describe('chart metric/unit toggles (recharts)', () => {
     const wrapper = host.querySelector('.recharts-wrapper')!
     wrapper.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 300, clientY: 60 }))
     await settle()
-    const tip = host.querySelector('.ust-tooltip')
+    const tip = host.querySelector('.' + styles.tooltip)
     if (tip !== null) {
       // 合计行标签为 tokens 键；存在费用对照行
-      expect(host.querySelector('.ust-tooltipTotal')?.textContent).toContain('usage-stats.tokens')
+      expect(host.querySelector('.' + styles.tooltipTotal)?.textContent).toContain(
+        'usage-stats.tokens',
+      )
       expect(host.textContent).toContain('usage-stats.cost.total')
     }
     root.unmount()
@@ -324,9 +327,9 @@ describe('chart metric/unit toggles (recharts)', () => {
     const wrapper = host.querySelector('.recharts-wrapper')!
     wrapper.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 300, clientY: 60 }))
     await settle()
-    const tip = host.querySelector('.ust-tooltip')
+    const tip = host.querySelector('.' + styles.tooltip)
     if (tip !== null) {
-      expect(host.querySelector('.ust-tooltipTotal')?.textContent).toContain(
+      expect(host.querySelector('.' + styles.tooltipTotal)?.textContent).toContain(
         'usage-stats.cost.total',
       )
     }
@@ -352,7 +355,7 @@ describe('HourlyLines / DailyLines (recharts)', () => {
       }) as never,
     )
     await settle()
-    const chart = host.querySelector('.ust-chart')!
+    const chart = host.querySelector('.' + styles.chart)!
     expect(chart.getAttribute('aria-label')).toBe('usage-stats.chart.hourlyTitle')
     const svg = chart.querySelector('svg')!
     // 两条折线：高峰 + 闲时
@@ -407,7 +410,7 @@ describe('HourlyLines / DailyLines (recharts)', () => {
     const root = createRoot(host)
     root.render(DailyLines({ rows, t, metric: 'cost', unit: 'km' }) as never)
     await settle()
-    const chart = host.querySelector('.ust-chart')!
+    const chart = host.querySelector('.' + styles.chart)!
     expect(chart.getAttribute('aria-label')).toBe('usage-stats.chart.dailyTitle')
     const svg = chart.querySelector('svg')!
     await vi.waitFor(() => {

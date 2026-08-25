@@ -1,0 +1,215 @@
+/* dsh-usage-stats
+   设置卡片（UsageCard）样式：官方 PluginCard/fields.module.css 同款 design token，
+   由 card-styles.ts 字符串迁移而来（规则体/值/顺序逐字保留，类名去 ust- 前缀）。 */
+.card {
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  overflow: hidden;
+  transition:
+    border-color 0.16s,
+    background 0.16s;
+}
+.card:hover {
+  border-color: var(--dsw-alias-label-dimmed);
+}
+.cardOpen {
+  background: var(--dsw-alias-bg-layer-2);
+  border-color: var(--dsw-alias-label-dimmed);
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+}
+.cardTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.cardName {
+  color: var(--dsw-alias-label-primary);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.cardDesc {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+.unsaved {
+  white-space: nowrap;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  border-radius: 999px;
+  flex: none;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+}
+.cardChevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition: transform 0.15s;
+}
+.cardOpen .cardChevron {
+  transform: rotate(180deg);
+}
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  margin: 0 16px;
+  padding-bottom: 8px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  margin: 0 16px;
+}
+.field + .field {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.labelRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.checkRow input {
+  accent-color: var(--dsw-alias-brand-primary);
+}
+.checkLabel {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+}
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.input:focus-visible {
+  border-color: var(--dsw-alias-brand-primary);
+  outline: none;
+}
+.input:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+.inputInvalid {
+  border-color: var(--dsw-alias-label-error) !important;
+}
+.textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96px;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  font-family: inherit;
+}
+.hint {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.error {
+  font-size: 12px;
+  color: var(--dsw-alias-label-error);
+}
+.reset {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  padding: 0;
+  font-family: inherit;
+}
+.reset:hover {
+  color: var(--dsw-alias-label-primary);
+}
+.cardFooter {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.discard {
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  border-radius: 8px;
+  padding: 5px 14px;
+}
+.discard:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-label-dimmed);
+}
+.save {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 5px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-3);
+  cursor: pointer;
+  font-family: inherit;
+}
+.save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.save:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}

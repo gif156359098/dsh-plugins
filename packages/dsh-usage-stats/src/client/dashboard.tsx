@@ -7,6 +7,9 @@ import type { SummaryStore } from './summary-store'
 import type { PrefsStore } from './prefs-store'
 import { UsageCard } from './usage-card'
 import type { CardModel } from './card-model'
+import styles from './dashboard.module.css'
+// hint 类归属 usage-card.module.css（设置卡片字段提示），此处跨文件引用映射
+import cardStyles from './usage-card.module.css'
 
 export interface DashboardDeps {
   t: (k: string) => string
@@ -30,26 +33,26 @@ const Header = memo(function Header(props: {
 }): JSX.Element {
   const { t, range, onRange, onRefresh, onClose } = props
   return (
-    <header className="ust-head">
-      <h1 className="ust-title">{t('usage-stats.title')}</h1>
-      <div className="ust-seg">
+    <header className={styles.head}>
+      <h1 className={styles.title}>{t('usage-stats.title')}</h1>
+      <div className={styles.seg}>
         {RANGES.map((r) => (
           <button
             key={r}
             type="button"
-            className={'ust-segItem' + (r === range ? ' ust-segActive' : '')}
+            className={`${styles.segItem}${r === range ? ' ' + styles.segActive : ''}`}
             onClick={() => onRange(r)}
           >
             {t('usage-stats.range.' + r)}
           </button>
         ))}
       </div>
-      <button type="button" className="ust-refresh" onClick={onRefresh}>
+      <button type="button" className={styles.refresh} onClick={onRefresh}>
         {t('usage-stats.refresh')}
       </button>
       <button
         type="button"
-        className="ust-close"
+        className={styles.close}
         aria-label={t('usage-stats.close')}
         onClick={onClose}
       >
@@ -71,12 +74,12 @@ const StatsCards = memo(function StatsCards(props: {
 }): JSX.Element {
   const { t, data, unit } = props
   return (
-    <div className="ust-cards">
-      <div className="ust-statCard">
+    <div className={styles.cards}>
+      <div className={styles.statCard}>
         <i>{t('usage-stats.cost.total')}</i>
         <b>{formatYuan(data.totals.cost)}</b>
       </div>
-      <div className="ust-statCard">
+      <div className={styles.statCard}>
         <i>{t('usage-stats.tokens')}</i>
         <b>{fmtTokens(data.totals.tokens, unit)}</b>
         <em>
@@ -86,11 +89,11 @@ const StatsCards = memo(function StatsCards(props: {
             fmtTokens(data.totals.output, unit)}
         </em>
       </div>
-      <div className="ust-statCard">
+      <div className={styles.statCard}>
         <i>{t('usage-stats.requests')}</i>
         <b>{String(data.totals.requests)}</b>
       </div>
-      <div className="ust-statCard">
+      <div className={styles.statCard}>
         <i>{t('usage-stats.models')}</i>
         <b>{String(data.totals.models)}</b>
       </div>
@@ -130,7 +133,7 @@ const ModelTable = memo(function ModelTable(props: {
 }): JSX.Element {
   const { t, byModel, unit } = props
   return (
-    <table className="ust-table">
+    <table className={styles.table}>
       <thead>
         <tr>
           {[
@@ -175,24 +178,24 @@ const MetaBanners = memo(function MetaBanners(props: {
   return (
     <div>
       {meta.unPricedModels.length > 0 && (
-        <div className="ust-banner">
+        <div className={styles.banner}>
           {t('usage-stats.meta.unPriced')
             .replace('{n}', String(meta.unPricedModels.length))
             .replace('{models}', meta.unPricedModels.join(', '))}
         </div>
       )}
       {meta.corruptedCount > 0 && (
-        <div className="ust-banner">
+        <div className={styles.banner}>
           {t('usage-stats.meta.corrupted').replace('{n}', String(meta.corruptedCount))}
         </div>
       )}
       {(meta.writeFailures ?? 0) > 0 && (
-        <div className="ust-banner">
+        <div className={styles.banner}>
           {t('usage-stats.meta.writeFailures').replace('{n}', String(meta.writeFailures ?? 0))}
         </div>
       )}
       {meta.since !== null && (
-        <div className="ust-since">
+        <div className={styles.since}>
           {t('usage-stats.meta.since').replace('{date}', new Date(meta.since).toLocaleString())}
         </div>
       )}
@@ -251,75 +254,78 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
 
   const data = snap.data
   const errorBanner = snap.error !== null && (
-    <div className="ust-banner ust-error">
+    <div className={`${styles.banner} ${styles.error}`}>
       <span>{t('usage-stats.error.unavailable') + ' (' + snap.error + ')'}</span>
-      <button type="button" className="ust-retry" onClick={onRefresh}>
+      <button type="button" className={styles.retry} onClick={onRefresh}>
         {t('usage-stats.error.retry')}
       </button>
     </div>
   )
 
   return (
-    <div className="ust-dashboard">
+    <div className={styles.dashboard}>
       <Header t={t} range={snap.range} onRange={onRange} onRefresh={onRefresh} onClose={close} />
       {snap.error !== null && data === null && errorBanner}
       {data !== null && (
-        <div className="ust-body">
-          {!data.meta.enabled && <div className="ust-banner">{t('usage-stats.meta.disabled')}</div>}
+        <div className={styles.body}>
+          {!data.meta.enabled && (
+            <div className={styles.banner}>{t('usage-stats.meta.disabled')}</div>
+          )}
           {snap.error !== null && errorBanner}
           {prefsSnap.saveFailed && (
-            <div className="ust-banner ust-error">
+            <div className={`${styles.banner} ${styles.error}`}>
               <span>{t('usage-stats.prefs.saveFailed')}</span>
-              <button type="button" className="ust-retry" onClick={() => prefs.save()}>
+              <button type="button" className={styles.retry} onClick={() => prefs.save()}>
                 {t('usage-stats.error.retry')}
               </button>
             </div>
           )}
           {/* 无数据也渲染完整 UI（数值为 0），仅保留一行轻量提示 */}
           {data.totals.requests === 0 && (
-            <div className="ust-hint">{t('usage-stats.meta.empty')}</div>
+            <div className={cardStyles.hint}>{t('usage-stats.meta.empty')}</div>
           )}
-          <div className="ust-content">
-            <div className="ust-pills">
-              <span className="ust-pill ust-pillPeak">
+          <div className={styles.content}>
+            <div className={styles.pills}>
+              <span className={`${styles.pill} ${styles.pillPeak}`}>
                 {t('usage-stats.cost.peak') + ' ' + formatYuan(data.totals.costPeak)}
               </span>
-              <span className="ust-pill ust-pillOff">
+              <span className={`${styles.pill} ${styles.pillOff}`}>
                 {t('usage-stats.cost.off') + ' ' + formatYuan(data.totals.costOff)}
               </span>
             </div>
             <StatsCards t={t} data={data} unit={prefsSnap.unit} />
-            <div className="ust-toolbar">
-              <div className="ust-seg">
+            <div className={styles.toolbar}>
+              <div className={styles.seg}>
                 {(['cost', 'tokens'] as ChartMetric[]).map((m) => (
                   <button
                     key={m}
                     type="button"
-                    className={'ust-segItem' + (m === prefsSnap.metric ? ' ust-segActive' : '')}
+                    className={`${styles.segItem}${m === prefsSnap.metric ? ' ' + styles.segActive : ''}`}
                     onClick={() => prefs.setMetric(m)}
                   >
                     {t('usage-stats.metric.' + m)}
                   </button>
                 ))}
               </div>
-              <div className="ust-seg">
+              <div className={styles.seg}>
                 {(['bar', 'line'] as ChartType[]).map((c) => (
                   <button
                     key={c}
                     type="button"
-                    className={'ust-segItem' + (c === prefsSnap.chart ? ' ust-segActive' : '')}
+                    className={`${styles.segItem}${c === prefsSnap.chart ? ' ' + styles.segActive : ''}`}
                     onClick={() => prefs.setChart(c)}
                   >
                     {t('usage-stats.chart.' + c)}
                   </button>
                 ))}
               </div>
-              <div className="ust-seg ust-segAuto">
+              {/* ust-segAuto 为纯标记类（CSS 无对应规则），保持字面量 */}
+              <div className={`${styles.seg} ust-segAuto`}>
                 {(['km', 'cn'] as TokenUnit[]).map((u) => (
                   <button
                     key={u}
                     type="button"
-                    className={'ust-segItem' + (u === prefsSnap.unit ? ' ust-segActive' : '')}
+                    className={`${styles.segItem}${u === prefsSnap.unit ? ' ' + styles.segActive : ''}`}
                     onClick={() => prefs.setUnit(u)}
                   >
                     {t('usage-stats.unit.' + u)}

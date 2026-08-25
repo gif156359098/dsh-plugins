@@ -7,7 +7,7 @@ import {
   type UsageStatsConfigLike,
 } from '../src/client/card-model'
 import { UsageCard } from '../src/client/usage-card'
-import { ensureCardStyles } from '../src/client/card-styles'
+import styles from '../src/client/usage-card.module.css'
 
 const t = (k: string) => k
 
@@ -29,7 +29,6 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('UsageCard', () => {
   it('renders official card chrome with fields', async () => {
-    ensureCardStyles()
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -44,16 +43,16 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={t} model={model} />)
     await settle()
-    const card = host.querySelector('li.ust-card')!
+    const card = host.querySelector('li.' + styles.card)!
     expect(card).toBeTruthy()
     // official cards are collapsed by default; expand before asserting fields
-    ;(host.querySelector('.ust-cardHead') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     expect(host.querySelector('input[type=checkbox]')).toBeTruthy()
     expect(host.querySelectorAll('input[type=checkbox]').length).toBe(2)
     expect(host.querySelector('textarea')).toBeTruthy()
     expect(host.querySelectorAll('input[type=number]').length).toBe(2)
-    const save = host.querySelector('.ust-save') as HTMLButtonElement
+    const save = host.querySelector('.' + styles.save) as HTMLButtonElement
     expect(save.disabled).toBe(true)
     root.unmount()
     host.remove()
@@ -72,16 +71,16 @@ describe('UsageCard', () => {
     const model = createCardModel(b)
     root.render(<UsageCard t={t} model={model} />)
     await settle()
-    ;(host.querySelector('.ust-cardHead') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     const textarea = host.querySelector('textarea') as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
     setter.call(textarea, 'm1 1 2 3 4 5 6')
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
     await vi.waitFor(() => {
-      expect((host.querySelector('.ust-save') as HTMLButtonElement).disabled).toBe(false)
+      expect((host.querySelector('.' + styles.save) as HTMLButtonElement).disabled).toBe(false)
     })
-    ;(host.querySelector('.ust-save') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.save) as HTMLButtonElement).click()
     await settle()
     expect(model.getSnapshot().dirty).toBe(false)
     expect(b.saved).toHaveLength(1)
@@ -103,16 +102,16 @@ describe('UsageCard', () => {
     const model = createCardModel(b)
     root.render(<UsageCard t={t} model={model} />)
     await settle()
-    ;(host.querySelector('.ust-cardHead') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     const boxes = host.querySelectorAll('input[type=checkbox]')
     expect(boxes.length).toBe(2)
     const costBox = boxes[1] as HTMLInputElement
     costBox.click()
     await vi.waitFor(() => {
-      expect((host.querySelector('.ust-save') as HTMLButtonElement).disabled).toBe(false)
+      expect((host.querySelector('.' + styles.save) as HTMLButtonElement).disabled).toBe(false)
     })
-    ;(host.querySelector('.ust-save') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + styles.save) as HTMLButtonElement).click()
     await settle()
     expect(b.saved).toHaveLength(1)
     expect((b.saved[0] as { sidebarCost: boolean }).sidebarCost).toBe(false)

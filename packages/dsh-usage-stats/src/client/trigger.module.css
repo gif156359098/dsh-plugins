@@ -1,0 +1,104 @@
+/* dsh-usage-stats
+   侧边栏入口（UsageTrigger）样式：由 card-styles.ts 字符串迁移而来
+   （规则体/值/顺序逐字保留，类名去 ust- 前缀）。 */
+.trigger {
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+}
+.triggerRail {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  justify-content: center;
+  gap: 0;
+  margin: 8px 0 10px;
+  padding: 0;
+  cursor: pointer;
+  background: 0 0;
+  border: none;
+}
+.triggerRail:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.triggerRail:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.triggerIcon {
+  flex: none;
+  display: flex;
+  color: var(--dsw-alias-label-primary);
+}
+.triggerLabel {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.triggerRow {
+  box-sizing: border-box;
+  cursor: pointer;
+  background: 0 0;
+  border: none;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: calc(100% + 8px);
+  min-height: 34px;
+  margin: 4px -4px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  min-width: 0;
+}
+.triggerRow:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.triggerRow:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.sidebarCost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  max-width: 55%;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+.sidebarCost:hover {
+  color: var(--dsw-alias-label-primary);
+}
+.sidebarCostIcon {
+  flex: none;
+}
+.sidebarCostText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebarCostMuted {
+  flex: none;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}

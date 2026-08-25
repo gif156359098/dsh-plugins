@@ -1,41 +1,32 @@
-// @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
-import { ensureCardStyles } from '../src/client/card-styles'
+// @vitest-environment node
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
 
-const TAG = 'style[data-plugin-css="dsh-usage-stats-card-css"]'
+// token 红线断言直接读 .module.css 源文件：构建期 lightningcss 只做哈希
+// scoping 与压缩，不改变声明内容；注入幂等由 scripts/css-modules.mjs 的
+// compileCssModule 保证（试点插件已有单测覆盖），此处不再断言注入 DOM。
+const readCss = (name: string): string =>
+  readFileSync(new URL('../src/client/' + name, import.meta.url), 'utf8')
 
-afterEach(() => {
-  document.head.querySelector(TAG)?.remove()
-})
+const allCss = () =>
+  ['usage-card', 'trigger', 'dashboard', 'charts'].map((n) => readCss(n + '.module.css')).join('\n')
 
-function injectedCss(): string {
-  ensureCardStyles()
-  const tag = document.head.querySelector(TAG)
-  expect(tag).toBeTruthy()
-  return (tag as HTMLStyleElement).textContent ?? ''
-}
-
-describe('card-styles', () => {
-  it('uses the official label-error token (fields.module.css verbatim), never the deprecated state-error token', () => {
-    const text = injectedCss()
+describe('样式 token 红线（.module.css 源文件）', () => {
+  it('使用官方 label-error token，绝不使用废弃的 state-error token', () => {
+    const text = allCss()
     expect(text).toContain('var(--dsw-alias-label-error)')
     expect(text).not.toContain('var(--dsw-alias-state-error-primary)')
   })
-  it('keeps the card hover/open states on the official border-color tokens', () => {
-    const text = injectedCss()
-    expect(text).toContain('.ust-card:hover{border-color:var(--dsw-alias-label-dimmed)}')
-    expect(text).toContain(
-      '.ust-cardOpen{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-label-dimmed)}',
-    )
+  it('卡片 hover/open 态保持在官方边框/底色 token 上', () => {
+    const css = readCss('usage-card.module.css')
+    expect(css).toContain('.card:hover')
+    expect(css).toContain('border-color: var(--dsw-alias-label-dimmed)')
+    expect(css).toContain('.cardOpen')
+    expect(css).toContain('background: var(--dsw-alias-bg-layer-2)')
   })
-  it("keeps the off-peak pill in the chart's blue family", () => {
-    const text = injectedCss()
-    expect(text).toContain('65,118,230')
-    expect(text).not.toContain('46,158,91')
-  })
-  it('injects the style tag exactly once', () => {
-    ensureCardStyles()
-    ensureCardStyles()
-    expect(document.head.querySelectorAll(TAG).length).toBe(1)
+  it('峰/闲胶囊保留图表蓝色系（有意硬编码 65,118,230）', () => {
+    const css = readCss('dashboard.module.css')
+    expect(css).toContain('65, 118, 230')
+    expect(css).not.toContain('46, 158, 91')
   })
 })

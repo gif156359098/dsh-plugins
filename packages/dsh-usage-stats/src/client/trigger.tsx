@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatCompactYuan } from './charts'
 import type { OpenStore } from './open-store'
 import type { Range, UsageApiResult } from './usage-api'
+import styles from './trigger.module.css'
 
 // 用户指定的柱状图图标（Ant Design bar-chart 风格，1024 viewBox，自带内边距）
 const ICON_BAR_CHART =
@@ -63,7 +64,7 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
 
   const icon = (
     <svg
-      className="ust-triggerIcon"
+      className={styles.triggerIcon}
       width={16}
       height={16}
       viewBox="0 0 1024 1024"
@@ -80,7 +81,7 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
     return (
       <button
         type="button"
-        className="ust-trigger ust-triggerRail"
+        className={`${styles.trigger} ${styles.triggerRail}`}
         aria-label={label}
         title={label}
         onClick={open}
@@ -91,20 +92,20 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
   }
 
   const triggerBody = (
-    <div className="ust-trigger">
+    <div className={styles.trigger}>
       {icon}
-      <span className="ust-triggerLabel">{label}</span>
+      <span className={styles.triggerLabel}>{label}</span>
     </div>
   )
 
   const costEl =
     cost.kind === 'ok' ? (
       <div
-        className="ust-sidebarCost"
+        className={styles.sidebarCost}
         title={t('usage-stats.sidebar.costTooltip', { value: cost.cost.toFixed(2) })}
       >
         <svg
-          className="ust-sidebarCostIcon"
+          className={styles.sidebarCostIcon}
           width={14}
           height={14}
           viewBox="0 0 16 16"
@@ -119,11 +120,11 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
             strokeLinejoin="round"
           />
         </svg>
-        <span className="ust-sidebarCostText">{formatCompactYuan(cost.cost)}</span>
+        <span className={styles.sidebarCostText}>{formatCompactYuan(cost.cost)}</span>
       </div>
     ) : cost.kind === 'hidden' ? null : (
       <span
-        className="ust-sidebarCostMuted"
+        className={styles.sidebarCostMuted}
         title={cost.kind === 'error' ? t('usage-stats.sidebar.costUnavailable') : undefined}
       >
         —
@@ -136,7 +137,7 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
       aria-label={label}
       title={label}
       onClick={open}
-      className="ust-triggerRow"
+      className={styles.triggerRow}
     >
       {triggerBody}
       {costEl}

@@ -9,7 +9,6 @@ import { dictionaries } from './locales'
 import { createCardModel, parseWindowsText } from './card-model'
 import { createSummaryStore } from './summary-store'
 import { createPrefsStore } from './prefs-store'
-import { ensureCardStyles } from './card-styles'
 import { UsageTrigger } from './trigger'
 import { Dashboard } from './dashboard'
 import { UsageCard } from './usage-card'
@@ -18,8 +17,6 @@ import type { Range, UsageApiResult } from './usage-api'
 // 删除会使插槽键类型检查失败。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
-
-ensureCardStyles()
 
 // module 级共享 open store（模块缓存单例，重载插件后状态保留）
 const store = createOpenStore()

@@ -7,6 +7,9 @@ import { createCardModel, type CardModel, type ConfigBackend } from '../src/clie
 import { createSummaryStore } from '../src/client/summary-store'
 import { createPrefsStore, type PrefsStore } from '../src/client/prefs-store'
 import type { Range, UsageApiResult, UsageSummary } from '../src/client/usage-api'
+import styles from '../src/client/dashboard.module.css'
+import chartStyles from '../src/client/charts.module.css'
+import cardStyles from '../src/client/usage-card.module.css'
 
 const t = (k: string) => k
 
@@ -146,15 +149,15 @@ afterEach(() => {
 describe('Dashboard', () => {
   it('renders nothing while closed', () => {
     const { host, root } = render({})
-    expect(host.querySelector('.ust-dashboard')).toBeNull()
+    expect(host.querySelector('.' + styles.dashboard)).toBeNull()
     root.unmount()
   })
   it('renders the full page when open with summary cards and chart', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-dashboard')).toBeTruthy()
+      expect(host.querySelector('.' + styles.dashboard)).toBeTruthy()
     })
-    expect(host.querySelectorAll('.ust-statCard').length).toBe(4)
+    expect(host.querySelectorAll('.' + styles.statCard).length).toBe(4)
     expect(host.querySelector('svg')).toBeTruthy()
     root.unmount()
   })
@@ -186,26 +189,26 @@ describe('Dashboard', () => {
       expect(host.textContent).toContain('usage-stats.error.unavailable')
     })
     fail = false
-    const retry = host.querySelector('.ust-retry') as HTMLButtonElement
+    const retry = host.querySelector('.' + styles.retry) as HTMLButtonElement
     retry.click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-dashboard')).toBeTruthy()
+      expect(host.querySelector('.' + styles.dashboard)).toBeTruthy()
     })
     root.unmount()
   })
   it('renders the full UI with zero values and a hint when there are no records', async () => {
     const { host, root } = render({})
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.ust-statCard').length).toBe(4)
+      expect(host.querySelectorAll('.' + styles.statCard).length).toBe(4)
     })
     // 轻量提示保留
     expect(host.textContent).toContain('usage-stats.meta.empty')
     // 图表与表格照常渲染（数值为 0）
-    expect(host.querySelector('.ust-chart svg')).toBeTruthy()
-    expect(host.querySelector('.ust-table thead')).toBeTruthy()
-    expect(host.querySelectorAll('.ust-table tbody tr').length).toBe(0)
+    expect(host.querySelector('.' + chartStyles.chart + ' svg')).toBeTruthy()
+    expect(host.querySelector('.' + styles.table + ' thead')).toBeTruthy()
+    expect(host.querySelectorAll('.' + styles.table + ' tbody tr').length).toBe(0)
     // 统计卡为 0 值
-    const tokensCard = Array.from(host.querySelectorAll('.ust-statCard')).find(
+    const tokensCard = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
       (c) => c.querySelector('i')?.textContent === 'usage-stats.tokens',
     )
     expect(tokensCard?.querySelector('b')?.textContent).toBe('0')
@@ -238,7 +241,7 @@ describe('Dashboard', () => {
   it('renders no writeFailures banner when absent (defaults 0)', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-dashboard')).toBeTruthy()
+      expect(host.querySelector('.' + styles.dashboard)).toBeTruthy()
     })
     expect(host.textContent).not.toContain('usage-stats.meta.writeFailures')
     root.unmount()
@@ -263,14 +266,14 @@ describe('Dashboard', () => {
     resolvers.get('today')!({ ok: true, value: sample })
     // discarding guarantees a fresh load for the current range
     await vi.waitFor(() => expect(summary).toHaveBeenCalledWith('7d'))
-    expect(host.querySelectorAll('.ust-statCard').length).toBe(0)
+    expect(host.querySelectorAll('.' + styles.statCard).length).toBe(0)
     resolvers.get('7d')!({ ok: true, value: empty })
     await vi.waitFor(() => {
       expect(host.textContent).toContain('usage-stats.meta.empty')
     })
     // 空数据也渲染完整 UI（数值为 0）
-    expect(host.querySelectorAll('.ust-statCard').length).toBe(4)
-    expect(host.querySelector('.ust-chart svg')).toBeTruthy()
+    expect(host.querySelectorAll('.' + styles.statCard).length).toBe(4)
+    expect(host.querySelector('.' + chartStyles.chart + ' svg')).toBeTruthy()
     // one initial today call + one fresh 7d call (the bailed effect call never
     // reached summary)
     expect(summary).toHaveBeenCalledTimes(2)
@@ -288,12 +291,12 @@ describe('Dashboard', () => {
     await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
     resolvers[0]!({ ok: true, value: sample })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-cardHead')).toBeTruthy()
+      expect(host.querySelector('.' + cardStyles.cardHead)).toBeTruthy()
     })
     // 打开设置面板
-    ;(host.querySelector('.ust-cardHead') as HTMLButtonElement).click()
+    ;(host.querySelector('.' + cardStyles.cardHead) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-cardOpen')).toBeTruthy()
+      expect(host.querySelector('.' + cardStyles.cardOpen)).toBeTruthy()
     })
     // 触发一次数据刷新（手动按钮）
     const refreshBtn = Array.from(host.querySelectorAll('button')).find(
@@ -302,17 +305,17 @@ describe('Dashboard', () => {
     refreshBtn.click()
     await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(2))
     // 刷新在途：面板仍展开（未卸载）
-    expect(host.querySelector('.ust-cardOpen')).toBeTruthy()
+    expect(host.querySelector('.' + cardStyles.cardOpen)).toBeTruthy()
     // 新数据落地
     resolvers[1]!({ ok: true, value: { ...sample, totals: { ...sample.totals, requests: 2 } } })
     await vi.waitFor(() => {
-      const card = Array.from(host.querySelectorAll('.ust-statCard')).find(
+      const card = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
         (c) => c.querySelector('i')?.textContent === 'usage-stats.requests',
       )
       expect(card?.querySelector('b')?.textContent).toBe('2')
     })
     // 刷新完成后面板依然展开、设置值未被重置
-    expect(host.querySelector('.ust-cardOpen')).toBeTruthy()
+    expect(host.querySelector('.' + cardStyles.cardOpen)).toBeTruthy()
     const enabled = host.querySelector('input[type="checkbox"]') as HTMLInputElement
     expect(enabled.checked).toBe(true)
     root.unmount()
@@ -329,7 +332,7 @@ describe('Dashboard', () => {
     await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
     resolvers[0]!({ ok: true, value: sample })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-statCard')).toBeTruthy()
+      expect(host.querySelector('.' + styles.statCard)).toBeTruthy()
     })
     const refreshBtn = Array.from(host.querySelectorAll('button')).find(
       (b) => b.textContent === 'usage-stats.refresh',
@@ -339,8 +342,8 @@ describe('Dashboard', () => {
     await vi.waitFor(() => {
       expect(host.textContent).toContain('usage-stats.error.unavailable')
     })
-    expect(host.querySelector('.ust-statCard')).toBeTruthy() // 旧数据保留
-    expect(host.querySelector('.ust-retry')).toBeTruthy() // 横幅带重试
+    expect(host.querySelector('.' + styles.statCard)).toBeTruthy() // 旧数据保留
+    expect(host.querySelector('.' + styles.retry)).toBeTruthy() // 横幅带重试
     root.unmount()
   })
   it('esc closes the dashboard even when auto-refresh is off', async () => {
@@ -357,7 +360,7 @@ describe('Dashboard', () => {
       }),
     })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-dashboard')).toBeTruthy()
+      expect(host.querySelector('.' + styles.dashboard)).toBeTruthy()
     })
     expect(store.getSnapshot()).toBe(true)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
@@ -451,9 +454,9 @@ describe('Dashboard chart toolbar', () => {
   it('renders metric and unit segmented toggles above the chart', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-toolbar')).toBeTruthy()
+      expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
     })
-    const labels = Array.from(host.querySelectorAll('.ust-toolbar button')).map(
+    const labels = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).map(
       (b) => b.textContent,
     )
     expect(labels).toContain('usage-stats.metric.cost')
@@ -465,16 +468,16 @@ describe('Dashboard chart toolbar', () => {
   it('switches the whole page token display to Chinese units (万)', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: big }) })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-toolbar')).toBeTruthy()
+      expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
     })
     // 默认 K/M：345,000 → 345K
     const cardOf = () =>
-      Array.from(host.querySelectorAll('.ust-statCard')).find(
+      Array.from(host.querySelectorAll('.' + styles.statCard)).find(
         (c) => c.querySelector('i')?.textContent === 'usage-stats.tokens',
       )
     expect(cardOf()?.querySelector('b')?.textContent).toBe('345K')
     // 切到 万/亿
-    const cnBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    const cnBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.unit.cn',
     ) as HTMLButtonElement
     cnBtn.click()
@@ -486,15 +489,15 @@ describe('Dashboard chart toolbar', () => {
   it('switches the chart metric to tokens without breaking the page', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: big }) })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-toolbar')).toBeTruthy()
+      expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
     })
-    const tkBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    const tkBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.metric.tokens',
     ) as HTMLButtonElement
     tkBtn.click()
     await vi.waitFor(() => {
       // token 模式下 Y 轴无 ¥ 前缀
-      const svg = host.querySelector('.ust-chart svg')!
+      const svg = host.querySelector('.' + chartStyles.chart + ' svg')!
       const ticks = Array.from(svg.querySelectorAll('text.recharts-cartesian-axis-tick-value')).map(
         (el) => el.textContent ?? '',
       )
@@ -505,48 +508,54 @@ describe('Dashboard chart toolbar', () => {
   it('renders the chart type toggle and switches to line', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-toolbar')).toBeTruthy()
+      expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
     })
-    const labels = Array.from(host.querySelectorAll('.ust-toolbar button')).map(
+    const labels = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).map(
       (b) => b.textContent,
     )
     expect(labels).toContain('usage-stats.chart.bar')
     expect(labels).toContain('usage-stats.chart.line')
-    const lineBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    const lineBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.chart.line',
     ) as HTMLButtonElement
     lineBtn.click()
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.ust-chart svg .recharts-line-curve').length).toBe(2)
+      expect(
+        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
+      ).toBe(2)
     })
     root.unmount()
   })
   it('switches back to bar and keeps metric/unit toggles working', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: big }) })
     await vi.waitFor(() => {
-      expect(host.querySelector('.ust-toolbar')).toBeTruthy()
+      expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
     })
-    const lineBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    const lineBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.chart.line',
     ) as HTMLButtonElement
     lineBtn.click()
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.ust-chart svg .recharts-line-curve').length).toBe(2)
+      expect(
+        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
+      ).toBe(2)
     })
-    const barBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    const barBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.chart.bar',
     ) as HTMLButtonElement
     barBtn.click()
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.ust-chart svg .recharts-line-curve').length).toBe(0)
+      expect(
+        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
+      ).toBe(0)
     })
     // metric 切换在折线/柱状下都生效（token 模式 Y 轴无 ¥）
-    const tkBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    const tkBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.metric.tokens',
     ) as HTMLButtonElement
     tkBtn.click()
     await vi.waitFor(() => {
-      const svg = host.querySelector('.ust-chart svg')!
+      const svg = host.querySelector('.' + chartStyles.chart + ' svg')!
       const ticks = Array.from(svg.querySelectorAll('text.recharts-cartesian-axis-tick-value')).map(
         (el) => el.textContent ?? '',
       )
@@ -565,15 +574,17 @@ describe('Dashboard chart toolbar', () => {
       summary: async () => ({ ok: true as const, value: sample }),
     })
     await vi.waitFor(() => {
-      const active = Array.from(host.querySelectorAll('.ust-toolbar button.ust-segActive')).map(
-        (b) => b.textContent,
-      )
+      const active = Array.from(
+        host.querySelectorAll('.' + styles.toolbar + ' button.' + styles.segActive),
+      ).map((b) => b.textContent)
       expect(active).toContain('usage-stats.metric.tokens')
       expect(active).toContain('usage-stats.unit.cn')
       expect(active).toContain('usage-stats.chart.line')
     })
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.ust-chart svg .recharts-line-curve').length).toBe(2)
+      expect(
+        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
+      ).toBe(2)
     })
     root.unmount()
   })
@@ -594,8 +605,8 @@ describe('Dashboard chart toolbar', () => {
       prefs,
       summary: async () => ({ ok: true as const, value: big }),
     })
-    await vi.waitFor(() => expect(host.querySelector('.ust-toolbar')).toBeTruthy())
-    const cnBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    await vi.waitFor(() => expect(host.querySelector('.' + styles.toolbar)).toBeTruthy())
+    const cnBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.unit.cn',
     ) as HTMLButtonElement
     cnBtn.click()
@@ -622,14 +633,14 @@ describe('Dashboard chart toolbar', () => {
       prefs,
       summary: async () => ({ ok: true as const, value: sample }),
     })
-    await vi.waitFor(() => expect(host.querySelector('.ust-toolbar')).toBeTruthy())
-    const lineBtn = Array.from(host.querySelectorAll('.ust-toolbar button')).find(
+    await vi.waitFor(() => expect(host.querySelector('.' + styles.toolbar)).toBeTruthy())
+    const lineBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.chart.line',
     ) as HTMLButtonElement
     lineBtn.click()
     await vi.waitFor(() => expect(host.textContent).toContain('usage-stats.prefs.saveFailed'))
     ok = true
-    const retry = host.querySelector('.ust-retry') as HTMLButtonElement
+    const retry = host.querySelector('.' + styles.retry) as HTMLButtonElement
     retry.click()
     await vi.waitFor(() => expect(host.textContent).not.toContain('usage-stats.prefs.saveFailed'))
     root.unmount()

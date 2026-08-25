@@ -1,0 +1,70 @@
+/* dsh-usage-stats
+   图表（recharts）与悬浮提示样式：由 card-styles.ts 字符串迁移而来
+   （规则体/值/顺序逐字保留，类名去 ust- 前缀）。
+   recharts 生成的 DOM 类名不能被哈希，用 :global() 包裹（lightningcss
+   cssModules 支持：:global 内选择器原样输出，不带哈希前缀）。 */
+.chart {
+  width: 100%;
+}
+.chart svg {
+  display: block;
+}
+/* recharts 100% 宽容器；关闭 SVG 聚焦时的选中描边（recharts svg 默认可聚焦） */
+.chart :global(.recharts-responsive-container) {
+  width: 100% !important;
+}
+.chart :global(.recharts-wrapper) {
+  outline: none;
+}
+.chart :global(.recharts-wrapper) * {
+  outline: none;
+}
+.chart svg:focus,
+.chart svg:focus-visible {
+  outline: none;
+}
+.tooltip {
+  background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.tooltipTitle {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  margin-bottom: 2px;
+}
+.tooltipRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 120px;
+}
+.tooltipDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.tooltipVal {
+  margin-left: auto;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.tooltipTotal {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  font-weight: 500;
+}
+.tooltipTokens {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}

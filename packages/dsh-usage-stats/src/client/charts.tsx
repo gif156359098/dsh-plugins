@@ -12,6 +12,7 @@ import {
 } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import type { UsageDayRow, UsageHourRow } from './usage-api'
+import styles from './charts.module.css'
 
 export type ChartMetric = 'cost' | 'tokens'
 export type TokenUnit = 'km' | 'cn'
@@ -100,27 +101,27 @@ function CostTooltip(props: CostTipProps): JSX.Element | null {
   const when = typeof label === 'number' ? label + ':00' : String(label ?? '')
   const fmt = metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : formatYuan
   return (
-    <div className="ust-tooltip">
-      <div className="ust-tooltipTitle">{when}</div>
+    <div className={styles.tooltip}>
+      <div className={styles.tooltipTitle}>{when}</div>
       {rows.map((r) => (
-        <div key={String(r.dataKey)} className="ust-tooltipRow">
+        <div key={String(r.dataKey)} className={styles.tooltipRow}>
           <span
-            className="ust-tooltipDot"
+            className={styles.tooltipDot}
             style={{
               background:
                 r.dataKey === 'costPeak' || r.dataKey === 'tokenPeak' ? PEAK_FILL : OFF_FILL,
             }}
           />
           <span>{r.name ?? ''}</span>
-          <span className="ust-tooltipVal">{fmt(r.value as number)}</span>
+          <span className={styles.tooltipVal}>{fmt(r.value as number)}</span>
         </div>
       ))}
-      <div className="ust-tooltipTotal">
+      <div className={styles.tooltipTotal}>
         <span>{metric === 'tokens' ? t('usage-stats.tokens') : t('usage-stats.cost.total')}</span>
         <span>{fmt(total)}</span>
       </div>
       {typeof tokens === 'number' && (
-        <div className="ust-tooltipTokens">
+        <div className={styles.tooltipTokens}>
           {metric === 'tokens'
             ? t('usage-stats.cost.total') +
               ' ' +
@@ -152,7 +153,7 @@ export function HourlyBars(props: {
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
     <div
-      className="ust-chart"
+      className={styles.chart}
       style={{ height: '50vh', minHeight: 220 }}
       role="img"
       aria-label={t('usage-stats.chart.hourlyTitle')}
@@ -222,7 +223,7 @@ export function DailyBars(props: {
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
     <div
-      className="ust-chart"
+      className={styles.chart}
       style={{ height: '50vh', minHeight: 220 }}
       role="img"
       aria-label={t('usage-stats.chart.dailyTitle')}
@@ -284,7 +285,7 @@ export function HourlyLines(props: {
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
     <div
-      className="ust-chart"
+      className={styles.chart}
       style={{ height: '50vh', minHeight: 220 }}
       role="img"
       aria-label={t('usage-stats.chart.hourlyTitle')}
@@ -359,7 +360,7 @@ export function DailyLines(props: {
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
     <div
-      className="ust-chart"
+      className={styles.chart}
       style={{ height: '50vh', minHeight: 220 }}
       role="img"
       aria-label={t('usage-stats.chart.dailyTitle')}
