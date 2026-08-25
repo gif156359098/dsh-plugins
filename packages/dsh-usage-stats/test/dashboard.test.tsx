@@ -9,7 +9,6 @@ import { createPrefsStore, type PrefsStore } from '../src/client/prefs-store'
 import type { Range, UsageApiResult, UsageSummary } from '../src/client/usage-api'
 import styles from '../src/client/dashboard.module.css'
 import chartStyles from '../src/client/charts.module.css'
-import cardStyles from '../src/client/usage-card.module.css'
 
 const t = (k: string) => k
 
@@ -94,6 +93,8 @@ const sample: UsageSummary = {
 
 interface RenderOpts {
   summary?: (range: Range) => Promise<UsageApiResult>
+  /** 热力图 store 的独立数据源（固定请求 30d），默认与 summary 相同的空数据 */
+  heatmapSummary?: (range: Range) => Promise<UsageApiResult>
   model?: CardModel
   prefs?: PrefsStore
 }
@@ -114,10 +115,12 @@ function render(opts: RenderOpts = {}) {
     set: async () => true,
   }
   const summary = opts.summary ?? (async () => ({ ok: true as const, value: empty }))
+  const heatmapSummary = opts.heatmapSummary ?? (async () => ({ ok: true as const, value: empty }))
   const props = {
     t,
     store,
     summaryStore: createSummaryStore({ summary }),
+    heatmap: createSummaryStore({ summary: heatmapSummary, range: '30d' }),
     windows: () =>
       [
         [9, 12],
@@ -279,45 +282,27 @@ describe('Dashboard', () => {
     expect(summary).toHaveBeenCalledTimes(2)
     root.unmount()
   })
-  it('keeps the settings panel open across a data refresh', async () => {
-    const resolvers: Array<(r: UsageApiResult) => void> = []
-    const summary = vi.fn(
-      () =>
-        new Promise<UsageApiResult>((res) => {
-          resolvers.push(res)
-        }),
-    )
-    const { host, root } = render({ summary })
-    await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
-    resolvers[0]!({ ok: true, value: sample })
-    await vi.waitFor(() => {
-      expect(host.querySelector('.' + cardStyles.cardHead)).toBeTruthy()
+  it('renders the 30-day heatmap and requests the 30d range', async () => {
+    const calls: Range[] = []
+    const { host, root } = render({
+      heatmapSummary: async (range: Range) => {
+        calls.push(range)
+        return { ok: true as const, value: sample }
+      },
     })
-    // 打开设置面板
-    ;(host.querySelector('.' + cardStyles.cardHead) as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(calls).toContain('30d'))
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + cardStyles.cardOpen)).toBeTruthy()
+      expect(host.querySelector('.' + styles.heatmap)).toBeTruthy()
     })
-    // 触发一次数据刷新（手动按钮）
-    const refreshBtn = Array.from(host.querySelectorAll('button')).find(
-      (b) => b.textContent === 'usage-stats.refresh',
-    ) as HTMLButtonElement
-    refreshBtn.click()
-    await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(2))
-    // 刷新在途：面板仍展开（未卸载）
-    expect(host.querySelector('.' + cardStyles.cardOpen)).toBeTruthy()
-    // 新数据落地
-    resolvers[1]!({ ok: true, value: { ...sample, totals: { ...sample.totals, requests: 2 } } })
-    await vi.waitFor(() => {
-      const card = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
-        (c) => c.querySelector('i')?.textContent === 'usage-stats.requests',
-      )
-      expect(card?.querySelector('b')?.textContent).toBe('2')
-    })
-    // 刷新完成后面板依然展开、设置值未被重置
-    expect(host.querySelector('.' + cardStyles.cardOpen)).toBeTruthy()
-    const enabled = host.querySelector('input[type="checkbox"]') as HTMLInputElement
-    expect(enabled.checked).toBe(true)
+    // 30 天窗口 + 周填充：35 格（5 列 × 7 行）
+    expect(host.querySelectorAll('.' + styles.cell).length).toBe(35)
+    // 热力图位于每日图表之后、模型表格之前
+    const chart = host.querySelector('.' + chartStyles.chart)
+    const heatmap = host.querySelector('.' + styles.heatmap)
+    const table = host.querySelector('.' + styles.table)
+    expect(chart && heatmap && table).toBeTruthy()
+    expect(chart!.compareDocumentPosition(heatmap!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(heatmap!.compareDocumentPosition(table!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     root.unmount()
   })
   it('keeps data and shows an error banner when a refresh fails', async () => {

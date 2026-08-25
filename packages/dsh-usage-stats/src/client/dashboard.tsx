@@ -5,16 +5,16 @@ import type { OpenStore } from './open-store'
 import type { Range, UsageDayRow, UsageHourRow, UsageSummary } from './usage-api'
 import type { SummaryStore } from './summary-store'
 import type { PrefsStore } from './prefs-store'
-import { UsageCard } from './usage-card'
+import { Heatmap } from './heatmap'
 import type { CardModel } from './card-model'
 import styles from './dashboard.module.css'
-// hint 类归属 usage-card.module.css（设置卡片字段提示），此处跨文件引用映射
-import cardStyles from './usage-card.module.css'
 
 export interface DashboardDeps {
   t: (k: string) => string
   store: OpenStore
   summaryStore: SummaryStore
+  /** 热力图数据源：独立于主面板 range，固定请求 30d */
+  heatmap: SummaryStore
   windows: () => Array<[number, number]>
   model: CardModel
   prefs: PrefsStore
@@ -206,7 +206,7 @@ const MetaBanners = memo(function MetaBanners(props: {
 // ---------- Dashboard：纯视图（订阅 store，不持有数据生命周期） ----------
 
 export function Dashboard(props: DashboardDeps): JSX.Element | null {
-  const { t, store, summaryStore, windows, model, prefs } = props
+  const { t, store, summaryStore, heatmap, windows, model, prefs } = props
   const open = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.getSnapshot(),
@@ -214,6 +214,10 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
   const snap = useSyncExternalStore(
     (l) => summaryStore.subscribe(l),
     () => summaryStore.getSnapshot(),
+  )
+  const heatSnap = useSyncExternalStore(
+    (l) => heatmap.subscribe(l),
+    () => heatmap.getSnapshot(),
   )
   const modelSnap = useSyncExternalStore(
     (l) => model.subscribe(l),
@@ -226,20 +230,29 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
 
   const close = useCallback(() => store.set(false), [store])
   const onRange = useCallback((r: Range) => summaryStore.setRange(r), [summaryStore])
-  const onRefresh = useCallback(() => summaryStore.refresh(), [summaryStore])
+  const onRefresh = useCallback(() => {
+    summaryStore.refresh()
+    heatmap.refresh()
+  }, [summaryStore, heatmap])
   const wins = useMemo(() => windows(), [windows])
 
   // 打开时立即拉取；关闭不拉
   useEffect(() => {
     if (!open) return
     summaryStore.refresh()
-  }, [open, summaryStore])
+    heatmap.refresh()
+  }, [open, summaryStore, heatmap])
 
   // 定时刷新：跟随已保存的 refreshSeconds（保存后即时生效）；关闭即停
   useEffect(() => {
-    summaryStore.setAutoRefreshSeconds(open ? modelSnap.refreshSeconds : 0)
-    return () => summaryStore.setAutoRefreshSeconds(0)
-  }, [open, modelSnap.refreshSeconds, summaryStore])
+    const seconds = open ? modelSnap.refreshSeconds : 0
+    summaryStore.setAutoRefreshSeconds(seconds)
+    heatmap.setAutoRefreshSeconds(seconds)
+    return () => {
+      summaryStore.setAutoRefreshSeconds(0)
+      heatmap.setAutoRefreshSeconds(0)
+    }
+  }, [open, modelSnap.refreshSeconds, summaryStore, heatmap])
 
   useEffect(() => {
     if (!open) return
@@ -282,7 +295,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
           )}
           {/* 无数据也渲染完整 UI（数值为 0），仅保留一行轻量提示 */}
           {data.totals.requests === 0 && (
-            <div className={cardStyles.hint}>{t('usage-stats.meta.empty')}</div>
+            <div className={styles.hint}>{t('usage-stats.meta.empty')}</div>
           )}
           <div className={styles.content}>
             <div className={styles.pills}>
@@ -343,9 +356,23 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
               unit={prefsSnap.unit}
               type={prefsSnap.chart}
             />
+            {/* 热力图：独立 30d 数据源，不随主面板 range 切换；首载失败时轻量提示 */}
+            {heatSnap.error !== null && heatSnap.data === null && (
+              <div className={`${styles.banner} ${styles.error}`}>
+                <span>{t('usage-stats.error.unavailable')}</span>
+                <button type="button" className={styles.retry} onClick={onRefresh}>
+                  {t('usage-stats.error.retry')}
+                </button>
+              </div>
+            )}
+            <Heatmap
+              t={t}
+              daily={heatSnap.data?.daily ?? []}
+              metric={prefsSnap.metric}
+              unit={prefsSnap.unit}
+            />
             <ModelTable t={t} byModel={data.byModel} unit={prefsSnap.unit} />
             <MetaBanners t={t} meta={data.meta} />
-            <UsageCard t={t} model={model} />
           </div>
         </div>
       )}

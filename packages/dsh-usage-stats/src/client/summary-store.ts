@@ -30,8 +30,10 @@ export interface SummaryStore {
  */
 export function createSummaryStore(deps: {
   summary: (range: Range) => Promise<UsageApiResult>
+  /** 初始 range；默认 today（固定窗口场景如热力图传 '30d'） */
+  range?: Range
 }): SummaryStore {
-  let range: Range = 'today'
+  let range: Range = deps.range ?? 'today'
   const cache = new Map<Range, UsageSummary>()
   let error: string | null = null
   let updatedAt: number | null = null

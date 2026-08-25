@@ -160,6 +160,22 @@ describe('summary store', () => {
     expect(summary).toHaveBeenCalledTimes(1)
   })
 
+  it('starts with the given initial range (heatmap-style fixed windows)', async () => {
+    const resolvers: Array<(r: UsageApiResult) => void> = []
+    const summary = vi.fn(
+      () =>
+        new Promise<UsageApiResult>((res) => {
+          resolvers.push(res)
+        }),
+    )
+    const store = createSummaryStore({ summary, range: '30d' })
+    store.refresh()
+    expect(summary).toHaveBeenCalledWith('30d')
+    resolvers[0]!({ ok: true, value: sample })
+    await vi.waitFor(() => expect(store.getSnapshot().data).toBe(sample))
+    expect(store.getSnapshot().range).toBe('30d')
+  })
+
   it('auto-refresh timer fires on interval and stops at 0', async () => {
     vi.useFakeTimers()
     const { store, summary, resolvers } = make()
