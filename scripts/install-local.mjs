@@ -14,9 +14,14 @@
 // 兼容性（踩过的坑，勿删）：
 //   1. pnpm 11：ignoreWorkspaceRootCheck 只能写在 profile 的 pnpm-workspace.yaml
 //      顶层（camelCase 键）；缺省时在 workspace 根 add 报 ERR_PNPM_ADDING_TO_ROOT。
-//   2. pnpm 10：store 不匹配（profile 既有 node_modules 链接在旧 store）报
-//      ERR_PNPM_UNEXPECTED_STORE——从 .modules.yaml 反推 store 根注入
-//      npm_config_store_dir。新 profile（无 .modules.yaml）不注入。
+//   2. store 不匹配：profile 既有 node_modules 链接在旧 store（.modules.yaml 的
+//      storeDir），而 pnpm 实际使用的 store 可能被全局配置带偏（如沙箱残留
+//      %LOCALAPPDATA%\pnpm\config\config.yaml 的 storeDir）→
+//      ERR_PNPM_UNEXPECTED_STORE。实测 pnpm 11：npm_config_store_dir 环境变量
+//      与 .npmrc 的 store-dir 均不生效，只有 pnpm-workspace.yaml 顶层 storeDir
+//      有效——从 .modules.yaml 反推 store 根（dirname(v<major>)）写入 profile 的
+//      pnpm-workspace.yaml，与既有链接同 store。新 profile（无 .modules.yaml）
+//      不写，用 pnpm 默认。
 //   3. 同版本 tarball 跳过：pnpm 对已安装的同 spec 本地 tarball 报
 //      "Already up to date" 直接退出，内容不更新。add 前先删除该包在
 //      node_modules 下的顶层目录（含壳包目录），强制 pnpm 重新解析链接——
@@ -165,6 +170,48 @@ export function ensureRootAddSetting(wsPath, dryRun) {
   console.log('  -> ' + wsPath)
 }
 
+// store 对齐：在 profile 的 pnpm-workspace.yaml 顶层写 storeDir: <store根>。
+// pnpm 11 实测（2026-08-25）：npm_config_store_dir 环境变量与 .npmrc 的 store-dir
+// 均不生效（全局残留的 store-dir 配置反而覆盖默认），workspace yaml 顶层键是唯一
+// 可靠位置。行级幂等写入，已有不同值则更新，已就绪则跳过。
+export function ensureStoreDirSetting(wsPath, storeRoot, dryRun) {
+  const key = 'storeDir'
+  const wanted = key + ': ' + storeRoot
+  const read = () => (existsSync(wsPath) ? readFileSync(wsPath, 'utf8').split(/\r?\n/) : [])
+  const cur = (lines) => lines.findIndex((l) => l.trim().startsWith(key + ':'))
+  const apply = (lines) => {
+    const idx = cur(lines)
+    if (idx === -1) {
+      // 顶层键，插在 overrides: 之前（保持 packages 段在顶部）
+      const ovIdx = lines.findIndex((l) => l.trim() === 'overrides:')
+      lines.splice(ovIdx === -1 ? lines.length : ovIdx, 0, wanted)
+      return '添加'
+    }
+    if (lines[idx].trim() === wanted) return null
+    const oldVal = lines[idx].trim()
+    lines[idx] = wanted
+    return '更新 ' + oldVal + ' -> ' + storeRoot
+  }
+  if (dryRun) {
+    const msg = apply(read())
+    if (msg) console.log('  [store] 将' + msg + ': ' + wanted + ' -> ' + wsPath)
+    else console.log('  [store] 已就绪: ' + wanted)
+    return
+  }
+  const lines = read()
+  const msg = apply(lines)
+  if (msg === null) {
+    console.log('  [store] 已就绪: ' + wanted)
+    return
+  }
+  writeFileSync(
+    wsPath,
+    lines.filter((l, i) => !(l === '' && i === lines.length - 1)).join('\n') + '\n',
+  )
+  console.log('  [store] ' + msg + ': ' + wanted)
+  console.log('  -> ' + wsPath)
+}
+
 // 主流程只在作为脚本直接执行时运行（被 import 时不触发任何安装副作用）
 const isMain =
   process.argv[1] !== undefined &&
@@ -288,15 +335,15 @@ if (isMain) {
   // 不写该键时 pnpm add 在 profile（workspace 根）报 ERR_PNPM_ADDING_TO_ROOT
   ensureRootAddSetting(wsPath, flags.dryRun)
 
-  // ---- pnpm 10 兼容：store 根探测 ----
+  // ---- store 对齐：与 profile 既有依赖链接同 store ----
   const storeRoot = resolvePnpmStoreDir(profileDir)
   if (storeRoot) {
-    if (flags.dryRun) console.log('  [store] npm_config_store_dir=' + storeRoot)
+    ensureStoreDirSetting(wsPath, storeRoot, flags.dryRun)
   } else if (existsSync(join(profileDir, 'node_modules'))) {
     console.warn(
       'install-local: 未能从 ' +
         join(profileDir, 'node_modules', '.modules.yaml') +
-        ' 解析 storeDir —— 若 pnpm 报 ERR_PNPM_UNEXPECTED_STORE，请手动加 npm_config_store_dir',
+        ' 解析 storeDir —— 若 pnpm 报 ERR_PNPM_UNEXPECTED_STORE，请检查 pnpm 全局 store-dir 配置',
     )
   }
 
@@ -335,9 +382,7 @@ if (isMain) {
       console.log(`  dsh ${cmdArgs.join(' ')}`)
       continue
     }
-    const env = { ...process.env }
-    if (storeRoot) env.npm_config_store_dir = storeRoot
-    const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin, env })
+    const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin })
     if (res.status !== 0) {
       console.error(`install-local: ${tarball} 安装失败（dsh plugin add 退出码 ${res.status}）`)
       process.exit(1)

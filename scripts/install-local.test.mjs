@@ -5,7 +5,9 @@
 //   2. collectPackages —— packages/ 下包信息 -> tarball 文件名映射（与 pack-local 命名一致）；
 //   3. profilePackageDir —— 顶层包目录定位（scoped / 非 scoped / 未知返回 null）；
 //   4. ensureRootAddSetting —— profile pnpm-workspace.yaml 的 ignoreWorkspaceRootCheck
-//      行级幂等（添加 / 更新 false / 已就绪不动 / 插在 overrides 之前）。
+//      行级幂等（添加 / 更新 false / 已就绪不动 / 插在 overrides 之前）；
+//   5. ensureStoreDirSetting —— storeDir 行级幂等（添加 / 已就绪不动 / 更新 /
+//      插在 overrides 之前）。
 // 全部在临时目录中进行。
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,6 +17,7 @@ import {
   collectPackages,
   profilePackageDir,
   ensureRootAddSetting,
+  ensureStoreDirSetting,
 } from './install-local.mjs'
 
 let failures = 0
@@ -151,6 +154,46 @@ try {
       lines[2] === 'ignoreWorkspaceRootCheck: true' &&
       lines[3] === 'overrides:',
     JSON.stringify(lines),
+  )
+
+  // ---- ensureStoreDirSetting（store 对齐，pnpm 11 唯一有效机制）-------------
+  const wsPath2 = join(dir, 'ws2', 'pnpm-workspace.yaml')
+  mkdirSync(join(dir, 'ws2'), { recursive: true })
+  const STORE = 'C:/Users/tester/AppData/Local/pnpm/store'
+
+  ensureStoreDirSetting(wsPath2, STORE, false)
+  let ws2Text = readFileSync(wsPath2, 'utf8')
+  check(
+    'ensureStoreDirSetting: 空文件添加顶层键',
+    ws2Text === 'storeDir: ' + STORE + '\n',
+    JSON.stringify(ws2Text),
+  )
+
+  ensureStoreDirSetting(wsPath2, STORE, false) // 幂等
+  ws2Text = readFileSync(wsPath2, 'utf8')
+  check('ensureStoreDirSetting: 已就绪时内容不变', ws2Text === 'storeDir: ' + STORE + '\n', '')
+
+  writeFileSync(wsPath2, 'storeDir: F:/.pnpm-store\npackages:\n  - .\n')
+  ensureStoreDirSetting(wsPath2, STORE, false)
+  ws2Text = readFileSync(wsPath2, 'utf8')
+  check(
+    'ensureStoreDirSetting: 旧值更新为新 store',
+    ws2Text.startsWith('storeDir: ' + STORE + '\n'),
+    JSON.stringify(ws2Text),
+  )
+
+  // 与 ignoreWorkspaceRootCheck / overrides 共存：都插在 overrides 之前
+  writeFileSync(
+    wsPath2,
+    'packages:\n  - .\nignoreWorkspaceRootCheck: true\noverrides:\n  "a": file:./a.tgz\n',
+  )
+  ensureStoreDirSetting(wsPath2, STORE, false)
+  const lines2 = readFileSync(wsPath2, 'utf8').split(/\r?\n/)
+  check(
+    'ensureStoreDirSetting: 插在 overrides 之前且不重复',
+    lines2.filter((l) => l.trim().startsWith('storeDir:')).length === 1 &&
+      lines2.indexOf('storeDir: ' + STORE) < lines2.indexOf('overrides:'),
+    JSON.stringify(lines2),
   )
 } finally {
   rmSync(dir, { recursive: true, force: true })
