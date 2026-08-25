@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { SyncApi } from './api.js'
 import { createCardModel } from './card-model.js'
-import { ensureCardStyles } from './card-styles.js'
-
-ensureCardStyles()
+import styles from './card.module.css'
 
 export interface SyncSectionProps {
   /** Owner share（SettingsSectionOwnerProps）：关闭设置弹窗。 */
@@ -57,21 +55,21 @@ export function SyncSection({ api, t }: SyncSectionProps) {
   }
 
   return (
-    <div className="dss-section">
-      <h2 className="dss-heading">{t('nav')}</h2>
-      <p className="dss-intro">{t('intro')}</p>
+    <div className={styles.section}>
+      <h2 className={styles.heading}>{t('nav')}</h2>
+      <p className={styles.intro}>{t('intro')}</p>
 
       {/* 登录区 */}
-      <span className="dss-groupLabel">{t('login.title')}</span>
-      <div className="dss-loginBox">
+      <span className={styles.groupLabel}>{t('login.title')}</span>
+      <div className={styles.loginBox}>
         {snapshot.login.state === 'authorizing' && snapshot.login.userCode !== undefined ? (
           <>
-            <p className="dss-deviceTitle">{t('login.deviceTitle')}</p>
-            <p className="dss-deviceStep">{t('login.deviceStep')}</p>
-            <p className="dss-deviceCode">{snapshot.login.userCode}</p>
-            <div className="dss-row">
+            <p className={styles.deviceTitle}>{t('login.deviceTitle')}</p>
+            <p className={styles.deviceStep}>{t('login.deviceStep')}</p>
+            <p className={styles.deviceCode}>{snapshot.login.userCode}</p>
+            <div className={styles.row}>
               <a
-                className="dss-linkBtn"
+                className={styles.linkBtn}
                 href={snapshot.login.verificationUri}
                 target="_blank"
                 rel="noreferrer"
@@ -80,23 +78,23 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               </a>
               <button
                 type="button"
-                className="dss-secondaryBtn"
+                className={styles.secondaryBtn}
                 onClick={() => void copy(snapshot.login.userCode ?? '')}
               >
                 {copyOk ? t('login.copied') : t('login.copyCode')}
               </button>
             </div>
-            <p className="dss-waiting">{t('login.waiting')}</p>
+            <p className={styles.waiting}>{t('login.waiting')}</p>
           </>
         ) : snapshot.login.state === 'failed' ? (
           <>
-            <p className="dss-failed" role="alert">
+            <p className={styles.failed} role="alert">
               {t('login.failed', { error: snapshot.login.error ?? '' })}
             </p>
-            <div className="dss-row">
+            <div className={styles.row}>
               <button
                 type="button"
-                className="dss-primaryBtn"
+                className={styles.primaryBtn}
                 onClick={() => void model.actions.retryLogin()}
                 disabled={snapshot.busy}
               >
@@ -105,13 +103,13 @@ export function SyncSection({ api, t }: SyncSectionProps) {
             </div>
           </>
         ) : loggedIn ? (
-          <div className="dss-row">
-            <span className="dss-account">
+          <div className={styles.row}>
+            <span className={styles.account}>
               {t('login.loggedInAs', { login: st?.account ?? '' })}
             </span>
             <button
               type="button"
-              className="dss-secondaryBtn"
+              className={styles.secondaryBtn}
               onClick={() => void model.actions.logout()}
               disabled={snapshot.busy}
             >
@@ -121,23 +119,23 @@ export function SyncSection({ api, t }: SyncSectionProps) {
         ) : (
           <>
             {cfg !== null && cfg.clientId === '' && (
-              <p className="dss-hint">{t('login.clientIdMissing')}</p>
+              <p className={styles.hint}>{t('login.clientIdMissing')}</p>
             )}
-            <div className="dss-row">
-              <label className="dss-fieldLabel" htmlFor="dss-client-id">
+            <div className={styles.row}>
+              <label className={styles.fieldLabel} htmlFor="dss-client-id">
                 {t('login.clientIdLabel')}
               </label>
               <input
                 id="dss-client-id"
-                className="dss-input"
+                className={styles.input}
                 value={cfg?.clientId ?? ''}
                 placeholder={t('login.clientIdPlaceholder')}
                 onChange={(e) => void model.actions.setClientId(e.target.value)}
               />
             </div>
-            <div className="dss-row">
+            <div className={styles.row}>
               <a
-                className="dss-linkBtn"
+                className={styles.linkBtn}
                 href="https://github.com/settings/developers"
                 target="_blank"
                 rel="noreferrer"
@@ -146,7 +144,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               </a>
               <button
                 type="button"
-                className="dss-primaryBtn"
+                className={styles.primaryBtn}
                 onClick={() => void model.actions.startLogin()}
                 disabled={snapshot.busy || (cfg?.clientId ?? '') === ''}
               >
@@ -158,10 +156,10 @@ export function SyncSection({ api, t }: SyncSectionProps) {
       </div>
 
       {/* 同步状态区 */}
-      <span className="dss-groupLabel">{t('sync.title')}</span>
-      <div className="dss-syncBox">
-        <div className="dss-row">
-          <span className="dss-muted">
+      <span className={styles.groupLabel}>{t('sync.title')}</span>
+      <div className={styles.syncBox}>
+        <div className={styles.row}>
+          <span className={styles.muted}>
             {st === null
               ? t('sync.never')
               : t('sync.lastSync', { time: formatTime(st.lastSyncAt, t('sync.never')) })}
@@ -171,15 +169,15 @@ export function SyncSection({ api, t }: SyncSectionProps) {
           </span>
           <button
             type="button"
-            className="dss-primaryBtn"
+            className={styles.primaryBtn}
             onClick={() => void model.actions.syncNow()}
             disabled={snapshot.busy || !loggedIn}
           >
             {t('sync.syncNow')}
           </button>
         </div>
-        <div className="dss-row">
-          <label className="dss-fieldLabel" htmlFor="dss-autosync">
+        <div className={styles.row}>
+          <label className={styles.fieldLabel} htmlFor="dss-autosync">
             {t('sync.autoSync')}
           </label>
           <input
@@ -190,12 +188,12 @@ export function SyncSection({ api, t }: SyncSectionProps) {
             disabled={snapshot.busy || !loggedIn}
           />
         </div>
-        <div className="dss-row">
-          <span className="dss-fieldLabel">{t('sync.encryption')}</span>
+        <div className={styles.row}>
+          <span className={styles.fieldLabel}>{t('sync.encryption')}</span>
           {cfg?.encryption.enabled === true ? (
             <button
               type="button"
-              className="dss-linkBtn"
+              className={styles.linkBtn}
               onClick={() => model.actions.setPassphraseConvertPrompt(true)}
               disabled={snapshot.busy}
             >
@@ -204,7 +202,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
           ) : (
             <>
               <input
-                className="dss-input dss-passphrase"
+                className={`${styles.input} ${styles.passphrase}`}
                 type="password"
                 value={snapshot.passphraseInput}
                 placeholder={t('sync.passphrasePlaceholder')}
@@ -212,7 +210,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               />
               <button
                 type="button"
-                className="dss-secondaryBtn"
+                className={styles.secondaryBtn}
                 onClick={() =>
                   void model.actions.setPassphrase(
                     snapshot.passphraseInput === '' ? null : snapshot.passphraseInput,
@@ -225,9 +223,9 @@ export function SyncSection({ api, t }: SyncSectionProps) {
             </>
           )}
         </div>
-        <p className="dss-hint">{t('sync.encryptionHint')}</p>
+        <p className={styles.hint}>{t('sync.encryptionHint')}</p>
         {st?.error !== null && st?.error !== undefined && (
-          <p className="dss-failed" role="status">
+          <p className={styles.failed} role="status">
             {t('sync.error', { message: st.error ?? '' })}
           </p>
         )}
@@ -236,18 +234,18 @@ export function SyncSection({ api, t }: SyncSectionProps) {
       {/* 冲突区 */}
       {conflict !== null && (
         <>
-          <span className="dss-groupLabel">{t('conflict.title')}</span>
-          <div className="dss-conflictBox">
-            <p className="dss-failed" role="alert">
+          <span className={styles.groupLabel}>{t('conflict.title')}</span>
+          <div className={styles.conflictBox}>
+            <p className={styles.failed} role="alert">
               {t('conflict.desc', {
                 localAt: formatTime(conflict.localAt, ''),
                 remoteAt: formatTime(conflict.remoteAt, ''),
               })}
             </p>
-            <div className="dss-row">
+            <div className={styles.row}>
               <button
                 type="button"
-                className="dss-primaryBtn"
+                className={styles.primaryBtn}
                 onClick={() => void model.actions.resolveConflict('local')}
                 disabled={snapshot.busy}
               >
@@ -255,7 +253,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               </button>
               <button
                 type="button"
-                className="dss-primaryBtn"
+                className={styles.primaryBtn}
                 onClick={() => void model.actions.resolveConflict('remote')}
                 disabled={snapshot.busy}
               >
@@ -267,17 +265,17 @@ export function SyncSection({ api, t }: SyncSectionProps) {
       )}
 
       {/* 历史区 */}
-      <span className="dss-groupLabel">{t('history.title')}</span>
-      <div className="dss-historyBox">
+      <span className={styles.groupLabel}>{t('history.title')}</span>
+      <div className={styles.historyBox}>
         {history.length === 0 ? (
-          <p className="dss-muted">{t('history.empty')}</p>
+          <p className={styles.muted}>{t('history.empty')}</p>
         ) : (
           history.slice(0, 20).map((h) => (
-            <div className="dss-row dss-historyRow" key={h.version}>
-              <span className="dss-muted">{formatTime(h.committedAt, h.committedAt)}</span>
+            <div className={`${styles.row} ${styles.historyRow}`} key={h.version}>
+              <span className={styles.muted}>{formatTime(h.committedAt, h.committedAt)}</span>
               <button
                 type="button"
-                className="dss-linkBtn"
+                className={styles.linkBtn}
                 disabled={snapshot.busy}
                 onClick={() => {
                   if (cfg?.encryption.enabled === true) {
@@ -296,24 +294,24 @@ export function SyncSection({ api, t }: SyncSectionProps) {
 
       {/* 口令确认弹层（还原加密版本） */}
       {snapshot.passphrasePrompt !== null && (
-        <div className="dss-modal">
-          <div className="dss-modalBox">
+        <div className={styles.modal}>
+          <div className={styles.modalBox}>
             <p>{t('history.passphrasePrompt')}</p>
             <input
-              className="dss-input"
+              className={styles.input}
               type="password"
               value={snapshot.passphraseInput}
               onChange={(e) => model.actions.setPassphraseInput(e.target.value)}
             />
             {snapshot.errorMessage !== null && (
-              <p className="dss-failed" role="alert">
+              <p className={styles.failed} role="alert">
                 {t('sync.restoreError', { message: snapshot.errorMessage })}
               </p>
             )}
-            <div className="dss-row">
+            <div className={styles.row}>
               <button
                 type="button"
-                className="dss-primaryBtn"
+                className={styles.primaryBtn}
                 disabled={snapshot.passphraseInput === '' || snapshot.busy}
                 onClick={() => {
                   const v = snapshot.passphrasePrompt
@@ -326,7 +324,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               </button>
               <button
                 type="button"
-                className="dss-secondaryBtn"
+                className={styles.secondaryBtn}
                 onClick={() => model.actions.setPassphrasePrompt(null)}
               >
                 {t('common.close')}
@@ -338,24 +336,24 @@ export function SyncSection({ api, t }: SyncSectionProps) {
 
       {/* 口令转换确认弹层（清除加密口令 → 输入当前口令转明文） */}
       {snapshot.passphraseConvertPrompt && (
-        <div className="dss-modal">
-          <div className="dss-modalBox">
+        <div className={styles.modal}>
+          <div className={styles.modalBox}>
             <p>{t('sync.convertHint')}</p>
             <input
-              className="dss-input"
+              className={styles.input}
               type="password"
               value={snapshot.passphraseInput}
               onChange={(e) => model.actions.setPassphraseInput(e.target.value)}
             />
             {snapshot.errorMessage !== null && (
-              <p className="dss-failed" role="alert">
+              <p className={styles.failed} role="alert">
                 {t('sync.convertError', { message: snapshot.errorMessage })}
               </p>
             )}
-            <div className="dss-row">
+            <div className={styles.row}>
               <button
                 type="button"
-                className="dss-primaryBtn"
+                className={styles.primaryBtn}
                 disabled={snapshot.passphraseInput === '' || snapshot.busy}
                 onClick={() => void model.actions.convertToPlain(snapshot.passphraseInput)}
               >
@@ -363,7 +361,7 @@ export function SyncSection({ api, t }: SyncSectionProps) {
               </button>
               <button
                 type="button"
-                className="dss-secondaryBtn"
+                className={styles.secondaryBtn}
                 onClick={() => model.actions.setPassphraseConvertPrompt(false)}
               >
                 {t('common.close')}
@@ -375,8 +373,8 @@ export function SyncSection({ api, t }: SyncSectionProps) {
 
       {/* 安装结果区 */}
       {snapshot.installResult !== null && (
-        <div className="dss-installBox">
-          <p className="dss-ok">
+        <div className={styles.installBox}>
+          <p className={styles.ok}>
             {t('history.restoreDone', {
               installed: String(snapshot.installResult.installed),
               failed: String(snapshot.installResult.failed),
@@ -384,11 +382,11 @@ export function SyncSection({ api, t }: SyncSectionProps) {
           </p>
           {snapshot.failedSpecs.length > 0 && (
             <>
-              <p className="dss-failed">{t('install.failedTitle')}</p>
-              <pre className="dss-pre">{snapshot.failedSpecs.join('\n')}</pre>
+              <p className={styles.failed}>{t('install.failedTitle')}</p>
+              <pre className={styles.pre}>{snapshot.failedSpecs.join('\n')}</pre>
               <button
                 type="button"
-                className="dss-secondaryBtn"
+                className={styles.secondaryBtn}
                 onClick={() =>
                   void copy(snapshot.failedSpecs.map((s) => s.split(' (')[0]).join('\n'))
                 }

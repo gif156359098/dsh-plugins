@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import { SyncSection } from '../src/client/SyncSection.js'
 import type { SyncApi } from '../src/client/api.js'
 import { zh } from '../src/client/locales.js'
+import styles from '../src/client/card.module.css'
 
 const t = (k: string, params?: Record<string, string>): string => {
   let s = zh[k as keyof typeof zh] ?? k
@@ -178,7 +179,7 @@ describe('SyncSection', () => {
     flushSync(() => {})
     // 弹层内确认还原
     const confirmBtn = Array.from(
-      host.querySelectorAll<HTMLButtonElement>('.dss-modalBox button'),
+      host.querySelectorAll<HTMLButtonElement>(`.${styles.modalBox} button`),
     ).find((b) => b.textContent === '还原')
     confirmBtn!.click()
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -234,7 +235,7 @@ describe('SyncSection', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
     flushSync(() => {})
     const convertBtn = Array.from(
-      host.querySelectorAll<HTMLButtonElement>('.dss-modalBox button'),
+      host.querySelectorAll<HTMLButtonElement>(`.${styles.modalBox} button`),
     ).find((b) => b.textContent === '转换为明文')
     convertBtn!.click()
     await new Promise((resolve) => setTimeout(resolve, 20))
