@@ -209,14 +209,14 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* ---------- 最近 30 天用量热力图（GitHub 风格方块表） ---------- */
+/* ---------- 最近 26 周用量热力图（GitHub/ZCode 风格方块表） ---------- */
 .heatmap {
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 12px;
-  padding: 14px 16px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 .heatmapHead {
   display: flex;
@@ -244,11 +244,13 @@
   border-radius: 3px;
   display: inline-block;
 }
+/* 网格宽度由 TSX 内联 gridTemplateColumns 控制：每列 1fr 铺满容器，
+   格子 aspect-ratio 1 保持正方形，行高随宽度自然增长 */
 .heatmapGrid {
   display: grid;
-  grid-template-rows: 18px repeat(7, 12px);
-  gap: 3px;
-  justify-content: start;
+  grid-template-rows: 20px repeat(7, auto);
+  gap: 4px;
+  width: 100%;
   align-items: center;
 }
 .monthLabel {
@@ -262,8 +264,8 @@
   line-height: 1;
 }
 .cell {
-  width: 12px;
-  height: 12px;
+  /* 宽高比 1:1：宽度由 grid 列决定，高度自动跟随 → 铺满且不畸变 */
+  aspect-ratio: 1;
   border-radius: 3px;
   background: transparent;
 }

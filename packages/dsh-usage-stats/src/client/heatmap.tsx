@@ -6,6 +6,13 @@ import styles from './dashboard.module.css'
 
 const DAY_MS = 86_400_000
 
+/**
+ * 热力图窗口：26 周（182 天，约半年）——ZCode 客户端的主流形态：一天一个方块，
+ * 列数足够多，格子铺满容器宽度时尺寸才协调（30 天仅 5-6 列，铺满会变成巨块）。
+ * 导出供测试引用。
+ */
+export const HEATMAP_WINDOW_DAYS = 26 * 7
+
 function localDayKey(time: number): string {
   const d = new Date(time)
   const mm = String(d.getMonth() + 1).padStart(2, '0')
@@ -34,10 +41,10 @@ export interface HeatCell {
   date: string
   /** 当日指标原始值（无记录为 0） */
   value: number
-  /** 0-4 档，按 30 天最大值归一化 */
+  /** 0-4 档，按窗口内最大值归一化 */
   level: number
   today: boolean
-  /** 是否落在最近 30 天窗口内（窗口外为周对齐占位） */
+  /** 是否落在最近 26 周窗口内（窗口外为周对齐占位） */
   inWindow: boolean
 }
 
@@ -51,12 +58,13 @@ export interface HeatmapData {
 }
 
 /**
- * 构建最近 30 天的 GitHub 风格热力图数据：7 行（周一~周日）× 若干列（周），
- * 首列从窗口起始日所在周的周一对齐，尾列覆盖今天所在周。
+ * 构建最近 26 周（HEATMAP_WINDOW_DAYS 天）的 GitHub 风格热力图数据：
+ * 7 行（周一~周日）× 若干列（周），首列从窗口起始日所在周的周一对齐，
+ * 尾列覆盖今天所在周。
  */
 export function buildHeatmap(daily: UsageDayRow[], now: number, metric: ChartMetric): HeatmapData {
   const todayKey = localDayKey(now)
-  const startKey = localDayKey(startOfDay(now) - 29 * DAY_MS)
+  const startKey = localDayKey(startOfDay(now) - (HEATMAP_WINDOW_DAYS - 1) * DAY_MS)
   const byDay = new Map<string, UsageDayRow>()
   for (const row of daily) byDay.set(row.day, row)
 
@@ -67,7 +75,8 @@ export function buildHeatmap(daily: UsageDayRow[], now: number, metric: ChartMet
   }
 
   const todayMs = startOfDay(now)
-  const monday = todayMs - 29 * DAY_MS - ((weekdayOf(startKey) + 6) % 7) * DAY_MS
+  const monday =
+    todayMs - (HEATMAP_WINDOW_DAYS - 1) * DAY_MS - ((weekdayOf(startKey) + 6) % 7) * DAY_MS
   const weeks: HeatCell[][] = []
   const monthLabels: Array<string | null> = []
   for (let cursor = monday; cursor <= todayMs; cursor += 7 * DAY_MS) {
@@ -146,7 +155,12 @@ export const Heatmap = memo(function Heatmap(props: HeatmapProps): JSX.Element {
       </div>
       <div
         className={styles.heatmapGrid}
-        style={{ gridTemplateColumns: `auto repeat(${data.weeks.length}, 12px)` }}
+        style={{
+          // 每列 1fr 铺满容器宽度（ZCode 主流形态：一天一个方块，格子随容器缩放、
+          // 由 aspect-ratio 保持正方形）；不再写死 maxWidth —— 26 周窗口下
+          // 列数足够多，铺满后格子尺寸自然协调
+          gridTemplateColumns: `auto repeat(${data.weeks.length}, minmax(0, 1fr))`,
+        }}
       >
         {data.weeks.map((col, ci) => (
           <span

@@ -13,7 +13,7 @@ export interface DashboardDeps {
   t: (k: string) => string
   store: OpenStore
   summaryStore: SummaryStore
-  /** 热力图数据源：独立于主面板 range，固定请求 30d */
+  /** 热力图数据源：独立于主面板 range，固定请求 all（26 周窗口） */
   heatmap: SummaryStore
   windows: () => Array<[number, number]>
   model: CardModel
@@ -356,7 +356,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
               unit={prefsSnap.unit}
               type={prefsSnap.chart}
             />
-            {/* 热力图：独立 30d 数据源，不随主面板 range 切换；首载失败时轻量提示 */}
+            {/* 热力图：独立 all 数据源，不随主面板 range 切换；首载失败时轻量提示 */}
             {heatSnap.error !== null && heatSnap.data === null && (
               <div className={`${styles.banner} ${styles.error}`}>
                 <span>{t('usage-stats.error.unavailable')}</span>

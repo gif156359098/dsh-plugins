@@ -93,7 +93,7 @@ const sample: UsageSummary = {
 
 interface RenderOpts {
   summary?: (range: Range) => Promise<UsageApiResult>
-  /** 热力图 store 的独立数据源（固定请求 30d），默认与 summary 相同的空数据 */
+  /** 热力图 store 的独立数据源（固定请求 all，窗口 26 周），默认与 summary 相同的空数据 */
   heatmapSummary?: (range: Range) => Promise<UsageApiResult>
   model?: CardModel
   prefs?: PrefsStore
@@ -120,7 +120,7 @@ function render(opts: RenderOpts = {}) {
     t,
     store,
     summaryStore: createSummaryStore({ summary }),
-    heatmap: createSummaryStore({ summary: heatmapSummary, range: '30d' }),
+    heatmap: createSummaryStore({ summary: heatmapSummary, range: 'all' }),
     windows: () =>
       [
         [9, 12],
@@ -282,7 +282,7 @@ describe('Dashboard', () => {
     expect(summary).toHaveBeenCalledTimes(2)
     root.unmount()
   })
-  it('renders the 30-day heatmap and requests the 30d range', async () => {
+  it('renders the 26-week heatmap and requests the all-time range', async () => {
     const calls: Range[] = []
     const { host, root } = render({
       heatmapSummary: async (range: Range) => {
@@ -290,12 +290,12 @@ describe('Dashboard', () => {
         return { ok: true as const, value: sample }
       },
     })
-    await vi.waitFor(() => expect(calls).toContain('30d'))
+    await vi.waitFor(() => expect(calls).toContain('all'))
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.heatmap)).toBeTruthy()
     })
-    // 30 天窗口 + 周填充：35 格（5 列 × 7 行）
-    expect(host.querySelectorAll('.' + styles.cell).length).toBe(35)
+    // 26 周窗口 + 周对齐填充：189 格（27 列 × 7 行）
+    expect(host.querySelectorAll('.' + styles.cell).length).toBe(189)
     // 热力图位于每日图表之后、模型表格之前
     const chart = host.querySelector('.' + chartStyles.chart)
     const heatmap = host.querySelector('.' + styles.heatmap)

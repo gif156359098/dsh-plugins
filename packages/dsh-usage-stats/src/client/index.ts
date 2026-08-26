@@ -28,9 +28,10 @@ const summary = (range: Range): Promise<UsageApiResult> => usageApi().summary({ 
 // 数据生命周期在 store 内：按 range 缓存、去重+重跑、过期丢弃、定时刷新）
 const summaryStore = createSummaryStore({ summary })
 
-// 热力图数据源：独立 store，固定 range=30d（主面板 range 切换不影响它；
-// 30d 响应总是完整 30 天，无记录日为 0）
-const heatmapStore = createSummaryStore({ summary, range: '30d' })
+// 热力图数据源：独立 store，固定 range=all（主面板 range 切换不影响它；
+// 热力图窗口固定 26 周，'30d' 只有 30 天数据撑不起该窗口，故取全量历史，
+// 窗口外/无记录日为 0）
+const heatmapStore = createSummaryStore({ summary, range: 'all' })
 
 export const inject = ['slots', 'locale']
 

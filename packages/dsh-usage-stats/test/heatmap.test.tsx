@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
-import { buildHeatmap, Heatmap } from '../src/client/heatmap'
+import { buildHeatmap, Heatmap, HEATMAP_WINDOW_DAYS } from '../src/client/heatmap'
 import type { UsageDayRow } from '../src/client/usage-api'
 import styles from '../src/client/dashboard.module.css'
 
@@ -39,11 +39,11 @@ function thirtyDays(
 }
 
 describe('buildHeatmap', () => {
-  it('covers exactly the last 30 days ending today, in order', () => {
+  it('covers exactly the last 26 weeks (HEATMAP_WINDOW_DAYS days) ending today, in order', () => {
     const data = buildHeatmap([], NOW, 'cost')
     const inWindow = data.weeks.flat().filter((c) => c.inWindow)
-    expect(inWindow.length).toBe(30)
-    expect(inWindow[0].date).toBe('2026-07-16')
+    expect(inWindow.length).toBe(HEATMAP_WINDOW_DAYS)
+    expect(inWindow[0].date).toBe('2026-02-14') // NOW(2026-08-14) 往前 181 天
     expect(inWindow[inWindow.length - 1].date).toBe('2026-08-14')
     for (let i = 1; i < inWindow.length; i++) {
       const prev = new Date(inWindow[i - 1].date + 'T12:00:00')
@@ -55,9 +55,10 @@ describe('buildHeatmap', () => {
   it('starts the first column on Monday and pads outside the window', () => {
     const data = buildHeatmap([], NOW, 'cost')
     expect(new Date(data.weeks[0][0].date + 'T12:00:00').getDay()).toBe(1)
-    // 2026-08-14 周五 → 窗口 07-16(周四)~08-14，跨 5 列共 35 格，5 格为窗口外占位
-    expect(data.weeks.length).toBe(5)
-    expect(data.weeks.flat().filter((c) => !c.inWindow).length).toBe(5)
+    // 2026-08-14 周五 → 窗口 02-14(周六)~08-14，首列从 02-09(周一) 对齐，
+    // 共 27 列 189 格，其中 7 格（首列周一~周五）为窗口外占位
+    expect(data.weeks.length).toBe(27)
+    expect(data.weeks.flat().filter((c) => !c.inWindow).length).toBe(27 * 7 - HEATMAP_WINDOW_DAYS)
   })
 
   it('marks today', () => {
@@ -68,7 +69,7 @@ describe('buildHeatmap', () => {
     expect(data.weeks.flat().filter((c) => c.today).length).toBe(1)
   })
 
-  it('normalizes levels against the 30-day max (cost)', () => {
+  it('normalizes levels against the window max (cost)', () => {
     const daily = thirtyDays({
       '2026-08-14': { costPeak: 10, costOff: 0 },
       '2026-08-13': { costPeak: 2, costOff: 1 },
@@ -110,8 +111,8 @@ describe('buildHeatmap', () => {
 
   it('labels month changes per column', () => {
     const data = buildHeatmap([], NOW, 'cost')
-    // 第一列从 07-13（周一）开始；窗口覆盖 7 月与 8 月
-    expect(data.monthLabels[0]).toBe('2026-07')
+    // 第一列从 02-09（周一）开始；窗口覆盖 2 月至 8 月
+    expect(data.monthLabels[0]).toBe('2026-02')
     expect(data.monthLabels.some((l) => l === '2026-08')).toBe(true)
   })
 })
@@ -140,10 +141,10 @@ describe('Heatmap', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders a 7-row grid per week (5 columns for the window)', async () => {
+  it('renders a 7-row grid per week (27 columns for the window)', async () => {
     const { host, root } = renderHeatmap([])
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.' + styles.cell).length).toBe(35)
+      expect(host.querySelectorAll('.' + styles.cell).length).toBe(189)
     })
     // 图例
     expect(host.textContent).toContain('usage-stats.heatmap.less')
@@ -182,15 +183,15 @@ describe('Heatmap', () => {
     const { host, root } = renderHeatmap([])
     const cells = await vi.waitFor(() => {
       const els = host.querySelectorAll('.' + styles.cell)
-      expect(els.length).toBe(35)
+      expect(els.length).toBe(189)
       return els
     })
-    // 07-13 ~ 07-15 为窗口外占位（无 l0~l4 背景类）
-    for (let i = 0; i < 3; i++) {
+    // 首列 02-09 ~ 02-13（周一~周五）为窗口外占位（无 l0~l4 背景类）
+    for (let i = 0; i < 5; i++) {
       expect(cells[i].className).not.toMatch(/l[0-4]/)
     }
-    // 窗口内无数据日使用最浅档
-    expect(cells[3].className).toMatch(/l0/)
+    // 窗口内无数据日使用最浅档（02-14 周六起）
+    expect(cells[5].className).toMatch(/l0/)
     root.unmount()
   })
 
