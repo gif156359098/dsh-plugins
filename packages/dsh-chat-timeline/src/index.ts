@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import { timelineProjection } from './projection.js'
 
 export const name = 'dsh-chat-timeline'
 
@@ -32,5 +33,11 @@ export function apply(ctx: Context, config: TimelineConfig): void {
   installSettingsSection(ctx, NS, Config, config, {
     setSource: () => {},
     onChange: () => {},
+  })
+  // 会话投影单元：增量统计整个会话的用户消息（全会话覆盖，含未加载的
+  // 更早历史）——client 时间线数据源，持久化缓存保证刷新秒出。投影系统
+  // 缺席的组装（headless 等）自动跳过，不影响其余功能。
+  ctx.inject(['sessionProjections'], (projectionCtx) => {
+    projectionCtx.sessionProjections.register(timelineProjection)
   })
 }

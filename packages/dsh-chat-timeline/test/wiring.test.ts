@@ -5,7 +5,7 @@ import {
   type SnapshotLike,
   type TimelineWiringDeps,
 } from '../src/client/wiring.js'
-import { MOUNT_ATTR } from '../src/client/timeline-dom.js'
+import { MOUNT_ATTR, SCROLLPORT_SELECTOR } from '../src/client/timeline-dom.js'
 import styles from '../src/client/rail.module.css'
 import type { ConversationNodeLike } from '../src/client/timeline-model.js'
 
@@ -20,6 +20,25 @@ function chatOf(list: readonly ConversationNodeLike[]): {
   const m = new Map<string, { anchorSeq: number }>()
   for (const n of list) m.set(`k${n.seq}`, { anchorSeq: n.seq })
   return { nodes: m }
+}
+
+/** 行视口坐标桩：rect.top = seq * 300（jsdom 默认全 0）。 */
+function stubRowRect(el: HTMLElement, top: number): void {
+  Object.defineProperty(el, 'getBoundingClientRect', {
+    value: () => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0 }),
+    configurable: true,
+  })
+}
+
+/** 滚动容器视口坐标桩：模拟真实布局（jsdom 默认全 0，measureRect 会跳过）。 */
+function stubScrollportRect(
+  scrollport: HTMLElement,
+  rect: { top: number; bottom: number; left: number; right: number; width: number; height: number },
+): void {
+  Object.defineProperty(scrollport, 'getBoundingClientRect', {
+    value: () => rect,
+    configurable: true,
+  })
 }
 
 function buildDom(
@@ -37,13 +56,39 @@ function buildDom(
     const el = document.createElement('div')
     el.setAttribute('data-chat-flow-kind', kind)
     el.setAttribute('data-chat-flow-key', `k${seq}`)
-    Object.defineProperty(el, 'offsetTop', { value: seq * 300, configurable: true })
+    stubRowRect(el, seq * 300)
     flow.appendChild(el)
   }
   scrollport.appendChild(flow)
   root.appendChild(scrollport)
   document.body.appendChild(root)
   return { root, scrollport, flow }
+}
+
+/** column-host 模式：outer(data-conversation-scroll) > root > scroll > flow。 */
+function buildColumnHostDom() {
+  const outer = document.createElement('div')
+  outer.setAttribute(SCROLLPORT_SELECTOR.slice(1, -1), '')
+  const root = document.createElement('div')
+  root.style.position = 'relative'
+  const scroll = document.createElement('div')
+  const flow = document.createElement('div')
+  flow.setAttribute('data-chat-flow', '')
+  for (const [kind, seq] of [
+    ['user', 1],
+    ['user', 2],
+  ] as [string, number][]) {
+    const el = document.createElement('div')
+    el.setAttribute('data-chat-flow-kind', kind)
+    el.setAttribute('data-chat-flow-key', `k${seq}`)
+    stubRowRect(el, seq * 300)
+    flow.appendChild(el)
+  }
+  scroll.appendChild(flow)
+  root.appendChild(scroll)
+  outer.appendChild(root)
+  document.body.appendChild(outer)
+  return { outer, root, scroll, flow }
 }
 
 function fakeDeps(overrides: Partial<TimelineWiringDeps> = {}): TimelineWiringDeps {
@@ -84,14 +129,113 @@ afterEach(() => {
 })
 
 describe('createTimelineWiring', () => {
-  it('start 后挂载 rail 并渲染指示线', async () => {
+  it('start 后挂载 rail（挂到 body 顶层）并渲染指示线', async () => {
     buildDom()
     const wiring = createTimelineWiring(fakeDeps())
     wiring.start()
     await vi.waitFor(() => {
       const mount = document.querySelector('[' + MOUNT_ATTR + ']')
       expect(mount).toBeTruthy()
+      expect(mount!.parentElement).toBe(document.body)
       expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
+    })
+    wiring.dispose()
+  })
+
+  it('column-host 模式：挂载点同样挂到 body，不在任何聊天区容器内', async () => {
+    const { outer, scroll } = buildColumnHostDom()
+    const wiring = createTimelineWiring(fakeDeps())
+    wiring.start()
+    await vi.waitFor(() => {
+      const mount = document.querySelector('[' + MOUNT_ATTR + ']')
+      expect(mount).toBeTruthy()
+      expect(mount!.parentElement).toBe(document.body)
+      expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
+      expect(outer.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+      expect(scroll.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    })
+    wiring.dispose()
+  })
+
+  it('挂载不触碰官方 DOM（不注入 scrollport 样式，fixed 由 CSS 类保证）', async () => {
+    const { scrollport } = buildDom()
+    const wiring = createTimelineWiring(fakeDeps())
+    expect(scrollport.style.position).toBe('')
+    wiring.start()
+    await vi.waitFor(() => {
+      const mount = document.querySelector('[' + MOUNT_ATTR + ']')
+      expect(mount).toBeTruthy()
+      // jsdom 不算样式：fixed 定位在 rail.module.css 的 :global 规则里，
+      // 内联样式仅承载测量结果（top/height/left/right）
+      expect((mount as HTMLElement).style.position).toBe('')
+    })
+    expect(scrollport.style.position).toBe('')
+    wiring.dispose()
+    expect(scrollport.style.position).toBe('')
+  })
+
+  it('rail 位置按滚动容器 rect 计算（官网 300px 轨高、垂直居中 + 右侧贴合）', async () => {
+    const { scrollport } = buildDom()
+    // 模拟聊天区：视口 y=100..700、x=50..650（jsdom window.innerWidth = 1024）
+    stubScrollportRect(scrollport, {
+      top: 100,
+      bottom: 700,
+      left: 50,
+      right: 650,
+      width: 600,
+      height: 600,
+    })
+    const wiring = createTimelineWiring(fakeDeps())
+    wiring.start()
+    await vi.waitFor(() => {
+      const mount = document.querySelector('[' + MOUNT_ATTR + ']') as HTMLElement
+      expect(mount.style.top).toBe('250px') // 100 + (600 − 300) / 2
+      expect(mount.style.height).toBe('300px') // min(300, 600)
+      expect(mount.style.right).toBe('386px') // max(8, 1024 − 650 + 12) → 右缘在 rect.right 内侧 12px
+      expect(mount.style.left).toBe('')
+    })
+    wiring.dispose()
+  })
+
+  it('side=left 时 rail 定位在聊天区左缘内侧（不跑到侧边栏）', async () => {
+    const { scrollport } = buildDom()
+    stubScrollportRect(scrollport, {
+      top: 100,
+      bottom: 700,
+      left: 50,
+      right: 650,
+      width: 600,
+      height: 600,
+    })
+    let settings: { enabled: boolean; side: 'left' | 'right' } = {
+      enabled: true,
+      side: 'left',
+    }
+    const settingsListeners: (() => void)[] = []
+    const wiring = createTimelineWiring(
+      fakeDeps({
+        settingsScope: {
+          getSnapshot: () => ({ value: settings }),
+          subscribe: (l) => {
+            settingsListeners.push(l)
+            return () => {}
+          },
+        },
+      }),
+    )
+    wiring.start()
+    await vi.waitFor(() => {
+      const mount = document.querySelector('[' + MOUNT_ATTR + ']') as HTMLElement
+      expect(mount.style.left).toBe('62px') // max(8, 50 + 12) → 左缘在 rect.left 内侧 12px
+      expect(mount.style.right).toBe('')
+    })
+    // 切回 right：挂载点实时换边（无重挂载）
+    settings = { enabled: true, side: 'right' }
+    settingsListeners.forEach((l) => l())
+    await vi.waitFor(() => {
+      const mount = document.querySelector('[' + MOUNT_ATTR + ']') as HTMLElement
+      expect(mount.style.right).toBe('386px')
+      expect(mount.style.left).toBe('')
     })
     wiring.dispose()
   })
@@ -136,36 +280,6 @@ describe('createTimelineWiring', () => {
     wiring.dispose()
   })
 
-  it('side 变更实时生效（rail 切换左右类名）', async () => {
-    buildDom()
-    let settings = { enabled: true, side: 'right' }
-    const settingsListeners: (() => void)[] = []
-    const deps = fakeDeps({
-      settingsScope: {
-        getSnapshot: () => ({ value: settings }),
-        subscribe: (l) => {
-          settingsListeners.push(l)
-          return () => {}
-        },
-      },
-    })
-    const wiring = createTimelineWiring(deps)
-    wiring.start()
-    await vi.waitFor(() => {
-      const mount = document.querySelector('[' + MOUNT_ATTR + ']')
-      expect(mount).toBeTruthy()
-      expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
-    })
-    const nav = () =>
-      document.querySelector('[' + MOUNT_ATTR + ']')!.querySelector('[role="navigation"]')!
-    // 初始 side=right → railRight；切 left 后实时变 railLeft（无重挂载）
-    expect(nav().classList.contains(styles.railRight)).toBe(true)
-    settings = { enabled: true, side: 'left' }
-    settingsListeners.forEach((l) => l())
-    await vi.waitFor(() => expect(nav().classList.contains(styles.railLeft)).toBe(true))
-    wiring.dispose()
-  })
-
   it('快照变化（新增消息）后指示线数量更新', async () => {
     buildDom()
     let nodesList: ConversationNodeLike[] = [node('user', 1), node('user', 2)]
@@ -188,11 +302,66 @@ describe('createTimelineWiring', () => {
     const el = document.createElement('div')
     el.setAttribute('data-chat-flow-kind', 'user')
     el.setAttribute('data-chat-flow-key', 'k3')
-    Object.defineProperty(el, 'offsetTop', { value: 900, configurable: true })
+    stubRowRect(el, 900)
     flow.appendChild(el)
     snapshotListeners.forEach((l) => l())
     await vi.waitFor(() => {
       expect(document.querySelectorAll('[data-tick]').length).toBe(3)
+    })
+    wiring.dispose()
+  })
+
+  it('投影提供时条目来自全会话索引（含未加载历史，DOM 无对应行也可见）', async () => {
+    // DOM 只渲染 k2（k1 是官方分页收起的历史），投影包含两条
+    buildDom([['user', 2]])
+    const projectionListeners: (() => void)[] = []
+    let projected = {
+      messages: [
+        { seq: 1, time: 1000, text: '旧消息' },
+        { seq: 2, time: 2000, text: '新消息' },
+      ],
+    }
+    const deps = fakeDeps({
+      projection: {
+        getSnapshot: () => projected,
+        subscribe: (l) => {
+          projectionListeners.push(l)
+          return () => {}
+        },
+      },
+    })
+    const wiring = createTimelineWiring(deps)
+    wiring.start()
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-tick]').length).toBe(2)
+    })
+    // 投影文本进入预览（第一条即未加载历史）
+    const firstTitle = document.querySelector('[data-tick] .' + styles.title)
+    expect(firstTitle?.textContent).toBe('旧消息')
+    // 投影变化（host 推送新索引）实时刷新
+    projected = {
+      messages: [
+        { seq: 1, time: 1000, text: '旧消息' },
+        { seq: 2, time: 2000, text: '新消息' },
+        { seq: 3, time: 3000, text: '第三条' },
+      ],
+    }
+    projectionListeners.forEach((l) => l())
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-tick]').length).toBe(3)
+    })
+    wiring.dispose()
+  })
+
+  it('投影缺席/为空时回退快照节点', async () => {
+    buildDom()
+    const deps = fakeDeps({
+      projection: { getSnapshot: () => ({ messages: [] }), subscribe: () => () => {} },
+    })
+    const wiring = createTimelineWiring(deps)
+    wiring.start()
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-tick]').length).toBe(2)
     })
     wiring.dispose()
   })
@@ -220,7 +389,7 @@ describe('createTimelineWiring', () => {
     await vi.waitFor(() => expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeTruthy())
     sessionListeners.forEach((l) => l())
     await vi.waitFor(() => {
-      // 重建后挂载点仍在（同会话容器内重新创建）
+      // 重建后挂载点仍在（body 顶层重新创建）
       expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeTruthy()
     })
     wiring.dispose()
@@ -244,10 +413,8 @@ describe('createTimelineWiring', () => {
       wiring.start()
       // React 18 并发渲染：nav 异步挂载，先等 rail 出现
       await vi.waitFor(() => expect(document.querySelector('[role="navigation"]')).toBeTruthy())
-      const nav = document.querySelector('[role="navigation"]')!
-      nav.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
-      await vi.waitFor(() => expect(document.querySelector('[data-preview]')).toBeTruthy())
-      const items = document.querySelectorAll('[data-preview]')
+      // 等距项即跳转按钮（官网 ScrollNav：点击消息项跳转）
+      const items = document.querySelectorAll('[data-tick]')
       return { wiring, scrollSpy, items, flow: document.querySelector('[data-chat-flow]')! }
     }
 
@@ -258,7 +425,7 @@ describe('createTimelineWiring', () => {
         const el = document.createElement('div')
         el.setAttribute('data-chat-flow-kind', 'user')
         el.setAttribute('data-chat-flow-key', 'k1')
-        Object.defineProperty(el, 'offsetTop', { value: 300, configurable: true })
+        stubRowRect(el, 300)
         flow.appendChild(el)
         nodesList = [...nodesList, node('user', 3)]
       })
@@ -275,7 +442,7 @@ describe('createTimelineWiring', () => {
       wiring.dispose()
     })
 
-    it('目标行始终缺失时 loadOlder 至多 10 次后放弃且不滚动', async () => {
+    it('目标行始终缺失时 loadOlder 至多 60 次后放弃且不滚动', async () => {
       let nodesList = [node('user', 1), node('user', 2)]
       const loadOlder = vi.fn(async () => {
         // 快照持续增长（进度检查通过）但目标行永不出现 → 命中循环上限
@@ -286,8 +453,46 @@ describe('createTimelineWiring', () => {
         chat: chatOf(nodesList),
       }))
       ;(items[0] as HTMLElement).click()
-      await vi.waitFor(() => expect(loadOlder).toHaveBeenCalledTimes(10))
+      await vi.waitFor(() => expect(loadOlder).toHaveBeenCalledTimes(60))
       expect(scrollSpy).not.toHaveBeenCalled()
+      wiring.dispose()
+    })
+
+    it('官方 loadingOlder 进行中时等待重试，不重复触发 loadOlder', async () => {
+      buildDom([['user', 2]])
+      const scrollport = document.querySelector('[data-chat-flow]')!.parentElement as HTMLElement
+      scrollport.scrollTo = () => {}
+      const scrollSpy = vi.spyOn(scrollport, 'scrollTo')
+      const loadOlder = vi.fn(async () => {})
+      const nodesList = [node('user', 1), node('user', 2)]
+      const chat = chatOf(nodesList)
+      // 官方正在补页中（loadingOlder=true），短暂延迟后自行完成
+      let loading = true
+      const wiring = createTimelineWiring(
+        fakeDeps({
+          snapshot: () => ({ nodes: nodesList, chat, loadingOlder: loading }),
+          loadOlder,
+        }),
+      )
+      wiring.start()
+      await vi.waitFor(() => expect(document.querySelector('[role="navigation"]')).toBeTruthy())
+      setTimeout(() => {
+        loading = false
+        // 官方完成补页：目标行 k1 渲染进 DOM
+        const flow = document.querySelector('[data-chat-flow]')!
+        const el = document.createElement('div')
+        el.setAttribute('data-chat-flow-kind', 'user')
+        el.setAttribute('data-chat-flow-key', 'k1')
+        stubRowRect(el, 300)
+        flow.appendChild(el)
+      }, 20)
+      const items = document.querySelectorAll('[data-tick]')
+      ;(items[0] as HTMLElement).click()
+      await vi.waitFor(() => {
+        expect(scrollSpy).toHaveBeenCalledWith({ top: 300, behavior: 'smooth' })
+      })
+      // 官方补页期间不重复触发 loadOlder（等待而非并发加载）
+      expect(loadOlder).not.toHaveBeenCalled()
       wiring.dispose()
     })
 

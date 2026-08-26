@@ -9,15 +9,69 @@ import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-se
 import { createTimelineWiring } from './wiring.js'
 import { TimelineCard } from './TimelineCard.js'
 import { NS, en, zh } from './locales.js'
+import { PROJECTION_KEY } from './projection-types.js'
 import type { SnapshotLike } from './wiring.js'
 import type { ConversationNodeLike } from './timeline-model.js'
 
 export const inject = ['sessions', 'conversation', 'locale', 'settingsScope', 'slots']
 
+/**
+ * 订阅会话列表，仅当 current 会话 id 变化时触发 listener。
+ * 会话列表快照会因**任何**会话的活动而更新（其它会话流式输出时
+ * updatedAt/running 位持续变化）——若无条件触发，其它会话活动会反复
+ * 重置当前 rail（teardown + 全量重建），造成闪烁。
+ */
+export function subscribeOnCurrentChange(
+  getCurrent: () => string | undefined,
+  subscribe: (listener: () => void) => () => void,
+  listener: () => void,
+): () => void {
+  let last = getCurrent()
+  return subscribe(() => {
+    const next = getCurrent()
+    if (next !== last) {
+      last = next
+      listener()
+    }
+  })
+}
+
+/**
+ * client 侧会话服务形状（防御式读取）。注意：host 类型包（dsh-session 等）
+ * 的 `declare module` 会在 skipLibCheck 下覆盖 `Context.sessions` 的 client
+ * 类型声明，故此处显式断言为运行时实际形状（dsh-client-runtime 对象层）。
+ */
+interface ClientSessionsLike {
+  list: {
+    getSnapshot(): { current?: string }
+    subscribe(listener: () => void): () => void
+  }
+  scope(id: string): unknown
+  sessionOf(actx: unknown):
+    | {
+        getSnapshot(): {
+          nodes: readonly unknown[]
+          chat?: unknown
+          hasMore?: boolean
+          loadingOlder?: boolean
+        }
+        projections: {
+          faceOf(key: string): {
+            getSnapshot(): unknown
+            subscribe(listener: () => void): () => void
+          }
+        }
+        subscribe(listener: () => void): () => void
+        loadOlder(): Promise<void>
+      }
+    | undefined
+}
+
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-chat-timeline: dictionaries')
   const t = ctx.locale.bind(NS) as (key: string, params?: Record<string, unknown>) => string
   const scope = ctx.settingsScope.bind({ namespace: NS })
+  const sessions = ctx.sessions as unknown as ClientSessionsLike
 
   ctx.effect(() => {
     if (typeof document === 'undefined') return () => {}
@@ -25,40 +79,71 @@ export function apply(ctx: ClientContext): void {
       root: document,
       settingsScope: scope,
       t,
-      sessionId: () => ctx.sessions.list.getSnapshot().current,
-      subscribeSessions: (listener) => {
-        // 会话切换：重置 rail（换挂载点/清状态）。
-        const off = ctx.sessions.list.subscribe(() => {
-          const prev = ctx.sessions.list.getSnapshot().current
-          listener()
-          void prev
-        })
-        return off
-      },
+      sessionId: () => sessions.list.getSnapshot().current,
+      subscribeSessions: (listener) =>
+        // 只把「当前会话切换」当作会话变化：其它会话活动（列表摘要更新）
+        // 不重置当前 rail，避免跨会话刷新闪烁
+        subscribeOnCurrentChange(
+          () => sessions.list.getSnapshot().current,
+          (l) => sessions.list.subscribe(l),
+          listener,
+        ),
       snapshot: () => {
         try {
-          const id = ctx.sessions.list.getSnapshot().current
+          const id = sessions.list.getSnapshot().current
           if (id === undefined) return undefined
-          const actx = ctx.sessions.scope(id)
+          const actx = sessions.scope(id)
           if (!actx) return undefined
-          const session = ctx.sessions.sessionOf(actx)
+          const session = sessions.sessionOf(actx)
           if (!session) return undefined
           const snap = session.getSnapshot()
           return {
             nodes: snap.nodes as readonly ConversationNodeLike[],
             chat: snap.chat as SnapshotLike['chat'],
+            hasMore: snap.hasMore,
+            loadingOlder: snap.loadingOlder,
           }
         } catch {
           return undefined
         }
       },
+      // 会话投影（host 全会话消息索引）：client 只持有 finished whole value
+      //（faceOf 返回 identity-stable 可订阅源，缺席时快照为 undefined）。
+      projection: {
+        getSnapshot: () => {
+          try {
+            const id = sessions.list.getSnapshot().current
+            if (id === undefined) return undefined
+            const actx = sessions.scope(id)
+            if (!actx) return undefined
+            const session = sessions.sessionOf(actx)
+            if (!session) return undefined
+            return session.projections.faceOf(PROJECTION_KEY).getSnapshot()
+          } catch {
+            return undefined
+          }
+        },
+        subscribe: (listener) => {
+          try {
+            const id = sessions.list.getSnapshot().current
+            if (id === undefined) return () => {}
+            const actx = sessions.scope(id)
+            if (!actx) return () => {}
+            const session = sessions.sessionOf(actx)
+            if (!session) return () => {}
+            return session.projections.faceOf(PROJECTION_KEY).subscribe(listener)
+          } catch {
+            return () => {}
+          }
+        },
+      },
       subscribeSnapshot: (listener) => {
         try {
-          const id = ctx.sessions.list.getSnapshot().current
+          const id = sessions.list.getSnapshot().current
           if (id === undefined) return () => {}
-          const actx = ctx.sessions.scope(id)
+          const actx = sessions.scope(id)
           if (!actx) return () => {}
-          const session = ctx.sessions.sessionOf(actx)
+          const session = sessions.sessionOf(actx)
           if (!session) return () => {}
           return session.subscribe(listener)
         } catch {
@@ -67,11 +152,11 @@ export function apply(ctx: ClientContext): void {
       },
       loadOlder: async () => {
         try {
-          const id = ctx.sessions.list.getSnapshot().current
+          const id = sessions.list.getSnapshot().current
           if (id === undefined) return
-          const actx = ctx.sessions.scope(id)
+          const actx = sessions.scope(id)
           if (!actx) return
-          const session = ctx.sessions.sessionOf(actx)
+          const session = sessions.sessionOf(actx)
           if (!session) return
           // brief 原为 actx.conversation.loadOlder()（scope 寻址）；AgentContext
           // 无 conversation 类型（需额外依赖 dsh-client-ui-conversation），
