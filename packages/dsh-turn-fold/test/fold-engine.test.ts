@@ -40,6 +40,7 @@ function fakeDom(): FoldDom & { calls: string[] } {
     removeBar: () => {
       calls.push('removeBar')
     },
+    stateMatches: () => true,
   }
 }
 
@@ -111,6 +112,34 @@ describe('FoldEngine', () => {
     dom.calls.length = 0
     engine.reconcile([work(1)])
     expect(dom.calls).toEqual(['fold', 'bar:folded'])
+  })
+
+  it('reconcileManaged：状态仍匹配的回合零操作，只修复损坏的', () => {
+    const dom = fakeDom()
+    const engine = makeEngine(dom)
+    engine.handleTurnCompleted(work(1))
+    engine.handleTurnCompleted(work(2))
+    dom.calls.length = 0
+
+    // 两个回合都匹配 → 零 DOM 操作
+    engine.reconcileManaged()
+    expect(dom.calls).toEqual([])
+
+    // 回合 1 损坏（React 清了 bar/样式）→ 只重放回合 1
+    dom.stateMatches = (w) => w.turn !== 1
+    engine.reconcileManaged()
+    expect(dom.calls).toEqual(['fold', 'bar:folded'])
+  })
+
+  it('reconcileManaged：展开态回合按展开重放', () => {
+    const dom = fakeDom()
+    const engine = makeEngine(dom)
+    engine.handleTurnCompleted(work(1))
+    engine.toggle(1) // → expanded
+    dom.calls.length = 0
+    dom.stateMatches = () => false
+    engine.reconcileManaged()
+    expect(dom.calls).toEqual(['expand', 'bar:expanded'])
   })
 
   it('expandAll 展开并清态（enabled=false 用）', () => {

@@ -65,6 +65,23 @@ export class FoldEngine {
     }
   }
 
+  /**
+   * Lightweight self-heal: re-apply ONLY managed turns whose DOM no longer
+   * matches their state (React wiped a bar or inline style). No full flow
+   * scan, no re-classification of history rows — new turns are discovered by
+   * the incremental tail path, never here.
+   */
+  reconcileManaged(): void {
+    for (const [turn, state] of this.states) {
+      const work = this.works.get(turn)
+      if (work === undefined) continue
+      const folded = state === 'folded'
+      if (this.dom.stateMatches(work, folded)) continue
+      if (folded) this.fold(work)
+      else this.expand(work)
+    }
+  }
+
   /** Expand everything and drop all state (master switch off). */
   expandAll(works: TurnWork[]): void {
     for (const work of works) {

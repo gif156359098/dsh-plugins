@@ -8,13 +8,18 @@ export interface FoldControllerOptions {
   engine: FoldEngine
   isEnabled(): boolean
   rememberExpanded(turn: number, expanded: boolean): void
+  /** 批量处理调度器；默认 rAF（不可用时 setTimeout 0）。测试注入 setTimeout 保证确定性。 */
+  scheduleFlush?: (flush: () => void) => void
+  /** 轻量自愈检查的最小间隔（毫秒）；测试可注入 0 使每次 flow 内 mutation 都自愈。 */
+  fullCheckIntervalMs?: number
 }
 
 /**
- * 一批 mutation 中新增/移除的 flow 行数达到该阈值视为结构性大变更
- * （分页重放、整列表重建等），需要全量重放；日常流式追加远低于此。
+ * 一批 mutation 中**被移除**的 flow 行达到该阈值视为结构性大变更（分页重放、
+ * 整列表重建、React 替换行——移除即旧 Element 引用失效，必须全量重放重建引用）；
+ * 日常流式追加只有新增行，远低于此。
  */
-const STRUCTURAL_FLOW_ITEMS = 3
+const STRUCTURAL_REMOVED_ROWS = 1
 /** 增量路径之外的全量自愈检查最小间隔（React 偶发清掉 bar 时兜底恢复）。 */
 const FULL_CHECK_INTERVAL = 2000
 
@@ -26,8 +31,12 @@ const FULL_CHECK_INTERVAL = 2000
  *   子树内（侧边栏、设置等其它 UI 的渲染）直接忽略，不再全量扫描。
  * - 回合完成按"新增节点里出现 turn-tail"增量构建该回合（buildTurnWork），
  *   只读 tail 前的少量行；流式输出每次 commit 不再重扫全部历史。
- * - 全量 scan 仅发生在：flow 挂载/替换、结构性大变更（≥3 个 flow 行增删，
- *   即分页重放/清空重建）、以及 2s 节流的自愈检查。
+ * - 全量 scan 仅发生在：flow 挂载/替换、结构性大变更（**移除** ≥1 个 flow
+ *   行，即 React 替换行/分页重放/清空重建——新增行走增量，不再触发全量）。
+ * - 周期性自愈改为**轻量定向**：只对已受管回合做 O(1) 状态核对
+ *   （bar/行 display 是否仍正确），坏一个修一个，不 scanFlow 不重扫历史。
+ * - 多批 mutation 经调度器合并为一次处理（默认 rAF 帧对齐，避免每批
+ *   microtask 都跑一遍处理循环）。
  * - bar 的增删查改走 firstTarget 前兄弟（O(1)），reconcile/expandAll 保持线性。
  */
 export class FoldController {
@@ -38,8 +47,18 @@ export class FoldController {
   private pending: MutationRecord[] = []
   private currentFlow: Element | null = null
   private lastFullCheck = 0
+  private readonly scheduleFlush: (flush: () => void) => void
+  private readonly fullCheckIntervalMs: number
 
-  constructor(private readonly opts: FoldControllerOptions) {}
+  constructor(private readonly opts: FoldControllerOptions) {
+    this.scheduleFlush =
+      opts.scheduleFlush ??
+      ((flush) => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flush)
+        else setTimeout(flush, 0)
+      })
+    this.fullCheckIntervalMs = opts.fullCheckIntervalMs ?? FULL_CHECK_INTERVAL
+  }
 
   start(): void {
     // 初始扫描（flow 已存在时全量重放一次；observer 挂载前的只读操作不触发回调）。
@@ -78,7 +97,9 @@ export class FoldController {
     for (const r of records) this.pending.push(r)
     if (this.scheduled) return
     this.scheduled = true
-    queueMicrotask(() => {
+    // 合并多批 mutation 为一次处理（默认 rAF 帧对齐，流式输出不再每批 microtask
+    // 都跑处理循环）。
+    this.scheduleFlush(() => {
       this.scheduled = false
       this.handleMutations()
     })
@@ -116,35 +137,48 @@ export class FoldController {
     }
 
     // 增量：新增节点中出现 turn-tail → 只构建该回合（不重扫历史）。
-    let flowItems = 0
+    // 只对 turn-tail 行做子树查询：turn-tail 只存在于 kind='turn-tail' 的
+    // flowItem 内，其它新增节点（含巨大的 assistant-step 行）不遍历，
+    // 避免流式 commit 时对大行做 querySelector。
     for (const r of records) {
       for (const n of Array.from(r.addedNodes)) {
         if (!(n instanceof Element)) continue
-        if (n.hasAttribute('data-chat-flow-kind') && flow.contains(n)) flowItems += 1
-        const tail = n.hasAttribute(TURN_TAIL_ATTR)
-          ? n
-          : n.querySelector('[' + TURN_TAIL_ATTR + ']')
-        if (tail !== null) this.handleTail(flow, tail)
+        if (n.hasAttribute(TURN_TAIL_ATTR)) {
+          this.handleTail(flow, n)
+          continue
+        }
+        if (n.getAttribute('data-chat-flow-kind') === 'turn-tail') {
+          const tail = n.querySelector('[' + TURN_TAIL_ATTR + ']')
+          if (tail !== null) this.handleTail(flow, tail)
+        }
       }
     }
 
-    // 结构性大变更（分页重放、清空重建、批量挂载）→ 全量重放。
+    // 结构性大变更判据：**移除**的 flow 行 ≥ 阈值（React 替换行/分页重放/
+    // 清空重建——移除即旧 Element 引用失效，必须全量重放重建引用）。
+    // 新增行走增量路径，不再触发全量（旧实现按"增删合计 ≥3"判定，回合完成
+    // 时 tool+step+tail 同批挂载即触发，导致每回合完成都全量重扫）。
+    // 注意 removed 节点已脱离 flow，flow.contains(n) 恒为 false，改为检查
+    // record 的 target 是否在 flow 内。
+    let removedFlowRows = 0
     for (const r of records) {
+      if (r.target !== flow && !flow.contains(r.target)) continue
       for (const n of Array.from(r.removedNodes)) {
-        if (n instanceof Element && n.hasAttribute('data-chat-flow-kind') && flow.contains(n))
-          flowItems += 1
+        if (n instanceof Element && n.hasAttribute('data-chat-flow-kind')) removedFlowRows += 1
       }
     }
-    if (flowItems >= STRUCTURAL_FLOW_ITEMS) {
+    if (removedFlowRows >= STRUCTURAL_REMOVED_ROWS) {
       this.fullSync()
       return
     }
 
-    // 节流兜底：增量路径之外周期性全量 stale 检查，自愈 React 偶发清 bar 等。
+    // 节流兜底：轻量定向自愈——只修复已受管回合中 bar/行样式被 React 清掉的
+    // （stateMatches O(1) 核对，坏一个修一个），不 scanFlow 不重扫历史；
+    // 新回合永远由上面的增量 tail 路径发现。
     const now = Date.now()
-    if (now - this.lastFullCheck >= FULL_CHECK_INTERVAL) {
+    if (now - this.lastFullCheck >= this.fullCheckIntervalMs) {
       this.lastFullCheck = now
-      this.fullSync()
+      this.opts.engine.reconcileManaged()
     }
   }
 

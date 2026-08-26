@@ -25,6 +25,8 @@ export interface FoldWiringDeps {
   sessionId(): string | undefined
   /** Subscribe to session-list changes (会话切换信号，用于主动重置回合引擎)。 */
   subscribeSessions(listener: () => void): () => void
+  /** 批量处理调度器（生产默认 rAF；测试注入 microtask 保证确定性）。 */
+  scheduleFlush?: (flush: () => void) => void
 }
 
 export interface FoldWiring {
@@ -56,6 +58,7 @@ export function createFoldWiring(deps: FoldWiringDeps): FoldWiring {
     engine,
     isEnabled: () => settings.enabled,
     rememberExpanded: (turn, expanded) => store.remember(deps.sessionId(), turn, expanded),
+    scheduleFlush: deps.scheduleFlush,
   })
 
   const refreshSettings = (): void => {

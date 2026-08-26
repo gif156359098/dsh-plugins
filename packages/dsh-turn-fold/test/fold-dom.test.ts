@@ -109,6 +109,35 @@ describe('isThinkOnlyRow', () => {
   it('无 think 披露 → false', () => {
     expect(isThinkOnlyRow(row('assistant-step'))).toBe(false)
   })
+
+  it('think 披露内部的长文本不计为正文', () => {
+    const el = row('assistant-step')
+    const think = document.createElement('div')
+    think.setAttribute('data-variant', 'think')
+    think.textContent = '非常长的思考内容 '.repeat(100)
+    el.append(think)
+    expect(isThinkOnlyRow(el)).toBe(true)
+  })
+
+  it('think 披露嵌套在包装容器内 → 整棵 think 子树跳过', () => {
+    const el = row('assistant-step')
+    const wrapper = document.createElement('div')
+    const think = document.createElement('div')
+    think.setAttribute('data-variant', 'think')
+    think.textContent = '思考'
+    wrapper.append(think)
+    el.append(wrapper)
+    expect(isThinkOnlyRow(el)).toBe(true)
+  })
+
+  it('think 之外仅有空白文本 → true（等价于 clone 后 trim）', () => {
+    const el = row('assistant-step')
+    el.append(document.createTextNode('  \n  '))
+    const think = document.createElement('div')
+    think.setAttribute('data-variant', 'think')
+    el.append(think)
+    expect(isThinkOnlyRow(el)).toBe(true)
+  })
 })
 
 describe('scanFlow', () => {
@@ -314,6 +343,26 @@ describe('buildTurnWork', () => {
     expect(work!.rows).toHaveLength(1)
     expect(work!.rows[0].toolName).toBe('web_search')
   })
+
+  it('flow 开头无前导 user 行 → 从开头收集（与 scanFlow 语义一致）', () => {
+    const tool = toolRow('bash', 'terminal')
+    const tail = turnTail(1)
+    const f = flow(tool, tail)
+    const work = buildTurnWork(f, tail)
+    expect(work).not.toBeNull()
+    expect(work!.rows).toHaveLength(1)
+    expect(work!.rows[0].element).toBe(tool)
+  })
+
+  it('tailRow 不是 flow 直接子级（行内元素）→ null；提升后正常', () => {
+    const tailEl = document.createElement('div')
+    tailEl.setAttribute('data-turn-tail', '5')
+    const item = row('turn-tail')
+    item.append(tailEl)
+    const f = flow(row('user'), toolRow('read', 'read'), item)
+    expect(buildTurnWork(f, tailEl)).toBeNull()
+    expect(buildTurnWork(f, item)).not.toBeNull()
+  })
 })
 
 describe('barBefore', () => {
@@ -462,6 +511,53 @@ describe('createFoldDom · insertBar / barExists / removeBar', () => {
     expect(bars[0].getAttribute('aria-expanded')).toBe('true')
     expect(f.children[1]).toBe(bars[0])
     expect(f.children[2]).toBe(work.firstTarget)
+  })
+
+  it('insertBar 幂等：状态与文本一致时复用现有 bar，不重建节点', () => {
+    const { dom, work } = fullTurn()
+    dom.insertBar(work, false)
+    const f = document.querySelector('[data-chat-flow]')!
+    const first = f.querySelector('[data-turn-fold-bar="1"]')
+    expect(first).not.toBeNull()
+
+    // 相同状态重复插入：节点引用不变（不 replaceWith 重建）
+    dom.insertBar(work, false)
+    expect(f.querySelector('[data-turn-fold-bar="1"]')).toBe(first)
+
+    // 状态翻转：原地更新属性，仍复用同一节点
+    dom.insertBar(work, true)
+    const updated = f.querySelector('[data-turn-fold-bar="1"]')
+    expect(updated).toBe(first)
+    expect(updated!.getAttribute('aria-expanded')).toBe('true')
+    expect(updated!.getAttribute('aria-label')).toBe('展开第 1 回合')
+  })
+
+  it('stateMatches：折叠/展开状态与 DOM 逐项核对（bar、aria、行 display、isConnected）', () => {
+    const { dom, work } = fullTurn()
+    const tool = work.rows[0].element as HTMLElement
+    // 初始未折叠：展开态匹配（无 bar 时展开也算匹配？不——bar 是插件管理的，展开态必须也有 bar）
+    dom.insertBar(work, true)
+    expect(dom.stateMatches(work, false)).toBe(true)
+
+    // bar 被 React 清掉 → 不匹配
+    const f = document.querySelector('[data-chat-flow]')!
+    f.querySelector('[data-turn-fold-bar="1"]')!.remove()
+    expect(dom.stateMatches(work, false)).toBe(false)
+
+    // 折叠：bar 在 + aria=false + 行 display none → 匹配
+    dom.insertBar(work, false)
+    tool.style.display = 'none'
+    expect(dom.stateMatches(work, true)).toBe(true)
+
+    // 行 display 被 React 清掉 → 不匹配
+    tool.style.display = ''
+    expect(dom.stateMatches(work, true)).toBe(false)
+
+    // 行被 React 替换（脱离文档）→ 不匹配
+    dom.insertBar(work, false)
+    tool.style.display = 'none'
+    tool.remove()
+    expect(dom.stateMatches(work, true)).toBe(false)
   })
 
   it('barExists / removeBar', () => {

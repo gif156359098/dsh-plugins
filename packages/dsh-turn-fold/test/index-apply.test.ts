@@ -84,6 +84,8 @@ describe('createFoldWiring', () => {
       t,
       sessionId: () => 's1',
       subscribeSessions: () => () => {},
+      // 测试用 microtask 确定性调度（settle() 的 setTimeout 是 macrotask，microtask 先执行）
+      scheduleFlush: (fn) => queueMicrotask(fn),
     })
     wiring.start()
 
@@ -126,6 +128,7 @@ describe('createFoldWiring', () => {
       t,
       sessionId: () => 's1',
       subscribeSessions: () => () => {},
+      scheduleFlush: (fn) => queueMicrotask(fn),
     })
     wiring.start()
 
@@ -174,6 +177,7 @@ describe('createFoldWiring', () => {
           sessionListener = null
         }
       },
+      scheduleFlush: (fn) => queueMicrotask(fn),
     })
     wiring.start()
 

@@ -53,13 +53,29 @@ export function isSearchRow(row: Element, toolName: string | null): boolean {
  * True when an assistant-step row carries only think disclosures (no prose).
  * 官方一行内可能有多段思考（Think1-正文-Think2 分段），全部移除后仍无正文
  * 才视为 think-only；thinks 为调用方已查好的列表，避免重复查询。
+ * 实现不深拷贝：遍历文本节点、跳过 think 披露子树判断是否有非空白正文。
+ * （cloneNode(true) 对长文本行是 O(行大小) 的复制，全量扫描时累积成本高。）
  */
 export function isThinkOnlyRow(row: Element, thinks?: readonly Element[]): boolean {
   const list = thinks ?? Array.from(row.querySelectorAll(THINK_SELECTOR))
   if (list.length === 0) return false
-  const clone = row.cloneNode(true) as Element
-  for (const el of Array.from(clone.querySelectorAll(THINK_SELECTOR))) el.remove()
-  return (clone.textContent ?? '').trim() === ''
+  const thinkSet = new Set(list)
+  return !hasBodyText(row, thinkSet)
+}
+
+/** 子树内是否存在非空白文本；think 披露子树（含嵌套）整体跳过。 */
+function hasBodyText(node: Node, thinkSet: Set<Element>): boolean {
+  const children = node.childNodes
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
+    if (child.nodeType === Node.ELEMENT_NODE) {
+      if (thinkSet.has(child as Element)) continue
+      if (hasBodyText(child, thinkSet)) return true
+    } else if (child.nodeType === Node.TEXT_NODE) {
+      if ((child.textContent ?? '').trim() !== '') return true
+    }
+  }
+  return false
 }
 
 /** 提升到 flow 的直接子级：行内元素（如 assistant-step 内的 think 披露）归位到所在 flowItem。 */
@@ -147,32 +163,25 @@ export function scanFlow(flow: Element): TurnWork[] {
  * commits never rescan the whole history. Returns null when the tail row is
  * not a direct child of the flow, its turn number is missing/illegal, or the
  * turn carries no work rows (mirrors scanFlow's commit conditions).
+ * 实现沿 previousElementSibling 从 tail 向前回溯：O(回合行数)，不随会话
+ * 总行数增长（不做从头到尾的线性 index 查找）。
  */
 export function buildTurnWork(flow: Element, tailRow: Element): TurnWork | null {
   const tailEl = tailRow.querySelector('[' + TURN_TAIL_ATTR + ']') ?? tailRow
   const turn = readTurnNumber(tailEl)
   if (turn === null) return null
-  const children = flow.children
-  let idx = -1
-  for (let i = 0; i < children.length; i++) {
-    if (children[i] === tailRow) {
-      idx = i
-      break
-    }
-  }
-  if (idx < 0) return null
-  let start = idx - 1
-  for (; start >= 0; start--) {
-    const kind = children[start].getAttribute('data-chat-flow-kind')
+  if (tailRow.parentElement !== flow) return null
+  const rows: WorkRow[] = []
+  for (let cur = tailRow.previousElementSibling; cur !== null; cur = cur.previousElementSibling) {
+    const kind = cur.getAttribute('data-chat-flow-kind')
     // turn-tail 也终止扫描：前一个 tail 已终结其之前的回合（scanFlow 中
     // tail 把 current 置 null），连续 tail 时本段无行 → rows 为空 → null，
     // 与 scanFlow 的提交条件一致（回归测试：fold-dom.test.ts「连续 tail」）。
     if (kind === 'user' || kind === 'steering' || kind === 'turn-tail') break
+    if (kind === null) continue
+    for (const w of classifyRow(cur)) rows.push(w)
   }
-  const rows: WorkRow[] = []
-  for (let i = start + 1; i < idx; i++) {
-    for (const w of classifyRow(children[i] as Element)) rows.push(w)
-  }
+  rows.reverse() // 回溯收集是倒序，翻转为 flow 顺序
   if (rows.length === 0) return null
   const first = rows[0].element
   return { turn, rows, firstTarget: flowAnchor(flow, first), tailRow }
@@ -191,11 +200,18 @@ export function collectStats(rows: WorkRow[]): FoldStats {
 }
 
 export function applyFold(work: TurnWork): void {
-  for (const row of work.rows) (row.element as HTMLElement).style.display = 'none'
+  for (const row of work.rows) {
+    const el = row.element as HTMLElement
+    // 幂等：已隐藏的行不再写（reconcile 重放时避免无谓的属性写入）
+    if (el.style.display !== 'none') el.style.display = 'none'
+  }
 }
 
 export function applyExpand(work: TurnWork): void {
-  for (const row of work.rows) (row.element as HTMLElement).style.display = ''
+  for (const row of work.rows) {
+    const el = row.element as HTMLElement
+    if (el.style.display !== '') el.style.display = ''
+  }
 }
 
 export function findFoldBar(flow: Element, turn: number): Element | null {
@@ -239,6 +255,10 @@ export interface FoldDom {
   insertBar(work: TurnWork, expanded: boolean): void
   barExists(work: TurnWork): boolean
   removeBar(work: TurnWork): void
+  /** True when the turn's DOM still matches the given fold state (bar present
+   *  and correct, every row display correct, all elements still connected).
+   *  O(受管行数) 只读检查，供轻量自愈判断是否需要修复。 */
+  stateMatches(work: TurnWork, folded: boolean): boolean
 }
 
 export interface FoldDomDeps {
@@ -279,8 +299,27 @@ export function createFoldDom(root: Document, deps: FoldDomDeps): FoldDom {
     insertBar(work, expanded) {
       const f = flow()
       if (f === null || work.turn < 0 || work.rows.length === 0) return
-      const bar = buildBar(work, expanded, deps)
-      insertFoldBar(f, work, bar)
+      if (work.firstTarget === null) return
+      const existing = barBefore(work.firstTarget, work.turn)
+      const stats = collectStats(work.rows)
+      const text = foldBarText(stats, deps.t)
+      const label = deps.makeLabel(work.turn, expanded)
+      if (existing !== null) {
+        // 幂等：bar 已存在且状态/文本一致 → 不重建 DOM（reconcile 重放时
+        // 长会话的 bar 不再被反复 replaceWith，消除 DOM 重建风暴）。
+        const same =
+          existing.getAttribute('aria-expanded') === String(expanded) &&
+          existing.getAttribute('aria-label') === label &&
+          existing.querySelector('.dtf-text')?.textContent === text
+        if (same) return
+        // 状态翻转：原地更新属性，仍复用同一节点
+        existing.setAttribute('aria-expanded', String(expanded))
+        existing.setAttribute('aria-label', label)
+        const textEl = existing.querySelector('.dtf-text')
+        if (textEl !== null && textEl.textContent !== text) textEl.textContent = text
+        return
+      }
+      insertFoldBar(f, work, buildFoldBar({ turn: work.turn, text, expanded, label }))
     },
     barExists(work) {
       return work.firstTarget !== null && barBefore(work.firstTarget, work.turn) !== null
@@ -289,15 +328,19 @@ export function createFoldDom(root: Document, deps: FoldDomDeps): FoldDom {
       if (work.firstTarget === null) return
       barBefore(work.firstTarget, work.turn)?.remove()
     },
+    stateMatches(work, folded) {
+      if (work.firstTarget === null || work.rows.length === 0) return false
+      if (!work.firstTarget.isConnected) return false
+      const bar = barBefore(work.firstTarget, work.turn)
+      if (bar === null || !bar.isConnected) return false
+      if (bar.getAttribute('aria-expanded') !== String(!folded)) return false
+      const expected = folded ? 'none' : ''
+      for (const row of work.rows) {
+        const el = row.element as HTMLElement
+        if (!el.isConnected) return false
+        if (el.style.display !== expected) return false
+      }
+      return true
+    },
   }
-}
-
-function buildBar(work: TurnWork, expanded: boolean, deps: FoldDomDeps): HTMLButtonElement {
-  const stats = collectStats(work.rows)
-  return buildFoldBar({
-    turn: work.turn,
-    text: foldBarText(stats, deps.t),
-    expanded,
-    label: deps.makeLabel(work.turn, expanded),
-  })
 }

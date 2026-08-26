@@ -38,11 +38,43 @@ function setup(overrides: Partial<FoldControllerOptions> = {}) {
     rememberExpanded: (turn, expanded) => {
       remembered.push([turn, expanded])
     },
+    // 测试用 microtask 确定性调度：settle() 的 setTimeout 是 macrotask，
+    // microtask 先于它执行，保证 flush 在断言前完成（生产默认 rAF）。
+    scheduleFlush: (fn) => queueMicrotask(fn),
     ...overrides,
   }
   const controller = new FoldController(opts)
   controller.start()
   return { controller, engine, remembered, dom }
+}
+
+/** 统计 scan 调用次数的 setup（性能断言用）。 */
+function setupWithScanSpy(overrides: Partial<FoldControllerOptions> = {}) {
+  const dom = createFoldDom(document, {
+    t: (key: string) => key,
+    makeLabel: (turn: number, expanded: boolean) => (expanded ? 'c:' : 'e:') + turn,
+  })
+  const origScan = dom.scan.bind(dom)
+  let scans = 0
+  dom.scan = () => {
+    scans += 1
+    return origScan()
+  }
+  const engine = new FoldEngine(dom, {
+    autoFold: () => true,
+    isRememberedExpanded: () => false,
+  })
+  const controller = new FoldController({
+    root: document,
+    dom,
+    engine,
+    isEnabled: () => true,
+    rememberExpanded: () => {},
+    scheduleFlush: (fn) => queueMicrotask(fn),
+    ...overrides,
+  })
+  controller.start()
+  return { controller, engine, dom, scans: () => scans }
 }
 
 function row(kind: string, attrs: Record<string, string> = {}): HTMLElement {
@@ -189,6 +221,7 @@ describe('FoldController', () => {
       }),
       isEnabled: () => true,
       rememberExpanded: () => {},
+      scheduleFlush: (fn) => queueMicrotask(fn),
     })
     controller.start()
     // start 时对已存在 flow 做一次全量重放
@@ -227,16 +260,97 @@ describe('FoldController', () => {
       step.append(think, document.createTextNode('正文 ' + t))
       flow.append(row('user'), toolRow('bash', 'terminal'), step, turnTail(t))
     }
-    let scans = 0
+    const { engine, scans, controller } = setupWithScanSpy()
+    expect(engine.stateOf(1)).toBe('folded')
+    expect(engine.stateOf(10)).toBe('folded')
+    expect(scans()).toBe(1)
+
+    // 流式追加第 11 回合：只增量处理新 tail，历史 10 回合不重扫
+    flow.append(row('user'), toolRow('read', 'read'))
+    await settle()
+    flow.append(turnTail(11))
+    await settle()
+    expect(engine.stateOf(11)).toBe('folded')
+    expect(scans()).toBe(1) // 追加未触发新的全量扫描
+    controller.dispose()
+  })
+
+  it('性能：回合完成一次性挂载 ≥3 行（tool+step+tail）不再触发全量重放', async () => {
+    const flow = flowEl()
+    flow.append(row('user'))
+    const { engine, scans, controller } = setupWithScanSpy()
+    expect(scans()).toBe(1) // start 初始定位一次
+
+    // 回合完成：同一批挂载 tool-call + assistant-step + turn-tail（3 个 flow 行）
+    flow.append(toolRow('bash', 'terminal'), row('assistant-step'), turnTail(1))
+    await settle()
+    expect(engine.stateOf(1)).toBe('folded')
+    expect(flow.querySelector('[data-turn-fold-bar="1"]')).not.toBeNull()
+    // 新增行不触发全量重放（旧实现 flowItems≥3 → fullSync，每回合完成都全量扫）
+    expect(scans()).toBe(1)
+    controller.dispose()
+  })
+
+  it('移除 flow 行（React 替换/重建）→ 全量重放重建引用', async () => {
+    const flow = flowEl()
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
+    const { engine, scans, controller } = setupWithScanSpy()
+    await settle()
+    expect(engine.stateOf(1)).toBe('folded')
+    expect(scans()).toBe(1)
+
+    // React 用新元素替换某行：移除 1 个 flow 行 → 旧引用失效 → 全量重扫
+    const tool = flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement
+    tool.replaceWith(toolRow('read', 'read'))
+    await settle()
+    expect(scans()).toBe(2)
+    controller.dispose()
+  })
+
+  it('自愈：React 清掉 bar/样式后，后续 flow 内 mutation 只修复损坏回合', async () => {
+    const flow = flowEl()
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
+    const { engine, controller } = setup({ fullCheckIntervalMs: 0 })
+    await settle()
+    const tool = flow.querySelector('[data-chat-flow-kind="tool-call"]') as HTMLElement
+    expect(tool.style.display).toBe('none')
+
+    // React 清掉 bar 与行内样式
+    flow.querySelector('[data-turn-fold-bar="1"]')!.remove()
+    tool.style.display = ''
+
+    // 任意 flow 内 mutation → 轻量自愈（不触发全量 scan，只重放损坏回合）
+    flow.append(document.createElement('span'))
+    await settle()
+    expect(flow.querySelector('[data-turn-fold-bar="1"]')).not.toBeNull()
+    expect(tool.style.display).toBe('none')
+    expect(engine.stateOf(1)).toBe('folded')
+    controller.dispose()
+  })
+
+  it('自愈：清掉 bar 但行样式完好 → 只补 bar，不重写行', async () => {
+    const flow = flowEl()
+    flow.append(row('user'), toolRow('bash', 'terminal'), turnTail(1))
+    const { controller } = setup({ fullCheckIntervalMs: 0 })
+    await settle()
+    flow.querySelector('[data-turn-fold-bar="1"]')!.remove()
+    flow.append(document.createElement('span'))
+    await settle()
+    const bar = flow.querySelector('[data-turn-fold-bar="1"]') as HTMLButtonElement
+    expect(bar).not.toBeNull()
+    expect(bar.getAttribute('aria-expanded')).toBe('false')
+    controller.dispose()
+  })
+
+  it('调度合并：同步多批 mutation 只排一次 flush', async () => {
+    const flow = flowEl()
+    flow.append(row('user'))
+    let flushes = 0
+    let flushFn: (() => void) | null = null
     const dom = createFoldDom(document, {
       t: (key: string) => key,
       makeLabel: (turn: number, expanded: boolean) => (expanded ? 'c:' : 'e:') + turn,
     })
-    const origScan = dom.scan.bind(dom)
-    dom.scan = () => {
-      scans += 1
-      return origScan()
-    }
     const engine = new FoldEngine(dom, {
       autoFold: () => true,
       isRememberedExpanded: () => false,
@@ -247,20 +361,23 @@ describe('FoldController', () => {
       engine,
       isEnabled: () => true,
       rememberExpanded: () => {},
+      scheduleFlush: (fn) => {
+        flushes += 1
+        flushFn = fn
+      },
     })
     controller.start()
+    // 同步追加 3 批：无论 MO 回调分几批到达，只允许排一次 flush
+    flow.append(toolRow('bash', 'terminal'))
+    flow.append(row('assistant-step'))
+    flow.append(turnTail(1))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(flushes).toBe(1)
+    expect(flushFn).not.toBeNull()
+    flushFn!()
+    await settle()
     expect(engine.stateOf(1)).toBe('folded')
-    expect(engine.stateOf(10)).toBe('folded')
-    expect(scans).toBe(1)
-
-    // 流式追加第 11 回合：只增量处理新 tail，历史 10 回合不重扫
-    scans = 0
-    flow.append(row('user'), toolRow('read', 'read'))
-    await settle()
-    flow.append(turnTail(11))
-    await settle()
-    expect(engine.stateOf(11)).toBe('folded')
-    expect(scans).toBe(0)
     controller.dispose()
   })
 })
