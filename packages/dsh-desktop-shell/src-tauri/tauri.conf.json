@@ -11,9 +11,9 @@
     "windows": [
       {
         "label": "main",
-        "title": "DeepSeek Harness",
-        "width": 1280,
-        "height": 800,
+        "title": "DSH",
+        "width": 640,
+        "height": 400,
         "minWidth": 480,
         "minHeight": 320,
         "decorations": false,

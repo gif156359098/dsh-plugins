@@ -10,6 +10,35 @@ export interface ShortcutResult {
   error?: string
 }
 
+// 旧显示名（2026-08-26）：客户端显示名由 "DeepSeek Harness" 简化为官方简称 "DSH"
+// 后，旧名 .lnk/.desktop/.app 会残留在桌面/开始菜单（磁贴与"所有应用"显示旧名且
+// 长名换行挤占图标空间）。创建/移除时 best-effort 清理旧名产物，失败不阻断主流程。
+const LEGACY_SHORTCUT_NAME = 'DeepSeek Harness'
+
+/** 清理旧显示名 "DeepSeek Harness" 的快捷方式产物（按 location 收集路径，与
+ *  removeShortcut 同一套路径语义；best-effort：任何失败静默忽略，不影响调用方）。 */
+export async function removeLegacyShortcuts(location: ShortcutLocation): Promise<void> {
+  try {
+    if (process.platform === 'win32') {
+      const desktop = await getWindowsDesktop()
+      for (const p of win32ShortcutPaths(location, LEGACY_SHORTCUT_NAME, desktop)) {
+        await rm(p, { force: true })
+      }
+    } else if (process.platform === 'linux') {
+      for (const p of linuxShortcutPaths(location, LEGACY_SHORTCUT_NAME)) {
+        await rm(p, { force: true })
+      }
+    } else if (process.platform === 'darwin') {
+      await rm(join(homedir(), 'Applications', `${LEGACY_SHORTCUT_NAME}.app`), {
+        recursive: true,
+        force: true,
+      })
+    }
+  } catch {
+    // best-effort：清理失败不阻断创建/移除主流程
+  }
+}
+
 /** 定位壳二进制：插件依赖的 npm 平台包（@gif156359098/dsh-desktop-shell-<platform>）bin/ 目录。
  *  windows → dsh-desktop-shell-win32-x64/bin/dsh-desktop-shell.exe
  *  darwin  → dsh-desktop-shell-darwin-universal/bin/dsh-desktop-shell
@@ -259,7 +288,7 @@ async function createOnMac(target: string, name: string, destDir: string): Promi
 export async function createShortcut(
   pluginModulePath: string,
   location: ShortcutLocation,
-  name = 'DeepSeek Harness',
+  name = 'DSH',
 ): Promise<ShortcutResult> {
   const target = await resolveShellBinary(pluginModulePath)
   if (!target) {
@@ -269,6 +298,8 @@ export async function createShortcut(
         '壳二进制未找到：@gif156359098/dsh-desktop-shell-<platform>（插件 optionalDependencies）未安装。请确认安装时未跳过可选依赖，或先发布/链接对应平台包后重试',
     }
   }
+  // 旧显示名清理（2026-08-26）：创建新名快捷方式前移除 "DeepSeek Harness" 残留
+  await removeLegacyShortcuts(location)
   const destDir = process.platform === 'win32' ? await getWindowsDesktop() : desktopDir()
   const menu = location === 'start-menu' || location === 'both'
   const desk = location === 'desktop' || location === 'both'
@@ -322,9 +353,11 @@ async function getWindowsDesktop(): Promise<string> {
 
 export async function removeShortcut(
   location: ShortcutLocation,
-  name = 'DeepSeek Harness',
+  name = 'DSH',
 ): Promise<ShortcutResult> {
   try {
+    // 旧显示名清理（2026-08-26）：移除时一并清掉 "DeepSeek Harness" 残留
+    await removeLegacyShortcuts(location)
     if (process.platform === 'win32') {
       // 按 location 收集路径（review Finding：曾无条件删除桌面与开始菜单两个 .lnk）
       const desktop = await getWindowsDesktop()
@@ -347,7 +380,7 @@ export async function removeShortcut(
 
 export async function shortcutStatus(
   location: ShortcutLocation,
-  name = 'DeepSeek Harness',
+  name = 'DSH',
 ): Promise<{ created: boolean; paths: string[] }> {
   const paths: string[] = []
   try {

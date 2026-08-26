@@ -150,7 +150,16 @@ var(--dsw-alias-button-info-fill)`
   `target/*/build/tauri-*` + `.fingerprint/`；tauri crate 的 build.rs 在 Windows 桌面
   构建无 rerun-if-changed，仓库根目录平铺迁移到 `packages/` 后缓存里的旧路径
   （无 `packages\`）仍在生效，导致 tauri-build 报 `failed to read plugin permissions
-  ... app_hide.toml`（debug/release 均失败）。修复：删除 target 下全部 `tauri-*`
-  的 `build/` 与 `.fingerprint/` 缓存强制重跑。**改目录布局后 cargo 构建报"找不到
+... app_hide.toml`（debug/release 均失败）。修复：删除 target 下全部 `tauri-*`
+  的 `build/` 与 `.fingerprint/` 缓存强制重跑。_*改目录布局后 cargo 构建报"找不到
   旧路径下的文件"时，优先怀疑 build script 陈旧缓存，清 tauri-* 缓存即可，不要
-  怀疑文件系统/沙箱。**
+  怀疑文件系统/沙箱。_*
+- **2026-08-26（dsh-desktop-shell 改图标后 exe 内嵌图标不更新）**：tauri-build 的
+  build script 未声明 rerun-if-changed 覆盖 `icons/*`，改 `source.svg`/`icon.ico` 后
+  cargo 复用缓存的 `resource.rc`/`resource.lib`（现场证据：resource.rc mtime 早于
+  icon.ico，`ExtractAssociatedIcon` 显示旧图标），exe 内嵌图标不变 → Windows 任务栏/
+  文件资源管理器显示旧图标（托盘图标同样来自嵌入资源，一并陈旧）。修复：build.rs
+  显式 `println!("cargo:rerun-if-changed=icons/icon.ico")`（含 source.svg）+ 删除
+  target 下 `dsh-desktop-shell-*` 的 `build/` 与 `.fingerprint/` 缓存强制重跑。
+  **"图标改了很多次但任务栏没变化"时先查 exe 内嵌图标（ExtractAssociatedIcon 像素
+  分析）而不是怀疑图标设计；构建产物验证要查嵌入资源本身，不能只看文件 mtime。**

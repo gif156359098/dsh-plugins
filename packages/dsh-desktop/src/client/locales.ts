@@ -10,7 +10,7 @@ export const NS = 'dsh-desktop'
 export const zh = {
   // 设置卡片
   'card.title': '桌面客户端',
-  'card.description': 'DeepSeek Harness 桌面壳（自定义标题栏 / 原生通知）',
+  'card.description': 'DSH 桌面壳（自定义标题栏 / 原生通知）',
   'card.shortcutStatus': '快捷方式',
   'card.shortcutCreated': '已创建',
   'card.shortcutMissing': '未创建',
@@ -36,8 +36,7 @@ export const zh = {
   'card.createFailed': '快捷方式创建失败：{reason}',
   // 首次运行弹窗
   'prompt.title': '创建桌面快捷方式？',
-  'prompt.body':
-    '为 DeepSeek Harness 在桌面创建快捷方式，下次一键启动桌面客户端（原生通知 / 自定义标题栏）。',
+  'prompt.body': '为 DSH 在桌面创建快捷方式，下次一键启动桌面客户端（原生通知 / 自定义标题栏）。',
   'prompt.later': '暂不',
   'prompt.never': '不再询问',
   'prompt.close': '关闭',
@@ -58,7 +57,7 @@ export type DesktopLocaleKey = keyof typeof zh
 export const en = {
   // Settings card
   'card.title': 'Desktop Client',
-  'card.description': 'DeepSeek Harness desktop shell (custom titlebar / native notifications)',
+  'card.description': 'DSH desktop shell (custom titlebar / native notifications)',
   'card.shortcutStatus': 'Shortcut',
   'card.shortcutCreated': 'Created',
   'card.shortcutMissing': 'Not created',
@@ -85,7 +84,7 @@ export const en = {
   // First-run prompt
   'prompt.title': 'Create a desktop shortcut?',
   'prompt.body':
-    'Create a desktop shortcut for DeepSeek Harness so the desktop client (native notifications / custom titlebar) launches with one click.',
+    'Create a desktop shortcut for DSH so the desktop client (native notifications / custom titlebar) launches with one click.',
   'prompt.later': 'Later',
   'prompt.never': "Don't ask again",
   'prompt.close': 'Close',

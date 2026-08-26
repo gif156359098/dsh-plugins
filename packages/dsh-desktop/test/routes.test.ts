@@ -86,10 +86,10 @@ describe('routeConfig', () => {
     })
 
     it('GET status 返回 {ok, created, paths}', async () => {
-      statusValue = { created: true, paths: ['/fake/DeepSeek Harness.lnk'] }
+      statusValue = { created: true, paths: ['/fake/DSH.lnk'] }
       const res = await fetch(base + '/api/dsh-desktop/status')
       const body = await res.json()
-      expect(body).toEqual({ ok: true, created: true, paths: ['/fake/DeepSeek Harness.lnk'] })
+      expect(body).toEqual({ ok: true, created: true, paths: ['/fake/DSH.lnk'] })
     })
 
     it('POST create 调用 createShortcut 并回显 result', async () => {

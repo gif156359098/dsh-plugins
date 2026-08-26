@@ -408,9 +408,39 @@ fn ready_state_for_url(url: &str) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "phase": "ready", "url": u.to_string() }))
 }
 
+// 主窗口目标尺寸（启动封面方案，2026-08-26）：窗口初始为封面小窗
+// （tauri.conf.json / tauri.*.conf.json 的 640×400），服务就绪后放大回主窗口
+// 尺寸并重新居中，再推 ready 让封面淡出导航——视觉上"封面窗口长大"为应用
+// 主界面（模仿 Steam/Codex 启动体验，但保持单窗口避免任务栏切换闪烁）。
+const MAIN_WINDOW_SIZE: (f64, f64) = (1280.0, 800.0);
+
+/// 封面小窗 → 主窗口尺寸放大（就绪前调用）。最大化状态下 set_size 无效，
+/// 跳过（最大化由用户主动触发，窗口已占满屏幕，无需再放大）。失败仅记日志。
+fn grow_window(app: &AppHandle) {
+    let Some(w) = app.get_window("main") else {
+        return;
+    };
+    if w.is_maximized().unwrap_or(false) {
+        append_log("window: 已最大化，跳过放大");
+        return;
+    }
+    let (w_, h_) = MAIN_WINDOW_SIZE;
+    if let Err(e) = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w_, h_))) {
+        append_log(&format!("window: 放大失败: {e}"));
+        return;
+    }
+    let _ = w.center();
+    append_log(&format!("window: 已放大至 {w_}×{h_}"));
+}
+
 fn navigate_content(app: &AppHandle, url: &str) {
     match ready_state_for_url(url) {
-        Ok(state) => push_state(app, state),
+        Ok(state) => {
+            // 就绪序列：先放大窗口（封面小窗 → 主窗口尺寸，触发 Resized 同步
+            // content webview bounds），再推 ready 让封面淡出导航。
+            grow_window(app);
+            push_state(app, state);
+        }
         Err(reason) => {
             append_log(&format!("navigate: 无效 URL {url}"));
             push_state(
@@ -1199,7 +1229,7 @@ pub fn run() {
                             .cloned()
                             .unwrap_or_else(|| tauri::include_image!("icons/32x32.png")),
                     )
-                    .tooltip("DeepSeek Harness")
+                    .tooltip("DSH")
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id().as_ref() {

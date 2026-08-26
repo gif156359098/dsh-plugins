@@ -1,4 +1,10 @@
 fn main() {
+    // 显式监听图标源（2026-08-26 教训：tauri-build 未声明 rerun-if-changed 覆盖
+    // icons/*，改图标后 cargo 复用缓存的 resource.rc/lib，exe 内嵌图标不更新——
+    // 现场证据：resource.rc mtime 早于 icon.ico，任务栏/文件图标显示旧版）。
+    // 路径相对 package root（src-tauri/）。
+    println!("cargo:rerun-if-changed=icons/icon.ico");
+    println!("cargo:rerun-if-changed=icons/source.svg");
     tauri_build::try_build(
         tauri_build::Attributes::new()
             // 为 app 自定义命令生成 ACL 权限（allow-<command> / deny-<command>，
