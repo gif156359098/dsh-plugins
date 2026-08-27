@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import type { DirListing, MemsearchApi } from './api.js'
+import { renderMarkdown } from './markdown.js'
+import styles from './memory-browser.module.css'
+
+export interface MemoryBrowserProps {
+  api: MemsearchApi
+  sessionId: string
+  t: (key: string, params?: Record<string, string>) => string
+}
+
+const PREVIEW_EXTS = [
+  'md',
+  'markdown',
+  'json',
+  'txt',
+  'toml',
+  'yml',
+  'yaml',
+  'sh',
+  'py',
+  'js',
+  'ts',
+]
+
+interface Preview {
+  text?: string
+  ext?: string
+  err?: string
+}
+
+/**
+ * 只读 .memsearch 文件浏览：左树右预览。树惰性加载（每目录缓存一份 listing），
+ * 请求竞态用单调序号守卫；无任何写能力。
+ */
+export function MemoryBrowser({ api, sessionId, t }: MemoryBrowserProps) {
+  const [listings, setListings] = useState<Record<string, DirListing>>({})
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [sel, setSel] = useState<{ rel: string; name: string; ext: string } | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [loading, setLoading] = useState(false)
+  const reqSeq = useRef(0)
+
+  const loadDir = useCallback(
+    (rel: string) => {
+      setLoading(true)
+      api
+        .listDir(sessionId, rel)
+        .then((listing) => {
+          setListings((prev) => ({ ...prev, [rel || '/']: listing }))
+        })
+        .catch((err: Error) => {
+          setListings((prev) => ({
+            ...prev,
+            [rel || '/']: {
+              path: '',
+              rel,
+              dirs: [],
+              files: [],
+              err: String(err.message || err),
+            } as DirListing & { err?: string },
+          }))
+        })
+        .finally(() => setLoading(false))
+    },
+    [api, sessionId],
+  )
+
+  // 首次进入加载根目录
+  useEffect(() => {
+    loadDir('')
+  }, [loadDir])
+
+  const toggleDir = (rel: string): void => {
+    const key = rel || '/'
+    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))
+    if (!listings[key]) loadDir(rel)
+  }
+
+  const openFile = (rel: string, name: string, ext: string): void => {
+    const seq = ++reqSeq.current
+    setSel({ rel, name, ext })
+    if (!PREVIEW_EXTS.includes(ext)) {
+      if (seq === reqSeq.current) {
+        setPreview({ err: t('browser.unsupported', { ext }) })
+      }
+      return
+    }
+    setPreview({ text: undefined })
+    api
+      .readFile(sessionId, rel)
+      .then((file) => {
+        if (seq !== reqSeq.current) return
+        setPreview({ text: file.content, ext: file.ext })
+      })
+      .catch((err: Error) => {
+        if (seq !== reqSeq.current) return
+        setPreview({ err: String(err.message || err) })
+      })
+  }
+
+  // 递归树渲染（普通函数非组件，避免重渲染时整树卸载）
+  const renderDir = (rel: string, name: string, depth: number): ReactNode => {
+    const key = rel || '/'
+    const isOpen = !!expanded[key]
+    const listing = listings[key]
+    let children: ReactNode = null
+    if (isOpen && listing) {
+      const dirChildren = (listing.dirs ?? []).map((d) =>
+        renderDir(rel ? `${rel}/${d}` : d, d, depth + 1),
+      )
+      const fileChildren = (listing.files ?? []).map((f) => {
+        const fRel = rel ? `${rel}/${f}` : f
+        const dot = f.lastIndexOf('.')
+        const ext = dot >= 0 ? f.slice(dot + 1).toLowerCase() : ''
+        const previewable = PREVIEW_EXTS.includes(ext)
+        const isSel = sel !== null && sel.rel === fRel
+        return (
+          <div
+            key={fRel}
+            role="button"
+            tabIndex={0}
+            className={
+              styles.row +
+              (isSel ? ' ' + styles.rowSel : '') +
+              (previewable ? '' : ' ' + styles.rowMuted)
+            }
+            style={{ paddingLeft: 8 + (depth + 1) * 14 }}
+            onClick={() => openFile(fRel, f, ext)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                openFile(fRel, f, ext)
+              }
+            }}
+          >
+            <span className={styles.icon}>{previewable ? '›' : '·'}</span>
+            <span className={styles.name}>{f}</span>
+          </div>
+        )
+      })
+      children = <div key="kids">{dirChildren.concat(fileChildren as ReactNode[])}</div>
+    }
+    return (
+      <div key={key}>
+        <div
+          role="button"
+          tabIndex={0}
+          className={styles.row}
+          style={{ paddingLeft: 8 + depth * 14 }}
+          onClick={() => toggleDir(rel)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              toggleDir(rel)
+            }
+          }}
+        >
+          <span className={styles.icon}>{isOpen && listing ? '▾' : '▸'}</span>
+          <span className={styles.name}>{name}</span>
+        </div>
+        {children}
+      </div>
+    )
+  }
+
+  const previewPane: ReactNode =
+    preview && preview.err ? (
+      <div className={styles.preview + ' ' + styles.previewErr}>{preview.err}</div>
+    ) : preview && preview.text !== undefined ? (
+      <div className={styles.preview + ' ' + styles.md}>
+        {preview.ext === 'md' || preview.ext === 'markdown' ? (
+          renderMarkdown(preview.text)
+        ) : (
+          <pre>{preview.text}</pre>
+        )}
+      </div>
+    ) : (
+      <div className={styles.preview + ' ' + styles.previewEmpty}>
+        {loading ? t('browser.loading') : t('browser.empty')}
+      </div>
+    )
+
+  return (
+    <div className={styles.browser}>
+      <div className={styles.body}>
+        <div className={styles.tree}>
+          <div key="root">{renderDir('', '.memsearch/', 0)}</div>
+        </div>
+        {previewPane}
+      </div>
+    </div>
+  )
+}
