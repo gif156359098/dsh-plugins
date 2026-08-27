@@ -13,8 +13,9 @@ memory-recall 技能、后台维护任务与技能候选评审面板。UI 位于
 - **Recall** —— 注册 `memory-recall` 运行时技能（search → expand → transcript）。
 - **Maintenance** —— 会话结束 + 6h 兜底触发 PROJECT.md / USER.md 维护与
   memory-to-skill 蒸馏（memsearch config `[plugins.dsh.*]` 控制，默认关闭）。
-- **Skill review** —— 设置中心「记忆中心」页 + 输入区 dock 条：评审（排队给 agent）/
-  安装（后台 memsearch skills install）/ 忽略；只读浏览 .memsearch 文件。
+- **Skill review** —— 设置中心「记忆中心」页候选卡：只读浏览 .memsearch 文件、
+  候选技能信息与忽略；安装（后台 memsearch skills install）等操作保留在后端。
+  输入区 dock 条已移除（切换会话时会闪现，且评审队列依赖 live session）。
 
 ## 前置
 

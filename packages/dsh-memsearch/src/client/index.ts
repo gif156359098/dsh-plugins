@@ -1,19 +1,17 @@
 import type { ClientContext, SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
 // ctx.locale ← dsh-client-locale；ctx.settingsScope + SlotMap['settings.section'] ←
-// dsh-client-ui-settings；SlotMap['conversation.input.dock'] + 会话标准套件（useInput
-// / inputActions）← dsh-client-ui-conversation。删除会使上述 ctx.* 属性/插槽键类型
-// 检查失败（dsh-mcp-manager 同款模式）。
+// dsh-client-ui-settings；SlotMap['conversation.view'] ← dsh-client-ui-conversation。
+// 删除会使上述 ctx.* 属性/插槽键类型检查失败（dsh-mcp-manager 同款模式）。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：Context.settingsScope + SlotMap['settings.section']
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：SlotMap['conversation.input.dock']（dsh-client-ui-conversation 声明，官方 conversation 组合 props 类型）
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：SlotMap['conversation.view']（dsh-client-ui-conversation 声明，官方 conversation 组合 props 类型）
 import type { ConversationSlotProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：ui-slots 的 SlotMap / LocaleNamespaceMap 定义（合并的宿主模块）
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { createMemsearchApi } from './api.js'
-import { DockBar } from './DockBar.js'
 import { MemoryCenterPage, type Mode } from './MemoryCenterPage.js'
 import { MemoryView } from './MemoryView.js'
 import { NS, en, zh } from './locales.js'
@@ -79,25 +77,6 @@ export function apply(ctx: ClientContext): void {
         } => ({ api, t }),
       },
       MemoryView,
-    ),
-  )
-
-  // 输入区 dock 条（order 10，官方 TodoDock 0 / QueueDock 20 之间）。直接注册 DockBar
-  // （官方 QueueDock 同款模式）：client 入口固定为 index.ts（构建脚本硬编码入口），
-  // .ts 无法内联 JSX 包装，组件 props 与注入面在注册点经逆变检查对齐。
-  ctx.slots.inject('conversation.input.dock', () =>
-    ctx.slots.register(
-      {
-        name: 'conversation.input.dock',
-        id: 'memsearch-dock',
-        order: 10,
-        locale: NS,
-        inject: (): {
-          api: ReturnType<typeof createMemsearchApi>
-          t: (key: string, params?: Record<string, string>) => string
-        } => ({ api, t }),
-      },
-      DockBar,
     ),
   )
 }

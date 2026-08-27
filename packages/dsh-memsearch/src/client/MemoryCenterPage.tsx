@@ -99,13 +99,13 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
       {/* 状态与配置卡：settingsScope 读写（scope.set 逐字段写） */}
       <ConfigCard scope={scope} t={t} env={env} />
 
-      {/* 技能候选卡（按默认项目展示；完整操作在会话页 dock） */}
+      {/* 技能候选卡（按默认项目展示；root 作用域无 live session，Review/Install 禁用） */}
       <div className={styles.card}>
         <div className={styles.cardHead}>
           <span className={styles.cardTitle}>{t('candidates.title')}</span>
           <span className={styles.spacer} />
           <button type="button" className={styles.save} onClick={load}>
-            {t('dock.refresh')}
+            {t('candidates.refresh')}
           </button>
         </div>
         <div className={styles.cardBody}>

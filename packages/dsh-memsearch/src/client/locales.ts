@@ -34,7 +34,8 @@ export const en: Record<string, string> = {
   'candidates.review': 'Review',
   'candidates.install': 'Install',
   'candidates.dismiss': 'Dismiss',
-  'candidates.sessionHint': 'Review from the conversation input dock.',
+  'candidates.sessionHint': 'Review & install are unavailable here — there is no live conversation session.',
+  'candidates.refresh': 'Refresh',
   'candidates.occurrences': 'seen {count} time(s)',
   'candidates.installedTo': 'installed to {path}',
   'candidates.reviewQueued': 'Review queued — the agent will pick it up on the next turn.',
@@ -46,11 +47,6 @@ export const en: Record<string, string> = {
   'browser.empty': 'Select a file to preview its contents (read-only).',
   'browser.unsupported': 'File type .{ext} is not supported for preview.',
   'browser.loading': 'Loading…',
-  'dock.collapsed': 'Memory — {count} candidate(s) awaiting review',
-  'dock.expanded': '{count} skill candidate(s) awaiting review',
-  'dock.review': 'Review',
-  'dock.refresh': 'Refresh',
-  'dock.hint': 'Full management lives in Settings → Memory.',
 }
 
 export const zh: Record<string, string> = {
@@ -86,7 +82,8 @@ export const zh: Record<string, string> = {
   'candidates.review': '评审',
   'candidates.install': '安装',
   'candidates.dismiss': '忽略',
-  'candidates.sessionHint': '请从输入区 dock 发起评审。',
+  'candidates.sessionHint': '此处无法评审或安装——没有活动会话。',
+  'candidates.refresh': '刷新',
   'candidates.occurrences': '出现 {count} 次',
   'candidates.installedTo': '已安装至 {path}',
   'candidates.reviewQueued': '已排队评审——agent 将在下一轮处理。',
@@ -98,9 +95,4 @@ export const zh: Record<string, string> = {
   'browser.empty': '选择文件以预览内容（只读）。',
   'browser.unsupported': '文件类型 .{ext} 不支持预览。',
   'browser.loading': '加载中…',
-  'dock.collapsed': '记忆 — {count} 个候选待评审',
-  'dock.expanded': '{count} 个技能候选待评审',
-  'dock.review': '评审',
-  'dock.refresh': '刷新',
-  'dock.hint': '完整管理请前往 设置 → 记忆中心。',
 }
