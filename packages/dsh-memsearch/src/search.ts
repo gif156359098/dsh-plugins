@@ -1,51 +1,32 @@
-import { execFile, execFileSync, type ExecFileOptions } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { runMemsearch, runMemsearchSync, spawnMemsearchDetached } from './cli.js'
 import { INJECT_SNIPPET_CHARS, MEMSEARCH_MARKER, SEARCH_TOP_K, SEARCH_TIMEOUT_MS } from './model.js'
 
-/** Shell-escape 一段字符串，供安全放入单引号内。 */
-export function shellEscape(s: string): string {
-  return String(s).replace(/'/g, "'\\''")
+/** `--milvus-uri <uri>` 参数段；uri 为空时返回空数组（memsearch 用自己的配置）。 */
+function milvusUriArgs(milvusUri: string): string[] {
+  return milvusUri ? ['--milvus-uri', milvusUri] : []
 }
 
-/** `--milvus-uri '<uri>'` CLI flag；uri 为空时返回空串（memsearch 用自己的配置）。 */
-export function milvusUriFlag(milvusUri: string): string {
-  return milvusUri ? `--milvus-uri '${shellEscape(milvusUri)}' ` : ''
-}
-
-/** 检测 memsearch CLI：PATH 二进制 → uvx fallback → 裸命令兜底。 */
-export function detectMemsearchCmd(): string {
-  const home = process.env.HOME || ''
-  const onPath = (cmd: string): boolean => {
-    try {
-      execFileSync('bash', ['-c', `command -v ${cmd} >/dev/null 2>&1`], { stdio: 'pipe' })
-      return true
-    } catch {
-      return false
-    }
-  }
-  if (onPath('memsearch')) return 'memsearch'
-  const uvxPath = join(home, '.local', 'bin', 'uvx')
-  const uvxBin = existsSync(uvxPath) ? uvxPath : onPath('uvx') ? 'uvx' : ''
-  if (uvxBin) return `${uvxBin} --from 'memsearch[onnx]' memsearch`
-  return 'memsearch'
-}
-
-/** 经共享脚本派生项目专属 collection 名（`ms_<sanitized>_<hash>`）。 */
-export function deriveCollection(
-  pluginDir: string,
-  projectDir: string,
-  override?: string,
-): string | undefined {
+/**
+ * 派生项目专属 collection 名（`ms_<sanitized>_<hash>`）。
+ * 与 scripts/derive-collection.sh 同算法（Node 原生实现，无 bash/脚本依赖）：
+ * 绝对路径 basename 小写化 + 非字母数字转下划线 + 折叠 + 去首尾 + 截 40 位，
+ * sha256(绝对路径) 前 8 位。realpath -m 为纯词法规范化，与 path.resolve 等价。
+ */
+export function deriveCollection(projectDir: string, override?: string): string | undefined {
   if (override) return override
-  const script = join(pluginDir, 'scripts', 'derive-collection.sh')
   try {
-    const result = execFileSync('bash', [script, projectDir], {
-      encoding: 'utf-8',
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    return result.trim() || undefined
+    const abs = resolve(projectDir)
+    const sanitized = basename(abs)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40)
+    const hash = createHash('sha256').update(abs).digest('hex').slice(0, 8)
+    return `ms_${sanitized}_${hash}`
   } catch {
     return undefined
   }
@@ -59,16 +40,10 @@ export function readMemsearchConfigValue(
   memsearchCmd: string,
   key: string,
 ): { ok: boolean; value: string | null } {
-  try {
-    const result = execFileSync('bash', ['-c', `${memsearchCmd} config get '${key}'`], {
-      encoding: 'utf-8',
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    return { ok: true, value: result.trim() || null }
-  } catch {
-    return { ok: false, value: null }
-  }
+  const result = runMemsearchSync(memsearchCmd, ['config', 'get', key])
+  if (!result.ok) return { ok: false, value: null }
+  const value = result.stdout.trim()
+  return { ok: true, value: value || null }
 }
 
 /** 一次有界 memsearch 搜索；失败返回 null（调用方视为无相关记忆）。 */
@@ -85,29 +60,34 @@ export function runSearch(opts: {
   milvusUri: string
   timeoutMs?: number
 }): Promise<SearchChunk[] | null> {
-  return new Promise((resolve) => {
-    const command =
-      `${opts.memsearchCmd} search '${shellEscape(opts.query)}' ` +
-      `--top-k ${SEARCH_TOP_K} --json-output ` +
-      `${milvusUriFlag(opts.milvusUri)}` +
-      `--collection '${shellEscape(opts.collection)}'`
-    execFile(
-      'bash',
-      ['-c', command],
+  return new Promise((resolvePromise) => {
+    const args = [
+      'search',
+      opts.query,
+      '--top-k',
+      String(SEARCH_TOP_K),
+      '--json-output',
+      ...milvusUriArgs(opts.milvusUri),
+      '--collection',
+      opts.collection,
+    ]
+    runMemsearch(
+      opts.memsearchCmd,
+      args,
       {
         cwd: opts.projectDir,
-        timeout: opts.timeoutMs ?? SEARCH_TIMEOUT_MS,
+        timeoutMs: opts.timeoutMs ?? SEARCH_TIMEOUT_MS,
         maxBuffer: 4 * 1024 * 1024,
       },
       (error, stdout) => {
-        if (error) return resolve(null)
+        if (error) return resolvePromise(null)
         try {
           const chunks = JSON.parse(stdout) as
             { content?: unknown; source?: unknown; scope?: unknown }[] | null
-          if (!Array.isArray(chunks)) return resolve(null)
+          if (!Array.isArray(chunks)) return resolvePromise(null)
           // 归一化 source 标记：multi-scope CLI（PR #525 起）输出 scope 字段（如 project/personal），
           // 旧版本只有 source（文件路径）；两者都映射到 SearchChunk.source 供注入块展示。
-          resolve(
+          resolvePromise(
             chunks
               .map((c) => ({
                 content: typeof c.content === 'string' ? c.content : '',
@@ -118,7 +98,7 @@ export function runSearch(opts: {
               .filter((c) => c.content.length > 0),
           )
         } catch {
-          resolve(null)
+          resolvePromise(null)
         }
       },
     )
@@ -135,27 +115,15 @@ export function indexMemory(opts: {
   milvusUri: string
 }): void {
   if (!existsSync(opts.memoryDir)) return
-  const command =
-    `${opts.memsearchCmd} index '${shellEscape(opts.memoryDir)}' ` +
-    `${milvusUriFlag(opts.milvusUri)}` +
-    `--collection '${shellEscape(opts.collection)}'`
-  const child = execFile(
-    'bash',
-    ['-c', command],
+  spawnMemsearchDetached(
+    opts.memsearchCmd,
+    ['index', opts.memoryDir, ...milvusUriArgs(opts.milvusUri), '--collection', opts.collection],
     {
       cwd: opts.projectDir,
-      timeout: 120000,
-      maxBuffer: 4 * 1024 * 1024,
-      detached: true,
-      stdio: 'ignore',
+      timeoutMs: 120000,
       env: { ...process.env, MEMSEARCH_NO_WATCH: '1' },
-      // detached 运行时经 execFile → spawn 透传生效，但不在 ExecFileOptions 类型中，故显式断言
-    } as ExecFileOptions,
-    () => {
-      /* 后台索引失败静默（indexMemory 无 ctx 可用，失败由 memsearch 自身日志呈现） */
     },
   )
-  child.unref()
 }
 
 /** 压缩为可注入的 memory block 文本。 */

@@ -1,28 +1,51 @@
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { memsearchArgv } from '../src/cli.js'
 import {
+  deriveCollection,
   hasMemoryFiles,
   memsearchDirFor,
-  milvusUriFlag,
   renderMemoryBlock,
-  shellEscape,
 } from '../src/search.js'
 
-describe('shellEscape', () => {
-  it('普通字符串原样返回', () => {
-    expect(shellEscape('hello world')).toBe('hello world')
+describe('memsearchArgv', () => {
+  it('单命令原样', () => {
+    expect(memsearchArgv('memsearch')).toEqual(['memsearch'])
   })
-  it('单引号被转义为引号拼接序列', () => {
-    expect(shellEscape("it's")).toBe("it'\\''s")
+  it('uvx fallback 多词切分', () => {
+    expect(memsearchArgv('uvx --from memsearch[onnx] memsearch')).toEqual([
+      'uvx',
+      '--from',
+      'memsearch[onnx]',
+      'memsearch',
+    ])
+  })
+  it('完整路径保留', () => {
+    expect(memsearchArgv('C:/Users/tester\\.local\\bin\\memsearch.exe')).toEqual([
+      'C:/Users/tester\\.local\\bin\\memsearch.exe',
+    ])
   })
 })
 
-describe('milvusUriFlag', () => {
-  it('空 uri 返回空串', () => {
-    expect(milvusUriFlag('')).toBe('')
+describe('deriveCollection', () => {
+  it('格式 ms_<sanitized>_<8位hash> 且确定性', () => {
+    const a = deriveCollection('/home/user/my-app')
+    const b = deriveCollection('/home/user/my-app')
+    expect(a).toBe(b)
+    expect(a).toMatch(/^ms_my_app_[0-9a-f]{8}$/)
   })
-  it('非空 uri 生成 CLI flag（含引号转义）', () => {
-    expect(milvusUriFlag('http://localhost:19530')).toBe("--milvus-uri 'http://localhost:19530' ")
+  it('sanitize：小写、非字母数字转下划线、折叠、去首尾', () => {
+    expect(deriveCollection('/My  App__Test!!')).toMatch(/^ms_my_app_test_[0-9a-f]{8}$/)
+  })
+  it('与 scripts/derive-collection.sh 同算法（resolve 后 sha256 前 8 位）', () => {
+    // 期望值基于 resolve 结果计算，兼容 Windows 盘符路径（POSIX 上仍为 '/home/user/my-app'）
+    const abs = resolve('/home/user/my-app')
+    const hash = createHash('sha256').update(abs).digest('hex').slice(0, 8)
+    expect(deriveCollection('/home/user/my-app')).toBe(`ms_my_app_${hash}`)
+  })
+  it('override 直接返回', () => {
+    expect(deriveCollection('/x', 'ms_custom_abc12345')).toBe('ms_custom_abc12345')
   })
 })
 

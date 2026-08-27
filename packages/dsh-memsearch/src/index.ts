@@ -14,7 +14,6 @@ import { registerMemoryRecallSkill } from './recall.js'
 import { registerSkillReviewRoutes } from './routes.js'
 import {
   deriveCollection,
-  detectMemsearchCmd,
   hasMemoryFiles,
   indexMemory,
   memsearchDirFor,
@@ -22,6 +21,7 @@ import {
   renderMemoryBlock,
   runSearch,
 } from './search.js'
+import { detectMemsearchCmd, runMemsearchSync } from './cli.js'
 import { resolveSummarizeMode, summarizeTurn } from './summarize.js'
 import { loadKnownProjects, persistKnownProjects, rememberProject } from './projects.js'
 import { readGlobalScopes } from './scopes.js'
@@ -29,7 +29,6 @@ import type { MemsearchConfig } from './model.js'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 // 类型级 import：把各包对 cordis Context / Events 的 declare module 合并拉进本包程序。
 // ctx.agents + 'agent/pre-step' ← dsh-agent（runtime-types.d.ts）；ctx.skills ←
 // dsh-skill；'session/event' / 'session/disposed' ← dsh-session。
@@ -55,17 +54,9 @@ export const inject = ['agents', 'skills', 'sessionPersistence']
 
 const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** 探测 memsearch CLI 真实可用：跑一次 `--version`（与 runSearch 同一 bash 执行路径；bash 缺失时返回 false 是准确信号）。 */
+/** 探测 memsearch CLI 真实可用：跑一次 `--version`（与 runSearch 同一原生执行路径）。 */
 function probeMemsearchCli(memsearchCmd: string): boolean {
-  try {
-    execFileSync('bash', ['-c', `${memsearchCmd} --version >/dev/null 2>&1`], {
-      timeout: 5000,
-      stdio: 'ignore',
-    })
-    return true
-  } catch {
-    return false
-  }
+  return runMemsearchSync(memsearchCmd, ['--version'], { timeoutMs: 5000 }).ok
 }
 
 export function apply(ctx: Context, config: MemsearchConfig): void {
@@ -117,11 +108,11 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
     knownProjects = rememberProject(knownProjects, projectDir)
     persistKnownProjects(knownProjects)
   }
-  const bootCollection = deriveCollection(PLUGIN_DIR, bootProjectDir)
+  const bootCollection = deriveCollection(bootProjectDir)
   const resolveCollection = (projectDir: string): string | undefined => {
     const cached = collectionCache.get(projectDir)
     if (cached !== undefined) return cached
-    const resolved = deriveCollection(PLUGIN_DIR, projectDir)
+    const resolved = deriveCollection(projectDir)
     collectionCache.set(projectDir, resolved)
     return resolved
   }

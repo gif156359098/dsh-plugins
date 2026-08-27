@@ -2,7 +2,8 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SUMMARIZE_TIMEOUT_MS } from './model.js'
-import { detectMemsearchCmd, readMemsearchConfigValue } from './search.js'
+import { readMemsearchConfigValue } from './search.js'
+import { detectMemsearchCmd, pythonCmd } from './cli.js'
 
 export type SummarizeMode = 'auto' | 'dsh-headless' | 'custom-llm'
 
@@ -60,17 +61,69 @@ export function resolveSummarizeMode(
   return { mode: 'dsh-headless', provider: opts.summarizeProvider, model: opts.summarizeModel }
 }
 
-/** 解析 dsh CLI 命令（argv 数组）：PATH → DSH_CLI → pnpm 全局 bin。 */
+/**
+ * Windows where.exe 输出行 → 可 spawn 的 argv。
+ * where.exe 列出全部匹配（npm 全局 shim 常含无扩展名的 bash shim 在前）；
+ * Node spawn 无法直接执行无扩展名文件，故优先精确 .cmd/.bat/.exe，
+ * 其次对无扩展名路径补全同目录 .cmd/.exe（npm shim 必有 .cmd）。
+ */
+export function pickWindowsCmdPath(
+  matches: string[],
+  exists: (p: string) => boolean = existsSync,
+): string[] | null {
+  for (const p of matches) {
+    if (/\.(cmd|bat)$/i.test(p)) return ['cmd', '/c', p]
+    if (/\.exe$/i.test(p)) return [p]
+  }
+  for (const p of matches) {
+    if (/\.[a-z0-9]+$/i.test(p)) continue
+    const cmdPath = p + '.cmd'
+    if (exists(cmdPath)) return ['cmd', '/c', cmdPath]
+    const exePath = p + '.exe'
+    if (exists(exePath)) return [exePath]
+  }
+  return null
+}
+
+/**
+ * 解析 dsh CLI 命令（argv 数组）：PATH → DSH_CLI → pnpm 全局 bin。
+ * Windows：where.exe 按 PATH+PATHEXT 解析（含 pnpm 的 .cmd shim），
+ * .cmd/.bat 不能直接 spawn，返回 ['cmd', '/c', path] 经 cmd 执行。
+ */
 export function detectDshCmd(): string[] | null {
-  const onPath = (cmd: string): boolean => {
+  if (process.platform === 'win32') {
     try {
-      execFileSync('bash', ['-c', `command -v ${cmd} >/dev/null 2>&1`], { stdio: 'pipe' })
+      const out = execFileSync('where.exe', ['dsh'], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      const picked = pickWindowsCmdPath(
+        out
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      )
+      if (picked) return picked
+    } catch {
+      /* 不在 PATH */
+    }
+    const fromEnv = process.env.DSH_CLI
+    if (fromEnv) return fromEnv.split(/\s+/).filter(Boolean)
+    const pnpmBin = join(process.env.LOCALAPPDATA || '', 'pnpm')
+    const dshCmdPath = join(pnpmBin, 'dsh.cmd')
+    if (existsSync(dshCmdPath)) return ['cmd', '/c', dshCmdPath]
+    return null
+  }
+  // POSIX：PATH 试错 → DSH_CLI → pnpm 全局 bin
+  const onPath = (): boolean => {
+    try {
+      execFileSync('dsh', ['--version'], { timeout: 5000, stdio: 'pipe' })
       return true
     } catch {
       return false
     }
   }
-  if (onPath('dsh')) return ['dsh']
+  if (onPath()) return ['dsh']
   const fromEnv = process.env.DSH_CLI
   if (fromEnv) return fromEnv.split(/\s+/).filter(Boolean)
   const home = process.env.HOME || ''
@@ -95,7 +148,7 @@ function summarizeCustomLlm(
     ]
     if (opts.summarizeProvider) args.push('--provider', opts.summarizeProvider)
     if (opts.summarizeModel) args.push('--model', opts.summarizeModel)
-    const child = spawn('python3', args, { cwd: opts.projectDir })
+    const child = spawn(pythonCmd(), args, { cwd: opts.projectDir })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (data) => {

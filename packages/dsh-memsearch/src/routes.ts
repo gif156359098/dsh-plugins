@@ -1,7 +1,8 @@
 import { execFile, type ExecFileOptions } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { memsearchDirFor, readMemsearchConfigValue, shellEscape } from './search.js'
+import { memsearchDirFor, readMemsearchConfigValue } from './search.js'
+import { spawnMemsearchDetached } from './cli.js'
 
 /** webServer 路由 handler 的 req/res 最小接口。 */
 export interface ReqLike {
@@ -267,25 +268,18 @@ export function registerSkillReviewRoutes(
         projectDir,
         process.env.HOME || process.env.USERPROFILE || '',
       )
-      const command =
-        `${memsearchCmd} skills install '${shellEscape(name)}' ` + `--path '${shellEscape(target)}'`
-      const child = execFile(
-        'bash',
-        ['-c', command],
+      spawnMemsearchDetached(
+        memsearchCmd,
+        ['skills', 'install', name, '--path', target],
         {
           cwd: projectDir,
-          timeout: 60000,
-          maxBuffer: 4 * 1024 * 1024,
-          detached: true,
-          stdio: 'ignore',
+          timeoutMs: 60000,
           env: { ...process.env, MEMSEARCH_NO_WATCH: '1' },
-          // detached 运行时经 execFile → spawn 透传生效，但不在 ExecFileOptions 类型中，故显式断言
-        } as ExecFileOptions,
+        },
         (error) => {
           if (error) ctx.logger.warn?.(`[memsearch] skill install failed: ${error.message}`)
         },
       )
-      child.unref()
       return sendJson(res, 200, { ok: true, action, name, started: true, target })
     },
   })
