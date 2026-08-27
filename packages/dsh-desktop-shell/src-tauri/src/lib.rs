@@ -453,29 +453,55 @@ fn ready_state_for_url(url: &str) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "phase": "ready", "url": u.to_string() }))
 }
 
-// 主窗口目标尺寸（启动封面方案，2026-08-26）：窗口初始为封面小窗
-// （tauri.conf.json / tauri.*.conf.json 的 640×400），服务就绪后放大回主窗口
-// 尺寸并重新居中，再推 ready 让封面淡出导航——视觉上"封面窗口长大"为应用
-// 主界面（模仿 Steam/Codex 启动体验，但保持单窗口避免任务栏切换闪烁）。
-const MAIN_WINDOW_SIZE: (f64, f64) = (1280.0, 800.0);
-
-/// 封面小窗 → 主窗口尺寸放大（就绪前调用）。最大化状态下 set_size 无效，
-/// 跳过（最大化由用户主动触发，窗口已占满屏幕，无需再放大）。失败仅记日志。
-fn grow_window(app: &AppHandle) {
+/// 就绪恢复（启动封面方案升级，2026-08-27）：读取上次退出窗口状态并应用——
+/// maximized → maximize；普通态且矩形与任一显示器工作区相交 → 恢复尺寸位置
+/// （低于 min 尺寸 clamp）；无记录/不可见 → 默认 1280×800 居中（原 grow_window
+/// 行为）。封面阶段（640×400）不应用，就绪切换时才恢复。
+fn restore_window_state(app: &AppHandle) {
     let Some(w) = app.get_window("main") else {
         return;
     };
-    if w.is_maximized().unwrap_or(false) {
-        append_log("window: 已最大化，跳过放大");
+    let Some(state) = window_state::load(&window_state_path()) else {
+        let (w_, h_) = window_state::DEFAULT_WINDOW_SIZE;
+        if let Err(e) = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w_, h_))) {
+            append_log(&format!("window: 放大失败: {e}"));
+            return;
+        }
+        let _ = w.center();
+        append_log(&format!("window: 无记忆状态，默认 {w_}×{h_}"));
         return;
+    };
+    // Monitor::work_area() 返回工作区矩形（物理像素，&PhysicalRect 引用故 .clone()）；
+    // available_monitors 为标准 API。
+    let monitors = w
+        .available_monitors()
+        .map(|ms| ms.iter().map(|m| m.work_area().clone()).collect::<Vec<_>>())
+        .unwrap_or_default();
+    match window_state::resolve_placement(&state, &monitors) {
+        window_state::PlacementAction::Maximize => {
+            if let Err(e) = w.maximize() {
+                append_log(&format!("window: 恢复最大化失败: {e}"));
+            }
+            append_log("window: 已恢复最大化");
+        }
+        window_state::PlacementAction::Place { x, y, width, height } => {
+            let _ = w.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
+                x, y,
+            )));
+            if let Err(e) =
+                w.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(width, height)))
+            {
+                append_log(&format!("window: 恢复尺寸失败: {e}"));
+            }
+            append_log(&format!("window: 已恢复 {width}×{height} @ ({x},{y})"));
+        }
+        window_state::PlacementAction::Default => {
+            let (w_, h_) = window_state::DEFAULT_WINDOW_SIZE;
+            let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w_, h_)));
+            let _ = w.center();
+            append_log("window: 记忆位置不可见，居中默认尺寸");
+        }
     }
-    let (w_, h_) = MAIN_WINDOW_SIZE;
-    if let Err(e) = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w_, h_))) {
-        append_log(&format!("window: 放大失败: {e}"));
-        return;
-    }
-    let _ = w.center();
-    append_log(&format!("window: 已放大至 {w_}×{h_}"));
 }
 
 /// 当前窗口状态快照（物理像素；最小化/取句柄失败时 None）。
@@ -536,9 +562,9 @@ fn save_window_state_now(app: &AppHandle) {
 fn navigate_content(app: &AppHandle, url: &str) {
     match ready_state_for_url(url) {
         Ok(state) => {
-            // 就绪序列：先放大窗口（封面小窗 → 主窗口尺寸，触发 Resized 同步
-            // content webview bounds），再推 ready 让封面淡出导航。
-            grow_window(app);
+            // 就绪序列：先恢复窗口状态（封面小窗 → 主窗口尺寸/位置/最大化，
+            // 触发 Resized 同步 content webview bounds），再推 ready 让封面淡出导航。
+            restore_window_state(app);
             push_state(app, state);
         }
         Err(reason) => {
