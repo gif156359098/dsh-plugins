@@ -8,7 +8,7 @@ export interface DirListing {
 }
 
 export interface MemsearchApi {
-  listCandidates(sessionId: string): Promise<Candidate[]>
+  listCandidates(sessionId: string, dir?: string): Promise<Candidate[]>
   review(sessionId: string, name: string): Promise<{ ok: boolean; error?: string }>
   install(
     sessionId: string,
@@ -17,13 +17,19 @@ export interface MemsearchApi {
   openDir(
     sessionId: string,
     scope: 'memsearch' | 'candidates',
+    dir?: string,
   ): Promise<{ ok: boolean; path?: string; error?: string }>
-  listDir(sessionId: string, path: string): Promise<DirListing>
-  readFile(sessionId: string, path: string): Promise<{ content: string; ext: string }>
-  env(sessionId: string): Promise<{ cliOk: boolean; dir: string }>
+  listDir(sessionId: string, path: string, dir?: string): Promise<DirListing>
+  readFile(sessionId: string, path: string, dir?: string): Promise<{ content: string; ext: string }>
+  env(sessionId: string): Promise<{ cliOk: boolean; dir: string; projects: string[] }>
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
+
+/** 把可选 dir（项目根）拼进 query；为空时不追加。 */
+function withDir(url: string, dir: string | undefined): string {
+  return dir ? url + (url.includes('?') ? '&' : '?') + 'dir=' + encodeURIComponent(dir) : url
+}
 
 async function json<T>(fetch: FetchLike, url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
@@ -34,10 +40,10 @@ async function json<T>(fetch: FetchLike, url: string, init?: RequestInit): Promi
 
 export function createMemsearchApi(fetchImpl: FetchLike = fetch.bind(globalThis)): MemsearchApi {
   return {
-    async listCandidates(sessionId) {
+    async listCandidates(sessionId, dir) {
       const data = await json<{ candidates: Candidate[] }>(
         fetchImpl,
-        `/memsearch-dsh/skill-candidates?sessionId=${encodeURIComponent(sessionId)}`,
+        withDir(`/memsearch-dsh/skill-candidates?sessionId=${encodeURIComponent(sessionId)}`, dir),
       )
       return Array.isArray(data.candidates) ? data.candidates : []
     },
@@ -65,33 +71,39 @@ export function createMemsearchApi(fetchImpl: FetchLike = fetch.bind(globalThis)
       )
       return { ok: data.ok, target: data.target, error: data.error }
     },
-    async openDir(sessionId, scope) {
+    async openDir(sessionId, scope, dir) {
       const data = await json<{ ok: boolean; path?: string; error?: string }>(
         fetchImpl,
         '/memsearch-dsh/open-memsearch',
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId, scope }),
+          body: JSON.stringify({ sessionId, scope, ...(dir ? { dir } : {}) }),
         },
       )
       return { ok: data.ok, path: data.path, error: data.error }
     },
-    async listDir(sessionId, path) {
+    async listDir(sessionId, path, dir) {
       return await json<DirListing>(
         fetchImpl,
-        `/memsearch-dsh/list-memsearch?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(path)}`,
+        withDir(
+          `/memsearch-dsh/list-memsearch?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(path)}`,
+          dir,
+        ),
       )
     },
-    async readFile(sessionId, path) {
+    async readFile(sessionId, path, dir) {
       const data = await json<{ content: string; ext: string }>(
         fetchImpl,
-        `/memsearch-dsh/read-file?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(path)}`,
+        withDir(
+          `/memsearch-dsh/read-file?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(path)}`,
+          dir,
+        ),
       )
       return { content: data.content, ext: data.ext }
     },
     async env(sessionId) {
-      return await json<{ cliOk: boolean; dir: string }>(
+      return await json<{ cliOk: boolean; dir: string; projects: string[] }>(
         fetchImpl,
         `/memsearch-dsh/env?sessionId=${encodeURIComponent(sessionId)}`,
       )

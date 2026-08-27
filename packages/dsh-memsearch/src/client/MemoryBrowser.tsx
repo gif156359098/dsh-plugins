@@ -7,6 +7,8 @@ import styles from './memory-browser.module.css'
 export interface MemoryBrowserProps {
   api: MemsearchApi
   sessionId: string
+  /** 项目根目录（host 解析其 .memsearch；设置页 root 作用域用此定位，会话场景可留空走会话 cwd） */
+  dir: string
   t: (key: string, params?: Record<string, string>) => string
 }
 
@@ -34,7 +36,7 @@ interface Preview {
  * 只读 .memsearch 文件浏览：左树右预览。树惰性加载（每目录缓存一份 listing），
  * 请求竞态用单调序号守卫；无任何写能力。
  */
-export function MemoryBrowser({ api, sessionId, t }: MemoryBrowserProps) {
+export function MemoryBrowser({ api, sessionId, dir, t }: MemoryBrowserProps) {
   const [listings, setListings] = useState<Record<string, DirListing>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [sel, setSel] = useState<{ rel: string; name: string; ext: string } | null>(null)
@@ -46,7 +48,7 @@ export function MemoryBrowser({ api, sessionId, t }: MemoryBrowserProps) {
     (rel: string) => {
       setLoading(true)
       api
-        .listDir(sessionId, rel)
+        .listDir(sessionId, rel, dir)
         .then((listing) => {
           setListings((prev) => ({ ...prev, [rel || '/']: listing }))
         })
@@ -64,10 +66,17 @@ export function MemoryBrowser({ api, sessionId, t }: MemoryBrowserProps) {
         })
         .finally(() => setLoading(false))
     },
-    [api, sessionId],
+    [api, sessionId, dir],
   )
 
-  // 首次进入加载根目录
+  // 首次进入加载根目录；切换项目时清空缓存并重载（loadDir 依赖 dir，变化即重跑）
+  useEffect(() => {
+    setListings({})
+    setExpanded({})
+    setSel(null)
+    setPreview(null)
+  }, [dir])
+
   useEffect(() => {
     loadDir('')
   }, [loadDir])
@@ -89,7 +98,7 @@ export function MemoryBrowser({ api, sessionId, t }: MemoryBrowserProps) {
     }
     setPreview({ text: undefined })
     api
-      .readFile(sessionId, rel)
+      .readFile(sessionId, rel, dir)
       .then((file) => {
         if (seq !== reqSeq.current) return
         setPreview({ text: file.content, ext: file.ext })

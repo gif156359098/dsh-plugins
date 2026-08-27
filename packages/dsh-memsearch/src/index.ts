@@ -23,6 +23,7 @@ import {
   runSearch,
 } from './search.js'
 import { resolveSummarizeMode, summarizeTurn } from './summarize.js'
+import { loadKnownProjects, persistKnownProjects, rememberProject } from './projects.js'
 import type { MemsearchConfig } from './model.js'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -108,6 +109,13 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
 
   const collectionCache = new Map<string, string | undefined>()
   const bootProjectDir = process.cwd()
+  // 最近捕获的项目列表（设置页 root 作用域按项目浏览记忆；持久化到 ~/.memsearch，重启不丢）。
+  let knownProjects = loadKnownProjects()
+  const markProject = (projectDir: string): void => {
+    if (!projectDir) return
+    knownProjects = rememberProject(knownProjects, projectDir)
+    persistKnownProjects(knownProjects)
+  }
   const bootCollection = deriveCollection(PLUGIN_DIR, bootProjectDir)
   const resolveCollection = (projectDir: string): string | undefined => {
     const cached = collectionCache.get(projectDir)
@@ -217,6 +225,7 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
       }
     }
     writeCapture(memoryDir, body, sessionId, turn, dbPath)
+    markProject(projectDir)
     const collection = resolveCollection(projectDir)
     if (collection && hasMemoryFiles(memoryDir)) {
       indexMemory({
@@ -263,6 +272,7 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
       const projectDir = projectDirFor(session as { header?: { cwd?: string } })
       const memoryDir = memDirFor(projectDir)
       if (!existsSync(memoryDir)) return
+      markProject(projectDir)
       runMaintenance({
         pluginDir: PLUGIN_DIR,
         projectDir,
@@ -298,7 +308,8 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
             }),
           envProbe: () => ({
             cliOk: probeMemsearchCli(memsearchCmd),
-            dir: memsearchDirFor(bootProjectDir),
+            dir: knownProjects[0] || bootProjectDir,
+            projects: [...knownProjects],
           }),
         },
         webServer as never,
@@ -315,6 +326,7 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
   // --- 启动时暖索引（fire-and-forget） ---
   const bootMemoryDir = memDirFor(bootProjectDir)
   if (bootCollection && hasMemoryFiles(bootMemoryDir)) {
+    markProject(bootProjectDir)
     indexMemory({
       pluginDir: PLUGIN_DIR,
       memsearchCmd,

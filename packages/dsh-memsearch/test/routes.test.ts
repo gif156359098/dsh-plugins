@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { listSkillCandidates, safeJoinWithin } from '../src/routes.js'
+import { listSkillCandidates, resolveProjectDir, safeJoinWithin } from '../src/routes.js'
 
 const tmpDirs: string[] = []
 function makeTmp(): string {
@@ -24,6 +24,23 @@ describe('safeJoinWithin', () => {
     const root = 'C:/proj/.memsearch'
     expect(safeJoinWithin(root, '../secret.txt')).toBeNull()
     expect(safeJoinWithin(root, 'a/../../secret.txt')).toBeNull()
+  })
+})
+
+describe('resolveProjectDir', () => {
+  const agentWithCwd = (cwd: string): unknown => ({
+    get: () => ({ session: { header: { cwd } } }),
+  })
+  it('显式 dir 参数优先于会话 cwd', () => {
+    expect(resolveProjectDir(agentWithCwd('C:/session') as never, 's1', 'C:/explicit')).toBe(
+      'C:/explicit',
+    )
+  })
+  it('无 dir 参数时回退会话 cwd', () => {
+    expect(resolveProjectDir(agentWithCwd('C:/session') as never, 's1', '')).toBe('C:/session')
+  })
+  it('会话不可用时回退进程 cwd', () => {
+    expect(resolveProjectDir(undefined, 's1', '')).toBe(process.cwd())
   })
 })
 

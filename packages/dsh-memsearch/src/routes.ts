@@ -33,8 +33,8 @@ export interface RouteContext {
   }
   logger: { warn?: (msg: string) => void }
   createUserMessage?: (text: string) => unknown
-  /** 环境探测（Task 9 注入真实实现：CLI 检测 + 记忆目录）。 */
-  envProbe: () => { cliOk: boolean; dir: string }
+  /** 环境探测（CLI 检测 + 默认项目目录 + 最近项目列表）。 */
+  envProbe: () => { cliOk: boolean; dir: string; projects: string[] }
 }
 
 export interface SkillCandidate {
@@ -114,6 +114,17 @@ export function safeJoinWithin(root: string, rel: string): string | null {
   return inside ? abs : null
 }
 
+/** 解析项目根目录：显式 dir 参数 → 会话 cwd → 进程 cwd（设置页 root 作用域无会话时靠 dir 参数）。 */
+export function resolveProjectDir(
+  agents: RouteContext['agents'],
+  sessionId: string,
+  dirParam: string,
+): string {
+  if (dirParam) return dirParam
+  const agent = agents?.get?.(sessionId)
+  return agent?.session?.header?.cwd || process.cwd()
+}
+
 /** 解析蒸馏 skill 的安装目标：paths 配置首个（相对路径对项目目录解析），否则 ~/.agents/skills。 */
 export function resolveSkillInstallTarget(
   memsearchCmd: string,
@@ -166,12 +177,7 @@ export function registerSkillReviewRoutes(
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(payload))
   }
-  const projectDirForSession = (sessionId: string): string => {
-    const agent = ctx.agents?.get?.(sessionId)
-    return agent?.session?.header?.cwd || process.cwd()
-  }
-  const memsearchDir = (sessionId: string): string =>
-    memsearchDirFor(projectDirForSession(sessionId))
+  const memDirFor = (projectDir: string): string => memsearchDirFor(projectDir)
 
   webServer.register({
     kind: 'exact',
@@ -181,7 +187,11 @@ export function registerSkillReviewRoutes(
       const sessionId =
         new URL(req.url ?? '', 'http://localhost').searchParams.get('sessionId') ?? ''
       const probe = ctx.envProbe()
-      sendJson(res, 200, { cliOk: probe.cliOk, dir: probe.dir || memsearchDir(sessionId) })
+      sendJson(res, 200, {
+        cliOk: probe.cliOk,
+        dir: probe.dir || resolveProjectDir(ctx.agents, sessionId, ''),
+        projects: probe.projects ?? [],
+      })
     },
   })
 
@@ -190,9 +200,14 @@ export function registerSkillReviewRoutes(
     path: '/memsearch-dsh/skill-candidates',
     handler: (req, res) => {
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })
-      const sessionId =
-        new URL(req.url ?? '', 'http://localhost').searchParams.get('sessionId') ?? ''
-      sendJson(res, 200, { candidates: listSkillCandidates(memsearchDir(sessionId)) })
+      const url = new URL(req.url ?? '', 'http://localhost')
+      const sessionId = url.searchParams.get('sessionId') ?? ''
+      const dirParam = url.searchParams.get('dir') ?? ''
+      sendJson(res, 200, {
+        candidates: listSkillCandidates(
+          memDirFor(resolveProjectDir(ctx.agents, sessionId, dirParam)),
+        ),
+      })
     },
   })
 
@@ -202,7 +217,8 @@ export function registerSkillReviewRoutes(
     handler: async (req, res) => {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
       const body = await readJsonBody(req)
-      const { sessionId, name, action } = body
+      const { sessionId, name, action, dir } = body
+      const dirParam = typeof dir === 'string' ? dir : ''
       if (typeof name !== 'string' || (action !== 'review' && action !== 'install')) {
         return sendJson(res, 400, { error: 'name and action (review|install) are required' })
       }
@@ -236,7 +252,7 @@ export function registerSkillReviewRoutes(
         return sendJson(res, 200, { ok: true, action, name, injected: true })
       }
       // install：后台 `memsearch skills install`（detached + unref）。
-      const projectDir = projectDirForSession(String(sessionId ?? ''))
+      const projectDir = resolveProjectDir(ctx.agents, String(sessionId ?? ''), dirParam)
       const target = resolveSkillInstallTarget(
         memsearchCmd,
         projectDir,
@@ -271,19 +287,22 @@ export function registerSkillReviewRoutes(
     handler: async (req, res) => {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
       const body = await readJsonBody(req)
-      const { sessionId, scope } = body
-      const dir =
-        scope === 'candidates'
-          ? join(memsearchDir(String(sessionId ?? '')), 'skill-candidates')
-          : memsearchDir(String(sessionId ?? ''))
-      if (!existsSync(dir)) {
-        return sendJson(res, 404, { ok: false, error: `no such directory: ${dir}`, path: dir })
+      const { sessionId, scope, dir } = body
+      const dirParam = typeof dir === 'string' ? dir : ''
+      const memDir = memDirFor(resolveProjectDir(ctx.agents, String(sessionId ?? ''), dirParam))
+      const target = scope === 'candidates' ? join(memDir, 'skill-candidates') : memDir
+      if (!existsSync(target)) {
+        return sendJson(res, 404, {
+          ok: false,
+          error: `no such directory: ${target}`,
+          path: target,
+        })
       }
       // 平台差异：Windows 用 explorer，其余用 xdg-open。
       const opener = process.platform === 'win32' ? 'explorer.exe' : 'xdg-open'
       const child = execFile(
         opener,
-        [dir],
+        [target],
         {
           detached: true,
           stdio: 'ignore',
@@ -295,7 +314,7 @@ export function registerSkillReviewRoutes(
         },
       )
       child.unref()
-      return sendJson(res, 200, { ok: true, path: dir })
+      return sendJson(res, 200, { ok: true, path: target })
     },
   })
 
@@ -307,7 +326,8 @@ export function registerSkillReviewRoutes(
       const url = new URL(req.url ?? '', 'http://localhost')
       const sessionId = url.searchParams.get('sessionId') ?? ''
       const relPath = url.searchParams.get('path') ?? ''
-      const root = memsearchDir(sessionId)
+      const dirParam = url.searchParams.get('dir') ?? ''
+      const root = memDirFor(resolveProjectDir(ctx.agents, sessionId, dirParam))
       const abs = safeJoinWithin(root, relPath)
       if (abs === null) return sendJson(res, 400, { error: 'path outside .memsearch' })
       let realAbs: string | null | undefined
@@ -353,7 +373,8 @@ export function registerSkillReviewRoutes(
       const url = new URL(req.url ?? '', 'http://localhost')
       const sessionId = url.searchParams.get('sessionId') ?? ''
       const relPath = url.searchParams.get('path') ?? ''
-      const root = memsearchDir(sessionId)
+      const dirParam = url.searchParams.get('dir') ?? ''
+      const root = memDirFor(resolveProjectDir(ctx.agents, sessionId, dirParam))
       const abs = safeJoinWithin(root, relPath)
       if (abs === null) return sendJson(res, 400, { error: 'path outside .memsearch' })
       let realAbs: string | null | undefined
