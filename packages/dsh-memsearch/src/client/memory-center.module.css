@@ -18,49 +18,6 @@
   line-height: 1.6;
   color: var(--dsw-alias-label-tertiary);
 }
-.projectRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.projectLabel {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
-}
-.projectSelect,
-.projectInput {
-  font: inherit;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  padding: 4px 10px;
-  font-size: 13px;
-  line-height: 1.5;
-  min-width: 0;
-}
-.projectSelect {
-  flex: 1;
-  max-width: 460px;
-}
-.projectInput {
-  flex: 1;
-  max-width: 320px;
-}
-.projectSelect:focus-visible,
-.projectInput:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.projectHint {
-  margin: 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 1.5;
-}
 .card {
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 12px;

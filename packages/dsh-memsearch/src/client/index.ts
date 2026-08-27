@@ -14,6 +14,7 @@ import type { ConversationSlotProps } from '@deepseek-ai/dsh-client-ui-conversat
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { createMemsearchApi } from './api.js'
 import { DockBar } from './DockBar.js'
+import { MemoryBrowser } from './MemoryBrowser.js'
 import { MemoryCenterPage, type Mode } from './MemoryCenterPage.js'
 import { NS, en, zh } from './locales.js'
 
@@ -58,6 +59,25 @@ export function apply(ctx: ClientContext): void {
         }),
       },
       MemoryCenterPage,
+    ),
+  )
+
+  // 会话页顶部 tab 环：「记忆」标签（order 20，紧跟官方 chat 0 / trajectory 之后）。
+  // 会话 scope：sessionId 由框架注入，host 路由按会话 cwd 定位该项目 .memsearch。
+  ctx.slots.inject('conversation.view', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.view',
+        id: 'memsearch-memory',
+        order: 20,
+        label: () => t('view.memory'),
+        locale: NS,
+        inject: (): {
+          api: ReturnType<typeof createMemsearchApi>
+          t: (key: string, params?: Record<string, string>) => string
+        } => ({ api, t }),
+      },
+      MemoryBrowser,
     ),
   )
 

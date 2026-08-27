@@ -14,11 +14,6 @@ export interface MemsearchApi {
     sessionId: string,
     name: string,
   ): Promise<{ ok: boolean; target?: string; error?: string }>
-  openDir(
-    sessionId: string,
-    scope: 'memsearch' | 'candidates',
-    dir?: string,
-  ): Promise<{ ok: boolean; path?: string; error?: string }>
   listDir(sessionId: string, path: string, dir?: string): Promise<DirListing>
   readFile(sessionId: string, path: string, dir?: string): Promise<{ content: string; ext: string }>
   env(sessionId: string): Promise<{ cliOk: boolean; dir: string; projects: string[] }>
@@ -70,18 +65,6 @@ export function createMemsearchApi(fetchImpl: FetchLike = fetch.bind(globalThis)
         },
       )
       return { ok: data.ok, target: data.target, error: data.error }
-    },
-    async openDir(sessionId, scope, dir) {
-      const data = await json<{ ok: boolean; path?: string; error?: string }>(
-        fetchImpl,
-        '/memsearch-dsh/open-memsearch',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId, scope, ...(dir ? { dir } : {}) }),
-        },
-      )
-      return { ok: data.ok, path: data.path, error: data.error }
     },
     async listDir(sessionId, path, dir) {
       return await json<DirListing>(

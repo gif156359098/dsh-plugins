@@ -7,8 +7,11 @@ import styles from './memory-browser.module.css'
 export interface MemoryBrowserProps {
   api: MemsearchApi
   sessionId: string
-  /** 项目根目录（host 解析其 .memsearch；设置页 root 作用域用此定位，会话场景可留空走会话 cwd） */
-  dir: string
+  /**
+   * 项目根目录（host 解析其 .memsearch）。留空时 host 按 sessionId 的会话 cwd 定位
+   * —— 会话「记忆」tab 直接传 sessionId 即可；设置页场景才显式传 dir。
+   */
+  dir?: string
   t: (key: string, params?: Record<string, string>) => string
 }
 
