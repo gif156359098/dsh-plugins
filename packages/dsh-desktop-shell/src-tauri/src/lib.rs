@@ -41,6 +41,9 @@ pub struct ShellState {
     // 不能走"隐藏"分支（无托盘可恢复，应用看似死了服务还在跑），按
     // closeToTray=false 语义停服放行直接退出。
     pub tray_ok: bool,
+    // 窗口状态落盘节流（2026-08-27）：Resized/Moved 节流 + 最大化变化立即写。
+    pub last_window_save: Option<std::time::Instant>,
+    pub last_window_snapshot: Option<window_state::WindowState>,
 }
 
 // ---- 关闭到托盘（2026-08-19）----
@@ -108,6 +111,44 @@ fn log_path() -> std::path::PathBuf {
         .parent()
         .map(|p| p.join("logs/shell.log"))
         .unwrap_or_else(|| std::path::PathBuf::from("shell.log"))
+}
+
+// ---- 窗口状态记忆（2026-08-27）----
+// 状态文件与 launcher.json 同目录（插件数据目录），卸载清理一并覆盖。
+// 持续落盘（Resized/Moved 节流 + 最大化变化立即写）：进程被杀（taskkill）后
+// 重启也能恢复上次退出状态——"只在退出时保存"会丢失被杀场景的最新状态。
+
+/// 插件数据目录（~/.dsh/plugins/dsh-desktop，DSH_HOME 存在时以其替代 ~）。
+fn plugin_dir() -> std::path::PathBuf {
+    default_launcher_path()
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
+fn window_state_path() -> std::path::PathBuf {
+    plugin_dir().join("window-state.json")
+}
+
+/// Resized/Moved 节流间隔：拖动期间每秒 ≤2 次写盘。
+const WINDOW_STATE_SAVE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// 落盘判定（纯函数，可单测）：maximized 状态变化（用户明确动作）或距上次
+/// 落盘 ≥ interval → 写盘。无历史（首次）→ 写。
+fn should_persist_window_state(
+    prev: Option<&window_state::WindowState>,
+    maximized: bool,
+    last_save: Option<std::time::Instant>,
+    now: std::time::Instant,
+    interval: std::time::Duration,
+) -> bool {
+    let changed = prev.map(|s| s.maximized != maximized).unwrap_or(true);
+    let due = last_save
+        // checked_duration_since：now < last_save（时钟异常）时 None → 按 0 处理
+        // （brief 原 duration_since 在本工具链返回 Duration 无 unwrap_or_default）。
+        .map(|t| now.checked_duration_since(t).unwrap_or_default() >= interval)
+        .unwrap_or(true);
+    changed || due
 }
 
 /// 进程启动时刻（A5 启动时间线基准）：首次调用时记录，供 append_log 输出 elapsed。
@@ -435,6 +476,61 @@ fn grow_window(app: &AppHandle) {
     }
     let _ = w.center();
     append_log(&format!("window: 已放大至 {w_}×{h_}"));
+}
+
+/// 当前窗口状态快照（物理像素；最小化/取句柄失败时 None）。
+fn current_window_snapshot(app: &AppHandle) -> Option<window_state::WindowState> {
+    let w = app.get_window("main")?;
+    if w.is_minimized().unwrap_or(false) {
+        return None; // 最小化的伪 resize 不落盘（2026-08-26 修复同源）
+    }
+    let pos = w.outer_position().ok()?;
+    let size = w.outer_size().ok()?;
+    Some(window_state::WindowState {
+        maximized: w.is_maximized().unwrap_or(false),
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+    })
+}
+
+/// 窗口状态节流落盘（Resized/Moved 事件调用）：落盘判定见
+/// should_persist_window_state；写盘（阻塞 IO）在锁外执行，失败仅记日志。
+fn maybe_save_window_state(app: &AppHandle) {
+    let Some(snapshot) = current_window_snapshot(app) else {
+        return;
+    };
+    let state = app.state::<Mutex<ShellState>>();
+    let mut guard = state.lock().unwrap();
+    let now = std::time::Instant::now();
+    if !should_persist_window_state(
+        guard.last_window_snapshot.as_ref(),
+        snapshot.maximized,
+        guard.last_window_save,
+        now,
+        WINDOW_STATE_SAVE_INTERVAL,
+    ) {
+        return;
+    }
+    guard.last_window_save = Some(now);
+    guard.last_window_snapshot = Some(snapshot.clone());
+    drop(guard);
+    match window_state::save(&window_state_path(), &snapshot) {
+        Ok(()) => {}
+        Err(e) => append_log(&format!("window-state: 保存失败: {e}")),
+    }
+}
+
+/// CloseRequested 补写（不节流）：关闭到托盘隐藏 / 直接退出前保存最终状态。
+fn save_window_state_now(app: &AppHandle) {
+    let Some(snapshot) = current_window_snapshot(app) else {
+        return;
+    };
+    match window_state::save(&window_state_path(), &snapshot) {
+        Ok(()) => {}
+        Err(e) => append_log(&format!("window-state: 退出保存失败: {e}")),
+    }
 }
 
 fn navigate_content(app: &AppHandle, url: &str) {
@@ -1047,6 +1143,8 @@ pub fn run() {
                 last_focus_enter: None,
                 child: None,
                 tray_ok: false,
+                last_window_save: None,
+                last_window_snapshot: None,
             }));
 
             let window = app.get_window("main").expect("main window missing");
@@ -1166,6 +1264,9 @@ pub fn run() {
                 // 窗口关闭即退出 run loop，符合"直接退出"语义）。修复轮 1：托盘失败
                 // 时不能隐藏（无托盘可恢复，应用看似死了服务还在跑）。最终修复波 I-1：
                 // 决策提纯为 should_hide_on_close，锁内读 config + tray_ok 后调用。
+                if let WindowEvent::CloseRequested { .. } = event {
+                    save_window_state_now(&app_handle);
+                }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let state = app_handle.state::<Mutex<ShellState>>();
                     let hide = {
@@ -1216,6 +1317,10 @@ pub fn run() {
                         let _ = titlebar_wv.set_bounds(tb);
                         let _ = content_wv.set_bounds(ct);
                     }
+                    maybe_save_window_state(&app_handle);
+                }
+                if let WindowEvent::Moved(_) = event {
+                    maybe_save_window_state(&app_handle);
                 }
             });
 
@@ -1772,5 +1877,78 @@ mod close_behavior_tests {
         // 契约——托盘可用时仍隐藏
         assert!(should_hide_on_close(None, true));
         assert!(!should_hide_on_close(None, false));
+    }
+}
+
+// ---- 窗口状态落盘判定单测（Task 2）----
+// should_persist_window_state 是纯逻辑（maximized 变化或节流到期），
+// 可在无窗口环境验证四态契约：最大化变化立即写 / 节流到期写 / 未变且未到期跳过 / 首次写。
+#[cfg(test)]
+mod persist_tests {
+    use super::*;
+
+    #[test]
+    fn persist_when_maximized_changed() {
+        let prev = Some(window_state::WindowState {
+            maximized: false,
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 600,
+        });
+        let now = std::time::Instant::now();
+        // 距上次落盘仅 1ms（未到节流间隔）但 maximized 变化 → 立即写
+        assert!(should_persist_window_state(
+            prev.as_ref(),
+            true,
+            Some(now - std::time::Duration::from_millis(1)),
+            now,
+            std::time::Duration::from_millis(500),
+        ));
+    }
+
+    #[test]
+    fn persist_when_throttle_elapsed() {
+        let prev = Some(window_state::WindowState {
+            maximized: false,
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 600,
+        });
+        let now = std::time::Instant::now();
+        assert!(should_persist_window_state(
+            prev.as_ref(),
+            false,
+            Some(now - std::time::Duration::from_millis(500)),
+            now,
+            std::time::Duration::from_millis(500),
+        ));
+    }
+
+    #[test]
+    fn skip_when_unchanged_and_recent() {
+        let prev = Some(window_state::WindowState {
+            maximized: false,
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 600,
+        });
+        let now = std::time::Instant::now();
+        assert!(!should_persist_window_state(
+            prev.as_ref(),
+            false,
+            Some(now - std::time::Duration::from_millis(100)),
+            now,
+            std::time::Duration::from_millis(500),
+        ));
+    }
+
+    #[test]
+    fn persist_when_no_history() {
+        let now = std::time::Instant::now();
+        // 首次（无快照/无落盘记录）→ 写
+        assert!(should_persist_window_state(None, false, None, now, std::time::Duration::from_millis(500)));
     }
 }
