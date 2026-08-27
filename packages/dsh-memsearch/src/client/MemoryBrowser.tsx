@@ -49,6 +49,31 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
   const [preview, setPreview] = useState<Preview | null>(null)
   const [loading, setLoading] = useState(false)
   const reqSeq = useRef(0)
+  const treeRef = useRef<HTMLDivElement | null>(null)
+  const previewRef = useRef<HTMLDivElement | null>(null)
+
+  // 独立滚动区兜底：树/预览各自滚动，滚动到边界时阻止默认动作（防浏览器滚动链
+  // 带动另一侧/外层）。React 18 合成 onWheel 是 passive，preventDefault 无效，
+  // 必须用原生非 passive 监听。
+  useEffect(() => {
+    const install = (el: HTMLDivElement | null): (() => void) | undefined => {
+      if (!el) return undefined
+      const onWheel = (e: WheelEvent): void => {
+        if (e.deltaY === 0 || el.scrollHeight <= el.clientHeight) return
+        const atTop = el.scrollTop <= 0
+        const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+        if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom)) e.preventDefault()
+      }
+      el.addEventListener('wheel', onWheel, { passive: false })
+      return () => el.removeEventListener('wheel', onWheel)
+    }
+    const cleanTree = install(treeRef.current)
+    const cleanPreview = install(previewRef.current)
+    return () => {
+      cleanTree?.()
+      cleanPreview?.()
+    }
+  }, [])
 
   const loadDir = useCallback(
     (rel: string) => {
@@ -185,9 +210,11 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
 
   const previewPane: ReactNode =
     preview && preview.err ? (
-      <div className={styles.preview + ' ' + styles.previewErr}>{preview.err}</div>
+      <div ref={previewRef} className={styles.preview + ' ' + styles.previewErr}>
+        {preview.err}
+      </div>
     ) : preview && preview.text !== undefined ? (
-      <div className={styles.preview + ' ' + styles.md}>
+      <div ref={previewRef} className={styles.preview + ' ' + styles.md}>
         {preview.ext === 'md' || preview.ext === 'markdown' ? (
           renderMarkdown(preview.text)
         ) : (
@@ -195,7 +222,7 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
         )}
       </div>
     ) : (
-      <div className={styles.preview + ' ' + styles.previewEmpty}>
+      <div ref={previewRef} className={styles.preview + ' ' + styles.previewEmpty}>
         {loading ? t('browser.loading') : t('browser.empty')}
       </div>
     )
@@ -203,7 +230,7 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
   return (
     <div className={styles.browser + (fill ? ' ' + styles.fill : '')}>
       <div className={styles.body}>
-        <div className={styles.tree}>
+        <div className={styles.tree} ref={treeRef}>
           <div key="root">{renderDir('', '.memsearch/', 0)}</div>
         </div>
         {previewPane}

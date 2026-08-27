@@ -4,24 +4,31 @@
   flex-direction: column;
   min-height: 0;
 }
-/* 会话 tab 场景：作为官方 viewArea 的 flex 子项铺满可用高度（对齐输入区） */
+/* 会话 tab 场景：作为官方 viewArea 的 flex 子项铺满可用高度（对齐输入区）。
+   height:100% 兜底：渲染链中若存在包装层导致 flex 链断裂，仍占满父高度。 */
 .fill {
   flex: 1;
   min-height: 0;
+  height: 100%;
 }
 .body {
   display: flex;
   flex: 1;
   min-height: 280px;
   max-height: 380px;
+  /* 裁剪边界：子滚动区（树/预览）必须在内部滚动，不向 body 之外透出滚动 */
+  overflow: hidden;
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 .fill .body {
   max-height: none;
+  min-height: 0;
 }
 .tree {
   flex: 1;
   min-width: 220px;
+  /* flex 子项防内容撑开：高度必须受 body 约束，overflow 才成为滚动容器 */
+  min-height: 0;
   overflow: auto;
   /* 滚动链隔离：树与预览各自滚动，不连锁滚动外层（避免左侧跟着预览一起滚） */
   overscroll-behavior: contain;
@@ -82,6 +89,8 @@
 .preview {
   flex: 1.4;
   min-width: 260px;
+  /* flex 子项防内容撑开：高度受 body 约束，overflow 才成为滚动容器 */
+  min-height: 0;
   padding: 12px 14px;
   overflow: auto;
   /* 滚动链隔离：与树各自独立滚动 */
