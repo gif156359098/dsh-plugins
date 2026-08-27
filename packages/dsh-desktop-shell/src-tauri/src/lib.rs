@@ -126,6 +126,35 @@ fn plugin_dir() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
+// ---- 封面壁纸（2026-08-27）----
+// 壁纸由插件侧（dsh-desktop 的 bing-wallpaper.ts）后台下载缓存到插件目录；
+// 壳只读文件转 data URL 交给封面页——无缓存/损坏时返回 None，封面保持纯色
+// （首次安装 / 下载失败的自然降级，壳无需感知设置开关）。
+
+/// 壁纸缓存文件路径。
+fn splash_wallpaper_path_in(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join("splash-wallpaper.jpg")
+}
+
+/// JPEG 字节 → data URL（纯函数，可单测）。
+fn jpeg_data_url(bytes: &[u8]) -> String {
+    use base64::Engine;
+    format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+/// 封面壁纸读取：存在则返回 data URL；缺失/读取失败返回 None（纯色兜底）。
+#[tauri::command]
+fn splash_wallpaper() -> Result<Option<String>, String> {
+    let path = splash_wallpaper_path_in(&plugin_dir());
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(Some(jpeg_data_url(&bytes))),
+        Err(_) => Ok(None),
+    }
+}
+
 fn window_state_path() -> std::path::PathBuf {
     plugin_dir().join("window-state.json")
 }
@@ -1131,6 +1160,7 @@ pub fn run() {
             shell_mark,
             shell_navigate,
             shell_open_external,
+            splash_wallpaper,
             notify
         ])
         .setup(|app| {
@@ -1976,5 +2006,25 @@ mod persist_tests {
         let now = std::time::Instant::now();
         // 首次（无快照/无落盘记录）→ 写
         assert!(should_persist_window_state(None, false, None, now, std::time::Duration::from_millis(500)));
+    }
+}
+
+// ---- 封面壁纸单测（Task 4）----
+// jpeg_data_url 与 splash_wallpaper_path_in 是纯函数，可在无窗口环境验证。
+#[cfg(test)]
+mod splash_tests {
+    use super::*;
+
+    #[test]
+    fn jpeg_data_url_prefix_and_base64() {
+        assert_eq!(jpeg_data_url(b""), "data:image/jpeg;base64,");
+        // "hi" 的 base64 = aGk=
+        assert_eq!(jpeg_data_url(b"hi"), "data:image/jpeg;base64,aGk=");
+    }
+
+    #[test]
+    fn splash_wallpaper_path_joins_plugin_dir() {
+        let p = std::path::Path::new("C:/x/plugins/dsh-desktop");
+        assert_eq!(splash_wallpaper_path_in(p), std::path::PathBuf::from("C:/x/plugins/dsh-desktop/splash-wallpaper.jpg"));
     }
 }

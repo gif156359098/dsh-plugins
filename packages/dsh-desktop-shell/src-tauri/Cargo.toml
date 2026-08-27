@@ -22,6 +22,8 @@ tauri-plugin-opener = "2"
 # 点击事件只能经 notify-rust 的 NotificationHandle 拿到；该 crate 已是插件的传递依赖
 # （Cargo.lock 已锁定 4.18.0），此处提升为直接依赖，不引入新下载。见 SPIKE.md Task 5 决策。
 notify-rust = "4.18"
+# 封面壁纸 data URL（2026-08-27）：tauri 依赖树已有间接同版本（0.22），不引入新下载。
+base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"
