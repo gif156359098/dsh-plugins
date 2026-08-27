@@ -1,14 +1,23 @@
-/* 记忆文件浏览卡：只读树 + 预览，官方 token 排版 */
+/* 记忆文件浏览：只读树 + 预览，官方 token 排版 */
 .browser {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
+/* 会话 tab 场景：作为官方 viewArea 的 flex 子项铺满可用高度（对齐输入区） */
+.fill {
+  flex: 1;
+  min-height: 0;
+}
 .body {
   display: flex;
+  flex: 1;
   min-height: 280px;
   max-height: 380px;
   border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.fill .body {
+  max-height: none;
 }
 .tree {
   flex: 1;
@@ -49,8 +58,17 @@
 }
 .icon {
   flex: none;
-  font-size: 11px;
+  display: flex;
+  align-items: center;
   color: var(--dsw-alias-label-tertiary);
+}
+/* 官方 IconChevronDownOutline14：折叠/文件 = 右向（-90°），展开 = 下向（0°） */
+.chevron {
+  transition: transform 0.15s ease;
+  transform: rotate(-90deg);
+}
+.chevronOpen {
+  transform: rotate(0deg);
 }
 .name {
   overflow: hidden;
@@ -153,7 +171,8 @@
   font-weight: 600;
 }
 @media (prefers-reduced-motion: reduce) {
-  .row {
+  .row,
+  .chevron {
     transition: none;
   }
 }

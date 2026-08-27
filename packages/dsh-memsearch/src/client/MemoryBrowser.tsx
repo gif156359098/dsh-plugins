@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { DirListing, MemsearchApi } from './api.js'
+import { ChevronIcon } from './icons.js'
 import { renderMarkdown } from './markdown.js'
 import styles from './memory-browser.module.css'
 
@@ -12,6 +13,8 @@ export interface MemoryBrowserProps {
    * —— 会话「记忆」tab 直接传 sessionId 即可；设置页场景才显式传 dir。
    */
   dir?: string
+  /** 铺满父容器可用高度（会话 tab 场景，官方 viewArea flex 子项）；默认内容高度（设置中心卡片） */
+  fill?: boolean
   t: (key: string, params?: Record<string, string>) => string
 }
 
@@ -39,7 +42,7 @@ interface Preview {
  * 只读 .memsearch 文件浏览：左树右预览。树惰性加载（每目录缓存一份 listing），
  * 请求竞态用单调序号守卫；无任何写能力。
  */
-export function MemoryBrowser({ api, sessionId, dir, t }: MemoryBrowserProps) {
+export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserProps) {
   const [listings, setListings] = useState<Record<string, DirListing>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [sel, setSel] = useState<{ rel: string; name: string; ext: string } | null>(null)
@@ -147,7 +150,9 @@ export function MemoryBrowser({ api, sessionId, dir, t }: MemoryBrowserProps) {
               }
             }}
           >
-            <span className={styles.icon}>{previewable ? '›' : '·'}</span>
+            <span className={styles.icon}>
+              <ChevronIcon className={styles.chevron} />
+            </span>
             <span className={styles.name}>{f}</span>
           </div>
         )
@@ -169,7 +174,9 @@ export function MemoryBrowser({ api, sessionId, dir, t }: MemoryBrowserProps) {
             }
           }}
         >
-          <span className={styles.icon}>{isOpen && listing ? '▾' : '▸'}</span>
+          <span className={styles.icon}>
+            <ChevronIcon className={isOpen && listing ? styles.chevronOpen : styles.chevron} />
+          </span>
           <span className={styles.name}>{name}</span>
         </div>
         {children}
@@ -195,7 +202,7 @@ export function MemoryBrowser({ api, sessionId, dir, t }: MemoryBrowserProps) {
     )
 
   return (
-    <div className={styles.browser}>
+    <div className={styles.browser + (fill ? ' ' + styles.fill : '')}>
       <div className={styles.body}>
         <div className={styles.tree}>
           <div key="root">{renderDir('', '.memsearch/', 0)}</div>
