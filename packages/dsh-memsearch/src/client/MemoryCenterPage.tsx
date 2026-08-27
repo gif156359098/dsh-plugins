@@ -238,7 +238,6 @@ function ConfigCard({
         {dirty && <span className={styles.badge}>{t('card.unsaved')}</span>}
       </div>
       <div className={styles.cardBody}>
-        {env !== null && <p className={styles.dirPath}>{env.dir}/.memsearch</p>}
         <div className={styles.field}>
           <label className={styles.checkRow} htmlFor="dms-capture">
             <input

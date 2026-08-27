@@ -127,13 +127,6 @@
 .badgeError {
   color: var(--dsw-alias-label-error);
 }
-.dirPath {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  word-break: break-all;
-}
 .footer {
   border-top: 1px solid var(--dsw-alias-border-l2);
   display: flex;
