@@ -30,22 +30,50 @@ describe('resolveSummarizeMode', () => {
 })
 
 describe('pickWindowsCmdPath', () => {
-  it('npm shim 场景：无扩展名在前、.cmd 在后，优先精确 .cmd 经 cmd /c', () => {
-    const r = pickWindowsCmdPath(['C:\\npm\\dsh', 'C:\\npm\\dsh.cmd'], () => true)
-    expect(r).toEqual(['cmd', '/c', 'C:\\npm\\dsh.cmd'])
+  const SHIM = (js: string): string =>
+    '@ECHO off\r\n:start\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n)\r\n' +
+    `"%_prog%"  "%dp0%\\${js}" %*\r\n`
+
+  it('npm shim 场景：无扩展名在前、.cmd 在后，解析 .cmd 为 node 直启', () => {
+    // 真实 npm 全局 bin 目录无 node.exe（_prog 回退 PATH 的 node）
+    const exists = (p: string): boolean => p === 'C:\\npm\\dsh' || p === 'C:\\npm\\dsh.cmd'
+    const r = pickWindowsCmdPath(['C:\\npm\\dsh', 'C:\\npm\\dsh.cmd'], exists, () =>
+      SHIM('node_modules\\@deepseek-ai\\dsh\\lib\\bin.js'),
+    )
+    expect(r).toEqual(['node', 'C:\\npm\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js'])
+  })
+  it('shim 同目录存在 node.exe 时优先使用', () => {
+    const exists = (p: string): boolean => p === 'C:\\npm\\dsh.cmd' || p === 'C:\\npm\\node.exe'
+    const r = pickWindowsCmdPath(['C:\\npm\\dsh.cmd'], exists, () =>
+      SHIM('node_modules\\@deepseek-ai\\dsh\\lib\\bin.js'),
+    )
+    expect(r).toEqual([
+      'C:\\npm\\node.exe',
+      'C:\\npm\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js',
+    ])
   })
   it('.exe 直接返回', () => {
     expect(pickWindowsCmdPath(['C:\\bin\\dsh.exe'], () => true)).toEqual(['C:\\bin\\dsh.exe'])
   })
-  it('只有无扩展名 shim 时补全同目录 .cmd', () => {
-    expect(pickWindowsCmdPath(['C:\\npm\\dsh'], (p) => p.endsWith('.cmd'))).toEqual([
-      'cmd',
-      '/c',
-      'C:\\npm\\dsh.cmd',
-    ])
+  it('只有无扩展名 shim 时补全同目录 .cmd 并解析', () => {
+    const r = pickWindowsCmdPath(
+      ['C:\\npm\\dsh'],
+      (p) => p.endsWith('.cmd'),
+      () => SHIM('node_modules\\@deepseek-ai\\dsh\\lib\\bin.js'),
+    )
+    expect(r).toEqual(['node', 'C:\\npm\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js'])
   })
   it('.ps1 跳过且无 .cmd/.exe 可补时返回 null', () => {
     expect(pickWindowsCmdPath(['C:\\npm\\dsh.ps1'], () => false)).toBeNull()
+  })
+  it('shim 内容无 node 目标时返回 null（不落 cmd /c 兜底）', () => {
+    expect(
+      pickWindowsCmdPath(
+        ['C:\\npm\\dsh.cmd'],
+        () => true,
+        () => 'echo hello',
+      ),
+    ).toBeNull()
   })
 })
 

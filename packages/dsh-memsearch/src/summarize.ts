@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { SUMMARIZE_TIMEOUT_MS } from './model.js'
 import { readMemsearchConfigValue } from './search.js'
 import { detectMemsearchCmd, pythonCmd } from './cli.js'
@@ -62,23 +62,35 @@ export function resolveSummarizeMode(
 }
 
 /**
- * Windows where.exe 输出行 → 可 spawn 的 argv。
- * where.exe 列出全部匹配（npm 全局 shim 常含无扩展名的 bash shim 在前）；
- * Node spawn 无法直接执行无扩展名文件，故优先精确 .cmd/.bat/.exe，
- * 其次对无扩展名路径补全同目录 .cmd/.exe（npm shim 必有 .cmd）。
+ * Windows where.exe 匹配行 → 可直接 spawn 的 argv。
+ * 绝不返回 ['cmd', '/c', ...]：cmd.exe 命令行有 8191 字符限制，且对换行/引号的
+ * 解析与 CreateProcess 不同，含换行的长 task（transcript）会被截断/错乱。
+ * npm/pnpm 的 .cmd shim 是 cmd-shim 格式（转发到 node <js>），直接解析 shim
+ * 提取 node 目标即可完整传参（CreateProcess 限制 32767，transcript ≤ 6000）。
  */
 export function pickWindowsCmdPath(
   matches: string[],
   exists: (p: string) => boolean = existsSync,
+  readFile: (p: string) => string = (p) => readFileSync(p, 'utf-8'),
 ): string[] | null {
+  // 1. .exe 直接 spawn（无 shim 问题）
   for (const p of matches) {
-    if (/\.(cmd|bat)$/i.test(p)) return ['cmd', '/c', p]
     if (/\.exe$/i.test(p)) return [p]
   }
+  // 2. .cmd/.bat shim → 解析 node 目标
+  for (const p of matches) {
+    if (!/\.(cmd|bat)$/i.test(p)) continue
+    const argv = shimToNodeArgv(p, exists, readFile)
+    if (argv) return argv
+  }
+  // 3. 无扩展名 shim（npm bash shim）：补全同目录 .cmd/.exe
   for (const p of matches) {
     if (/\.[a-z0-9]+$/i.test(p)) continue
     const cmdPath = p + '.cmd'
-    if (exists(cmdPath)) return ['cmd', '/c', cmdPath]
+    if (exists(cmdPath)) {
+      const argv = shimToNodeArgv(cmdPath, exists, readFile)
+      if (argv) return argv
+    }
     const exePath = p + '.exe'
     if (exists(exePath)) return [exePath]
   }
@@ -86,9 +98,32 @@ export function pickWindowsCmdPath(
 }
 
 /**
+ * 解析 cmd-shim（npm/pnpm 生成的 .cmd，末行形如
+ * `"%_prog%"  "%dp0%\node_modules\@deepseek-ai\dsh\lib\bin.js" %*`）
+ * → ['node', <目标 js 绝对路径>]。node 优先 shim 同目录 node.exe，否则 PATH。
+ */
+function shimToNodeArgv(
+  shimPath: string,
+  exists: (p: string) => boolean,
+  readFile: (p: string) => string,
+): string[] | null {
+  let content: string
+  try {
+    content = readFile(shimPath)
+  } catch {
+    return null
+  }
+  const m = content.match(/"%dp0%\\([^"]+\.js)"/)
+  if (!m) return null
+  const dir = dirname(shimPath)
+  const node = exists(join(dir, 'node.exe')) ? join(dir, 'node.exe') : 'node'
+  return [node, join(dir, m[1])]
+}
+
+/**
  * 解析 dsh CLI 命令（argv 数组）：PATH → DSH_CLI → pnpm 全局 bin。
- * Windows：where.exe 按 PATH+PATHEXT 解析（含 pnpm 的 .cmd shim），
- * .cmd/.bat 不能直接 spawn，返回 ['cmd', '/c', path] 经 cmd 执行。
+ * Windows：where.exe 按 PATH+PATHEXT 解析；.cmd shim 解析为 node 直启
+ * （绕过 cmd.exe 8191 字符限制与换行/引号解析差异）。
  */
 export function detectDshCmd(): string[] | null {
   if (process.platform === 'win32') {
@@ -111,7 +146,10 @@ export function detectDshCmd(): string[] | null {
     if (fromEnv) return fromEnv.split(/\s+/).filter(Boolean)
     const pnpmBin = join(process.env.LOCALAPPDATA || '', 'pnpm')
     const dshCmdPath = join(pnpmBin, 'dsh.cmd')
-    if (existsSync(dshCmdPath)) return ['cmd', '/c', dshCmdPath]
+    if (existsSync(dshCmdPath)) {
+      const argv = shimToNodeArgv(dshCmdPath, existsSync, (p) => readFileSync(p, 'utf-8'))
+      if (argv) return argv
+    }
     return null
   }
   // POSIX：PATH 试错 → DSH_CLI → pnpm 全局 bin
