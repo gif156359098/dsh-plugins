@@ -15,6 +15,7 @@ import {
   type ShortcutResult,
 } from './shortcut'
 import { buildLauncherSnapshotFrom, writeLauncherSnapshot } from './launcher-writer'
+import { ensureSplashWallpaper } from './bing-wallpaper'
 
 export const name = 'dsh-desktop'
 
@@ -56,7 +57,14 @@ export async function cleanupDesktopData(
   } catch (e) {
     console.warn(`[dsh-desktop] cleanup: shortcut removal threw: ${String(e)}`)
   }
-  for (const name of ['config.json', 'launcher.json', 'logs']) {
+  for (const name of [
+    'config.json',
+    'launcher.json',
+    'logs',
+    'splash-wallpaper.jpg',
+    'splash-meta.json',
+    'window-state.json',
+  ]) {
     try {
       await rm(join(dir, name), { recursive: true, force: true })
     } catch (e) {
@@ -85,12 +93,26 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   // 到 @gif156359098 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
   const pluginModulePath = fileURLToPath(import.meta.url)
 
+  // 封面壁纸（2026-08-27）：启动即后台检查/下载（fire-and-forget，不阻塞插件）；
+  // 每日定时复查（closeToTray 常驻跨天自动换新；unref 不悬挂进程）。
+  const SPLASH_REFRESH_INTERVAL = 24 * 60 * 60 * 1000
+  void ensureSplashWallpaper(dir, config.splash.bingWallpaper)
+  const splashTimer = setInterval(() => {
+    void ensureSplashWallpaper(dir, config.splash.bingWallpaper)
+  }, SPLASH_REFRESH_INTERVAL)
+  splashTimer.unref()
+
   const routes: DesktopRoutes = {
     getConfig: () => config,
     setConfig: async (next) => {
       const ok = await store.save(next)
       if (ok) {
+        const prev = config
         config = next
+        // 封面壁纸开关变更即时生效（开启→下载；关闭→删缓存→下次启动纯色）
+        if (prev.splash.bingWallpaper !== next.splash.bingWallpaper) {
+          void ensureSplashWallpaper(dir, next.splash.bingWallpaper)
+        }
         // launcher.json 随配置变更重写（review Finding）：用户改 autoStart/
         // closeToTray 后壳（每次启动读 launcher.json）即可看到新值，
         // 无需等待 dsh 重启。幂等跳过保留；写入失败仅 console.warn。
@@ -166,6 +188,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   //    本插件无配置驱动重启（设置经 HTTP 路由自管，loader 条目无 config），
   //    仅手工编辑 patch 条目才会触发重启，接受该边界。
   const dispose = async () => {
+    clearInterval(splashTimer)
     if (ctx.root.fiber.state !== ROOT_FIBER_ACTIVE) return
     await cleanupDesktopData(dir, config.shortcut.location)
   }
