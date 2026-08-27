@@ -47,10 +47,38 @@
         display: none !important;
       }
 
+      /* ===== 封面壁纸 + 玻璃蒙版（2026-08-27）=====
+        壁纸层 fixed 铺满（z-index 0）；::after 为玻璃蒙版——backdrop-filter
+        模糊壁纸 + 半透明底色，保证徽章/状态文案可辨认；深浅色跟随
+        prefers-color-scheme（与 --sp-bg/--sp-fg 同源切换）。 */
+      #wallpaper {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
+      }
+
+      #wallpaper::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        backdrop-filter: blur(18px) saturate(1.3);
+        background: rgba(21, 21, 23, 0.45);
+      }
+
+      @media (prefers-color-scheme: light) {
+        #wallpaper::after {
+          background: rgba(255, 255, 255, 0.5);
+        }
+      }
+
       /* ===== 封面布局 ===== */
       #app {
         position: fixed;
         inset: 0;
+        z-index: 1;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -162,7 +190,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: var(--sp-bg);
+        background: transparent;
       }
 
       .err-card {
@@ -228,6 +256,9 @@
   </head>
 
   <body>
+    <!-- 封面壁纸层（2026-08-27）：插件后台缓存 + 壳 splash_wallpaper 读取；
+         无壁纸时不渲染背景，body 纯色照旧 -->
+    <div id="wallpaper"></div>
     <div id="app">
       <div class="splash">
         <div class="badge">
@@ -299,6 +330,16 @@
       invoke('shell_get_state')
         .then((state) => {
           if (state && state.phase) window.__onShellState(state)
+        })
+        .catch(() => {})
+      // 封面壁纸（2026-08-27）：并行拉取缓存壁纸（data URL），有值则设为背景；
+      // 失败/无缓存静默——纯色封面兜底（首次安装/下载失败）。
+      invoke('splash_wallpaper')
+        .then((dataUrl) => {
+          if (dataUrl) {
+            const w = document.getElementById('wallpaper')
+            if (w) w.style.backgroundImage = `url("${dataUrl}")`
+          }
         })
         .catch(() => {})
       document.getElementById('retry').onclick = () => invoke('shell_retry')
