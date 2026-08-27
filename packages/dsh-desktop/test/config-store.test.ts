@@ -30,6 +30,7 @@ describe('normalizeConfig', () => {
       server: { autoStart: false, closeToTray: false },
       notifications: { enabled: false, taskDone: true, channel: 'shell+browser' },
       ui: { promptedOnce: true },
+      splash: { bingWallpaper: true },
     })
     expect(c.shortcut.location).toBe('both')
     expect(c.server.autoStart).toBe(false)
@@ -37,6 +38,15 @@ describe('normalizeConfig', () => {
     expect(c.notifications.enabled).toBe(false)
     expect(c.notifications.channel).toBe('shell+browser')
     expect(c.ui.promptedOnce).toBe(true)
+    expect(c.splash.bingWallpaper).toBe(true)
+  })
+  it('splash.bingWallpaper 缺失/非法回落默认 true', () => {
+    expect(normalizeConfig({}).splash.bingWallpaper).toBe(true)
+    expect(normalizeConfig({ splash: {} }).splash.bingWallpaper).toBe(true)
+    expect(normalizeConfig({ splash: { bingWallpaper: 'yes' } }).splash.bingWallpaper).toBe(true)
+  })
+  it('splash.bingWallpaper false 保留', () => {
+    expect(normalizeConfig({ splash: { bingWallpaper: false } }).splash.bingWallpaper).toBe(false)
   })
 })
 

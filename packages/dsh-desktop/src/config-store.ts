@@ -13,6 +13,7 @@ export interface DesktopConfig {
     channel: 'shell' | 'shell+browser'
   }
   ui: { promptedOnce: boolean }
+  splash: { bingWallpaper: boolean }
 }
 
 export const DEFAULT_CONFIG: DesktopConfig = {
@@ -27,6 +28,7 @@ export const DEFAULT_CONFIG: DesktopConfig = {
     channel: 'shell',
   },
   ui: { promptedOnce: false },
+  splash: { bingWallpaper: true }, // 必应壁纸封面背景默认开启（无缓存时纯色）
 }
 
 /** 深合并 + 类型过滤：磁盘 JSON 缺字段/类型错误时回落默认值，绝不抛错。 */
@@ -36,6 +38,7 @@ export function normalizeConfig(raw: unknown): DesktopConfig {
   const server = (r.server ?? {}) as Record<string, unknown>
   const notif = (r.notifications ?? {}) as Record<string, unknown>
   const ui = (r.ui ?? {}) as Record<string, unknown>
+  const splash = (r.splash ?? {}) as Record<string, unknown>
   const loc = shortcut.location
   return {
     shortcut: {
@@ -71,6 +74,12 @@ export function normalizeConfig(raw: unknown): DesktopConfig {
       channel: notif.channel === 'shell+browser' ? 'shell+browser' : 'shell',
     },
     ui: { promptedOnce: typeof ui.promptedOnce === 'boolean' ? ui.promptedOnce : false },
+    splash: {
+      bingWallpaper:
+        typeof splash.bingWallpaper === 'boolean'
+          ? splash.bingWallpaper
+          : DEFAULT_CONFIG.splash.bingWallpaper,
+    },
   }
 }
 
