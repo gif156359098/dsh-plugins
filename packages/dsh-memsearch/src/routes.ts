@@ -49,6 +49,7 @@ export interface SkillCandidate {
 }
 
 const READ_FILE_MAX_BYTES = 256 * 1024
+const MAX_BODY_BYTES = 64 * 1024
 const TEXT_FILE_EXTS = new Set([
   'md',
   'markdown',
@@ -143,8 +144,15 @@ export function registerSkillReviewRoutes(
   const readJsonBody = (req: ReqLike): Promise<Record<string, unknown>> =>
     new Promise((resolveBody) => {
       let body = ''
+      // 请求流异常（客户端断开/提前中止）时按空 body 收尾，避免 Promise 永不落定。
+      req.on('error', () => resolveBody({}))
+      req.on('aborted', () => resolveBody({}))
       req.on('data', (chunk) => {
-        body += chunk
+        if (body.length <= MAX_BODY_BYTES) {
+          body += chunk
+          // 超出 64KB 上限：按空 body 收尾（handler 因缺 name/action 自然返回 400），并停止继续累积。
+          if (body.length > MAX_BODY_BYTES) resolveBody({})
+        }
       })
       req.on('end', () => {
         try {

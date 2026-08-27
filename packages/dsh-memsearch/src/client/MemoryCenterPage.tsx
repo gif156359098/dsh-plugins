@@ -102,6 +102,8 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
             onInstalled={() => {
               setTimeout(load, 2500)
             }}
+            // 设置页为 root 作用域（sessionId=""），skill-review 无 live agent 可排队，禁用 Review/Install
+            actionsDisabled
             t={t}
           />
         </div>

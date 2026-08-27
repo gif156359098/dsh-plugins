@@ -109,6 +109,10 @@ function summarizeCustomLlm(
       if (code === 0) resolve(stdout.trim() || '')
       else reject(new Error(stderr.trim() || `summarize.py exited with status ${code}`))
     })
+    // spawn 失败（如 ENOENT）后 stdin 管道已销毁，写入会触发 'error'；忽略写入错误即可。
+    child.stdin.on('error', () => {
+      /* 子进程已退出，忽略写入错误 */
+    })
     child.stdin.write(render)
     child.stdin.end()
     const timer = setTimeout(() => {
@@ -168,6 +172,10 @@ function summarizeHeadless(
     child.on('close', (code) => {
       if (code === 0) resolve(stdout.trim() || '')
       else reject(new Error(stderr.trim() || `dsh headless summarize exited with status ${code}`))
+    })
+    // spawn 失败后 stdin 管道已销毁，写入会触发 'error'；忽略写入错误即可。
+    child.stdin.on('error', () => {
+      /* 子进程已退出，忽略写入错误 */
     })
     const timer = setTimeout(() => {
       try {

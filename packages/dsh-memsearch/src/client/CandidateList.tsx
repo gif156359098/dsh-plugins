@@ -12,6 +12,8 @@ export interface CandidateListProps {
   onDismiss: (name: string) => void
   onInstalled: () => void
   t: (key: string, params?: Record<string, string>) => string
+  /** 禁用 Review/Install（设置页 root 作用域无 sessionId，无法排队到 live agent）；Dismiss 不受影响 */
+  actionsDisabled?: boolean
 }
 
 /** 技能候选列表：Review（排队评审）/ Install（后台安装）/ Dismiss（本地忽略）。 */
@@ -25,6 +27,7 @@ export function CandidateList({
   onDismiss,
   onInstalled,
   t,
+  actionsDisabled = false,
 }: CandidateListProps) {
   const act = (candidate: Candidate, action: 'review' | 'install'): void => {
     onBusy(candidate.name)
@@ -89,7 +92,7 @@ export function CandidateList({
                 <button
                   type="button"
                   className={styles.primary}
-                  disabled={busy === candidate.name}
+                  disabled={busy === candidate.name || actionsDisabled}
                   onClick={() => act(candidate, 'review')}
                 >
                   {t('candidates.review')}
@@ -97,11 +100,14 @@ export function CandidateList({
                 <button
                   type="button"
                   className={styles.secondary}
-                  disabled={busy === candidate.name}
+                  disabled={busy === candidate.name || actionsDisabled}
                   onClick={() => act(candidate, 'install')}
                 >
                   {t('candidates.install')}
                 </button>
+                {actionsDisabled && (
+                  <span className={styles.hint}>{t('candidates.sessionHint')}</span>
+                )}
               </>
             )}
             <button

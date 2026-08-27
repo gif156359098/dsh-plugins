@@ -60,6 +60,13 @@
   flex-shrink: 0;
   align-items: center;
 }
+/* 页面级禁用时 Review/Install 旁的提示（root 作用域无 sessionId 无法排队评审） */
+.hint {
+  max-width: 180px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
 .primary {
   appearance: none;
   font: inherit;

@@ -27,6 +27,7 @@ import type { MemsearchConfig } from './model.js'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 // 类型级 import：把各包对 cordis Context / Events 的 declare module 合并拉进本包程序。
 // ctx.agents + 'agent/pre-step' ← dsh-agent（runtime-types.d.ts）；ctx.skills ←
 // dsh-skill；'session/event' / 'session/disposed' ← dsh-session。
@@ -51,6 +52,19 @@ export const name = 'dsh-memsearch'
 export const inject = ['agents', 'skills', 'sessionPersistence']
 
 const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** 探测 memsearch CLI 真实可用：跑一次 `--version`（与 runSearch 同一 bash 执行路径；bash 缺失时返回 false 是准确信号）。 */
+function probeMemsearchCli(memsearchCmd: string): boolean {
+  try {
+    execFileSync('bash', ['-c', `${memsearchCmd} --version >/dev/null 2>&1`], {
+      timeout: 5000,
+      stdio: 'ignore',
+    })
+    return true
+  } catch {
+    return false
+  }
+}
 
 export function apply(ctx: Context, config: MemsearchConfig): void {
   // 递归防护：summarizer 子 agent 内保持 inert（防自捕获死循环）。
@@ -80,7 +94,6 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
   })
 
   const opts = {
-    captureEnabled: source().captureEnabled,
     injectEnabled: source().injectEnabled,
     summarizeEnabled: source().summarizeEnabled,
     summarizeMode: source().summarizeMode as 'auto' | 'dsh-headless' | 'custom-llm',
@@ -217,16 +230,16 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
     }
   }
 
-  if (opts.captureEnabled) {
-    ctx.on('session/event', (session, event) => {
-      if (event.type !== 'turn/end') return
-      try {
-        enqueueCapture(() => processTurn(session as never, event as never))
-      } catch (error) {
-        ctx.logger.warn(`[memsearch] capture listener failed: ${String(error)}`)
-      }
-    })
-  }
+  ctx.on('session/event', (session, event) => {
+    // live 门控：监听器无条件注册，运行时开关即时生效（与 injectEnabled 一致）。
+    if (!source().captureEnabled) return
+    if (event.type !== 'turn/end') return
+    try {
+      enqueueCapture(() => processTurn(session as never, event as never))
+    } catch (error) {
+      ctx.logger.warn(`[memsearch] capture listener failed: ${String(error)}`)
+    }
+  })
 
   // --- Maintenance：session/disposed + 6h 兜底定时器 ---
   const maintenanceTimer = setInterval(() => {
@@ -284,7 +297,7 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
               },
             }),
           envProbe: () => ({
-            cliOk: memsearchCmd.length > 0,
+            cliOk: probeMemsearchCli(memsearchCmd),
             dir: memsearchDirFor(bootProjectDir),
           }),
         },

@@ -33,11 +33,6 @@ async function json<T>(fetch: FetchLike, url: string, init?: RequestInit): Promi
 }
 
 export function createMemsearchApi(fetchImpl: FetchLike = fetch.bind(globalThis)): MemsearchApi {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 预留的 URL 构造 helper（后续 GET 类方法使用，简报代码原样保留）
-  const q = (sessionId: string, extra?: Record<string, string>): string => {
-    const params = new URLSearchParams({ sessionId, ...extra })
-    return `/memsearch-dsh/${params.toString()}`
-  }
   return {
     async listCandidates(sessionId) {
       const data = await json<{ candidates: Candidate[] }>(

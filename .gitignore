@@ -7,3 +7,5 @@ dist-tgz/
 # pnpm workspace：依赖统一由根 pnpm-lock.yaml 管理
 node_modules/
 package-lock.json
+# memsearch 运行时记忆数据目录（插件 .memsearch/ 与项目级 .memsearch/）
+.memsearch/
