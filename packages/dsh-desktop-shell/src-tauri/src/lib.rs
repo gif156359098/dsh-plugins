@@ -1,4 +1,8 @@
 mod launcher;
+// 文件名含连字符（brief 指定 window-state.rs），模块名 window_state 需 #[path] 映射
+// （Rust 模块解析不做 _/- 归一化，裸 `mod window_state;` 会 E0583）。
+#[path = "window-state.rs"]
+mod window_state;
 pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
