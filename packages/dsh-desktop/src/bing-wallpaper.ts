@@ -47,6 +47,8 @@ async function readMeta(dir: string): Promise<SplashMeta | null> {
 
 /** 模块级 in-flight 标志：apply / 每日定时 / 配置变更并发调用时只跑一次下载。 */
 let inFlight = false
+/** 模块级关闭 latch：下载在途时用户关闭开关 → 提交点（rename/meta）直接放弃，不重建缓存。 */
+let disabled = false
 
 /**
  * 后台下载最新必应壁纸（幂等，不抛错）：
@@ -61,28 +63,46 @@ export async function ensureSplashWallpaper(
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   if (!enabled) {
+    // 置 latch：在途下载完成后不得重建缓存（关闭 → 下次启动纯色契约）
+    disabled = true
     await rm(join(dir, WALLPAPER_FILE), { force: true }).catch(() => {})
     await rm(join(dir, META_FILE), { force: true }).catch(() => {})
     return
   }
   if (inFlight) return
   inFlight = true
+  // 重新启用：重置 latch（关闭后再开，允许后续下载正常提交）
+  disabled = false
   try {
     const meta = await readMeta(dir)
     if (meta && meta.date === today()) return
-    const res = await fetchImpl(ARCHIVE_URL)
+    const res = await fetchImpl(ARCHIVE_URL, { signal: AbortSignal.timeout(30_000) })
     if (!res.ok) throw new Error(`HPImageArchive HTTP ${res.status}`)
     const data = (await res.json()) as { images?: { url?: string; copyright?: string }[] }
     const rawUrl = data.images?.[0]?.url
     if (!rawUrl) throw new Error('HPImageArchive 无 images[0].url')
     const imageUrl = resolveImageUrl(rawUrl)
-    const imgRes = await fetchImpl(imageUrl)
+    const imgRes = await fetchImpl(imageUrl, { signal: AbortSignal.timeout(30_000) })
     if (!imgRes.ok) throw new Error(`壁纸下载 HTTP ${imgRes.status}`)
     const bytes = Buffer.from(await imgRes.arrayBuffer())
+    // JPEG magic 校验（FF D8 FF）：必应偶发 200 HTML 错误页，防写坏缓存
+    if (bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+      throw new Error('壁纸响应不是 JPEG')
+    }
     await mkdir(dir, { recursive: true })
     const tmp = join(dir, WALLPAPER_FILE + '.tmp')
     await writeFile(tmp, bytes)
+    if (disabled) {
+      // 关闭开关竞态：跳过 rename，清理 .tmp
+      await rm(join(dir, WALLPAPER_FILE + '.tmp'), { force: true }).catch(() => {})
+      return
+    }
     await rename(tmp, join(dir, WALLPAPER_FILE))
+    if (disabled) {
+      // 关闭开关竞态：移除刚写入的壁纸，跳过 meta
+      await rm(join(dir, WALLPAPER_FILE), { force: true }).catch(() => {})
+      return
+    }
     const nextMeta: SplashMeta = {
       date: today(),
       url: imageUrl,

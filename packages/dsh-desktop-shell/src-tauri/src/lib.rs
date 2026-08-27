@@ -514,15 +514,22 @@ fn restore_window_state(app: &AppHandle) {
             append_log("window: 已恢复最大化");
         }
         window_state::PlacementAction::Place { x, y, width, height } => {
-            let _ = w.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
-                x, y,
-            )));
+            let mut ok = true;
+            if let Err(e) =
+                w.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)))
+            {
+                append_log(&format!("window: 恢复位置失败: {e}"));
+                ok = false;
+            }
             if let Err(e) =
                 w.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(width, height)))
             {
                 append_log(&format!("window: 恢复尺寸失败: {e}"));
+                ok = false;
             }
-            append_log(&format!("window: 已恢复 {width}×{height} @ ({x},{y})"));
+            if ok {
+                append_log(&format!("window: 已恢复 {width}×{height} @ ({x},{y})"));
+            }
         }
         window_state::PlacementAction::Default => {
             let (w_, h_) = window_state::DEFAULT_WINDOW_SIZE;

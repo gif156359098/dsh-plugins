@@ -79,7 +79,8 @@ pub fn load(path: &Path) -> Option<WindowState> {
     serde_json::from_str(&text).ok()
 }
 
-/// 原子写（.json.tmp + rename）：崩溃/被杀不留下半截 JSON。
+/// 原子写（.json.tmp + rename）：崩溃/被杀不留下半截 JSON；掉电极端场景可能整文件
+/// 丢失，读取端（load）按无记录兜底，不会损坏其它数据。
 pub fn save(path: &Path, state: &WindowState) -> Result<(), String> {
     let parent = path.parent().ok_or("状态文件无父目录")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

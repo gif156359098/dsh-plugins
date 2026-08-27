@@ -81,10 +81,12 @@ describe('ensureSplashWallpaper', () => {
             images: [{ url: '/th?id=OHR.test_1920x1080.jpg', copyright: '© Test' }],
           })
         }
-        return binaryResponse(new Uint8Array([1, 2, 3, 4]))
+        return binaryResponse(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]))
       })
       await ensureSplashWallpaper(dir, true, fetchImpl as typeof fetch)
-      expect(await readFile(join(dir, WALLPAPER_FILE))).toEqual(Buffer.from([1, 2, 3, 4]))
+      expect(await readFile(join(dir, WALLPAPER_FILE))).toEqual(
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]),
+      )
       const meta = JSON.parse(await readFile(join(dir, META_FILE), 'utf8')) as {
         date: string
         url: string
@@ -130,7 +132,7 @@ describe('ensureSplashWallpaper', () => {
           await gate
           return jsonResponse({ images: [{ url: '/th?id=OHR.x.jpg' }] })
         }
-        return binaryResponse(new Uint8Array([9]))
+        return binaryResponse(new Uint8Array([0xff, 0xd8, 0xff, 0x9]))
       })
       const p1 = ensureSplashWallpaper(dir, true, fetchImpl as typeof fetch)
       const p2 = ensureSplashWallpaper(dir, true, fetchImpl as typeof fetch) // in-flight → 直接返回
@@ -139,6 +141,32 @@ describe('ensureSplashWallpaper', () => {
       release()
       await Promise.all([p1, p2])
       expect(fetchImpl).toHaveBeenCalledTimes(2) // 加上壁纸本体下载
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('下载中关闭开关：下载完成后不重建缓存（latch 竞态）', async () => {
+    const dir = await tempDir()
+    try {
+      let release!: () => void
+      const gate = new Promise<void>((r) => {
+        release = r
+      })
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('HPImageArchive')) {
+          await gate
+          return jsonResponse({ images: [{ url: '/th?id=OHR.x.jpg' }] })
+        }
+        return binaryResponse(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]))
+      })
+      const p1 = ensureSplashWallpaper(dir, true, fetchImpl as typeof fetch)
+      // 下载在途时关闭开关（真实时序：apply 触发下载后用户关掉功能）
+      await ensureSplashWallpaper(dir, false)
+      release()
+      await p1
+      // latch 生效：缓存文件不得重建
+      expect(await readdir(dir)).toEqual([])
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
