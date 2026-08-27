@@ -24,6 +24,7 @@ import {
 } from './search.js'
 import { resolveSummarizeMode, summarizeTurn } from './summarize.js'
 import { loadKnownProjects, persistKnownProjects, rememberProject } from './projects.js'
+import { readGlobalScopes } from './scopes.js'
 import type { MemsearchConfig } from './model.js'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -306,11 +307,16 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
                 sections: [{ name, text }],
               },
             }),
-          envProbe: () => ({
-            cliOk: probeMemsearchCli(memsearchCmd),
-            dir: knownProjects[0] || bootProjectDir,
-            projects: [...knownProjects],
-          }),
+          envProbe: () => {
+            const scopes = readGlobalScopes()
+            return {
+              cliOk: probeMemsearchCli(memsearchCmd),
+              dir: knownProjects[0] || bootProjectDir,
+              projects: [...knownProjects],
+              // 全局记忆目录：每个 scope 的每个可写路径一条（设置中心 root 作用域浏览用）。
+              globalDirs: scopes.flatMap((s) => s.paths.map((dir) => ({ name: s.name, dir }))),
+            }
+          },
         },
         webServer as never,
         memsearchCmd,

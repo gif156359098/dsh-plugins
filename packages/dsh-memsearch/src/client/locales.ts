@@ -42,7 +42,9 @@ export const en: Record<string, string> = {
   'candidates.reviewQueued': 'Review queued — the agent will pick it up on the next turn.',
   'candidates.installing': 'Installing {name} to {target} in the background.',
   'candidates.error': '{message}',
-  'browser.title': 'Memory files',
+  'browser.title': 'Global memory files',
+  'browser.globalEmpty':
+    'No global memory scopes configured. Add [[scopes]] to ~/.memsearch/config.toml (e.g. a personal scope with paths = ["~/.memsearch/personal"]) to enable cross-project memory.',
   'browser.empty': 'Select a file to preview its contents (read-only).',
   'browser.unsupported': 'File type .{ext} is not supported for preview.',
   'browser.loading': 'Loading…',
@@ -94,7 +96,9 @@ export const zh: Record<string, string> = {
   'candidates.reviewQueued': '已排队评审——agent 将在下一轮处理。',
   'candidates.installing': '正在后台安装 {name} 到 {target}。',
   'candidates.error': '{message}',
-  'browser.title': '记忆文件',
+  'browser.title': '全局记忆文件',
+  'browser.globalEmpty':
+    '未配置全局记忆 scope。请在 ~/.memsearch/config.toml 添加 [[scopes]]（例如 personal scope，paths = ["~/.memsearch/personal"]）以启用跨项目记忆。',
   'browser.empty': '选择文件以预览内容（只读）。',
   'browser.unsupported': '文件类型 .{ext} 不支持预览。',
   'browser.loading': '加载中…',

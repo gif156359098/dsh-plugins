@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
 import type { MemsearchApi } from './api.js'
 import { CandidateList } from './CandidateList.js'
+import { MemoryBrowser } from './MemoryBrowser.js'
 import type { Candidate } from './types.js'
 import styles from './memory-center.module.css'
 
@@ -22,7 +23,11 @@ const MODES: { value: Mode; hint: string }[] = [
   { value: 'custom-llm', hint: 'config.mode.customHint' },
 ]
 
-/** 记忆中心设置页：状态卡（CLI 检测 + 配置表单）+ 候选卡。记忆文件浏览在会话页「记忆」tab。 */
+/**
+ * 记忆中心设置页（root 作用域，无会话上下文）：
+ * 状态卡（CLI 检测 + 配置表单）+ 候选卡（默认项目）+ 全局记忆文件浏览卡
+ * （~/.memsearch/config.toml [[scopes]] 的可写目录）。工作区记忆文件在会话页「记忆」tab。
+ */
 export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
   const scopeState = useSyncExternalStore(
     (fn) => scope.subscribe(fn),
@@ -37,26 +42,40 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({})
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  // 环境信息（CLI 状态 + 默认项目目录；候选卡按默认项目展示）
-  const [env, setEnv] = useState<{ cliOk: boolean; dir: string } | null>(null)
+  // 环境信息：CLI 状态 + 默认项目（候选卡用）+ 全局记忆目录列表（浏览卡用）
+  const [env, setEnv] = useState<{
+    cliOk: boolean
+    dir: string
+    globalDirs: { name: string; dir: string }[]
+  } | null>(null)
+  const [globalDir, setGlobalDir] = useState<string | null>(null)
 
   const load = (): void => {
     setCandidates(null)
     api
-      .listCandidates('')
+      .listCandidates('', env?.dir ?? '')
       .then(setCandidates)
       .catch(() => setCandidates([]))
   }
 
   useEffect(() => {
     if (!ready) return
-    load()
-    // 设置页为 root 作用域（无 sessionId）：env 返回默认项目（最近捕获优先，否则进程 cwd）。
+    // 设置页为 root 作用域（无 sessionId）：env 返回默认项目 + 全局记忆目录（[[scopes]] paths）。
     api
       .env('')
-      .then(setEnv)
+      .then((data) => {
+        setEnv({ cliOk: data.cliOk, dir: data.dir, globalDirs: data.globalDirs ?? [] })
+        // 默认浏览第一个全局目录（scope 可配置多个路径，取首个；用户可下拉切换）
+        setGlobalDir((prev) => prev ?? data.globalDirs?.[0]?.dir ?? null)
+      })
       .catch(() => setEnv(null))
   }, [ready, api])
+
+  // env 加载完成（默认项目确定）后拉候选
+  useEffect(() => {
+    if (!ready || env === null) return
+    load()
+  }, [ready, env, api])
 
   useEffect(() => {
     if (toast === null) return
@@ -80,7 +99,7 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
       {/* 状态与配置卡：settingsScope 读写（scope.set 逐字段写） */}
       <ConfigCard scope={scope} t={t} env={env} />
 
-      {/* 技能候选卡 */}
+      {/* 技能候选卡（按默认项目展示；完整操作在会话页 dock） */}
       <div className={styles.card}>
         <div className={styles.cardHead}>
           <span className={styles.cardTitle}>{t('candidates.title')}</span>
@@ -108,6 +127,36 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
         </div>
       </div>
 
+      {/* 全局记忆文件浏览卡：root 作用域无会话，浏览 [[scopes]] 可写目录（跨项目 personal/global 记忆） */}
+      <div className={styles.card}>
+        <div className={styles.cardHead}>
+          <span className={styles.cardTitle}>{t('browser.title')}</span>
+          <span className={styles.spacer} />
+          {env !== null && env.globalDirs.length > 1 && (
+            <select
+              className={styles.scopeSelect}
+              value={globalDir ?? ''}
+              onChange={(e) => setGlobalDir(e.target.value)}
+            >
+              {env.globalDirs.map((g) => (
+                <option key={g.dir} value={g.dir} title={g.dir}>
+                  {g.name} — {g.dir}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className={styles.cardBody}>
+          {env !== null && env.globalDirs.length === 0 ? (
+            <p className={styles.hint}>{t('browser.globalEmpty')}</p>
+          ) : globalDir !== null ? (
+            <MemoryBrowser api={api} sessionId="" dir={globalDir} t={t} />
+          ) : (
+            <p className={styles.hint}>{t('browser.loading')}</p>
+          )}
+        </div>
+      </div>
+
       {toast !== null && (
         <div
           className={styles.toast + ' ' + (toast.kind === 'err' ? styles.toastErr : styles.toastOk)}
@@ -128,7 +177,7 @@ function ConfigCard({
 }: {
   scope: SettingsScope<unknown>
   t: (key: string, params?: Record<string, string>) => string
-  env: { cliOk: boolean; dir: string } | null
+  env: { cliOk: boolean; dir: string; globalDirs: { name: string; dir: string }[] } | null
 }) {
   const state = useSyncExternalStore(
     (fn) => scope.subscribe(fn),

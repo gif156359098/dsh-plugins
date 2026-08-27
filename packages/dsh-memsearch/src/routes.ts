@@ -33,8 +33,16 @@ export interface RouteContext {
   }
   logger: { warn?: (msg: string) => void }
   createUserMessage?: (text: string) => unknown
-  /** 环境探测（CLI 检测 + 默认项目目录 + 最近项目列表）。 */
-  envProbe: () => { cliOk: boolean; dir: string; projects: string[] }
+  /**
+   * 环境探测：CLI 检测 + 默认项目目录 + 最近项目列表 + 全局记忆目录
+   * （~/.memsearch/config.toml [[scopes]] 的可写路径；设置中心 root 作用域浏览全局记忆用）。
+   */
+  envProbe: () => {
+    cliOk: boolean
+    dir: string
+    projects: string[]
+    globalDirs: { name: string; dir: string }[]
+  }
 }
 
 export interface SkillCandidate {
@@ -191,6 +199,7 @@ export function registerSkillReviewRoutes(
         cliOk: probe.cliOk,
         dir: probe.dir || resolveProjectDir(ctx.agents, sessionId, ''),
         projects: probe.projects ?? [],
+        globalDirs: probe.globalDirs ?? [],
       })
     },
   })
@@ -326,10 +335,11 @@ export function registerSkillReviewRoutes(
       const url = new URL(req.url ?? '', 'http://localhost')
       const sessionId = url.searchParams.get('sessionId') ?? ''
       const relPath = url.searchParams.get('path') ?? ''
+      // dir 为显式浏览根（绝对目录，如全局 scope 路径）；留空时按会话 cwd 定位项目 .memsearch。
       const dirParam = url.searchParams.get('dir') ?? ''
-      const root = memDirFor(resolveProjectDir(ctx.agents, sessionId, dirParam))
+      const root = dirParam || memDirFor(resolveProjectDir(ctx.agents, sessionId, ''))
       const abs = safeJoinWithin(root, relPath)
-      if (abs === null) return sendJson(res, 400, { error: 'path outside .memsearch' })
+      if (abs === null) return sendJson(res, 400, { error: 'path outside browse root' })
       let realAbs: string | null | undefined
       try {
         const rootReal = realpathSync(root)
@@ -343,7 +353,7 @@ export function registerSkillReviewRoutes(
       } catch {
         realAbs = undefined
       }
-      if (realAbs === null) return sendJson(res, 400, { error: 'path outside .memsearch' })
+      if (realAbs === null) return sendJson(res, 400, { error: 'path outside browse root' })
       if (realAbs === undefined)
         return sendJson(res, 404, { error: `no such directory: ${abs}`, path: abs })
       let entries
@@ -373,10 +383,11 @@ export function registerSkillReviewRoutes(
       const url = new URL(req.url ?? '', 'http://localhost')
       const sessionId = url.searchParams.get('sessionId') ?? ''
       const relPath = url.searchParams.get('path') ?? ''
+      // dir 为显式浏览根（绝对目录）；留空时按会话 cwd 定位项目 .memsearch。
       const dirParam = url.searchParams.get('dir') ?? ''
-      const root = memDirFor(resolveProjectDir(ctx.agents, sessionId, dirParam))
+      const root = dirParam || memDirFor(resolveProjectDir(ctx.agents, sessionId, ''))
       const abs = safeJoinWithin(root, relPath)
-      if (abs === null) return sendJson(res, 400, { error: 'path outside .memsearch' })
+      if (abs === null) return sendJson(res, 400, { error: 'path outside browse root' })
       let realAbs: string | null | undefined
       try {
         const rootReal = realpathSync(root)
@@ -390,7 +401,7 @@ export function registerSkillReviewRoutes(
       } catch {
         realAbs = undefined
       }
-      if (realAbs === null) return sendJson(res, 400, { error: 'path outside .memsearch' })
+      if (realAbs === null) return sendJson(res, 400, { error: 'path outside browse root' })
       if (realAbs === undefined)
         return sendJson(res, 404, { error: `no such file: ${abs}`, path: abs })
       let stat

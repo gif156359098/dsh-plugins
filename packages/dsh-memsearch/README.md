@@ -39,6 +39,35 @@ dsh plugin --profile web add /path/to/packages/dsh-memsearch
 | `summarizeEnabled` | `true` | 写入前摘要（失败写 unavailable note）                                                            |
 | `summarizeMode`    | `auto` | `auto`（memsearch 配了 provider → custom-llm，否则 dsh-headless）/ `dsh-headless` / `custom-llm` |
 
+## 全局记忆（multi-scope，跨工作区）
+
+memsearch 默认记忆是**工作区（项目）级**的（`<工作区>/.memsearch/memory/`）。官方 multi-scope
+机制（PR #525）可叠加**全局/个人记忆**，跟随所有工作区：
+
+在 `~/.memsearch/config.toml` 添加：
+
+```toml
+[[scopes]]
+name       = "personal"
+collection = "ms_personal"
+paths      = ["~/.memsearch/personal"]
+quota      = 2
+```
+
+- `paths` 可写 scope 的目录（`~` 自动展开）；无 `paths` 的 scope 是只读订阅（如团队共享 collection）
+- 配置后 `memsearch search` 一次调用**自动跨全部 scope 混合检索**，结果带 scope 标记
+  （`scope: project` / `scope: personal`），按 quota 分配、按 chunk_hash 去重
+- 本插件检索走 CLI，**注入自动包含全局记忆**，无需额外配置；注入块内以 `[personal]` 等
+  来源标记展示 scope（新版 CLI 输出 `scope` 字段时）
+- **捕获仍写工作区记忆**（与官方一致：全局捕获是 opt-in 的手动/规则路由）
+
+### UI 分工
+
+| 位置 | 作用域 | 显示内容 |
+| --- | --- | --- |
+| 会话页顶部「记忆」tab | session（有会话上下文） | 当前工作区的 `.memsearch/memory/` 文件 |
+| 设置 → 记忆中心「全局记忆文件」卡 | root（无会话上下文） | `[[scopes]]` 可写目录（多个 scope 可下拉切换） |
+
 ## 开发
 
 `pnpm build`（client 热更）/ `pnpm typecheck`；`pnpm test` 在普通终端运行。

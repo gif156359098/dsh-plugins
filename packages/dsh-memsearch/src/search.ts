@@ -102,8 +102,21 @@ export function runSearch(opts: {
       (error, stdout) => {
         if (error) return resolve(null)
         try {
-          const chunks = JSON.parse(stdout)
-          resolve(Array.isArray(chunks) ? chunks : null)
+          const chunks = JSON.parse(stdout) as
+            { content?: unknown; source?: unknown; scope?: unknown }[] | null
+          if (!Array.isArray(chunks)) return resolve(null)
+          // 归一化 source 标记：multi-scope CLI（PR #525 起）输出 scope 字段（如 project/personal），
+          // 旧版本只有 source（文件路径）；两者都映射到 SearchChunk.source 供注入块展示。
+          resolve(
+            chunks
+              .map((c) => ({
+                content: typeof c.content === 'string' ? c.content : '',
+                source:
+                  (typeof c.scope === 'string' && c.scope) ||
+                  (typeof c.source === 'string' ? c.source : ''),
+              }))
+              .filter((c) => c.content.length > 0),
+          )
         } catch {
           resolve(null)
         }

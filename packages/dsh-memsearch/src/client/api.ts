@@ -16,7 +16,12 @@ export interface MemsearchApi {
   ): Promise<{ ok: boolean; target?: string; error?: string }>
   listDir(sessionId: string, path: string, dir?: string): Promise<DirListing>
   readFile(sessionId: string, path: string, dir?: string): Promise<{ content: string; ext: string }>
-  env(sessionId: string): Promise<{ cliOk: boolean; dir: string; projects: string[] }>
+  env(sessionId: string): Promise<{
+    cliOk: boolean
+    dir: string
+    projects: string[]
+    globalDirs: { name: string; dir: string }[]
+  }>
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
@@ -86,10 +91,12 @@ export function createMemsearchApi(fetchImpl: FetchLike = fetch.bind(globalThis)
       return { content: data.content, ext: data.ext }
     },
     async env(sessionId) {
-      return await json<{ cliOk: boolean; dir: string; projects: string[] }>(
-        fetchImpl,
-        `/memsearch-dsh/env?sessionId=${encodeURIComponent(sessionId)}`,
-      )
+      return await json<{
+        cliOk: boolean
+        dir: string
+        projects: string[]
+        globalDirs: { name: string; dir: string }[]
+      }>(fetchImpl, `/memsearch-dsh/env?sessionId=${encodeURIComponent(sessionId)}`)
     },
   }
 }
