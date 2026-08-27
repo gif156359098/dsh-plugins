@@ -1094,6 +1094,12 @@ pub fn run() {
                 "content",
                 tauri::WebviewUrl::App("skeleton.html".into()),
             )
+            // 启动白屏修复（2026-08-27）：WebView2 合成器在页面首帧前默认白色
+            // （DefaultBackgroundColor 默认白），导航 skeleton.html（深色封面
+            // rgb(21,21,23)）与封面淡出后导航 Web UI 期间都会露出白屏；内联 CSS
+            // 管不到合成帧。background_color 映射 WebView2 DefaultBackgroundColor，
+            // 首帧前背景即封面色，同时兜住远程导航的二次白屏。
+            .background_color(tauri::webview::Color(21, 21, 23, 255))
             .initialization_script(BRIDGE_SCRIPT)
             .initialization_script(CONTEXT_MENU_SCRIPT);
             // Task 9：悬浮标题栏仅 Win/Linux 注入（macOS 由原生红绿灯 +

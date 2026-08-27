@@ -11,7 +11,7 @@
         "decorations": false,
         "center": true,
         "url": "about:blank",
-        "transparent": true
+        "backgroundColor": "#151517"
       }
     ]
   }

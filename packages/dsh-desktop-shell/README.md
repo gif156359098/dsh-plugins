@@ -68,23 +68,28 @@ x86_64-apple-darwin` 并在 macOS 上执行。Windows 目标（msvc 工具链）
 ## 图标
 
 `src-tauri/icons/` 已配置官方 DeepSeek 品牌图标：源图 `src-tauri/icons/source.svg`
-（官方标志 + DeepSeek Blue #4D6BFE 圆角底，1024×1024），由 `npx tauri icon
-src-tauri/icons/source.svg` 生成全套（icon.icns / icon.ico / Square*Logo.png /
-iOS / Android）。标题栏应用图标为 `ui/icon.svg`（官方标志路径，品牌蓝固定渲染），
-Windows 标题栏左侧渲染（macOS 交通灯区不渲染）。如需更换图标：替换 `source.svg` 后
-重跑 `tauri icon` 并重新构建。
+（官方标志 + DeepSeek Blue #4D6BFE 圆角底，1024×1024；蓝底占画布 94%、四周约 3%
+安全边距——Windows 11 开始菜单磁贴/任务栏图形铺满观感，与主流客户端一致），由
+`npx tauri icon src-tauri/icons/source.svg` 生成全套（icon.icns / icon.ico /
+Square*Logo.png / iOS / Android）。标题栏应用图标为 `ui/icon.svg`（官方标志路径，
+品牌蓝固定渲染），Windows 标题栏左侧渲染（macOS 交通灯区不渲染）。如需更换图标：
+替换 `source.svg` 后重跑 `tauri icon` 并重新构建（改图标后须清理
+`src-tauri/target/*/{build,.fingerprint}` 下 `dsh-desktop-shell-*` 缓存，否则 exe
+内嵌图标不更新，见 AGENTS.md 教训记录）。
 
 ## 跨平台标题栏
 
 40px 自定义标题栏按平台差异化（主题深浅色跟随系统）：
 
-| 平台    | 风格                                                       | 机制                                                                                    |
-| ------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| macOS   | 系统原生红黄绿交通灯（Overlay 模式）、标题居中             | `tauri.macos.conf.json`（titleBarStyle/hiddenTitle/trafficLightPosition）               |
-| Windows | Fluent：左侧应用图标、右侧方形按钮、标题靠左、毛玻璃半透明 | `tauri.windows.conf.json`（transparent）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
-| Linux   | GNOME Adwaita：右上角方形按钮、标题靠左                    | 纯 HTML/CSS（UA 检测 `data-platform`）                                                  |
+| 平台    | 风格                                                       | 机制                                                                                                |
+| ------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| macOS   | 系统原生红黄绿交通灯（Overlay 模式）、标题居中             | `tauri.macos.conf.json`（titleBarStyle/hiddenTitle/trafficLightPosition）                           |
+| Windows | Fluent：左侧应用图标、右侧方形按钮、标题靠左、毛玻璃半透明 | `tauri.windows.conf.json`（backgroundColor #151517）+ lib.rs `set_effects`（Mica→Acrylic→纯色回退） |
+| Linux   | GNOME Adwaita：右上角方形按钮、标题靠左                    | 纯 HTML/CSS（UA 检测 `data-platform`）                                                              |
 
-Windows 透明窗口失去 DWM 阴影（透明窗口固有限制，spec §7.1 已确认）。
+Windows 窗口不使用 transparent（2026-08-27 白屏修复：窗口与内容 webview 均设深色
+`#151517` 背景，WebView2 首帧前合成器即为封面色，消除"白屏 → 封面"闪烁），毛玻璃
+效果经 `set_effects` 叠加在窗口背景上。
 
 Windows 窗口控制按钮图标位于 `ui/icons/`（window-minimize / window-maximize-outward /
 window-restore-inward / window-close，线条风格 SVG）；最大化/还原图标随窗口状态切换
