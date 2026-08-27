@@ -33,6 +33,7 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 | 服务     | 关闭到托盘（关闭窗口时退到系统托盘，托盘图标常驻） | true    |
 | 通知     | 总开关 / 权限申请 / 问题询问 / 任务完成 / 任务失败 | 全开    |
 | 通知     | 渠道（仅壳 / 壳+浏览器）                           | shell   |
+| 封面   | 必应壁纸封面背景（后台下载缓存，下次启动展示）     | true    |
 
 > 注：快捷方式「位置」当前没有对应的卡片控件，仅可通过
 > `$DSH_HOME/plugins/dsh-desktop/config.json` 的 `shortcut.location` 字段修改
@@ -43,6 +44,8 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 - `$DSH_HOME/plugins/dsh-desktop/config.json` — 插件配置
 - `$DSH_HOME/plugins/dsh-desktop/launcher.json` — 壳启动快照（壳的唯一契约文件）
 - `$DSH_HOME/plugins/dsh-desktop/logs/` — 壳运行日志
+- `$DSH_HOME/plugins/dsh-desktop/splash-wallpaper.jpg` / `splash-meta.json` — 封面壁纸缓存（必应每日壁纸，开关开启后由插件后台更新）
+- `$DSH_HOME/plugins/dsh-desktop/window-state.json` — 壳窗口状态记忆（最大化/尺寸/位置，退出时自动保存）
 
 ## 卸载
 
