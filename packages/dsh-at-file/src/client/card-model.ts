@@ -11,6 +11,8 @@ export interface FastRejectPatch {
   cjkProse?: Partial<CjkProseRule>
   invalidChar?: Partial<InvalidCharRule>
   indexFastMiss?: Partial<InvalidCharRule>
+  segmentFastMiss?: Partial<InvalidCharRule>
+  emptyQuery?: 'require-input' | 'show-all'
 }
 
 const sameFastReject = (a: FastRejectConfig, b: FastRejectConfig): boolean =>
@@ -226,6 +228,8 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
           cjkProse: { ...cur.cjkProse, ...patch.cjkProse },
           invalidChar: { ...cur.invalidChar, ...patch.invalidChar },
           indexFastMiss: { ...cur.indexFastMiss, ...patch.indexFastMiss },
+          segmentFastMiss: { ...cur.segmentFastMiss, ...patch.segmentFastMiss },
+          emptyQuery: patch.emptyQuery ?? cur.emptyQuery,
         },
         status: '',
       }

@@ -124,7 +124,7 @@ describe('createFileSource', () => {
     )
   })
 
-  it('projects directory candidates with trailing slash and folder icon', async () => {
+  it('projects directory candidates with trailing slash and folder icon (show-all mode)', async () => {
     const fetchImpl = vi.fn(
       async () =>
         new Response(
@@ -140,7 +140,7 @@ describe('createFileSource', () => {
     const source = createFileSource({
       sessions: sessionsWith('C:\\proj') as never,
       fetchImpl: fetchImpl as never,
-      getConfig: () => FAST_REJECT_PRESET,
+      getConfig: () => ({ ...FAST_REJECT_PRESET, emptyQuery: 'show-all' }),
     })
     const result = await source.candidates(
       { sessionId: SESSION_ID },
@@ -150,6 +150,26 @@ describe('createFileSource', () => {
       { name: 'src/', icon: '📁' },
       { name: 'README.md', icon: '📄' },
     ])
+  })
+
+  it('empty query with require-input (default) returns [] without fetching', async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ items: [{ rel: 'src/a.ts', name: 'a.ts', kind: 'file' }] }), {
+          status: 200,
+        }),
+    )
+    const source = createFileSource({
+      sessions: sessionsWith('C:\\proj') as never,
+      fetchImpl: fetchImpl as never,
+      getConfig: () => FAST_REJECT_PRESET,
+    })
+    const result = await source.candidates(
+      { sessionId: SESSION_ID },
+      { query: '', position: 'inline', signal: new AbortController().signal },
+    )
+    expect(result).toEqual([])
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('returns text+continue for a multi-segment directory pick', () => {
@@ -331,16 +351,32 @@ describe('createFileSource fast reject layers', () => {
       ...FAST_REJECT_PRESET,
       cjkProse: { ...FAST_REJECT_PRESET.cjkProse, minLength: 20 },
     })
+    expect(
+      configFromScope({
+        getSnapshot: () => ({ value: { fastReject: { emptyQuery: 'show-all' } } }),
+      }),
+    ).toEqual({ ...FAST_REJECT_PRESET, emptyQuery: 'show-all' })
+    expect(
+      configFromScope({
+        getSnapshot: () => ({
+          value: { fastReject: { segmentFastMiss: { enabled: false } } },
+        }),
+      }),
+    ).toEqual({ ...FAST_REJECT_PRESET, segmentFastMiss: { enabled: false } })
   })
 
-  it('indexFastMiss disabled skips layer 1', async () => {
+  it('indexFastMiss disabled skips layer 1 (segmentFastMiss also off)', async () => {
     const fetchImpl = vi.fn(
       async () =>
         new Response(JSON.stringify({ items: [{ rel: 'src/a.ts', name: 'a.ts', kind: 'file' }] }), {
           status: 200,
         }),
     )
-    const getConfig = () => ({ ...FAST_REJECT_PRESET, indexFastMiss: { enabled: false } })
+    const getConfig = () => ({
+      ...FAST_REJECT_PRESET,
+      indexFastMiss: { enabled: false },
+      segmentFastMiss: { enabled: false },
+    })
     const source = sourceWith(fetchImpl, getConfig)
     // 先走一次搜索使索引就绪
     await source.candidates(
@@ -353,6 +389,105 @@ describe('createFileSource fast reject layers', () => {
       { query: 'opencode-ai/cli', position: 'inline', signal: new AbortController().signal },
     )
     expect(result).toEqual([{ name: 'src/a.ts', icon: '📄' }])
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('layer 1.5: segment fast miss rejects non-workspace first segments without fetching', async () => {
+    // 索引条目含 'xpkg/foo.ts'：query 'pkg/foo' 命中全串子串（hasMatch true，
+    // 旧 indexFastMiss 会放行），但 'pkg' 不是路径前缀 → R3 拦截。
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('index=1'))
+        return new Response(
+          JSON.stringify({
+            entries: [
+              { rel: 'docs/plan.md', name: 'plan.md' },
+              { rel: 'xpkg/foo.ts', name: 'foo.ts' },
+            ],
+          }),
+          { status: 200 },
+        )
+      return new Response(
+        JSON.stringify({ items: [{ rel: 'docs/plan.md', name: 'plan.md', kind: 'file' }] }),
+        { status: 200 },
+      )
+    })
+    const source = sourceWith(fetchImpl)
+    source.warm?.({ sessionId: SESSION_ID })
+    await vi.waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+    })
+    // refresh 是 fire-and-forget：等其异步 replace 落定（索引 ready）再断言
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fetchImpl.mockClear()
+
+    // scope/pkg（@scope/pkg 包名）：scope 不在工作区 → 零帧关闭
+    const scoped = await source.candidates(
+      { sessionId: SESSION_ID },
+      { query: 'scope/pkg', position: 'inline', signal: new AbortController().signal },
+    )
+    expect(scoped).toEqual([])
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    // pkg/foo：hasMatch 子串命中但非真实路径前缀 → R3 拦截（indexFastMiss 漏网的补位）
+    const substring = await source.candidates(
+      { sessionId: SESSION_ID },
+      { query: 'pkg/foo', position: 'inline', signal: new AbortController().signal },
+    )
+    expect(substring).toEqual([])
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    // /components（@/components 别名）：首段为空 → 恒拒绝
+    const alias = await source.candidates(
+      { sessionId: SESSION_ID },
+      { query: '/components', position: 'inline', signal: new AbortController().signal },
+    )
+    expect(alias).toEqual([])
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    // docs/plan.md（完整存在于索引）：R3 不误杀真实路径 → 走第 2 层搜索
+    const real = await source.candidates(
+      { sessionId: SESSION_ID },
+      { query: 'docs/plan.md', position: 'inline', signal: new AbortController().signal },
+    )
+    expect(real).toEqual([{ name: 'docs/plan.md', icon: '📄' }])
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    // docs/guide：首段合法（R3 放行）但完整路径不存在 → indexFastMiss 兜底拦截
+    fetchImpl.mockClear()
+    const missing = await source.candidates(
+      { sessionId: SESSION_ID },
+      { query: 'docs/guide', position: 'inline', signal: new AbortController().signal },
+    )
+    expect(missing).toEqual([])
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('layer 1.5: segmentFastMiss disabled skips R3 and searches', async () => {
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('index=1'))
+        return new Response(JSON.stringify({ entries: [{ rel: 'xpkg/foo.ts', name: 'foo.ts' }] }), {
+          status: 200,
+        })
+      return new Response(
+        JSON.stringify({ items: [{ rel: 'xpkg/foo.ts', name: 'foo.ts', kind: 'file' }] }),
+        { status: 200 },
+      )
+    })
+    const getConfig = () => ({ ...FAST_REJECT_PRESET, segmentFastMiss: { enabled: false } })
+    const source = sourceWith(fetchImpl, getConfig)
+    source.warm?.({ sessionId: SESSION_ID })
+    await vi.waitFor(() => {
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+    })
+    // refresh 是 fire-and-forget：等其异步 replace 落定（索引 ready）再断言
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fetchImpl.mockClear()
+    // 'pkg/foo'：hasMatch 子串命中（indexFastMiss 放行）；R3 关闭 → 走第 2 层搜索
+    const result = await source.candidates(
+      { sessionId: SESSION_ID },
+      { query: 'pkg/foo', position: 'inline', signal: new AbortController().signal },
+    )
+    expect(result).toEqual([{ name: 'xpkg/foo.ts', icon: '📄' }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })

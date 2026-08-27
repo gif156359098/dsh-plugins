@@ -129,6 +129,8 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
       const cwd = deps.sessions.list.getSnapshot().byId[session.sessionId]?.cwd
       if (cwd === undefined) return []
       const config = deps.getConfig()
+      // R0 变体：空 query 且 require-input → 刚敲下 @ 不展示候选（零帧关闭，无刷新）
+      if (query === '' && config.emptyQuery === 'require-input') return []
       // 第 0 层：路径特征规则（同步，无 await —— 零帧不变量）
       if (shouldFastReject(query, config)) {
         scheduleVetoRefresh(session.sessionId, cwd)
@@ -141,6 +143,19 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
         index.status === 'ready' &&
         query !== '' &&
         !index.hasMatch(query)
+      ) {
+        scheduleVetoRefresh(session.sessionId, cwd)
+        return []
+      }
+      // 第 1.5 层：段级判定（R3）——含分隔符的 query 首段必须是工作区存在的路径前缀；
+      // `@scope/pkg`、`@user/repo` 的 scope/user 不在工作区 → 零帧关闭。
+      // query 以 / 开头（如 `@/components`）时首段为空 → 恒拒绝（rel 无前导 /）。
+      const seg = query.split(/[/\\]/)[0]
+      if (
+        config.segmentFastMiss.enabled &&
+        index.status === 'ready' &&
+        seg !== query &&
+        !index.hasPathPrefix(seg)
       ) {
         scheduleVetoRefresh(session.sessionId, cwd)
         return []

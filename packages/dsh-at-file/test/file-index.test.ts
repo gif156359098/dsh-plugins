@@ -66,4 +66,16 @@ describe('createFileIndex', () => {
     expect(idx.hasMatch('old')).toBe(false)
     expect(idx.hasMatch('new')).toBe(true)
   })
+
+  it('hasPathPrefix matches a directory prefix case-insensitively', () => {
+    const idx = createFileIndex()
+    idx.replace(ENTRIES)
+    expect(idx.hasPathPrefix('src')).toBe(true) // rel 'src/a.ts' starts with 'src/'
+    expect(idx.hasPathPrefix('docs')).toBe(true) // rel 'docs/Plans/...'
+    expect(idx.hasPathPrefix('SRC')).toBe(true) // case-insensitive
+    expect(idx.hasPathPrefix('package.json')).toBe(true) // exact file at root
+    expect(idx.hasPathPrefix('scope')).toBe(false) // @scope/pkg 的 scope 不在工作区
+    expect(idx.hasPathPrefix('doc')).toBe(false) // 前缀段需带分隔符（'docx' 不算 'doc'）
+    expect(idx.hasPathPrefix('')).toBe(false) // query 以 / 开头（@/components）→ 恒拒绝
+  })
 })

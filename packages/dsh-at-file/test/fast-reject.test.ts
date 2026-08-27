@@ -94,7 +94,17 @@ describe('normalizeFastReject', () => {
       cjkProse: { enabled: false, minLength: 20, dotExempt: false, slashExempt: false },
       invalidChar: { enabled: false },
       indexFastMiss: { enabled: false },
+      segmentFastMiss: { enabled: false },
+      emptyQuery: 'show-all',
     }
     expect(normalizeFastReject(full)).toEqual(full)
+  })
+  it('fills segmentFastMiss and emptyQuery from preset when missing', () => {
+    const partial = {
+      cjkProse: { enabled: true, minLength: 12, dotExempt: true, slashExempt: true },
+      invalidChar: { enabled: true },
+      indexFastMiss: { enabled: true },
+    }
+    expect(normalizeFastReject(partial)).toEqual(FAST_REJECT_PRESET)
   })
 })

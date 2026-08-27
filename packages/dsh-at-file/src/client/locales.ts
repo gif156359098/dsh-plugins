@@ -25,6 +25,9 @@ export const zh = {
   'card.fastRejectSlashExempt': '含 / 或 \\ 的输入豁免',
   'card.fastRejectInvalidChar': '过滤含非法路径字符的输入',
   'card.fastRejectIndex': '索引无匹配时直接关闭（索引就绪后生效）',
+  'card.fastRejectSegment':
+    '路径首段非工作区目录时直接关闭（拦截 @scope/pkg、@user/repo 类包名/仓库名）',
+  'card.fastRejectEmptyQuery': '仅当 @ 后输入字符时才展示候选（关闭「敲 @ 即弹出全部文件」）',
 }
 
 export const en = {
@@ -54,6 +57,10 @@ export const en = {
   'card.fastRejectSlashExempt': 'Exempt inputs containing "/" or "\\"',
   'card.fastRejectInvalidChar': 'Filter inputs containing invalid path chars',
   'card.fastRejectIndex': 'Close directly when the index has no match (once ready)',
+  'card.fastRejectSegment':
+    'Close when the first path segment is not a workspace directory (blocks @scope/pkg, @user/repo)',
+  'card.fastRejectEmptyQuery':
+    'Show candidates only after typing past "@" (disables showing all files on "@")',
 }
 
 /** Dictionary key union of the `dsh-at-file` namespace (kept in sync with zh). */

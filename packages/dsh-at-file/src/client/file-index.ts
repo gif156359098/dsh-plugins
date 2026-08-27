@@ -10,6 +10,13 @@ export interface FileIndex {
   readonly status: FileIndexStatus
   /** 命中判据与搜索内核一致：rel/name 小写 includes；空 query 恒 true。 */
   hasMatch(query: string): boolean
+  /**
+   * 段级判定（R3）：`seg` 是否作为路径前缀存在于索引中
+   * （rel === seg 或 rel.startsWith(seg + '/')，小写比较）。真实相对路径
+   * `a/b` 的首段必然是工作区存在的目录/文件；`@scope/pkg` 的 `scope` 不在
+   * 工作区时返回 false。空段（query 以 / 开头）恒 false——rel 无前导 `/`。
+   */
+  hasPathPrefix(seg: string): boolean
   merge(entries: readonly FileIndexEntry[]): void
   prune(query: string): void
   replace(entries: readonly FileIndexEntry[]): void
@@ -30,6 +37,11 @@ export function createFileIndex(): FileIndex {
       if (query === '') return true
       const q = query.toLowerCase()
       return rels.some((rel) => rel.includes(q)) || names.some((name) => name.includes(q))
+    },
+    hasPathPrefix(seg) {
+      if (seg === '') return false
+      const s = seg.toLowerCase()
+      return rels.some((rel) => rel === s || rel.startsWith(s + '/'))
     },
     merge(entries) {
       if (entries.length === 0) return

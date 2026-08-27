@@ -198,6 +198,8 @@ describe('card model fastReject', () => {
       cjkProse: { enabled: true, minLength: 12, dotExempt: true, slashExempt: true },
       invalidChar: { enabled: true },
       indexFastMiss: { enabled: true },
+      segmentFastMiss: { enabled: true },
+      emptyQuery: 'require-input',
     },
   }
 
@@ -234,5 +236,16 @@ describe('card model fastReject', () => {
     await model.save()
     const write = f.calls.find(([field]) => field === 'fastReject')
     expect(write?.[1]).toEqual({ ...FR_VALUE.fastReject, invalidChar: { enabled: false } })
+  })
+
+  it('stages segmentFastMiss and emptyQuery patches', () => {
+    const f = fakeScope({ value: FR_VALUE })
+    const model = createCardModel(f.scope)
+    model.setFastReject({ segmentFastMiss: { enabled: false }, emptyQuery: 'show-all' })
+    const snap = model.getSnapshot()
+    expect(snap.fastReject.segmentFastMiss.enabled).toBe(false)
+    expect(snap.fastReject.emptyQuery).toBe('show-all')
+    expect(snap.fastReject.indexFastMiss.enabled).toBe(true) // 未触碰字段保持
+    expect(snap.dirty).toBe(true)
   })
 })

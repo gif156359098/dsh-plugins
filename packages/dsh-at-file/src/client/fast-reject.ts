@@ -15,6 +15,10 @@ export interface FastRejectConfig {
   invalidChar: InvalidCharRule
   /** 与 host Config schema 一致为对象形态 { enabled: boolean }。 */
   indexFastMiss: InvalidCharRule
+  /** R3：含 / 的 query 首段非工作区路径前缀时拒绝。 */
+  segmentFastMiss: InvalidCharRule
+  /** 空 query（刚敲下 @）的候选行为：require-input 不展示，show-all 展示全部。 */
+  emptyQuery: 'require-input' | 'show-all'
 }
 
 /** 内置预设：用户未配置/旧配置缺字段时回落（与 host Config schema 默认值保持一致）。 */
@@ -22,6 +26,8 @@ export const FAST_REJECT_PRESET: FastRejectConfig = {
   cjkProse: { enabled: true, minLength: 12, dotExempt: true, slashExempt: true },
   invalidChar: { enabled: true },
   indexFastMiss: { enabled: true },
+  segmentFastMiss: { enabled: true },
+  emptyQuery: 'require-input',
 }
 
 /** Windows 文件名非法字符（/ 与 \ 是路径分隔符，不在此列）。 */
@@ -56,10 +62,13 @@ export function normalizeFastReject(raw: unknown): FastRejectConfig {
     cjkProse?: Partial<CjkProseRule>
     invalidChar?: Partial<InvalidCharRule>
     indexFastMiss?: Partial<InvalidCharRule>
+    segmentFastMiss?: Partial<InvalidCharRule>
+    emptyQuery?: 'require-input' | 'show-all'
   }
   const c = value.cjkProse ?? {}
   const ic = value.invalidChar ?? {}
   const im = value.indexFastMiss ?? {}
+  const sm = value.segmentFastMiss ?? {}
   return {
     cjkProse: {
       enabled: c.enabled ?? FAST_REJECT_PRESET.cjkProse.enabled,
@@ -73,5 +82,9 @@ export function normalizeFastReject(raw: unknown): FastRejectConfig {
     indexFastMiss: {
       enabled: im.enabled ?? FAST_REJECT_PRESET.indexFastMiss.enabled,
     },
+    segmentFastMiss: {
+      enabled: sm.enabled ?? FAST_REJECT_PRESET.segmentFastMiss.enabled,
+    },
+    emptyQuery: value.emptyQuery === 'show-all' ? 'show-all' : FAST_REJECT_PRESET.emptyQuery,
   }
 }

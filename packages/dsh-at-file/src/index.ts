@@ -29,11 +29,17 @@ export const Config = z.object({
       indexFastMiss: z.object({
         enabled: z.boolean().default(true),
       }),
+      segmentFastMiss: z.object({
+        enabled: z.boolean().default(true),
+      }),
+      emptyQuery: z.union([z.const('require-input'), z.const('show-all')]).default('require-input'),
     })
     .default({
       cjkProse: { enabled: true, minLength: 12, dotExempt: true, slashExempt: true },
       invalidChar: { enabled: true },
       indexFastMiss: { enabled: true },
+      segmentFastMiss: { enabled: true },
+      emptyQuery: 'require-input',
     }),
 })
 

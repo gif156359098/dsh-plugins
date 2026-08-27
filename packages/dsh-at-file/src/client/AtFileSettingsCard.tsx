@@ -202,6 +202,32 @@ export function AtFileSettingsCard({ scope, t }: AtFileSettingsCardProps) {
               />
               {t('card.fastRejectIndex')}
             </label>
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-segment">
+              <input
+                id="dsh-at-file-fr-segment"
+                type="checkbox"
+                checked={state.fastReject.segmentFastMiss.enabled}
+                disabled={!state.writable}
+                onChange={(e) =>
+                  model.setFastReject({ segmentFastMiss: { enabled: e.target.checked } })
+                }
+              />
+              {t('card.fastRejectSegment')}
+            </label>
+            <label className={styles.checkRow} htmlFor="dsh-at-file-fr-empty">
+              <input
+                id="dsh-at-file-fr-empty"
+                type="checkbox"
+                checked={state.fastReject.emptyQuery === 'require-input'}
+                disabled={!state.writable}
+                onChange={(e) =>
+                  model.setFastReject({
+                    emptyQuery: e.target.checked ? 'require-input' : 'show-all',
+                  })
+                }
+              />
+              {t('card.fastRejectEmptyQuery')}
+            </label>
             <p className={styles.hint}>{t('card.fastRejectHint')}</p>
           </div>
           <div className={styles.field}>
