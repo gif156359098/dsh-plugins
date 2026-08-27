@@ -54,7 +54,8 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
 
   // 独立滚动区兜底：树/预览各自滚动，滚动到边界时阻止默认动作（防浏览器滚动链
   // 带动另一侧/外层）。React 18 合成 onWheel 是 passive，preventDefault 无效，
-  // 必须用原生非 passive 监听。
+  // 必须用原生非 passive 监听。ref 挂在实际滚动容器（.treeWrapper/.previewContent）
+  // 上，二者在组件生命周期内恒定存在，useEffect 安装一次即可。
   useEffect(() => {
     const install = (el: HTMLDivElement | null): (() => void) | undefined => {
       if (!el) return undefined
@@ -208,30 +209,37 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
     )
   }
 
-  const previewPane: ReactNode =
-    preview && preview.err ? (
-      <div ref={previewRef} className={styles.preview + ' ' + styles.previewErr}>
-        {preview.err}
-      </div>
-    ) : preview && preview.text !== undefined ? (
-      <div ref={previewRef} className={styles.preview + ' ' + styles.md}>
-        {preview.ext === 'md' || preview.ext === 'markdown' ? (
-          renderMarkdown(preview.text)
+  // 预览统一结构：.preview（相对定位）> .previewContent（绝对定位滚动容器）> 内容。
+  // 滚动容器恒定存在，previewRef 不随 err/text/empty 分支切换而更换元素。
+  const previewPane: ReactNode = (
+    <div className={styles.preview}>
+      <div ref={previewRef} className={styles.previewContent}>
+        {preview && preview.err ? (
+          <div className={styles.previewErr}>{preview.err}</div>
+        ) : preview && preview.text !== undefined ? (
+          <div className={styles.md}>
+            {preview.ext === 'md' || preview.ext === 'markdown' ? (
+              renderMarkdown(preview.text)
+            ) : (
+              <pre>{preview.text}</pre>
+            )}
+          </div>
         ) : (
-          <pre>{preview.text}</pre>
+          <div className={styles.previewEmpty}>
+            {loading ? t('browser.loading') : t('browser.empty')}
+          </div>
         )}
       </div>
-    ) : (
-      <div ref={previewRef} className={styles.preview + ' ' + styles.previewEmpty}>
-        {loading ? t('browser.loading') : t('browser.empty')}
-      </div>
-    )
+    </div>
+  )
 
   return (
     <div className={styles.browser + (fill ? ' ' + styles.fill : '')}>
       <div className={styles.body}>
-        <div className={styles.tree} ref={treeRef}>
-          <div key="root">{renderDir('', '.memsearch/', 0)}</div>
+        <div className={styles.tree}>
+          <div key="root" className={styles.treeWrapper} ref={treeRef}>
+            {renderDir('', '.memsearch/', 0)}
+          </div>
         </div>
         {previewPane}
       </div>

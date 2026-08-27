@@ -18,7 +18,6 @@
   max-height: 380px;
   /* 裁剪边界：子滚动区（树/预览）必须在内部滚动，不向 body 之外透出滚动 */
   overflow: hidden;
-  border-top: 1px solid var(--dsw-alias-border-l2);
 }
 .fill .body {
   max-height: none;
@@ -27,14 +26,19 @@
 .tree {
   flex: 1;
   min-width: 220px;
-  /* flex 子项防内容撑开：高度必须受 body 约束，overflow 才成为滚动容器 */
+  /* flex 子项防内容撑开：高度必须受 body 约束，滚动容器高度才确定 */
   min-height: 0;
-  overflow: auto;
-  /* 滚动链隔离：树与预览各自滚动，不连锁滚动外层（避免左侧跟着预览一起滚） */
-  overscroll-behavior: contain;
-  padding: 8px;
   font-size: 13px;
   line-height: 1.5;
+  position: relative;
+}
+.treeWrapper {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  /* 滚动链隔离：树与预览各自滚动，滚动到边界不连锁外层（避免另一侧跟着滚） */
+  overscroll-behavior: contain;
+  padding: 8px;
 }
 .row {
   display: flex;
@@ -89,16 +93,21 @@
 .preview {
   flex: 1.4;
   min-width: 260px;
-  /* flex 子项防内容撑开：高度受 body 约束，overflow 才成为滚动容器 */
+  /* flex 子项防内容撑开：高度受 body 约束，滚动容器高度才确定 */
   min-height: 0;
-  padding: 12px 14px;
-  overflow: auto;
-  /* 滚动链隔离：与树各自独立滚动 */
-  overscroll-behavior: contain;
-  font-size: 13px;
-  line-height: 1.6;
   border-left: 1px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
+  position: relative;
+}
+.previewContent {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  /* 滚动链隔离：与树各自独立滚动，滚动到边界不连锁外层 */
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.6;
 }
 .previewEmpty {
   color: var(--dsw-alias-label-tertiary);
