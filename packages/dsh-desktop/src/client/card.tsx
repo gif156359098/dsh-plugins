@@ -331,6 +331,18 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
                 </span>
               </div>
 
+              <div className="dsd-group">
+                <p className="dsd-groupTitle">{t('card.groupSplash')}</p>
+              </div>
+              <ToggleRow
+                id="dsh-desktop-splash-bing-wallpaper"
+                label={t('card.bingWallpaper')}
+                checked={config.splash.bingWallpaper}
+                onChange={(v) =>
+                  patch((c) => ({ ...c, splash: { ...c.splash, bingWallpaper: v } }))
+                }
+              />
+
               {hint.key !== '' && (
                 <p role="status" className="dsd-status" data-tone={tone}>
                   {hint.key === 'card.actionFailed' && hint.detail

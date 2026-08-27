@@ -26,6 +26,7 @@ const base: DesktopConfig = {
     channel: 'shell',
   },
   ui: { promptedOnce: false },
+  splash: { bingWallpaper: true },
 }
 
 const t = (key: string, params?: Record<string, unknown>): string =>
@@ -243,5 +244,16 @@ describe('CardView 保存链竞态（review Finding）', () => {
     })
     // actionFailedReason 键 + 服务端错误原文（params 插值）
     expect(container.querySelector('[role="status"]')?.textContent).toContain('壳二进制未找到')
+  })
+
+  it('封面壁纸开关渲染并保存（默认开启 → 关闭）', async () => {
+    await mountCard()
+    await openCard()
+    const input = container.querySelector('#dsh-desktop-splash-bing-wallpaper') as HTMLInputElement
+    expect(input).not.toBeNull()
+    expect(input.checked).toBe(true)
+    await toggle('dsh-desktop-splash-bing-wallpaper')
+    const lastBody = putBodies[putBodies.length - 1] as DesktopConfig
+    expect(lastBody.splash.bingWallpaper).toBe(false)
   })
 })
