@@ -150,9 +150,8 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
               }
             }}
           >
-            <span className={styles.icon}>
-              <ChevronIcon className={styles.chevron} />
-            </span>
+            {/* 文件行无折叠图标（折叠语义专属目录）；空占位保持名字与目录行对齐 */}
+            <span className={styles.icon} />
             <span className={styles.name}>{f}</span>
           </div>
         )

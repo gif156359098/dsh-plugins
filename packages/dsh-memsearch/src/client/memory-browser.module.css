@@ -23,6 +23,8 @@
   flex: 1;
   min-width: 220px;
   overflow: auto;
+  /* 滚动链隔离：树与预览各自滚动，不连锁滚动外层（避免左侧跟着预览一起滚） */
+  overscroll-behavior: contain;
   padding: 8px;
   font-size: 13px;
   line-height: 1.5;
@@ -58,11 +60,14 @@
 }
 .icon {
   flex: none;
+  /* 固定 14px 图标列：目录放 chevron，文件行空占位，名字保持对齐 */
+  width: 14px;
   display: flex;
   align-items: center;
+  justify-content: center;
   color: var(--dsw-alias-label-tertiary);
 }
-/* 官方 IconChevronDownOutline14：折叠/文件 = 右向（-90°），展开 = 下向（0°） */
+/* 官方 IconChevronDownOutline14：折叠 = 右向（-90°），展开 = 下向（0°） */
 .chevron {
   transition: transform 0.15s ease;
   transform: rotate(-90deg);
@@ -79,6 +84,8 @@
   min-width: 260px;
   padding: 12px 14px;
   overflow: auto;
+  /* 滚动链隔离：与树各自独立滚动 */
+  overscroll-behavior: contain;
   font-size: 13px;
   line-height: 1.6;
   border-left: 1px solid var(--dsw-alias-border-l2);
