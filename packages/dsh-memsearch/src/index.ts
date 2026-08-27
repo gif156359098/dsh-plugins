@@ -1,1 +1,329 @@
+import { Context } from '@deepseek-ai/cordis'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { installSettingsSection } from '@deepseek-ai/dsh-settings'
+import {
+  captureExists,
+  memoryDirForProject,
+  renderTurn,
+  sessionLogPath,
+  writeCapture,
+} from './capture.js'
+import { runMaintenance } from './maintenance.js'
+import { Config, DEFAULT_AGENT_NAME, MAINTENANCE_INTERVAL_MS, NS } from './model.js'
+import { registerMemoryRecallSkill } from './recall.js'
+import { registerSkillReviewRoutes } from './routes.js'
+import {
+  deriveCollection,
+  detectMemsearchCmd,
+  hasMemoryFiles,
+  indexMemory,
+  memsearchDirFor,
+  readMemsearchConfigValue,
+  renderMemoryBlock,
+  runSearch,
+} from './search.js'
+import { resolveSummarizeMode, summarizeTurn } from './summarize.js'
+import type { MemsearchConfig } from './model.js'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { existsSync } from 'node:fs'
+// 类型级 import：把各包对 cordis Context / Events 的 declare module 合并拉进本包程序。
+// ctx.agents + 'agent/pre-step' ← dsh-agent（runtime-types.d.ts）；ctx.skills ←
+// dsh-skill；'session/event' / 'session/disposed' ← dsh-session。
+// 删除会使上述 ctx.* 属性/事件名类型检查失败。
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
+import type { Agent } from '@deepseek-ai/dsh-agent'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.skills
+import type { SkillRegistry } from '@deepseek-ai/dsh-skill'
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 session/event 与 session/disposed
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+// dsh-session-persistence 不是本包依赖，其 declare module 增强无法经 import 拉入；
+// 此处以最小局部增强声明 ctx.sessionPersistence（运行时值由宿主注入，duck-typed）。
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    sessionPersistence?: unknown
+  }
+}
+
 export const name = 'dsh-memsearch'
+
+/** 插件依赖的服务（Cordis inject 声明）。 */
+export const inject = ['agents', 'skills', 'sessionPersistence']
+
+const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+export function apply(ctx: Context, config: MemsearchConfig): void {
+  // 递归防护：summarizer 子 agent 内保持 inert（防自捕获死循环）。
+  if (process.env.MEMSEARCH_DSH_SUMMARIZE === '1') {
+    ctx.logger?.debug?.('[memsearch] summarize sub-agent: plugin inert')
+    return
+  }
+
+  // 官方 settings 接线：UI 可改、live 生效；entry 为 schema 默认值兜底。
+  let source: () => MemsearchConfig = () => config
+  installSettingsSection(ctx, NS, Config, config, {
+    setSource: (current) => {
+      source = () => current() as MemsearchConfig
+    },
+    onChange: () => {
+      // 配置变更时重解析 summarizeMode（auto 需重查 memsearch config）。
+      const resolved = resolveSummarizeMode(
+        memsearchCmd,
+        { summarizeMode: source().summarizeMode },
+        {},
+        ctx.logger,
+      )
+      opts.summarizeMode = resolved.mode
+      if (resolved.provider) opts.summarizeProvider = resolved.provider
+      if (resolved.model) opts.summarizeModel = resolved.model
+    },
+  })
+
+  const opts = {
+    captureEnabled: source().captureEnabled,
+    injectEnabled: source().injectEnabled,
+    summarizeEnabled: source().summarizeEnabled,
+    summarizeMode: source().summarizeMode as 'auto' | 'dsh-headless' | 'custom-llm',
+    summarizeProvider: undefined as string | undefined,
+    summarizeModel: undefined as string | undefined,
+    agentName: DEFAULT_AGENT_NAME,
+    milvusUri: '',
+  }
+
+  const memsearchCmd = detectMemsearchCmd()
+  opts.milvusUri = readMemsearchConfigValue(memsearchCmd, 'milvus.uri').value || ''
+
+  const collectionCache = new Map<string, string | undefined>()
+  const bootProjectDir = process.cwd()
+  const bootCollection = deriveCollection(PLUGIN_DIR, bootProjectDir)
+  const resolveCollection = (projectDir: string): string | undefined => {
+    const cached = collectionCache.get(projectDir)
+    if (cached !== undefined) return cached
+    const resolved = deriveCollection(PLUGIN_DIR, projectDir)
+    collectionCache.set(projectDir, resolved)
+    return resolved
+  }
+  const projectDirFor = (session: { header?: { cwd?: string } } | undefined): string =>
+    session?.header?.cwd || process.cwd()
+  const memDirFor = (projectDir: string): string => memoryDirForProject(memsearchDirFor(projectDir))
+
+  // --- Recall skill（始终注册） ---
+  registerMemoryRecallSkill({
+    skills: ctx.skills,
+    pluginDir: PLUGIN_DIR,
+    agentName: opts.agentName,
+    memsearchCmd,
+    projectDir: bootProjectDir,
+    collection: bootCollection,
+    milvusUri: opts.milvusUri,
+    logger: ctx.logger,
+  })
+
+  // --- 预步注入：仅在有相关记忆时注入（否则零上下文成本） ---
+  ctx.on(
+    'agent/pre-step',
+    async ({ agent, step, signal }, next) => {
+      const decision = await next()
+      if (!source().injectEnabled) return decision
+      if (decision.kind === 'reject' || signal.aborted) return decision
+      if (step !== 1) return decision
+
+      const question = (decision.messages || [])
+        .map((message) => textFromContent(message.content))
+        .find((text) => text.length > 0)
+      if (!question || question.length < 3) return decision
+
+      const projectDir = projectDirFor(agent.session)
+      const memoryDir = memDirFor(projectDir)
+      if (!hasMemoryFiles(memoryDir)) return decision
+
+      const collection = resolveCollection(projectDir)
+      if (!collection) return decision
+      const chunks = await runSearch({
+        memsearchCmd,
+        query: question,
+        collection,
+        projectDir,
+        milvusUri: opts.milvusUri,
+      })
+      if (!chunks || chunks.length === 0) return decision
+
+      const text = renderMemoryBlock(chunks)
+      const memoryMessage = createUserMessage({
+        content: [{ type: 'text', text }],
+        source: {
+          kind: 'plugin',
+          plugin: name,
+          form: 'snapshot',
+          sections: [{ name, text }],
+        },
+      })
+      return { kind: 'enter', messages: [...decision.messages, memoryMessage] }
+    },
+    { prepend: true },
+  )
+
+  // --- Capture：turn/end → 摘要（可选）→ 写记忆 + 后台索引（串行化 + 去重） ---
+  let captureChain: Promise<void> = Promise.resolve()
+  const enqueueCapture = (work: () => Promise<void>): void => {
+    captureChain = captureChain.then(work).catch((error: Error) => {
+      ctx.logger.warn(`[memsearch] capture failed: ${error.message}`)
+    })
+  }
+
+  const processTurn = async (
+    session: { id: string; header?: { cwd?: string }; events: unknown[] },
+    turnEndEvent: { data: { turn: number } },
+  ): Promise<void> => {
+    const projectDir = projectDirFor(session)
+    const render = renderTurn(session as never, turnEndEvent)
+    if (!render) return
+    const sessionId = session.id
+    const turn = turnEndEvent.data.turn
+    const dbPath = sessionLogPath(ctx.sessionPersistence, session as never)
+    const memoryDir = memDirFor(projectDir)
+    if (captureExists(memoryDir, sessionId, turn)) return
+
+    let body = render
+    if (source().summarizeEnabled) {
+      try {
+        const summary = await summarizeTurn(ctx.logger, { ...opts, projectDir }, PLUGIN_DIR, render)
+        if (summary) {
+          body = summary
+        } else {
+          ctx.logger.warn('[memsearch] summarizer returned empty output; wrote unavailable note')
+          body =
+            '- Memory summary unavailable: summarizer returned empty output. Use the transcript anchor for progressive disclosure.'
+        }
+      } catch (error) {
+        const reason = String((error as Error).message)
+          .replace(/\s+/g, ' ')
+          .trim()
+        ctx.logger.warn(`[memsearch] summarization failed (${reason}); wrote unavailable note`)
+        body = `- Memory summary unavailable: ${reason}; transcript content was omitted. Use the transcript anchor for progressive disclosure.`
+      }
+    }
+    writeCapture(memoryDir, body, sessionId, turn, dbPath)
+    const collection = resolveCollection(projectDir)
+    if (collection && hasMemoryFiles(memoryDir)) {
+      indexMemory({
+        pluginDir: PLUGIN_DIR,
+        memsearchCmd,
+        memoryDir,
+        collection,
+        projectDir,
+        milvusUri: opts.milvusUri,
+      })
+    }
+  }
+
+  if (opts.captureEnabled) {
+    ctx.on('session/event', (session, event) => {
+      if (event.type !== 'turn/end') return
+      try {
+        enqueueCapture(() => processTurn(session as never, event as never))
+      } catch (error) {
+        ctx.logger.warn(`[memsearch] capture listener failed: ${String(error)}`)
+      }
+    })
+  }
+
+  // --- Maintenance：session/disposed + 6h 兜底定时器 ---
+  const maintenanceTimer = setInterval(() => {
+    try {
+      const memoryDir = memDirFor(bootProjectDir)
+      if (!existsSync(memoryDir)) return
+      runMaintenance({
+        pluginDir: PLUGIN_DIR,
+        projectDir: bootProjectDir,
+        memsearchDir: memoryDir,
+        logger: ctx.logger,
+      })
+    } catch (error) {
+      ctx.logger.warn(`[memsearch] maintenance timer failed: ${String(error)}`)
+    }
+  }, MAINTENANCE_INTERVAL_MS)
+  maintenanceTimer.unref?.()
+
+  ctx.on('session/disposed', (session) => {
+    try {
+      const projectDir = projectDirFor(session as { header?: { cwd?: string } })
+      const memoryDir = memDirFor(projectDir)
+      if (!existsSync(memoryDir)) return
+      runMaintenance({
+        pluginDir: PLUGIN_DIR,
+        projectDir,
+        memsearchDir: memoryDir,
+        logger: ctx.logger,
+      })
+    } catch (error) {
+      ctx.logger.warn(`[memsearch] maintenance listener failed: ${String(error)}`)
+    }
+  })
+
+  // --- Skill review 路由：webServer 服务就绪后注册（1s unref 重试） ---
+  let skillReviewAttempted = false
+  const tryRegisterSkillReview = (): void => {
+    if (skillReviewAttempted) return
+    const webServer = typeof ctx.get === 'function' ? (ctx.get('webServer') as unknown) : undefined
+    if (webServer === undefined) return
+    skillReviewAttempted = true
+    try {
+      registerSkillReviewRoutes(
+        {
+          agents: ctx.agents as never,
+          logger: ctx.logger,
+          createUserMessage: (text: string) =>
+            createUserMessage({
+              content: [{ type: 'text', text }],
+              source: {
+                kind: 'plugin',
+                plugin: name,
+                form: 'snapshot',
+                sections: [{ name, text }],
+              },
+            }),
+          envProbe: () => ({
+            cliOk: memsearchCmd.length > 0,
+            dir: memsearchDirFor(bootProjectDir),
+          }),
+        },
+        webServer as never,
+        memsearchCmd,
+      )
+    } catch (error) {
+      ctx.logger.warn(`[memsearch] skill-review route registration failed: ${String(error)}`)
+    }
+  }
+  tryRegisterSkillReview()
+  const skillReviewTimer = setInterval(tryRegisterSkillReview, 1000)
+  skillReviewTimer.unref?.()
+
+  // --- 启动时暖索引（fire-and-forget） ---
+  const bootMemoryDir = memDirFor(bootProjectDir)
+  if (bootCollection && hasMemoryFiles(bootMemoryDir)) {
+    indexMemory({
+      pluginDir: PLUGIN_DIR,
+      memsearchCmd,
+      memoryDir: bootMemoryDir,
+      collection: bootCollection,
+      projectDir: bootProjectDir,
+      milvusUri: opts.milvusUri,
+    })
+  }
+}
+
+/** 从消息 content 取全部 text 块拼接（模块内复用）。 */
+function textFromContent(content: unknown): string {
+  return (Array.isArray(content) ? content : [])
+    .filter(
+      (block) =>
+        block &&
+        typeof block === 'object' &&
+        block.type === 'text' &&
+        typeof block.text === 'string',
+    )
+    .map((block) => (block as { text: string }).text)
+    .join('\n')
+    .trim()
+}
