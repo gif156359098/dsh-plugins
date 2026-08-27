@@ -94,7 +94,12 @@ export function DockBar({ sessionId, api, t }: DockBarProps) {
       <span className={styles.count}>{pending.length}</span>
       <span>{t('dock.expanded', { count: String(pending.length) })}</span>
       <span className={styles.hint}>{t('dock.hint')}</span>
-      <button type="button" className={styles.btn + ' ' + styles.btnPrimary} disabled={busy || pending.length === 0} onClick={reviewFirst}>
+      <button
+        type="button"
+        className={styles.btn + ' ' + styles.btnPrimary}
+        disabled={busy || pending.length === 0}
+        onClick={reviewFirst}
+      >
         {t('dock.review')}
       </button>
       <button type="button" className={styles.btn} onClick={load}>

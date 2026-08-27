@@ -5,4 +5,5 @@ dist-tgz/
 **/src-tauri/target/
 docs/
 .superpowers/
+.memsearch/
 pnpm-lock.yaml

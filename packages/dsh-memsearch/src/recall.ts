@@ -37,7 +37,7 @@ export function registerMemoryRecallSkill(opts: RecallOptions): void {
   }
   const agentName = opts.agentName ?? DEFAULT_AGENT_NAME
   content = content
-    .replace(/^﻿?---[\s\S]*?---\s*/u, '')
+    .replace(/^\uFEFF?---[\s\S]*?---\s*/u, '')
     .replace(/^<!--[\s\S]*?-->\s*/u, '')
     .replaceAll('{{AGENT_NAME}}', agentName)
     .replaceAll('{{MEMSEARCH_CMD}}', opts.memsearchCmd)
