@@ -1,5 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { SUMMARIZE_TIMEOUT_MS } from './model.js'
 import { readMemsearchConfigValue } from './search.js'
@@ -218,7 +220,43 @@ function summarizeCustomLlm(
   })
 }
 
-/** dsh-headless 后端：一次性 `dsh --profile headless` 子 agent（递归防护 env）。 */
+/**
+ * 渲染 headless 隔离 patch overlay 的 fallback（模板缺失时兜底）：只覆盖
+ * `session-persistence-jsonl` 的 root 到一次性临时目录，保证会话不污染共享
+ * store（功能不失效），但不做工具/上下文瘦身。root 为 JSON.stringify 双引号
+ * 形式（JSON 是 YAML 子集，Windows 反斜杠路径安全）。
+ */
+function renderHeadlessSessionRootPatchFallback(root: string): string {
+  return `- id: session-persistence-jsonl
+  config:
+    root: ${JSON.stringify(root)}
+`
+}
+
+/**
+ * 加载 headless 摘要子 agent 的瘦身 patch overlay：模板
+ * `prompts/headless-slim.patch.yml`（禁用工具/标题/技能/MCP 等非必要插件，
+ * 清空 systemPrompt 注入内容）+ root 占位符替换。`dsh --profile headless`
+ * 与 `dsh web` 默认共享 `$DSH_HOME/sessions`，headless runner 每次都会创建
+ * `session-<uuid>` 并 flush，不隔离的话每次摘要都会在 Web 会话列表（未分组
+ * 工作区）留下垃圾会话；完整 agent 注入（system prompt/工具/标题 LLM 调用）
+ * 对纯摘要任务全是浪费。模板缺失时回退到仅 root 隔离。
+ */
+export function loadHeadlessSlimPatch(pluginDir: string, root: string): string {
+  try {
+    return readFileSync(join(pluginDir, 'prompts', 'headless-slim.patch.yml'), 'utf-8').replace(
+      '__SESSION_ROOT__',
+      JSON.stringify(root),
+    )
+  } catch {
+    return renderHeadlessSessionRootPatchFallback(root)
+  }
+}
+
+/** dsh-headless 后端：一次性 `dsh --profile headless` 子 agent（递归防护 env）。
+ * 经瘦身 `--patch` overlay：摘要会话持久化 root 隔离到一次性临时目录（防污染
+ * Web 会话列表），并禁用工具/标题/技能等非必要插件（纯摘要只需指令+转写），
+ * 进程退出后递归清理临时目录。 */
 function summarizeHeadless(
   opts: SummarizeOptions,
   pluginDir: string,
@@ -234,6 +272,29 @@ function summarizeHeadless(
       )
       return
     }
+    // 一次性隔离目录 + 瘦身 patch overlay；任何分支退出都要清理。
+    let tmpDir: string
+    let patchFile: string
+    try {
+      tmpDir = mkdtempSync(join(tmpdir(), 'dsh-memsearch-summarize-'))
+      patchFile = join(tmpDir, 'patch.yml')
+      writeFileSync(patchFile, loadHeadlessSlimPatch(pluginDir, tmpDir))
+    } catch (error) {
+      reject(
+        new Error(
+          `failed to prepare headless session isolation: ${String((error as Error).message)}`,
+        ),
+      )
+      return
+    }
+    let cleaned = false
+    const cleanup = (): void => {
+      if (cleaned) return
+      cleaned = true
+      rm(tmpDir, { recursive: true, force: true }).catch(() => {
+        /* 清理失败不阻断摘要结果 */
+      })
+    }
     const promptFile = join(pluginDir, 'prompts', 'summarize.txt')
     let systemPrompt: string
     try {
@@ -246,7 +307,7 @@ function summarizeHeadless(
         )
     }
     const task = `${systemPrompt}\n\nTranscript:\n${render}`
-    const args = ['--profile', 'headless', task]
+    const args = ['--profile', 'headless', '--patch', patchFile, task]
     const child = spawn(dshCmd[0], [...dshCmd.slice(1), ...args], {
       cwd: opts.projectDir,
       env: { ...process.env, MEMSEARCH_DSH_SUMMARIZE: '1' },
@@ -259,8 +320,12 @@ function summarizeHeadless(
     child.stderr.on('data', (data) => {
       stderr += data
     })
-    child.on('error', reject)
+    child.on('error', (error) => {
+      cleanup()
+      reject(error)
+    })
     child.on('close', (code) => {
+      cleanup()
       if (code === 0) resolve(stdout.trim() || '')
       else reject(new Error(stderr.trim() || `dsh headless summarize exited with status ${code}`))
     })

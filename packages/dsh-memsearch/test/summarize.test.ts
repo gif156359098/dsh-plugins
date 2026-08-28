@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { detectDshCmd, pickWindowsCmdPath, resolveSummarizeMode } from '../src/summarize.js'
+import {
+  detectDshCmd,
+  loadHeadlessSlimPatch,
+  pickWindowsCmdPath,
+  resolveSummarizeMode,
+} from '../src/summarize.js'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('resolveSummarizeMode', () => {
   const base = { summarizeMode: undefined, summarizeProvider: undefined, summarizeModel: undefined }
@@ -74,6 +83,45 @@ describe('pickWindowsCmdPath', () => {
         () => 'echo hello',
       ),
     ).toBeNull()
+  })
+})
+
+describe('loadHeadlessSlimPatch', () => {
+  it('模板覆盖 session-persistence-jsonl 的 root 为指定临时目录', () => {
+    const patch = loadHeadlessSlimPatch(PLUGIN_DIR, '/tmp/dsh-summarize-abc123')
+    expect(patch).toContain('- id: session-persistence-jsonl')
+    expect(patch).toContain('root: "/tmp/dsh-summarize-abc123"')
+    expect(patch).not.toContain('__SESSION_ROOT__')
+  })
+
+  it('Windows 反斜杠路径以 JSON 双引号形式嵌入（YAML 安全）', () => {
+    const patch = loadHeadlessSlimPatch(PLUGIN_DIR, 'C:/Users/tester\\AppData\\Local\\Temp\\x')
+    expect(patch).toContain('root: "C:/Users/tester\\\\AppData\\\\Local\\\\Temp\\\\x"')
+  })
+
+  it('瘦身清单包含关键禁用条目（工具/标题/MCP/系统提示清空）', () => {
+    const patch = loadHeadlessSlimPatch(PLUGIN_DIR, 'C:/tmp/x')
+    for (const id of [
+      'session-title-llm',
+      'tool-fs',
+      'tool-subagent',
+      'tool-web',
+      'skill',
+      'agent-instructions',
+      'mcp-filesystem',
+      'compaction-basic',
+    ]) {
+      expect(patch).toContain(`- id: ${id}\n  disabled: true`)
+    }
+    expect(patch).toContain('includeHarnessIdentity: false')
+    expect(patch).toContain('includeRuntimeContext: false')
+  })
+
+  it('模板缺失时回退到仅 root 隔离', () => {
+    const patch = loadHeadlessSlimPatch(join(PLUGIN_DIR, 'no-such-dir'), 'C:/tmp/x')
+    expect(patch).toContain('- id: session-persistence-jsonl')
+    expect(patch).toContain('root: "C:/tmp/x"')
+    expect(patch).not.toContain('disabled: true')
   })
 })
 
