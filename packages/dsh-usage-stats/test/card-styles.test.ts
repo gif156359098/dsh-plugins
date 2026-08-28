@@ -26,7 +26,9 @@ describe('样式 token 红线（.module.css 源文件）', () => {
   })
   it('峰/闲胶囊保留图表蓝色系（有意硬编码 65,118,230）', () => {
     const css = readCss('dashboard.module.css')
-    expect(css).toContain('65, 118, 230')
+    // 兼容逗号/空格两种 rgb 语法；守护意图：胶囊必须保持图表蓝色系，禁止误改绿色
+    expect(css).toMatch(/65[,\s]+118[,\s]+230/)
     expect(css).not.toContain('46, 158, 91')
+    expect(css).not.toContain('46 158 91')
   })
 })

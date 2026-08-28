@@ -141,6 +141,23 @@ function renderTooltip(t: (key: string) => string, metric: ChartMetric, unit: To
   )
 }
 
+/** 图例：高峰/闲时色点，悬浮在图表右上角（与 tooltip 同款浮层样式）。 */
+function ChartLegend(props: { t: (key: string) => string }): JSX.Element {
+  const { t } = props
+  return (
+    <div className={styles.legend} aria-hidden="true">
+      <span className={styles.legendItem}>
+        <i className={styles.legendDot} style={{ background: PEAK_FILL }} />
+        {t('usage-stats.peak')}
+      </span>
+      <span className={styles.legendItem}>
+        <i className={styles.legendDot} style={{ background: OFF_FILL }} />
+        {t('usage-stats.off')}
+      </span>
+    </div>
+  )
+}
+
 export function HourlyBars(props: {
   rows: UsageHourRow[]
   windows: Array<[number, number]>
@@ -152,12 +169,8 @@ export function HourlyBars(props: {
   const yFmt =
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
-    <div
-      className={styles.chart}
-      style={{ height: '50vh', minHeight: 220 }}
-      role="img"
-      aria-label={t('usage-stats.chart.hourlyTitle')}
-    >
+    <div className={styles.chart} role="img" aria-label={t('usage-stats.chart.hourlyTitle')}>
+      <ChartLegend t={t} />
       <ResponsiveContainer
         width="100%"
         height="100%"
@@ -222,12 +235,8 @@ export function DailyBars(props: {
   const yFmt =
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
-    <div
-      className={styles.chart}
-      style={{ height: '50vh', minHeight: 220 }}
-      role="img"
-      aria-label={t('usage-stats.chart.dailyTitle')}
-    >
+    <div className={styles.chart} role="img" aria-label={t('usage-stats.chart.dailyTitle')}>
+      <ChartLegend t={t} />
       <ResponsiveContainer
         width="100%"
         height="100%"
@@ -284,12 +293,8 @@ export function HourlyLines(props: {
   const yFmt =
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
-    <div
-      className={styles.chart}
-      style={{ height: '50vh', minHeight: 220 }}
-      role="img"
-      aria-label={t('usage-stats.chart.hourlyTitle')}
-    >
+    <div className={styles.chart} role="img" aria-label={t('usage-stats.chart.hourlyTitle')}>
+      <ChartLegend t={t} />
       <ResponsiveContainer
         width="100%"
         height="100%"
@@ -359,12 +364,8 @@ export function DailyLines(props: {
   const yFmt =
     metric === 'tokens' ? (v: number) => fmtTokens(v, unit) : (v: number) => formatCompactYuan(v)
   return (
-    <div
-      className={styles.chart}
-      style={{ height: '50vh', minHeight: 220 }}
-      role="img"
-      aria-label={t('usage-stats.chart.dailyTitle')}
-    >
+    <div className={styles.chart} role="img" aria-label={t('usage-stats.chart.dailyTitle')}>
+      <ChartLegend t={t} />
       <ResponsiveContainer
         width="100%"
         height="100%"

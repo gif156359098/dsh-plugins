@@ -156,17 +156,20 @@ export const Heatmap = memo(function Heatmap(props: HeatmapProps): JSX.Element {
       <div
         className={styles.heatmapGrid}
         style={{
-          // 每列 1fr 铺满容器宽度（ZCode 主流形态：一天一个方块，格子随容器缩放、
-          // 由 aspect-ratio 保持正方形）；不再写死 maxWidth —— 26 周窗口下
-          // 列数足够多，铺满后格子尺寸自然协调
-          gridTemplateColumns: `auto repeat(${data.weeks.length}, minmax(0, 1fr))`,
+          // 列宽 minmax(12px, 1fr)：铺满网格，由 CSS max-width 封顶（约 22px/格）；
+          // 窄窗口下列自动收缩，最小 12px
+          gridTemplateColumns: `auto repeat(${data.weeks.length}, minmax(12px, 1fr))`,
         }}
       >
         {data.weeks.map((col, ci) => (
           <span
             key={'m' + ci}
             className={styles.monthLabel}
-            style={{ gridColumn: ci + 2, gridRow: 1 }}
+            style={{
+              // 同月连续列跨 2 列显示（放得下 "Aug"/“8月”）；跨月边界列 span 1
+              gridColumn: `${ci + 2} / span ${data.monthLabels[ci + 1] === null ? 2 : 1}`,
+              gridRow: 1,
+            }}
           >
             {monthLabel(data.monthLabels[ci])}
           </span>

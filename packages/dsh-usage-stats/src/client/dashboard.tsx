@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { DailyBars, DailyLines, HourlyBars, HourlyLines, fmtTokens, formatYuan } from './charts'
 import type { ChartMetric, ChartType, TokenUnit } from './charts'
 import type { OpenStore } from './open-store'
@@ -22,6 +30,15 @@ export interface DashboardDeps {
 
 const RANGES: Range[] = ['today', '7d', '30d', 'all']
 
+// 统计卡线性图标（16 viewBox、1.5 描边，与 trigger 图标同风格）
+const ICON_COST = 'M4.5 2.5L8 6.5l3.5-4 M3.5 6.5h9 M8 6.5V13'
+const ICON_TOKENS = 'M3.5 3.2h9 M8 3.2v9.6'
+const ICON_REQUESTS =
+  'M5 3.5v9 M5 3.5 2.8 5.7 M5 3.5 7.2 5.7 M11 12.5v-9 M11 12.5l-2.2-2.2 M11 12.5l2.2-2.2'
+const ICON_MODELS = 'M8 1.8l5.5 3.2v6L8 14.2 2.5 11V5z M8 1.8v6 M2.5 5l5.5 3.2L13.5 5'
+// 刷新：顺时针圆箭头
+const ICON_REFRESH = 'M13.5 8A5.5 5.5 0 1 1 8 2.5c1.54 0 2.94.62 3.96 1.63L13.5 5.5 M13.5 2.5v3h-3'
+
 // ---------- memo 子组件：数据刷新时 props 不变者跳过渲染 ----------
 
 const Header = memo(function Header(props: {
@@ -32,6 +49,20 @@ const Header = memo(function Header(props: {
   onClose: () => void
 }): JSX.Element {
   const { t, range, onRange, onRefresh, onClose } = props
+  const [spinning, setSpinning] = useState(false)
+  const spinTimer = useRef<number | undefined>(undefined)
+  useEffect(
+    () => () => {
+      if (spinTimer.current !== undefined) window.clearTimeout(spinTimer.current)
+    },
+    [],
+  )
+  const onRefreshClick = (): void => {
+    onRefresh()
+    setSpinning(true)
+    if (spinTimer.current !== undefined) window.clearTimeout(spinTimer.current)
+    spinTimer.current = window.setTimeout(() => setSpinning(false), 650)
+  }
   return (
     <header className={styles.head}>
       <h1 className={styles.title}>{t('usage-stats.title')}</h1>
@@ -47,7 +78,27 @@ const Header = memo(function Header(props: {
           </button>
         ))}
       </div>
-      <button type="button" className={styles.refresh} onClick={onRefresh}>
+      <button
+        type="button"
+        className={`${styles.refresh}${spinning ? ' ' + styles.refreshSpinning : ''}`}
+        onClick={onRefreshClick}
+      >
+        <svg
+          className={styles.refreshIcon}
+          width={14}
+          height={14}
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d={ICON_REFRESH}
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
         {t('usage-stats.refresh')}
       </button>
       <button
@@ -76,11 +127,33 @@ const StatsCards = memo(function StatsCards(props: {
   return (
     <div className={styles.cards}>
       <div className={styles.statCard}>
-        <i>{t('usage-stats.cost.total')}</i>
+        <i>
+          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d={ICON_COST}
+              stroke="currentColor"
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {t('usage-stats.cost.total')}
+        </i>
         <b>{formatYuan(data.totals.cost)}</b>
       </div>
       <div className={styles.statCard}>
-        <i>{t('usage-stats.tokens')}</i>
+        <i>
+          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d={ICON_TOKENS}
+              stroke="currentColor"
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {t('usage-stats.tokens')}
+        </i>
         <b>{fmtTokens(data.totals.tokens, unit)}</b>
         <em>
           {'in ' +
@@ -90,11 +163,33 @@ const StatsCards = memo(function StatsCards(props: {
         </em>
       </div>
       <div className={styles.statCard}>
-        <i>{t('usage-stats.requests')}</i>
+        <i>
+          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d={ICON_REQUESTS}
+              stroke="currentColor"
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {t('usage-stats.requests')}
+        </i>
         <b>{String(data.totals.requests)}</b>
       </div>
       <div className={styles.statCard}>
-        <i>{t('usage-stats.models')}</i>
+        <i>
+          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d={ICON_MODELS}
+              stroke="currentColor"
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {t('usage-stats.models')}
+        </i>
         <b>{String(data.totals.models)}</b>
       </div>
     </div>
@@ -133,40 +228,43 @@ const ModelTable = memo(function ModelTable(props: {
 }): JSX.Element {
   const { t, byModel, unit } = props
   return (
-    <table className={styles.table}>
-      <thead>
-        <tr>
-          {[
-            'table.model',
-            'table.requests',
-            'table.inputHit',
-            'table.inputMiss',
-            'table.output',
-            'table.totalTokens',
-            'table.costPeak',
-            'table.costOff',
-            'table.cost',
-          ].map((k) => (
-            <th key={k}>{t('usage-stats.' + k)}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {byModel.map((m) => (
-          <tr key={m.model}>
-            <td>{m.model}</td>
-            <td>{String(m.requests)}</td>
-            <td>{fmtTokens(m.inputHit, unit)}</td>
-            <td>{fmtTokens(m.inputMiss, unit)}</td>
-            <td>{fmtTokens(m.output, unit)}</td>
-            <td>{fmtTokens(m.tokens, unit)}</td>
-            <td>{formatYuan(m.costPeak)}</td>
-            <td>{formatYuan(m.costOff)}</td>
-            <td>{formatYuan(m.cost)}</td>
+    <div className={styles.tableCard}>
+      <h3 className={styles.tableTitle}>{t('usage-stats.table.title')}</h3>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            {[
+              'table.model',
+              'table.requests',
+              'table.inputHit',
+              'table.inputMiss',
+              'table.output',
+              'table.totalTokens',
+              'table.costPeak',
+              'table.costOff',
+              'table.cost',
+            ].map((k) => (
+              <th key={k}>{t('usage-stats.' + k)}</th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {byModel.map((m) => (
+            <tr key={m.model}>
+              <td>{m.model}</td>
+              <td>{String(m.requests)}</td>
+              <td>{fmtTokens(m.inputHit, unit)}</td>
+              <td>{fmtTokens(m.inputMiss, unit)}</td>
+              <td>{fmtTokens(m.output, unit)}</td>
+              <td>{fmtTokens(m.tokens, unit)}</td>
+              <td>{formatYuan(m.costPeak)}</td>
+              <td>{formatYuan(m.costOff)}</td>
+              <td>{formatYuan(m.cost)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 })
 

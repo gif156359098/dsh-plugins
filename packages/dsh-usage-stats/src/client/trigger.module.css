@@ -83,8 +83,16 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  margin: -1px -6px;
+  border-radius: 6px;
+  transition:
+    background 0.16s,
+    color 0.16s;
 }
 .sidebarCost:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 .sidebarCostIcon {
