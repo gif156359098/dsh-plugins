@@ -15,6 +15,7 @@
     "allow-shell-navigate",
     "allow-shell-mark",
     "allow-shell-open-external",
-    "allow-notify"
+    "allow-notify",
+    "allow-splash-wallpaper"
   ]
 }

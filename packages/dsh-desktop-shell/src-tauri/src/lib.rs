@@ -44,6 +44,11 @@ pub struct ShellState {
     // 窗口状态落盘节流（2026-08-27）：Resized/Moved 节流 + 最大化变化立即写。
     pub last_window_save: Option<std::time::Instant>,
     pub last_window_snapshot: Option<window_state::WindowState>,
+    // 窗口状态已应用标记（2026-08-28 bug 修复）：restore_window_state 确认恢复
+    // 生效（或超时尽力而为）后置 true，落盘守卫据此放行。此前用
+    // current_state.is_none() 判断"封面期"，但启动流程一开始就 push loading 状态
+    // （current_state 非 None），守卫失效，封面期拖动/缩放/关闭仍会覆盖记忆状态。
+    pub window_state_applied: bool,
 }
 
 // ---- 关闭到托盘（2026-08-19）----
@@ -482,62 +487,226 @@ fn ready_state_for_url(url: &str) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "phase": "ready", "url": u.to_string() }))
 }
 
-/// 就绪恢复（启动封面方案升级，2026-08-27）：读取上次退出窗口状态并应用——
-/// maximized → maximize；普通态且矩形与任一显示器工作区相交 → 恢复尺寸位置
-/// （低于 min 尺寸 clamp）；无记录/不可见 → 默认 1280×800 居中（原 grow_window
-/// 行为）。封面阶段（640×400）不应用，就绪切换时才恢复。
-fn restore_window_state(app: &AppHandle) {
+/// 就绪恢复目标（校验实际窗口状态用；Place/Default 均为物理像素）。
+enum RestoreGoal {
+    /// 恢复最大化（work_areas：校验用工作区矩形集合）。
+    Maximize {
+        work_areas: Vec<tauri::PhysicalRect<i32, u32>>,
+    },
+    /// 恢复普通态尺寸与位置。
+    Place {
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    },
+    /// 无记录 / 记忆位置不可见：默认尺寸 + 居中（位置由 center() 决定，不校验）。
+    Default {
+        width: u32,
+        height: u32,
+    },
+}
+
+/// 恢复应用后等待窗口消息循环处理的时间（set_size/set_position/maximize 异步生效）。
+const RESTORE_VERIFY_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+/// 拖动等待/校验重试的轮询间隔。
+const RESTORE_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+/// 恢复总时限（拖动等待 + 校验重试共用）：超时后最后强制应用一次并放行。
+const RESTORE_RETRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// 位置/尺寸校验容差（物理像素）：set_position/set_size 生效后应精确一致，
+/// 容差仅吸收 DPI 舍入等微小偏差。
+const RESTORE_TOL_PX: u32 = 2;
+/// 最大化尺寸校验容差（物理像素）：Windows 无边框窗口最大化时 outer rect 会
+/// 超出工作区若干像素（实测 -8 偏移 +16 尺寸），须放宽到 32px。
+const RESTORE_MAXIMIZE_TOL_PX: u32 = 32;
+
+/// Windows 左键是否按下（"用户正在拖动窗口"的判据；GetAsyncKeyState 查询全局
+/// 异步键状态，对模拟输入同样有效）。
+#[cfg(windows)]
+fn left_button_pressed() -> bool {
+    // SAFETY: GetAsyncKeyState 只查询键状态，无副作用、无先决条件。
+    unsafe {
+        (windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(
+            windows::Win32::UI::Input::KeyboardAndMouse::VK_LBUTTON.0 as i32,
+        ) as i32)
+            & 0x8000
+            != 0
+    }
+}
+
+/// 应用恢复目标（幂等，可重复调用）：Maximize 前若已（被 move loop 部分）最大化
+/// 先还原再最大化——强制 Windows 重新计算 placement，修正"状态已最大化但矩形
+/// 错乱"的残留；Place/Default 前若被误最大化同样先还原（最大化态下
+/// set_position/set_size 的语义不确定）。
+fn apply_restore_goal(w: &tauri::Window, goal: &RestoreGoal) {
+    match goal {
+        RestoreGoal::Maximize { .. } => {
+            if w.is_maximized().unwrap_or(false) {
+                let _ = w.unmaximize();
+            }
+            let _ = w.maximize();
+        }
+        RestoreGoal::Place { x, y, width, height } => {
+            if w.is_maximized().unwrap_or(false) {
+                let _ = w.unmaximize();
+            }
+            let _ =
+                w.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(*x, *y)));
+            let _ = w.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(*width, *height)));
+        }
+        RestoreGoal::Default { width, height } => {
+            if w.is_maximized().unwrap_or(false) {
+                let _ = w.unmaximize();
+            }
+            let _ = w.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(*width, *height)));
+            let _ = w.center();
+        }
+    }
+}
+
+/// 实际窗口状态与恢复目标是否一致（纯函数，可单测）。maximized 校验额外要求
+/// outer 尺寸接近某工作区——move loop 残留的"is_maximized=true 但矩形仍是封面
+/// 小窗"（用户报告 bug 的现场形态）必须判为未生效继续重试。
+fn restore_goal_matches(
+    actual: &window_state::WindowState,
+    goal: &RestoreGoal,
+    tol: u32,
+    max_tol: u32,
+) -> bool {
+    match goal {
+        RestoreGoal::Maximize { work_areas } => {
+            actual.maximized
+                && work_areas.iter().any(|m| {
+                    actual.width.abs_diff(m.size.width) <= max_tol
+                        && actual.height.abs_diff(m.size.height) <= max_tol
+                })
+        }
+        RestoreGoal::Place { x, y, width, height } => {
+            !actual.maximized
+                && actual.x.abs_diff(*x) <= tol
+                && actual.y.abs_diff(*y) <= tol
+                && actual.width.abs_diff(*width) <= tol
+                && actual.height.abs_diff(*height) <= tol
+        }
+        RestoreGoal::Default { width, height } => {
+            !actual.maximized
+                && actual.width.abs_diff(*width) <= tol
+                && actual.height.abs_diff(*height) <= tol
+        }
+    }
+}
+
+/// 恢复应用循环（后台线程，2026-08-28 拖动竞态修复）：Windows 上左键按下
+/// （用户按住标题栏拖动窗口，move loop 激活）或窗口最小化时等待不应用——
+/// move loop 期间 set_size/set_position/maximize 会被拖动循环覆盖或部分生效
+/// （bug 现场：窗口停在封面小尺寸、主内容挤在错误视口出现滚动条、悬浮标题栏
+/// 不可见，手动最小化再还原才恢复）；其余时刻应用目标并校验实际状态，不符则
+/// 重试；超时后最后强制应用一次。完成后置位 window_state_applied（放行后续
+/// 落盘）并推送 ready 状态让封面淡出导航——主内容首次出现时窗口已是目标尺寸。
+fn restore_apply_loop(app: &AppHandle, goal: RestoreGoal, ready_state: serde_json::Value) {
+    let deadline = std::time::Instant::now() + RESTORE_RETRY_TIMEOUT;
+    loop {
+        let Some(w) = app.get_window("main") else {
+            // 窗口已销毁（直接退出等）：恢复无意义，结束。
+            return;
+        };
+        // 等待条件：最小化（任务栏残留视口不适用）或 Windows 拖动中。
+        let waiting = w.is_minimized().unwrap_or(false)
+            || {
+                #[cfg(windows)]
+                {
+                    left_button_pressed()
+                }
+                #[cfg(not(windows))]
+                {
+                    false
+                }
+            };
+        if waiting {
+            if std::time::Instant::now() >= deadline {
+                apply_restore_goal(&w, &goal);
+                append_log("window: 恢复超时（窗口持续拖动/最小化），最后尝试一次");
+                break;
+            }
+            std::thread::sleep(RESTORE_RETRY_INTERVAL);
+            continue;
+        }
+        apply_restore_goal(&w, &goal);
+        // 给窗口消息循环处理时间（set_size/set_position/maximize 异步生效）。
+        std::thread::sleep(RESTORE_VERIFY_DELAY);
+        let ok = current_window_snapshot(app)
+            .map(|a| restore_goal_matches(&a, &goal, RESTORE_TOL_PX, RESTORE_MAXIMIZE_TOL_PX))
+            .unwrap_or(false);
+        if ok {
+            match &goal {
+                RestoreGoal::Maximize { .. } => append_log("window: 已恢复最大化（校验通过）"),
+                RestoreGoal::Place { x, y, width, height } => append_log(&format!(
+                    "window: 已恢复 {width}×{height} @ ({x},{y})（校验通过）"
+                )),
+                RestoreGoal::Default { width, height } => append_log(&format!(
+                    "window: 默认尺寸 {width}×{height} 居中（校验通过）"
+                )),
+            }
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            append_log("window: 恢复校验重试超时，窗口状态可能未完全恢复");
+            break;
+        }
+        std::thread::sleep(RESTORE_RETRY_INTERVAL);
+    }
+    // 放行后续落盘：确认生效（或超时尽力而为）后窗口状态即"恢复后的真实状态"；
+    // 重试期间窗口可能被 move loop 扰动，保持 false 防止过渡期交互污染
+    // window-state.json（2026-08-28 bug 修复同源守卫）。
+    app.state::<Mutex<ShellState>>()
+        .lock()
+        .unwrap()
+        .window_state_applied = true;
+    push_state(app, ready_state);
+}
+
+/// 就绪恢复（启动封面方案升级，2026-08-27；拖动竞态修复 2026-08-28）：读取
+/// 上次退出窗口状态并应用——maximized → maximize；普通态且矩形与任一显示器
+/// 工作区相交 → 恢复尺寸位置（低于 min 尺寸 clamp）；无记录/不可见 → 默认
+/// 1280×800 居中（原 grow_window 行为）。封面阶段（640×400）不应用，就绪
+/// 切换时才恢复。应用在后台线程完成（见 restore_apply_loop），确认生效后
+/// 才推送 ready_state 让封面淡出导航。
+fn restore_window_state(app: &AppHandle, ready_state: serde_json::Value) {
     let Some(w) = app.get_window("main") else {
         return;
     };
-    let Some(state) = window_state::load(&window_state_path()) else {
-        let (w_, h_) = window_state::DEFAULT_WINDOW_SIZE;
-        if let Err(e) = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w_, h_))) {
-            append_log(&format!("window: 放大失败: {e}"));
-            return;
+    let scale = w.scale_factor().unwrap_or(1.0);
+    // 目标解析（只解析不执行；应用与校验在后台线程，见 restore_apply_loop）。
+    let goal = match window_state::load(&window_state_path()) {
+        None => RestoreGoal::Default {
+            width: (window_state::DEFAULT_WINDOW_SIZE.0 * scale).round() as u32,
+            height: (window_state::DEFAULT_WINDOW_SIZE.1 * scale).round() as u32,
+        },
+        Some(state) => {
+            // Monitor::work_area() 返回工作区矩形（物理像素，&PhysicalRect 引用
+            // 故 .clone()）；available_monitors 为标准 API。
+            let monitors = w
+                .available_monitors()
+                .map(|ms| ms.iter().map(|m| m.work_area().clone()).collect::<Vec<_>>())
+                .unwrap_or_default();
+            match window_state::resolve_placement(&state, &monitors) {
+                window_state::PlacementAction::Maximize => RestoreGoal::Maximize {
+                    work_areas: monitors,
+                },
+                window_state::PlacementAction::Place { x, y, width, height } => {
+                    RestoreGoal::Place { x, y, width, height }
+                }
+                window_state::PlacementAction::Default => RestoreGoal::Default {
+                    width: (window_state::DEFAULT_WINDOW_SIZE.0 * scale).round() as u32,
+                    height: (window_state::DEFAULT_WINDOW_SIZE.1 * scale).round() as u32,
+                },
+            }
         }
-        let _ = w.center();
-        append_log(&format!("window: 无记忆状态，默认 {w_}×{h_}"));
-        return;
     };
-    // Monitor::work_area() 返回工作区矩形（物理像素，&PhysicalRect 引用故 .clone()）；
-    // available_monitors 为标准 API。
-    let monitors = w
-        .available_monitors()
-        .map(|ms| ms.iter().map(|m| m.work_area().clone()).collect::<Vec<_>>())
-        .unwrap_or_default();
-    match window_state::resolve_placement(&state, &monitors) {
-        window_state::PlacementAction::Maximize => {
-            if let Err(e) = w.maximize() {
-                append_log(&format!("window: 恢复最大化失败: {e}"));
-            }
-            append_log("window: 已恢复最大化");
-        }
-        window_state::PlacementAction::Place { x, y, width, height } => {
-            let mut ok = true;
-            if let Err(e) =
-                w.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)))
-            {
-                append_log(&format!("window: 恢复位置失败: {e}"));
-                ok = false;
-            }
-            if let Err(e) =
-                w.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(width, height)))
-            {
-                append_log(&format!("window: 恢复尺寸失败: {e}"));
-                ok = false;
-            }
-            if ok {
-                append_log(&format!("window: 已恢复 {width}×{height} @ ({x},{y})"));
-            }
-        }
-        window_state::PlacementAction::Default => {
-            let (w_, h_) = window_state::DEFAULT_WINDOW_SIZE;
-            let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w_, h_)));
-            let _ = w.center();
-            append_log("window: 记忆位置不可见，居中默认尺寸");
-        }
-    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        restore_apply_loop(&app, goal, ready_state);
+    });
 }
 
 /// 当前窗口状态快照（物理像素；最小化/取句柄失败时 None）。
@@ -565,6 +734,15 @@ fn maybe_save_window_state(app: &AppHandle) {
     };
     let state = app.state::<Mutex<ShellState>>();
     let mut guard = state.lock().unwrap();
+    // 封面阶段守卫（2026-08-28 bug 修复）：窗口状态未应用（启动 loading/error 期，
+    // 窗口还是 640×400 封面小窗）不落盘——此阶段用户拖动/缩放/最大化等交互会把
+    // 封面尺寸覆盖写进 window-state.json，冲掉上次退出记忆的真实窗口状态，导致
+    // 就绪恢复时窗口不放大/不还原（"点过标题栏就不恢复尺寸"）。restore_window_state
+    // 应用窗口状态后才放行。注意不能用 current_state.is_none() 判断——启动流程
+    // 一开始就 push loading，current_state 在封面期已非 None。
+    if !guard.window_state_applied {
+        return;
+    }
     let now = std::time::Instant::now();
     if !should_persist_window_state(
         guard.last_window_snapshot.as_ref(),
@@ -585,7 +763,13 @@ fn maybe_save_window_state(app: &AppHandle) {
 }
 
 /// CloseRequested 补写（不节流）：关闭到托盘隐藏 / 直接退出前保存最终状态。
+/// 封面阶段守卫与 maybe_save_window_state 同源（2026-08-28）：封面期点关闭
+/// （隐藏到托盘、服务继续）也不得把封面小窗状态写入记忆。
 fn save_window_state_now(app: &AppHandle) {
+    let state = app.state::<Mutex<ShellState>>();
+    if !state.lock().unwrap().window_state_applied {
+        return;
+    }
     let Some(snapshot) = current_window_snapshot(app) else {
         return;
     };
@@ -598,10 +782,12 @@ fn save_window_state_now(app: &AppHandle) {
 fn navigate_content(app: &AppHandle, url: &str) {
     match ready_state_for_url(url) {
         Ok(state) => {
-            // 就绪序列：先恢复窗口状态（封面小窗 → 主窗口尺寸/位置/最大化，
-            // 触发 Resized 同步 content webview bounds），再推 ready 让封面淡出导航。
-            restore_window_state(app);
-            push_state(app, state);
+            // 就绪序列：恢复窗口状态（后台线程：封面小窗 → 主窗口尺寸/位置/
+            // 最大化，含拖动等待与校验重试，完成后触发 Resized 同步 content
+            // webview bounds），恢复确认后再推 ready 让封面淡出导航——主内容
+            // 首次出现时窗口已是目标尺寸，不会出现小视口滚动条/标题栏错位
+            // （2026-08-28 拖动竞态修复）。
+            restore_window_state(app, state);
         }
         Err(reason) => {
             append_log(&format!("navigate: 无效 URL {url}"));
@@ -1208,6 +1394,7 @@ pub fn run() {
                 tray_ok: false,
                 last_window_save: None,
                 last_window_snapshot: None,
+                window_state_applied: false,
             }));
 
             let window = app.get_window("main").expect("main window missing");
@@ -2033,5 +2220,131 @@ mod splash_tests {
     fn splash_wallpaper_path_joins_plugin_dir() {
         let p = std::path::Path::new("C:/x/plugins/dsh-desktop");
         assert_eq!(splash_wallpaper_path_in(p), std::path::PathBuf::from("C:/x/plugins/dsh-desktop/splash-wallpaper.jpg"));
+    }
+}
+
+// ---- 恢复目标校验单测（2026-08-28 拖动竞态修复）----
+// restore_goal_matches 是纯逻辑：实际窗口状态与恢复目标的一致性判定，
+// 决定恢复循环是否继续重试。核心契约：maximize 目标必须同时满足
+// is_maximized 与"outer 尺寸接近某工作区"——move loop 残留的
+// "状态已最大化但矩形仍是封面小窗"不得误判成功。
+#[cfg(test)]
+mod restore_goal_tests {
+    use super::*;
+
+    fn st(maximized: bool, x: i32, y: i32, w: u32, h: u32) -> window_state::WindowState {
+        window_state::WindowState {
+            maximized,
+            x,
+            y,
+            width: w,
+            height: h,
+        }
+    }
+
+    fn work(w: u32, h: u32) -> tauri::PhysicalRect<i32, u32> {
+        tauri::PhysicalRect {
+            position: tauri::PhysicalPosition::new(0, 0),
+            size: tauri::PhysicalSize::new(w, h),
+        }
+    }
+
+    #[test]
+    fn maximize_matches_when_maximized_and_sized_like_work_area() {
+        let goal = RestoreGoal::Maximize {
+            work_areas: vec![work(1920, 1040)],
+        };
+        // Windows 无边框窗口最大化 outer 略超工作区（实测 -8 偏移 +16 尺寸）：
+        // 容差内匹配
+        assert!(restore_goal_matches(
+            &st(true, -8, -8, 1936, 1056),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+    }
+
+    #[test]
+    fn maximize_rejects_cover_sized_rect() {
+        // move loop 残留："状态已最大化但矩形还是封面小窗"——不得误判成功
+        let goal = RestoreGoal::Maximize {
+            work_areas: vec![work(1920, 1040)],
+        };
+        assert!(!restore_goal_matches(
+            &st(true, 0, 0, 640, 400),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+        // 未最大化同样不匹配
+        assert!(!restore_goal_matches(
+            &st(false, 0, 0, 640, 400),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+    }
+
+    #[test]
+    fn place_matches_with_tolerance() {
+        let goal = RestoreGoal::Place {
+            x: 100,
+            y: 50,
+            width: 1280,
+            height: 800,
+        };
+        assert!(restore_goal_matches(
+            &st(false, 100, 50, 1280, 800),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+        // DPI 舍入容差内仍匹配
+        assert!(restore_goal_matches(
+            &st(false, 101, 49, 1279, 801),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+        // 被拖动到别处（bug 场景）→ 不匹配，继续重试
+        assert!(!restore_goal_matches(
+            &st(false, 300, 200, 1280, 800),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+        // 误最大化 → 不匹配
+        assert!(!restore_goal_matches(
+            &st(true, 100, 50, 1280, 800),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+    }
+
+    #[test]
+    fn default_matches_size_but_not_maximized() {
+        let goal = RestoreGoal::Default {
+            width: 1280,
+            height: 800,
+        };
+        assert!(restore_goal_matches(
+            &st(false, 0, 0, 1280, 800),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+        assert!(!restore_goal_matches(
+            &st(true, 0, 0, 1280, 800),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
+        assert!(!restore_goal_matches(
+            &st(false, 0, 0, 640, 400),
+            &goal,
+            RESTORE_TOL_PX,
+            RESTORE_MAXIMIZE_TOL_PX
+        ));
     }
 }

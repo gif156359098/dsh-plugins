@@ -17,6 +17,10 @@ fn main() {
                 "shell_mark",
                 "shell_open_external",
                 "notify",
+                // 2026-08-28 修复：封面壁纸命令此前漏登记，导致 allow-splash-wallpaper
+                // 权限未生成、capabilities 无法引用，前端 invoke 被 ACL 拒绝
+                // （封面永远纯色）。与其余命令同格式。
+                "splash_wallpaper",
             ])),
     )
     .expect("failed to run tauri-build");

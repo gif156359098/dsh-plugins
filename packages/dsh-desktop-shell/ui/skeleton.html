@@ -47,10 +47,12 @@
         display: none !important;
       }
 
-      /* ===== 封面壁纸 + 玻璃蒙版（2026-08-27）=====
-        壁纸层 fixed 铺满（z-index 0）；::after 为玻璃蒙版——backdrop-filter
-        模糊壁纸 + 半透明底色，保证徽章/状态文案可辨认；深浅色跟随
-        prefers-color-scheme（与 --sp-bg/--sp-fg 同源切换）。 */
+      /* ===== 封面壁纸 + 玻璃蒙版（2026-08-27；模糊/暗度 2026-08-28 调低）=====
+         壁纸层 fixed 铺满（z-index 0）；::after 为玻璃蒙版——backdrop-filter
+         模糊壁纸 + 半透明底色，保证徽章/状态文案可辨认；深浅色跟随
+         prefers-color-scheme（与 --sp-bg/--sp-fg 同源切换）。
+         18px 模糊 + 0.45 暗底实测把壁纸抹成近纯色（看不到壁纸），调至 blur(6px)
+         + 0.32：保留玻璃质感与壁纸色彩轮廓，白字仍有对比度。 */
       #wallpaper {
         position: fixed;
         inset: 0;
@@ -64,13 +66,13 @@
         content: '';
         position: absolute;
         inset: 0;
-        backdrop-filter: blur(18px) saturate(1.3);
-        background: rgba(21, 21, 23, 0.45);
+        backdrop-filter: blur(6px) saturate(1.3);
+        background: rgba(21, 21, 23, 0.32);
       }
 
       @media (prefers-color-scheme: light) {
         #wallpaper::after {
-          background: rgba(255, 255, 255, 0.5);
+          background: rgba(255, 255, 255, 0.35);
         }
       }
 
@@ -334,6 +336,7 @@
         .catch(() => {})
       // 封面壁纸（2026-08-27）：并行拉取缓存壁纸（data URL），有值则设为背景；
       // 失败/无缓存静默——纯色封面兜底（首次安装/下载失败）。
+      // 2026-08-28：失败留 console.warn 痕迹（此前 ACL 拒绝被静默吞掉难排查）。
       invoke('splash_wallpaper')
         .then((dataUrl) => {
           if (dataUrl) {
@@ -341,7 +344,9 @@
             if (w) w.style.backgroundImage = `url("${dataUrl}")`
           }
         })
-        .catch(() => {})
+        .catch((e) => {
+          console.warn('[skeleton] splash_wallpaper 调用失败:', e)
+        })
       document.getElementById('retry').onclick = () => invoke('shell_retry')
     </script>
   </body>
