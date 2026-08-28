@@ -51,6 +51,9 @@ pub struct ShellState {
     // current_state.is_none() 判断"封面期"，但启动流程一开始就 push loading 状态
     // （current_state 非 None），守卫失效，封面期拖动/缩放/关闭仍会覆盖记忆状态。
     pub window_state_applied: bool,
+    // 托盘首次隐藏提示（2026-08-31，P1-4）：进程生命周期内第一次"关闭到托盘"
+    // 时弹系统通知（"仍在后台运行"），避免用户误以为应用已退出；之后静默。
+    pub tray_hint_shown: bool,
 }
 
 // ---- 关闭到托盘（2026-08-19）----
@@ -113,6 +116,22 @@ fn titlebar_action(webview: tauri::Webview, action: String) -> Result<(), String
         "close" => window.close().map_err(|e| e.to_string()),
         _ => Err(format!("unknown titlebar action: {action}")),
     }
+}
+
+// 主题跨 webview 同步（2026-08-31，P1-2）：内容 webview 上报 Web UI 实际
+// color-scheme（THEME_SYNC_SCRIPT 检测 <html> 内联 style），壳转发到标题栏
+// webview（label main = titlebar.html）设置 data-scheme——标题栏取色跟随
+// Web UI 主题而非系统，用户手动切主题与系统不一致时标题栏不割裂。
+// 仅 macOS 标题栏可见；win32/linux 为 0×0 幽灵 webview，eval 无害。
+// scheme 已由脚本侧过滤为 light/dark，{:?} 转义防字符串注入。
+#[tauri::command]
+fn shell_theme_sync(app: tauri::AppHandle, scheme: String) -> Result<(), String> {
+    if let Some(wv) = app.get_webview("main") {
+        let _ = wv.eval(&format!(
+            "window.__setShellScheme && window.__setShellScheme({scheme:?})"
+        ));
+    }
+    Ok(())
 }
 
 // ---- 日志助手（Task 4）----
@@ -1011,6 +1030,55 @@ const BRIDGE_SCRIPT: &str = r#"
   }, true)
 "#;
 
+// 主题跨 webview 同步脚本（2026-08-31，P1-2）：内容 webview 每个文档执行。
+// Web UI 在 <html> 内联 style 写入 color-scheme（React 渲染，与系统设置无关）；
+// 检测到 light/dark 时 invoke shell_theme_sync 通知壳，壳再 eval 到标题栏
+// webview（macOS 可见的 titlebar.html）设置 data-scheme。骨架页等无
+// color-scheme 声明（计算值 normal）不上报，标题栏回退系统主题兜底。
+// 变更经 MutationObserver + rAF 节流合并高频 style/class 变化（与
+// TITLEBAR_SCRIPT 的主题跟随同款节流模式）。
+const THEME_SYNC_SCRIPT: &str = r#"
+  (function () {
+    function scheme() {
+      var cs = ''
+      try {
+        cs = getComputedStyle(document.documentElement).colorScheme || ''
+      } catch (e) {
+        return ''
+      }
+      return cs === 'light' || cs === 'dark' ? cs : ''
+    }
+    function report() {
+      var s = scheme()
+      if (s) {
+        window.__TAURI_INTERNALS__.invoke('shell_theme_sync', { scheme: s }).catch(function () {})
+      }
+    }
+    function boot() {
+      report()
+      var dirty = false
+      function schedule() {
+        if (dirty) return
+        dirty = true
+        window.requestAnimationFrame(function () {
+          dirty = false
+          report()
+        })
+      }
+      var mo = new MutationObserver(schedule)
+      mo.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['style', 'class'],
+      })
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot)
+    } else {
+      boot()
+    }
+  })()
+"#;
+
 // 禁用浏览器原生右键菜单（Task 8）：WebView2 / WKWebView 的默认上下文菜单均由
 // DOM contextmenu 事件驱动，capture 阶段 preventDefault 即可抑制；应用自身的
 // 自定义右键菜单（若官方 UI 实现）不受影响。Linux webkit2gtk 本无默认菜单，
@@ -1409,7 +1477,8 @@ pub fn run() {
             shell_navigate,
             shell_open_external,
             splash_wallpaper,
-            notify
+            notify,
+            shell_theme_sync
         ])
         .setup(|app| {
             // launcher.json 解析（Task 2）：--launcher 参数优先，缺省用
@@ -1450,6 +1519,7 @@ pub fn run() {
                 last_window_save: None,
                 last_window_snapshot: None,
                 window_state_applied: false,
+                tray_hint_shown: false,
             }));
 
             let window = app.get_window("main").expect("main window missing");
@@ -1508,6 +1578,7 @@ pub fn run() {
             // 首帧前背景即封面色，同时兜住远程导航的二次白屏。
             .background_color(tauri::webview::Color(21, 21, 23, 255))
             .initialization_script(BRIDGE_SCRIPT)
+            .initialization_script(THEME_SYNC_SCRIPT)
             .initialization_script(CONTEXT_MENU_SCRIPT);
             // Task 9：悬浮标题栏仅 Win/Linux 注入（macOS 由原生红绿灯 +
             // titlebar.html 承担标题栏职责）。
@@ -1582,6 +1653,43 @@ pub fn run() {
                         api.prevent_close();
                         if let Some(w) = app_handle.get_window("main") {
                             let _ = w.hide();
+                        }
+                        // 托盘首次隐藏提示（2026-08-31，P1-4）：进程生命周期内第一次
+                        // 关闭到托盘时弹系统通知，告知"仍在后台运行、点击托盘恢复"——
+                        // 窗口直接消失无提示时用户会误以为应用已退出（服务仍在后台）。
+                        // 之后静默（每次启动最多提示一次，避免打扰）。走 notify-rust
+                        // 与通知桥同一通道（tauri 2.11 TrayIcon 无气泡 API）；Windows
+                        // AUMID 处理与 notify 桥同款（未注册时回退 PowerShell AUMID）。
+                        // 通知无需点击回调（恢复窗口是托盘图标的职责）。
+                        let hint = {
+                            let state = app_handle.state::<Mutex<ShellState>>();
+                            let mut guard = state.lock().unwrap();
+                            if guard.tray_hint_shown {
+                                false
+                            } else {
+                                guard.tray_hint_shown = true;
+                                true
+                            }
+                        };
+                        if hint {
+                            let hint_app = app_handle.clone();
+                            std::thread::spawn(move || {
+                                let mut n = notify_rust::Notification::new();
+                                n.summary("DSH 仍在后台运行")
+                                    .body("窗口已最小化到托盘，点击托盘图标可恢复。");
+                                #[cfg(windows)]
+                                if !is_dev_exe_path()
+                                    && aumid_registered_cached(&hint_app.config().identifier)
+                                {
+                                    n.app_id(&hint_app.config().identifier);
+                                }
+                                match n.show() {
+                                    Ok(_) => append_log("tray: 已展示首次隐藏提示"),
+                                    Err(e) => {
+                                        append_log(&format!("tray: 首次隐藏提示失败: {e}"))
+                                    }
+                                }
+                            });
                         }
                         append_log("关闭请求：已隐藏到托盘（服务继续运行）");
                     } else {
@@ -2098,6 +2206,33 @@ mod titlebar_script_tests {
         assert!(s.contains("MutationObserver"), "主题切换监听");
         assert!(s.contains("colorScheme"), "读取文档实际 color-scheme");
         assert!(s.contains("data-dsh-overlay"), "immersive 隐藏按钮规则");
+        // 2026-08-31（P1-2/P2-5/P2-7/P2-8）：新增能力断言，防误删关键逻辑
+        assert!(s.contains("ResizeObserver"), "顶部条避让运行时测量（P2-5）");
+        assert!(s.contains("getBoundingClientRect"), "顶部条避让几何计算（P2-5）");
+        assert!(s.contains("focus-visible"), "键盘焦点可见（P2-7）");
+        assert!(s.contains("tabindex"), "窗口按钮 Tab 序列提前（P2-7）");
+        assert!(s.contains("transition"), "hover 过渡（P2-8）");
+        assert!(s.contains("prefers-reduced-motion"), "reduced-motion 关闭过渡");
+    }
+}
+
+// ---- 主题同步脚本健全性单测（2026-08-31，P1-2）----
+// THEME_SYNC_SCRIPT 是嵌入二进制的大段 JS，编译期无法校验语义；
+// 断言必需标记存在，防止误删关键逻辑。
+#[cfg(test)]
+mod theme_sync_script_tests {
+    use super::*;
+
+    #[test]
+    fn theme_sync_script_contains_required_parts() {
+        let s = THEME_SYNC_SCRIPT;
+        assert!(s.contains("shell_theme_sync"), "主题同步 invoke 命令");
+        assert!(s.contains("colorScheme"), "读取文档实际 color-scheme");
+        assert!(s.contains("MutationObserver"), "主题切换监听");
+        assert!(s.contains("requestAnimationFrame"), "rAF 节流");
+        assert!(s.contains("DOMContentLoaded"), "文档就绪再启动");
+        assert!(s.contains("light"), "浅色分支");
+        assert!(s.contains("dark"), "深色分支");
     }
 }
 

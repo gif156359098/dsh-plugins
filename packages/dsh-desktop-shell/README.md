@@ -87,7 +87,7 @@ Square*Logo.png / iOS / Android）。标题栏应用图标为 `ui/icon.svg`（�
 
 ## 跨平台标题栏
 
-40px 自定义标题栏按平台差异化（主题深浅色跟随系统）：
+40px 自定义标题栏按平台差异化（主题取色跟随 Web UI 显式主题，无声明时兜底系统深浅色）：
 
 | 平台    | 风格                                                       | 机制                                                                                                |
 | ------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -99,11 +99,20 @@ Windows 窗口不使用 transparent（2026-08-27 白屏修复：窗口与内容 
 `#151517` 背景，WebView2 首帧前合成器即为封面色，消除"白屏 → 封面"闪烁），毛玻璃
 效果经 `set_effects` 叠加在窗口背景上。
 
-Windows 窗口控制按钮图标位于 `ui/icons/`（window-minimize / window-maximize-outward /
-window-restore-inward / window-close，线条风格 SVG）；最大化/还原图标随窗口状态切换
-（`plugin:window|is_maximized`，core:default 权限已含）。
+Windows 窗口控制按钮图标由内容 webview 的注入脚本（`ui/titlebar-inject.js`）内联
+SVG 渲染（`currentColor` 继承按钮颜色、随深浅主题变量变化；远程 origin 无法引用
+本地静态图标文件）；最大化/还原图标随窗口状态切换（`plugin:window|is_maximized`，
+core:default 权限已含）。`ui/titlebar.html` 在 win32/linux 为 0×0 幽灵 webview、
+macOS 下按钮由系统交通灯接管，均不渲染窗口按钮（不重复实现）。
 
 平台检测：`titlebar.html` 内嵌 UA 判断（Macintosh/Windows NT/linux），设 `data-platform` 属性切换 CSS 分支。
+
+主题同步（2026-08-31）：Web UI 主题独立于系统（用户手动切换），若标题栏只跟随
+系统会在不一致时割裂（macOS 深色标题栏 + 浅色 Web UI；Windows 图标色与 Mica 材质
+错配）。内容 webview 注入 `THEME_SYNC_SCRIPT`（lib.rs）检测 `<html>` 实际
+`color-scheme`，经 `shell_theme_sync` 命令转发到标题栏 webview 设置 `data-scheme`；
+`ui/titlebar.html` 与 `ui/titlebar-inject.js` 的取色均为「Web UI 主题（data-scheme）
+→ 系统主题（prefers-color-scheme 兜底）→ 深色默认」三级。
 
 > **维护约束**：平台配置文件（RFC 7396）对数组是整体替换——`tauri.macos.conf.json` 与
 > `tauri.windows.conf.json` 中的 `app.windows` 必须保持主配置 `tauri.conf.json` `windows[0]`
@@ -122,7 +131,9 @@ window-restore-inward / window-close，线条风格 SVG）；最大化/还原图
   自动按 `false` 语义降级（关闭即停服退出）。
 - 托盘行为：左键单击切换窗口显隐为 Windows/macOS 行为；Linux（libappindicator
   不派发单击事件）请使用右键菜单「显示窗口 / 退出」（「退出」同样先停服）。
-  关闭隐藏到托盘不受此平台差异影响。
+  关闭隐藏到托盘不受此平台差异影响。每次启动**第一次**关闭到托盘会弹系统通知
+  （「DSH 仍在后台运行，点击托盘图标可恢复」），之后静默——窗口消失无提示时
+  用户会误以为应用已退出。
 - 动态端口（2026-08-29）：壳拉起服务时优先官方默认端口 3080（与 Web 版一致、地址
   稳定）；3080 被占用（端口冲突无法启动）时自动选一个 OS 分配的空闲端口，以
   `--port <p>` 注入拉起命令（命令已显式 `--port` 时尊重用户指定、不注入）。导航

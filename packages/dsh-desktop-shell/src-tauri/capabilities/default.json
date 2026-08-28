@@ -16,6 +16,7 @@
     "allow-shell-mark",
     "allow-shell-open-external",
     "allow-notify",
-    "allow-splash-wallpaper"
+    "allow-splash-wallpaper",
+    "allow-shell-theme-sync"
   ]
 }

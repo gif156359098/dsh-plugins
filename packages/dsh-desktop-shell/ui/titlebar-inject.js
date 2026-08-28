@@ -7,10 +7,10 @@
 
   var UA = navigator.userAgent
   var IS_WIN = /Windows NT/.test(UA)
-  var BTN_W = 28 // 按钮边长（与 titlebar.html 一致）
+  var BTN_W = 32 // 按钮边长（2026-08-31：28 → 32 扩大命中区；与 titlebar.html 一致）
   var BTN_GAP = 8 // 按钮间距
   var RIGHT_PAD = 12 // 按钮块右缘边距（与 titlebar.html 一致）
-  var BUTTONS_W = RIGHT_PAD + BTN_W * 3 + BTN_GAP * 2 // = 112
+  var BUTTONS_W = RIGHT_PAD + BTN_W * 3 + BTN_GAP * 2 // = 124
   // 侧边栏宽度（Task 2 实测）：官方侧边栏展开宽度实测为 280，不是骨架页的 260。
   // 拖拽条从 280 起，会覆盖骨架页主区左上 11px——该区域（y<12）无非交互元素、
   // 无可见内容，无害（骨架页侧边栏仅 260，但主区该角落为空）。
@@ -24,9 +24,10 @@
   var DRAG_LEFT = SIDEBAR_W
   var DRAG_RIGHT = BUTTONS_W
 
-  // win32 线条图标内联（远程 origin 引用不了 ui/icons/*.svg）。描边用
-  // currentColor 继承按钮的 color（--dsh-tb-fg），深浅色由 CSS 变量统一控制，
-  // hover 时随 color 变化（关闭按钮 hover 变白）。
+  // 线条图标内联（远程 origin 引用不了 ui/icons/*.svg；titlebar.html 引用的是
+  // 本地文件版，同款 path）。描边用 currentColor 继承按钮的 color
+  // （--dsh-tb-fg），深浅色由 CSS 变量统一控制，hover 时随 color 变化
+  // （关闭按钮 hover 变白）。
   var ICONS = {
     minimize:
       '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8H12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
@@ -37,8 +38,6 @@
     close:
       '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.2 4.2L11.8 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11.8 4.2L4.2 11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   }
-  // linux 字符符号（与 titlebar.html 一致）
-  var GLYPHS = { minimize: '\u2013', maximize: '\u25A1', close: '\u2715' }
   // action → 图标映射（action 名与命令一致，图标键不同）
   var iconMap = { minimize: ICONS.minimize, toggle_maximize: ICONS.maximize, close: ICONS.close }
 
@@ -69,6 +68,60 @@
     if (bar) bar.setAttribute('data-scheme', usedScheme())
   }
 
+  // ---- 主区顶部条右缘避让（2026-08-31 重做，替代硬编码哈希类名）----
+  // 旧实现硬编码 `.wSkVaW_header { padding-right: 128px }`——CSS Modules 哈希类名随
+  // Web UI 构建变化，升级即失效（失效时 Session log 按钮被悬浮按钮块遮挡）。
+  // 新实现运行时测量：按语义定位"主区顶部条"（视口顶部、高度适中、宽度大的 header
+  // 元素，不依赖哈希类名），动态计算避让宽度 = 按钮块宽 + 边距 - header 右缘到
+  // 视口右缘的间隙。header 尺寸变化（侧边栏折叠/展开）与窗口 resize 时重算。
+  // 找不到顶部条（骨架页 / Web UI 改版）→ 跳过并 console.warn 留痕（静默无害）。
+  var TOP_BAR_PAD = BUTTONS_W + 16 // 按钮块 124 + 16 边距 = 140
+
+  function findTopHeader() {
+    var hdrs = document.querySelectorAll('header')
+    var best = null
+    for (var i = 0; i < hdrs.length; i++) {
+      var r = hdrs[i].getBoundingClientRect()
+      if (r.top < 24 && r.height > 16 && r.height < 96 && r.width > 240) {
+        if (!best || r.width > best.width) best = hdrs[i]
+      }
+    }
+    return best
+  }
+
+  // ResizeObserver 观察的当前 header 节点（SPA 重渲染可能替换节点，需跟随）
+  // 与避让重算节流状态：放 IIFE 顶层，boot 内注册观察器、回调复用。
+  var padObserved = null
+  var padRo = null
+  var padDirty = false
+
+  function schedulePad() {
+    if (padDirty) return
+    padDirty = true
+    window.requestAnimationFrame(function () {
+      padDirty = false
+      applyTopBarPad()
+    })
+  }
+
+  function applyTopBarPad() {
+    var header = findTopHeader()
+    if (!header) return
+    // header 节点被 SPA 替换时重新挂观察目标（旧节点卸载后 RO 静默失效）
+    if (padObserved !== header) {
+      if (padRo && padObserved) padRo.unobserve(padObserved)
+      if (!padRo) padRo = new ResizeObserver(schedulePad)
+      padRo.observe(header)
+      padObserved = header
+    }
+    var vw = document.documentElement.clientWidth
+    var right = header.getBoundingClientRect().right
+    // header 右缘与视口右缘的间隙；右缘越靠左，所需避让越小
+    var gap = Math.max(0, vw - right)
+    var pad = Math.max(0, TOP_BAR_PAD - gap)
+    if (header.style.paddingRight !== pad + 'px') header.style.paddingRight = pad + 'px'
+  }
+
   function boot() {
     if (document.getElementById('dsh-titlebar')) return
 
@@ -97,9 +150,12 @@
         BTN_W +
         'px !important;height:' +
         BTN_W +
-        'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;}',
+        'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;transition:background-color 100ms ease,color 100ms ease !important;}',
       '#dsh-titlebar .dsh-tb-btn:hover{background:var(--dsh-tb-hover) !important;}',
+      // 键盘焦点可见（P2-7）：品牌蓝 outline（与仓库 UI 一致性规范同款）
+      '#dsh-titlebar .dsh-tb-btn:focus-visible{outline:2px solid #4d6bfe !important;outline-offset:-2px !important;}',
       '#dsh-titlebar .dsh-tb-btn.dsh-tb-close:hover{background:#e81123 !important;color:#fff !important;}',
+      '@media (prefers-reduced-motion: reduce){#dsh-titlebar .dsh-tb-btn{transition:none !important;}}',
       '#dsh-titlebar .dsh-tb-ic{width:14px !important;height:14px !important;display:block !important;}',
       '#dsh-titlebar .dsh-tb-ic svg{display:block !important;}',
       // immersive（shell.overlay 沉浸条目）：隐藏窗口按钮块，拖拽条不受影响
@@ -111,18 +167,14 @@
     var strip = el('div', { class: 'dsh-tb-strip' })
     strip.setAttribute('data-tauri-drag-region', 'deep')
 
-    // 窗口按钮块
+    // 窗口按钮块（2026-08-31：tabindex=1 提前 Tab 序列——标题栏控件先于 Web UI 内容
+    // 聚焦，符合桌面应用键盘惯例；三个按钮同值按 DOM 顺序排列）
     var btns = el('div', { class: 'dsh-tb-btns' })
     var defs = [
       { action: 'minimize', label: '最小化' },
       { action: 'toggle_maximize', label: '最大化' },
       { action: 'close', label: '关闭', close: true },
     ]
-    var glyphMap = {
-      minimize: GLYPHS.minimize,
-      toggle_maximize: GLYPHS.maximize,
-      close: GLYPHS.close,
-    }
     defs.forEach(function (d) {
       var b = el('button', {
         class: 'dsh-tb-btn' + (d.close ? ' dsh-tb-close' : ''),
@@ -130,10 +182,9 @@
         'aria-label': d.label,
         title: d.label,
         'data-action': d.action,
+        tabindex: '1',
       })
-      b.innerHTML = IS_WIN
-        ? '<span class="dsh-tb-ic">' + iconMap[d.action] + '</span>'
-        : '<span class="dsh-tb-glyph">' + glyphMap[d.action] + '</span>'
+      b.innerHTML = '<span class="dsh-tb-ic">' + iconMap[d.action] + '</span>'
       b.addEventListener('click', function () {
         window.__TAURI_INTERNALS__
           .invoke('titlebar_action', { action: d.action })
@@ -188,14 +239,19 @@
     })
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', scheduleScheme)
 
-    // 主区顶部条右缘避让（Task 9）：会话日志按钮被推出按钮块覆盖区，视觉与点击双恢复。
-    // 选择器/数值来自 Task 2 实测（Web UI 会话视图主区顶部条 <header class="wSkVaW_header">，
-    // Session log 按钮挂其内部；128 = 按钮块 112 + 16 边距）。
-    // 注意：wSkVaW_header 是 CSS-module 哈希类名，Web UI 升级可能失效——失效时选择器
-    // 不匹配、注入静默无害；对骨架页同样无匹配元素，注入无害。
-    var pad = el('style', { id: 'dsh-tb-pad' })
-    pad.textContent = '.wSkVaW_header { padding-right: 128px !important; }'
-    document.head.appendChild(pad)
+    // 主区顶部条右缘避让（P2-5，2026-08-31 运行时测量版）：初始计算一次 +
+    // header 尺寸变化（侧边栏折叠/展开、Web UI 布局调整）与窗口 resize 时重算。
+    // 找不到顶部条（骨架页/Web UI 改版）→ warn 留痕一次，静默无害。
+    if (!findTopHeader()) {
+      console.warn('[dsh-titlebar] 未找到主区顶部条 header，顶部条右缘避让未生效')
+    }
+    applyTopBarPad()
+    window.addEventListener('resize', schedulePad)
+    // 兜底：Web UI 为 SPA，导航/重渲染可能重建 header 节点——观察 body 子树
+    // 变化（rAF 节流合并），变化时重新测量；header 被替换时 applyTopBarPad
+    // 自动重新挂 ResizeObserver 目标。
+    var bodyMo = new MutationObserver(schedulePad)
+    bodyMo.observe(document.body, { childList: true, subtree: true })
   }
 
   if (document.readyState === 'loading') {

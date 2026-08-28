@@ -172,9 +172,10 @@
 
       .hint {
         margin: 0;
-        font-size: 11px;
+        /* 2026-08-31：11px/opacity 0.6 有效对比度约 4.4:1 临界，提至 12px/0.8 */
+        font-size: 12px;
         color: var(--sp-dim);
-        opacity: 0.6;
+        opacity: 0.8;
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -203,8 +204,10 @@
         gap: 10px;
         padding: 24px;
         border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 16px;
+        /* 2026-08-31：圆角对齐官方卡片 token（12px）；阴影让卡片在壁纸上边界清晰 */
+        border-radius: 12px;
         background: rgb(44, 44, 46);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
       }
 
       @media (prefers-color-scheme: light) {
@@ -254,10 +257,39 @@
       #retry:hover {
         filter: brightness(1.1);
       }
+
+      #retry:focus-visible {
+        /* 键盘焦点可见（P2-7）：深色下用白 outline、浅色下用品牌蓝 */
+        outline: 2px solid var(--sp-fg);
+        outline-offset: 2px;
+      }
+
+      /* 次级操作：无边框链接式（复制日志路径），hover 提亮 */
+      .copy-btn {
+        align-self: flex-start;
+        margin-top: 2px;
+        padding: 2px 0;
+        border: none;
+        background: none;
+        color: var(--sp-dim);
+        font-size: 12px;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+      }
+
+      .copy-btn:hover {
+        color: var(--sp-fg);
+      }
+
+      .copy-btn:focus-visible {
+        outline: 2px solid var(--sp-fg);
+        outline-offset: 2px;
+      }
     </style>
   </head>
 
-  <body>
+  <body aria-busy="true">
     <!-- 封面壁纸层（2026-08-27）：插件后台缓存 + 壳 splash_wallpaper 读取；
          无壁纸时蒙版底色与纯色底同色，视觉等效不渲染，body 纯色照旧 -->
     <div id="wallpaper"></div>
@@ -273,15 +305,20 @@
           </svg>
         </div>
         <h1 class="app-name">DSH</h1>
-        <p class="status"><span class="dot"></span><span id="status-text">正在启动服务…</span></p>
+        <!-- aria-live（2026-08-31，P1-3）：长等待期间状态文案实时播报给屏幕阅读器 -->
+        <p class="status" aria-live="polite">
+          <span class="dot"></span><span id="status-text">正在启动服务…</span>
+        </p>
         <p class="hint">DeepSeek Harness Desktop</p>
       </div>
     </div>
-    <div id="error" class="hidden">
+    <!-- role="alert"（2026-08-31，P1-3）：启动失败必须被屏幕阅读器宣告 -->
+    <div id="error" class="hidden" role="alert">
       <div class="err-card">
         <h2>启动失败</h2>
         <p id="error-reason"></p>
         <p id="error-log-path"></p>
+        <button id="copy-log" class="copy-btn">复制日志路径</button>
         <button id="retry">重试</button>
       </div>
     </div>
@@ -323,7 +360,12 @@
           error.classList.remove('hidden')
           document.getElementById('error-reason').textContent = state.reason || ''
           document.getElementById('error-log-path').textContent = state.logPath || ''
+          // 无障碍（2026-08-31，P1-3）：错误宣告后焦点迁到主操作按钮，键盘用户无需手动寻找
+          document.body.removeAttribute('aria-busy')
+          const retry = document.getElementById('retry')
+          if (retry) retry.focus()
         } else if (state.phase === 'ready' && state.url) {
+          document.body.removeAttribute('aria-busy')
           go(state.url)
         }
       }
@@ -348,6 +390,37 @@
           console.warn('[skeleton] splash_wallpaper 调用失败:', e)
         })
       document.getElementById('retry').onclick = () => invoke('shell_retry')
+      // 复制日志路径（2026-08-31，P3）：clipboard API 优先，execCommand 兜底；
+      // 成功时按钮短暂显示"已复制"反馈
+      document.getElementById('copy-log').onclick = () => {
+        const path = document.getElementById('error-log-path').textContent
+        if (!path) return
+        const done = () => {
+          const b = document.getElementById('copy-log')
+          if (b) b.textContent = '已复制'
+        }
+        const fallback = () => {
+          const ta = document.createElement('textarea')
+          ta.value = path
+          ta.style.position = 'fixed'
+          ta.style.opacity = '0'
+          document.body.appendChild(ta)
+          ta.select()
+          let ok = false
+          try {
+            ok = document.execCommand('copy')
+          } catch (e) {
+            ok = false
+          }
+          ta.remove()
+          if (ok) done()
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(path).then(done).catch(fallback)
+        } else {
+          fallback()
+        }
+      }
     </script>
   </body>
 </html>

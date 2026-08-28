@@ -21,6 +21,8 @@ fn main() {
                 // 权限未生成、capabilities 无法引用，前端 invoke 被 ACL 拒绝
                 // （封面永远纯色）。与其余命令同格式。
                 "splash_wallpaper",
+                // 2026-08-31：主题跨 webview 同步命令（P1-2），与其余命令同格式。
+                "shell_theme_sync",
             ])),
     )
     .expect("failed to run tauri-build");
