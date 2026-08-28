@@ -280,6 +280,31 @@ describe('createTimelineWiring', () => {
     wiring.dispose()
   })
 
+  it('start 时 ChatView 未渲染（locate 失败）后 flow 出现：看护轮询补挂载', async () => {
+    // 启动时序竞态：插件 effect 先于 ChatView 渲染（启动恢复上次会话 / 首页
+    // 首次点开会话）——此时 [data-chat-flow] 不在 DOM，mountRail 静默放弃；
+    // 此后多轮对话中快照变化只触发 refresh（root 为 null 时跳过），rail 必须
+    // 由挂载看护轮询补上，否则要等切换会话（resetForSession）才出现。
+    const snapshotListeners: (() => void)[] = []
+    const deps = fakeDeps({
+      subscribeSnapshot: (l) => {
+        snapshotListeners.push(l)
+        return () => {}
+      },
+    })
+    const wiring = createTimelineWiring(deps)
+    wiring.start()
+    expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    // ChatView 渲染完成：flow 进入 DOM，随后新消息触发快照订阅
+    buildDom()
+    snapshotListeners.forEach((l) => l())
+    await vi.waitFor(() => {
+      expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeTruthy()
+      expect(document.querySelectorAll('[data-tick]').length).toBe(2)
+    })
+    wiring.dispose()
+  })
+
   it('快照变化（新增消息）后指示线数量更新', async () => {
     buildDom()
     let nodesList: ConversationNodeLike[] = [node('user', 1), node('user', 2)]

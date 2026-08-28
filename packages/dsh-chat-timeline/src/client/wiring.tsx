@@ -17,6 +17,10 @@ const EDGE_MIN = 8
 const RAIL_MAX_HEIGHT = 300
 /** 补页中等待官方 loadOlder 完成的重试间隔（ms）。 */
 const LOADING_RETRY_MS = 50
+/** 挂载看护轮询间隔（ms）：start 时 ChatView 可能尚未渲染（locate 失败 →
+    mountRail 静默放弃），此后 flow 出现由轮询补挂载；已挂载时兼作布局兜底
+    轮询（原 mountRail 内 2s 兜底）。 */
+const WATCH_INTERVAL_MS = 500
 
 /** 会话快照结构子集（防御式读取）。 */
 export interface SnapshotLike {
@@ -66,6 +70,7 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
   let mountPoint: HTMLElement | null = null
   let observer: MutationObserver | null = null
   let ro: ResizeObserver | null = null
+  /** 挂载看护 + 布局兜底轮询句柄（start 级创建，dispose 清理）。 */
   let interval: number | null = null
   let scrollport: HTMLElement | null = null
   let raf = 0
@@ -200,10 +205,9 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       ro.disconnect()
       ro = null
     }
-    if (interval !== null) {
-      window.clearInterval(interval)
-      interval = null
-    }
+    // 注意：interval（挂载看护 + 布局兜底轮询）属 start 级，teardown 期间
+    // 保留运行（enabled=false 时看护跳过挂载；会话切换后由 mountRail/看护
+    // 恢复），只在 dispose 时清理。
     // 成对移除滚动监听（refresh 为稳定引用），防止 disable/会话切换后泄漏
     if (scrollport !== null) {
       scrollport.removeEventListener('scroll', refresh)
@@ -220,6 +224,9 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
 
   const mountRail = (): void => {
     if (!settings.enabled) return
+    // 幂等守卫：看护轮询/refreshSettings/resetForSession 都可能触发挂载，
+    // 已挂载时直接跳过（防重复 createRoot）。
+    if (root !== null) return
     const loc = dom.locate()
     if (loc === null) return
     mountPoint = dom.mountHost()
@@ -236,8 +243,6 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       ro = new ResizeObserver(measureRect)
       ro.observe(scrollport)
     }
-    // 兜底轮询：兜住 ResizeObserver 未覆盖的布局漂移（参考项目同款）
-    interval = window.setInterval(measureRect, 2000)
     controller = createController()
     measureRect()
     render(controller.getSnapshot())
@@ -319,6 +324,17 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       offSnapshot = deps.subscribeSnapshot(refresh)
       // 投影变化（host 推送全会话索引）：timeline 条目实时更新。
       offProjection = deps.projection?.subscribe(refresh) ?? null
+      // 挂载看护：start 时 ChatView 可能尚未渲染（locate 失败 → mountRail
+      // 静默放弃），flow 出现后由轮询补挂载；已挂载时兼作布局兜底轮询
+      //（兜住 ResizeObserver 未覆盖的布局漂移）。不随 teardownRail 停止——
+      // enabled=false 时看护跳过挂载，会话切换的 teardown 窗口也由它兜底。
+      interval = window.setInterval(() => {
+        if (root !== null) {
+          measureRect()
+        } else if (settings.enabled && started && !disposed) {
+          mountRail()
+        }
+      }, WATCH_INTERVAL_MS)
       mountRail()
     },
     dispose() {
@@ -329,6 +345,11 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       if (raf !== 0) {
         cancelAnimationFrame(raf)
         raf = 0
+      }
+      // 停止挂载看护轮询（与 teardownRail 解耦：teardown 期间轮询保留）
+      if (interval !== null) {
+        window.clearInterval(interval)
+        interval = null
       }
       offSessions?.()
       offSessions = null
