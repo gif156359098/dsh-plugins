@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DesktopConfig } from './config-store'
 import { normalizeConfig } from './config-store'
 import type { ShortcutResult } from './shortcut'
+import type { ServiceStatus } from './service-status'
 
 export interface DesktopRoutes {
   getConfig(): DesktopConfig
@@ -9,6 +10,8 @@ export interface DesktopRoutes {
   shortcutStatus(): Promise<{ created: boolean; paths: string[] }>
   createShortcut(): Promise<ShortcutResult>
   removeShortcut(): Promise<ShortcutResult>
+  /** 当前服务状态（壳落盘的 service.json + 端口探活；设置卡片显示服务地址）。 */
+  serviceStatus(): Promise<ServiceStatus>
 }
 
 export function routeConfig(routes: DesktopRoutes) {
@@ -41,6 +44,16 @@ export function routeStatus(routes: DesktopRoutes) {
       return
     }
     sendJson(res, { ok: true, ...(await routes.shortcutStatus()) })
+  }
+}
+
+export function routeService(routes: DesktopRoutes) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'GET') {
+      sendMethodNotAllowed(res)
+      return
+    }
+    sendJson(res, { ok: true, ...(await routes.serviceStatus()) })
   }
 }
 

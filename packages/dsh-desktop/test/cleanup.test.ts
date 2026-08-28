@@ -23,6 +23,7 @@ describe('cleanupDesktopData', () => {
     await writeFile(join(dir, 'splash-wallpaper.jpg'), 'x', 'utf8')
     await writeFile(join(dir, 'splash-meta.json'), '{}', 'utf8')
     await writeFile(join(dir, 'window-state.json'), '{}', 'utf8')
+    await writeFile(join(dir, 'service.json'), '{}', 'utf8')
     await writeFile(join(dir, 'unrelated.txt'), 'keep me', 'utf8')
   }
 

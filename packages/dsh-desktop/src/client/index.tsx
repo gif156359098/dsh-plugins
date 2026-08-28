@@ -23,7 +23,7 @@ import { useEffect, useState } from 'react'
 // 同时让 t 获得官方 Translate 签名。
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import { createCardModel, CardView } from './card'
-import { getConfig, putConfig, shortcutStatus, shortcutAction } from './config-api'
+import { getConfig, putConfig, shortcutStatus, shortcutAction, serviceStatus } from './config-api'
 import { NS, zh, en } from './locales'
 import { createBridge } from './bridge'
 import type { NotifyPayload, SessionRow } from './bridge'
@@ -253,7 +253,7 @@ export function apply(ctx: ClientCtx): void {
         // keyed 无 order/label（list 专属）
         key: 'desktop',
         locale: NS,
-        inject: () => ({ t, model, shortcutStatus, shortcutAction }),
+        inject: () => ({ t, model, shortcutStatus, shortcutAction, serviceStatus }),
       },
       CardView,
     ),

@@ -8,7 +8,7 @@
 // （见 official.ts）。展开时卡片底色升一层（layer-3 → layer-2），与官方一致。
 import { useEffect, useRef, useState } from 'react'
 import type { DesktopConfig } from '../config-store'
-import type { ApiResult, ShortcutActionResult, ShortcutStatus } from './config-api'
+import type { ApiResult, ServiceStatus, ShortcutActionResult, ShortcutStatus } from './config-api'
 
 /** 卡片模型依赖（index.ts 装配时注入真实 HTTP 实现；测试注入 stub）。 */
 export interface CardModelDeps {
@@ -39,9 +39,11 @@ export interface CardViewProps {
   shortcutStatus: () => Promise<ApiResult<ShortcutStatus>>
   /** 由 slot 注册注入：快捷方式创建/移除（POST /api/dsh-desktop/shortcut）。 */
   shortcutAction: (action: 'create' | 'remove') => Promise<ApiResult<ShortcutActionResult>>
+  /** 由 slot 注册注入：当前服务状态查询（GET /api/dsh-desktop/service，动态端口回写）。 */
+  serviceStatus: () => Promise<ApiResult<ServiceStatus>>
 }
 
-type HintKey = '' | 'card.saved' | 'card.saveFailed' | 'card.actionFailed'
+type HintKey = '' | 'card.saved' | 'card.saveFailed' | 'card.actionFailed' | 'card.copied'
 
 /** 状态提示：key 决定文案/颜色；detail 为快捷方式操作失败的具体原因（服务端错误原文）。 */
 interface Hint {
@@ -94,10 +96,17 @@ function ToggleRow(props: {
  * settings.plugin.item 设置卡片（官方 PluginCard 外观）：折叠头 + 快捷方式行 +
  * 服务/通知两组开关（改动即保存，成功提示 t("card.saved")；失败等保存链排空后重读服务端快照）。
  */
-export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewProps): JSX.Element {
+export function CardView({
+  t,
+  model,
+  shortcutStatus,
+  shortcutAction,
+  serviceStatus,
+}: CardViewProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const [config, setConfig] = useState<DesktopConfig | null>(null)
   const [shortcutCreated, setShortcutCreated] = useState<boolean | null>(null)
+  const [service, setService] = useState<ServiceStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [hint, setHint] = useState<Hint>({ key: '' })
   // 改动即保存（无显式保存按钮）：PUT 串行化，避免并发请求乱序。
@@ -122,10 +131,33 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
     }
   }, [model, shortcutStatus])
 
+  // 展开时查询当前服务状态：地址随壳动态端口变化（每次壳启动可能不同），
+  // 每次展开拿最新（壳导航成功即回写 service.json）。
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    void serviceStatus().then((r) => {
+      if (alive && r.ok && r.value) setService(r.value)
+    })
+    return () => {
+      alive = false
+    }
+  }, [open, serviceStatus])
+
   const flash = (key: Exclude<HintKey, ''>, detail?: string): void => {
     setHint({ key, detail })
     window.clearTimeout(hintTimer.current)
     hintTimer.current = window.setTimeout(() => setHint({ key: '' }), 2000)
+  }
+
+  const copyUrl = (url: string): void => {
+    if (typeof navigator === 'undefined' || typeof navigator.clipboard === 'undefined') return
+    void navigator.clipboard.writeText(url).then(
+      () => flash('card.copied'),
+      () => {
+        // 剪贴板不可用（权限等）：静默忽略
+      },
+    )
   }
 
   // 保存成功不写回 config（UI 已是乐观值）；失败标记"需重同步"，等保存链排空后
@@ -181,7 +213,7 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
   const tone =
     hint.key === 'card.saveFailed' || hint.key === 'card.actionFailed'
       ? 'error'
-      : hint.key === 'card.saved'
+      : hint.key === 'card.saved' || hint.key === 'card.copied'
         ? 'success'
         : 'muted'
 
@@ -239,6 +271,34 @@ export function CardView({ t, model, shortcutStatus, shortcutAction }: CardViewP
 
               <div className="dsd-group">
                 <p className="dsd-groupTitle">{t('card.groupServer')}</p>
+              </div>
+              <div className="dsd-row">
+                <span className="dsd-rowLabel">{t('card.serviceAddress')}</span>
+                {service === null ? (
+                  <span className="dsd-status" data-tone="muted">
+                    …
+                  </span>
+                ) : service.running && service.url !== undefined ? (
+                  <>
+                    <span className="dsd-chip" data-state="success">
+                      {t('card.serviceRunning')}
+                    </span>
+                    <span className="dsd-url" title={service.url}>
+                      {service.url}
+                    </span>
+                    <button
+                      type="button"
+                      className="dsd-btnCopy"
+                      onClick={() => copyUrl(service.url as string)}
+                    >
+                      {t('card.serviceCopy')}
+                    </button>
+                  </>
+                ) : (
+                  <span className="dsd-status" data-tone="muted">
+                    {t('card.serviceNotRunning')}
+                  </span>
+                )}
               </div>
               <ToggleRow
                 id="dsh-desktop-server-auto-start"

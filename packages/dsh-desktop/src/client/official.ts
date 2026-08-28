@@ -56,6 +56,11 @@ export const uiCss = `
 .dsd-status[data-tone=success]{color:var(--dsw-alias-state-success-primary)}
 .dsd-status[data-tone=error]{color:var(--dsw-alias-label-error)}
 .dsd-status[data-tone=muted]{color:var(--dsw-alias-label-tertiary)}
+/* 服务地址行（2026-08-29 动态端口配套）：URL 文本可收缩省略 + 小型复制按钮 */
+.dsd-url{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
+.dsd-btnCopy{flex:none;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:8px;padding:2px 10px;font-size:12px;line-height:1.5;cursor:pointer}
+.dsd-btnCopy:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-dimmed)}
+.dsd-btnCopy:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 
 /* ===== 首次运行弹窗（官方 primitives Modal.module.css 1:1） ===== */
 .dsd-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px}

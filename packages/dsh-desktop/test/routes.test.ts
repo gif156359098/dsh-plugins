@@ -1,8 +1,15 @@
 // test/routes.test.ts —— 用 node:http 起临时 server 挂载 handler，真实请求验证
 import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest'
 import { createServer, type Server } from 'node:http'
-import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from '../src/routes'
+import {
+  routeConfig,
+  routeService,
+  routeShortcut,
+  routeStatus,
+  type DesktopRoutes,
+} from '../src/routes'
 import { DEFAULT_CONFIG, type DesktopConfig } from '../src/config-store'
+import type { ServiceStatus } from '../src/service-status'
 
 describe('routeConfig', () => {
   let server: Server
@@ -11,10 +18,12 @@ describe('routeConfig', () => {
   // 快捷方式 stub 记录调用（review Finding 2 用例：create/remove 需确认真实调用、bad/null 不调用）
   let calls: string[]
   let statusValue: { created: boolean; paths: string[] }
+  let serviceValue: ServiceStatus
   beforeAll(async () => {
     current = structuredClone(DEFAULT_CONFIG)
     calls = []
     statusValue = { created: false, paths: [] }
+    serviceValue = { running: false }
     const routes: DesktopRoutes = {
       getConfig: () => current,
       setConfig: async (next) => {
@@ -30,6 +39,7 @@ describe('routeConfig', () => {
         calls.push('remove')
         return { ok: true }
       },
+      serviceStatus: async () => serviceValue,
     }
     server = createServer((req, res) => {
       const path = (req.url ?? '/').split('?')[0]
@@ -38,7 +48,9 @@ describe('routeConfig', () => {
           ? routeStatus(routes)
           : path === '/api/dsh-desktop/shortcut'
             ? routeShortcut(routes)
-            : routeConfig(routes)
+            : path === '/api/dsh-desktop/service'
+              ? routeService(routes)
+              : routeConfig(routes)
       route(req, res).catch(() => {
         res.writeHead(500)
         res.end()
@@ -90,6 +102,31 @@ describe('routeConfig', () => {
       const res = await fetch(base + '/api/dsh-desktop/status')
       const body = await res.json()
       expect(body).toEqual({ ok: true, created: true, paths: ['/fake/DSH.lnk'] })
+    })
+
+    it('GET service 返回展开的运行中状态', async () => {
+      serviceValue = { running: true, url: 'http://127.0.0.1:43987', port: 43987, source: 'shell' }
+      const res = await fetch(base + '/api/dsh-desktop/service')
+      const body = await res.json()
+      expect(body).toEqual({
+        ok: true,
+        running: true,
+        url: 'http://127.0.0.1:43987',
+        port: 43987,
+        source: 'shell',
+      })
+    })
+
+    it('GET service 未启动返回 {ok, running:false}', async () => {
+      serviceValue = { running: false }
+      const res = await fetch(base + '/api/dsh-desktop/service')
+      const body = await res.json()
+      expect(body).toEqual({ ok: true, running: false })
+    })
+
+    it('service 非 GET 返回 405', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/service', { method: 'DELETE' })
+      expect(res.status).toBe(405)
     })
 
     it('POST create 调用 createShortcut 并回显 result', async () => {

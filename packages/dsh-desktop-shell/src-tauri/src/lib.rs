@@ -3,6 +3,8 @@ mod launcher;
 // （Rust 模块解析不做 _/- 归一化，裸 `mod window_state;` 会 E0583）。
 #[path = "window-state.rs"]
 mod window_state;
+#[path = "service-info.rs"]
+mod service_info;
 pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
@@ -81,7 +83,13 @@ fn stop_shell_started_service(app: &AppHandle) {
     };
     if let Some(mut c) = child {
         match kill_process_tree(&mut c) {
-            Ok(()) => append_log("退出：已终止壳拉起的服务"),
+            Ok(()) => {
+                append_log("退出：已终止壳拉起的服务");
+                // 服务已停：删除 service.json（宿主卡片显示"未启动"；taskkill 残留由探活兜底）
+                if let Err(e) = service_info::remove(&service_info_path()) {
+                    append_log(&format!("service-info: 删除失败: {e}"));
+                }
+            }
             Err(e) => append_log(&format!("退出：终止服务失败: {e}")),
         }
     }
@@ -162,6 +170,37 @@ fn splash_wallpaper() -> Result<Option<String>, String> {
 
 fn window_state_path() -> std::path::PathBuf {
     plugin_dir().join("window-state.json")
+}
+
+/// 服务运行信息快照路径（2026-08-29 动态端口配套）：与 window-state.json 同目录，
+/// 卸载清理（cleanupDesktopData 的 window-state.json 同批）一并覆盖。
+fn service_info_path() -> std::path::PathBuf {
+    plugin_dir().join("service.json")
+}
+
+/// 当前 Unix 秒（service.json started_at 用）。
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// 服务地址回写（2026-08-29）：导航成功即落盘 service.json（尽力而为，失败仅记日志），
+/// 宿主设置卡片经 /api/dsh-desktop/service 显示当前服务地址。
+fn save_service_info(port: u16, url: &str, source: &str, pid: Option<u32>) {
+    if let Err(e) = service_info::save(
+        &service_info_path(),
+        &service_info::ServiceInfo {
+            port,
+            url: url.to_string(),
+            source: source.to_string(),
+            pid,
+            started_at: now_unix_secs(),
+        },
+    ) {
+        append_log(&format!("service-info: 写入失败: {e}"));
+    }
 }
 
 /// Resized/Moved 节流间隔：拖动期间每秒 ≤2 次写盘。
@@ -316,6 +355,9 @@ fn run_startup(app: AppHandle) {
             serde_json::to_string(&cfg).unwrap_or_default()
         ));
         if port_open(port, std::time::Duration::from_millis(300)) {
+            // 复用已在运行的服务（如用户手动开着的 Web 版）：地址回写
+            // （source=existing），设置卡片显示既有实例地址。
+            save_service_info(port, &cfg.server.url, "existing", None);
             push_state(
                 &app,
                 serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }),
@@ -352,7 +394,15 @@ fn run_startup(app: AppHandle) {
             &app,
             serde_json::json!({ "phase": "loading", "detail": "启动服务…" }),
         );
-        match spawn_server(&cfg.server) {
+        // 动态端口（2026-08-29）：优先官方默认 3080（与 Web 版一致、地址稳定）；
+        // 3080 被占（端口占用导致无法启动）时由 OS 分配空闲端口并注入
+        // `--port <p>` 拉起。命令已显式 --port 时尊重用户指定（不注入），
+        // 探测目标取显式端口。
+        let explicit = server::explicit_port(&cfg.server.command);
+        let launch_port = explicit.unwrap_or_else(server::pick_free_port);
+        let mut spawn_cfg = cfg.clone();
+        spawn_cfg.server.command = server::inject_port_arg(&cfg.server.command, launch_port);
+        match spawn_server(&spawn_cfg.server) {
             Ok(child) => {
                 // 已由壳拉起：记录 child 句柄到共享状态（Task 6 关闭窗口时按配置停服）。
                 // 锁内仅短写，push_state 在锁外（std Mutex 不可重入，见修复轮 2 锁重构模式）。
@@ -375,7 +425,7 @@ fn run_startup(app: AppHandle) {
                 let mut exited_status: Option<std::process::ExitStatus> = None;
                 let mut ready = false;
                 while std::time::Instant::now() < deadline {
-                    if port_open(port, std::time::Duration::from_millis(200)) {
+                    if port_open(launch_port, std::time::Duration::from_millis(200)) {
                         ready = true;
                         break;
                     }
@@ -427,11 +477,16 @@ fn run_startup(app: AppHandle) {
                     );
                 } else if ready {
                     append_log("startup: 端口就绪");
+                    // 服务地址回写（2026-08-29）：壳拉起动态端口实例导航前落盘
+                    // service.json（source=shell + 进程 id），设置卡片显示当前地址。
+                    let pid = state.lock().unwrap().child.as_ref().map(|c| c.id());
+                    let url = format!("http://127.0.0.1:{launch_port}");
+                    save_service_info(launch_port, &url, "shell", pid);
                     push_state(
                         &app,
                         serde_json::json!({ "phase": "loading", "detail": "端口就绪，加载页面…" }),
                     );
-                    navigate_content(&app, &cfg.server.url);
+                    navigate_content(&app, &url);
                 } else {
                     // 超时：终止服务进程树，避免 Task 6 关闭窗口时对已终止进程再
                     // taskkill（审查 M4）。child 句柄自 state 取回（Task 6 起存于
@@ -455,7 +510,7 @@ fn run_startup(app: AppHandle) {
                         &app,
                         serde_json::json!({
                             "phase": "error",
-                            "reason": format!("等待端口 {port} 超时（{}s），服务可能启动失败", STARTUP_TIMEOUT.as_secs()),
+                            "reason": format!("等待端口 {launch_port} 超时（{}s），服务可能启动失败", STARTUP_TIMEOUT.as_secs()),
                             "logPath": log_path().display().to_string(),
                         }),
                     );

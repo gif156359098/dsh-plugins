@@ -56,6 +56,38 @@ export interface ShortcutActionResult {
   error?: string
 }
 
+export interface ServiceStatus {
+  running: boolean
+  url?: string
+  port?: number
+  source?: 'existing' | 'shell'
+  pid?: number
+}
+
+export async function serviceStatus(): Promise<ApiResult<ServiceStatus>> {
+  const r = await request<ServiceStatus>('/api/dsh-desktop/service')
+  if (!r.ok) return r
+  // 服务端 routeService 把状态字段展开在顶层（{ ok, running, url?, port?, source?, pid? }）
+  const b = r as unknown as {
+    running?: unknown
+    url?: unknown
+    port?: unknown
+    source?: unknown
+    pid?: unknown
+  }
+  const source = b.source === 'shell' || b.source === 'existing' ? b.source : undefined
+  return {
+    ok: true,
+    value: {
+      running: b.running === true,
+      url: typeof b.url === 'string' && b.url.length > 0 ? b.url : undefined,
+      port: typeof b.port === 'number' && b.port > 0 ? b.port : undefined,
+      source,
+      pid: typeof b.pid === 'number' && b.pid > 0 ? b.pid : undefined,
+    },
+  }
+}
+
 export async function shortcutAction(
   action: 'create' | 'remove',
 ): Promise<ApiResult<ShortcutActionResult>> {

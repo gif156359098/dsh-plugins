@@ -10,7 +10,13 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { DesktopConfig } from '../src/config-store'
 import { CardView, createCardModel } from '../src/client/card'
-import { getConfig, putConfig, shortcutStatus, shortcutAction } from '../src/client/config-api'
+import {
+  getConfig,
+  putConfig,
+  shortcutStatus,
+  shortcutAction,
+  serviceStatus,
+} from '../src/client/config-api'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -87,6 +93,7 @@ describe('CardView 保存链竞态（review Finding）', () => {
       }
       if (path === '/api/dsh-desktop/status') return json({ ok: true, created: false, paths: [] })
       if (path === '/api/dsh-desktop/shortcut') return json(shortcutResult)
+      if (path === '/api/dsh-desktop/service') return json({ ok: true, running: false })
       throw new Error('unexpected fetch: ' + path)
     }) as typeof fetch
   })
@@ -121,6 +128,7 @@ describe('CardView 保存链竞态（review Finding）', () => {
           })}
           shortcutStatus={shortcutStatus}
           shortcutAction={shortcutAction}
+          serviceStatus={serviceStatus}
         />,
       )
       await flush()
@@ -160,6 +168,7 @@ describe('CardView 保存链竞态（review Finding）', () => {
     expect(calls).toEqual([
       'GET /api/dsh-desktop/config',
       'GET /api/dsh-desktop/status',
+      'GET /api/dsh-desktop/service',
       'PUT /api/dsh-desktop/config',
       'PUT /api/dsh-desktop/config',
       'GET /api/dsh-desktop/config',
@@ -194,6 +203,7 @@ describe('CardView 保存链竞态（review Finding）', () => {
     expect(calls).toEqual([
       'GET /api/dsh-desktop/config',
       'GET /api/dsh-desktop/status',
+      'GET /api/dsh-desktop/service',
       'PUT /api/dsh-desktop/config',
       'GET /api/dsh-desktop/config',
     ])
@@ -217,6 +227,7 @@ describe('CardView 保存链竞态（review Finding）', () => {
     expect(calls).toEqual([
       'GET /api/dsh-desktop/config',
       'GET /api/dsh-desktop/status',
+      'GET /api/dsh-desktop/service',
       'PUT /api/dsh-desktop/config',
       'GET /api/dsh-desktop/config',
     ])

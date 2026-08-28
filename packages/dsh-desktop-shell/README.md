@@ -123,6 +123,12 @@ window-restore-inward / window-close，线条风格 SVG）；最大化/还原图
 - 托盘行为：左键单击切换窗口显隐为 Windows/macOS 行为；Linux（libappindicator
   不派发单击事件）请使用右键菜单「显示窗口 / 退出」（「退出」同样先停服）。
   关闭隐藏到托盘不受此平台差异影响。
+- 动态端口（2026-08-29）：壳拉起服务时优先官方默认端口 3080（与 Web 版一致、地址
+  稳定）；3080 被占用（端口冲突无法启动）时自动选一个 OS 分配的空闲端口，以
+  `--port <p>` 注入拉起命令（命令已显式 `--port` 时尊重用户指定、不注入）。导航
+  成功后壳把实际服务信息回写到 `service.json`（与 launcher.json 同目录：
+  `port/url/source/pid/startedAt`），宿主设置卡片经 `/api/dsh-desktop/service`
+  显示当前服务地址；停服时删除该文件（被 taskkill 的残留由宿主端口探活兜底）。
 
 ## 测试
 

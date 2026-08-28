@@ -6,7 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { ConfigStore, normalizeConfig, type DesktopConfig } from './config-store'
-import { routeConfig, routeShortcut, routeStatus, type DesktopRoutes } from './routes'
+import { routeConfig, routeService, routeShortcut, routeStatus, type DesktopRoutes } from './routes'
 import {
   createShortcut,
   removeShortcut,
@@ -16,6 +16,7 @@ import {
 } from './shortcut'
 import { buildLauncherSnapshotFrom, writeLauncherSnapshot } from './launcher-writer'
 import { ensureSplashWallpaper } from './bing-wallpaper'
+import { serviceStatus } from './service-status'
 
 export const name = 'dsh-desktop'
 
@@ -64,6 +65,7 @@ export async function cleanupDesktopData(
     'splash-wallpaper.jpg',
     'splash-meta.json',
     'window-state.json',
+    'service.json',
   ]) {
     try {
       await rm(join(dir, name), { recursive: true, force: true })
@@ -123,6 +125,8 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     shortcutStatus: () => shortcutStatus(config.shortcut.location),
     createShortcut: () => createShortcut(pluginModulePath, config.shortcut.location),
     removeShortcut: () => removeShortcut(config.shortcut.location),
+    // 服务状态：壳落盘的 service.json（动态端口回写）+ 端口探活；缺失/未启动 → running=false。
+    serviceStatus: () => serviceStatus(dir + '/service.json'),
   }
   const webServer = ctx.get('webServer') as WebServerLike | undefined
   if (webServer !== undefined && typeof webServer.register === 'function') {
@@ -135,6 +139,11 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       kind: 'exact',
       path: '/api/dsh-desktop/status',
       handler: routeStatus(routes),
+    })
+    webServer.register({
+      kind: 'exact',
+      path: '/api/dsh-desktop/service',
+      handler: routeService(routes),
     })
     webServer.register({
       kind: 'exact',
