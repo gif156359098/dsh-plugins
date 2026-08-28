@@ -15,6 +15,7 @@ export const DEFAULT_PEAK_WINDOWS = '9-12,14-18'
 export const DEFAULT_PRICES_TEXT = [
   'deepseek-v4-flash 0.10 3.0 9.0 0.05 1.5 4.5',
   'deepseek-v4-pro 0.30 9.0 27.0 0.15 4.5 13.5',
+  'deepseek-v4-flash-vision-exp 0.10 3.0 9.0 0.05 1.5 4.5',
 ].join('\n')
 
 export type HourWindow = [number, number]

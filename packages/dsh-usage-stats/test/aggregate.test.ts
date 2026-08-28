@@ -62,7 +62,7 @@ describe('summarize', () => {
     expect(m.inputMiss).toBe(1_000_000)
     expect(m.tokens).toBe(3_500_000)
   })
-  // Task 1: tokenPeak/tokenOff 拆分（与费用同源，按 isPeakHour 记账）
+  // Task 1: tokenPeak/tokenOff 拆分（与费用同源，按 isPeakTime 记账）
   it('splits tokens by peak/off in daily and hourly rows', () => {
     const peak = rec({
       time: new Date(2026, 7, 14, 10, 0).getTime(),
@@ -104,6 +104,19 @@ describe('summarize', () => {
     const s = summarize([peak, off], opts)
     expect(s.totals.costPeak).toBeCloseTo(3.0)
     expect(s.totals.costOff).toBeCloseTo(1.5)
+  })
+  // 官方 2026-08-23 起：周六/周日全天按闲时价，不再区分峰谷
+  it('bills weekend peak-hour requests at off-peak rates', () => {
+    const sat = rec({ time: new Date(2026, 7, 15, 10, 0).getTime(), input: 1_000_000 })
+    const sun = rec({ time: new Date(2026, 7, 16, 15, 0).getTime(), input: 1_000_000 })
+    const s = summarize([sat, sun], opts)
+    expect(s.totals.costPeak).toBe(0)
+    expect(s.totals.costOff).toBeCloseTo(1.5 + 1.5)
+    const satRow = s.daily.find((r) => r.day === '2026-08-15')!
+    expect(satRow.tokenPeak).toBe(0)
+    expect(satRow.tokenOff).toBe(1_000_000)
+    expect(satRow.costPeak).toBe(0)
+    expect(satRow.costOff).toBeCloseTo(1.5)
   })
   it('filters by range and fills zero days', () => {
     const old = rec({ time: new Date(2026, 7, 1).getTime() })

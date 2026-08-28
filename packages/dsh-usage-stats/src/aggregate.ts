@@ -1,4 +1,4 @@
-import { costOf, isPeakHour, type HourWindow, type PriceRow, type UsageRecord } from './pricing'
+import { costOf, isPeakTime, type HourWindow, type PriceRow, type UsageRecord } from './pricing'
 
 export type Range = 'today' | '7d' | '30d' | 'all'
 
@@ -146,7 +146,8 @@ export function summarize(
     const price = priceFor(r.model, opts.prices)
     if (price === undefined) unPriced.add(r.model)
     const hour = new Date(r.time).getHours()
-    const peak = isPeakHour(hour, opts.windows)
+    // 官方规则：工作日高峰窗口内为高峰，周六/周日全天闲时（isPeakTime）
+    const peak = isPeakTime(r.time, opts.windows)
     const p =
       price === undefined
         ? { hit: 0, miss: 0, out: 0 }

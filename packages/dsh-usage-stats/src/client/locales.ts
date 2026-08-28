@@ -60,7 +60,8 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'sidebar.costTooltip': '今日消费 ¥{value}',
       'sidebar.costUnavailable': '统计服务不可用',
       peakWindows: '高峰窗口',
-      peakWindowsHint: '本地时区小时区间，逗号分隔；默认 9-12,14-18（官方北京时间）',
+      peakWindowsHint:
+        '工作日高峰窗口（本地时区小时区间，逗号分隔）；周六、周日全天按闲时价。默认 9-12,14-18（官方北京时间）',
       prices: '价格表（¥/百万 tokens）',
       pricesHint: '每行一模型：模型 高峰命中 高峰未命中 高峰输出 闲时命中 闲时未命中 闲时输出',
       retention: '保留天数',
@@ -136,7 +137,7 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'sidebar.costUnavailable': 'Stats service unavailable',
       peakWindows: 'Peak windows',
       peakWindowsHint:
-        'Local-time hour ranges, comma-separated; default 9-12,14-18 (official Beijing time)',
+        'Weekday peak windows (local-time hour ranges, comma-separated); Sat/Sun bill at off-peak all day. Default 9-12,14-18 (official Beijing time)',
       prices: 'Price table (¥/1M tokens)',
       pricesHint: 'One model per line: model peakHit peakMiss peakOut offHit offMiss offOut',
       retention: 'Retention days',

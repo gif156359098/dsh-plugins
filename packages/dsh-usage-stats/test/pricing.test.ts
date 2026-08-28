@@ -3,6 +3,7 @@ import {
   DEFAULT_PRICES,
   costOf,
   isPeakHour,
+  isPeakTime,
   parsePeakWindows,
   type UsageRecord,
 } from '../src/pricing'
@@ -58,6 +59,29 @@ describe('isPeakHour', () => {
   })
 })
 
+// 2026-08-14 周五、08-15 周六、08-16 周日、08-17 周一（本地时区构造）
+describe('isPeakTime', () => {
+  const w = parsePeakWindows('9-12,14-18')!
+  it('marks weekday peak hours as peak', () => {
+    expect(isPeakTime(new Date(2026, 7, 14, 10, 0).getTime(), w)).toBe(true)
+    expect(isPeakTime(new Date(2026, 7, 14, 15, 0).getTime(), w)).toBe(true)
+  })
+  it('marks weekday off-peak hours as off', () => {
+    expect(isPeakTime(new Date(2026, 7, 14, 13, 0).getTime(), w)).toBe(false)
+    expect(isPeakTime(new Date(2026, 7, 17, 20, 0).getTime(), w)).toBe(false)
+  })
+  // 官方 2026-08-23 起：周六、周日全天按闲时价，不再区分峰谷
+  it('marks Saturday off-peak all day', () => {
+    expect(isPeakTime(new Date(2026, 7, 15, 10, 0).getTime(), w)).toBe(false)
+    expect(isPeakTime(new Date(2026, 7, 15, 15, 0).getTime(), w)).toBe(false)
+    expect(isPeakTime(new Date(2026, 7, 15, 23, 0).getTime(), w)).toBe(false)
+  })
+  it('marks Sunday off-peak all day', () => {
+    expect(isPeakTime(new Date(2026, 7, 16, 10, 0).getTime(), w)).toBe(false)
+    expect(isPeakTime(new Date(2026, 7, 16, 15, 0).getTime(), w)).toBe(false)
+  })
+})
+
 describe('costOf', () => {
   it('prices cache-miss input at the miss rate', () => {
     const r = rec({ input: 1_000_000, cacheRead: 0 })
@@ -86,11 +110,25 @@ describe('costOf', () => {
 })
 
 describe('DEFAULT_PRICES', () => {
-  it('contains the two official V4 models with peak = 2x off', () => {
-    expect(DEFAULT_PRICES.map((p) => p.model)).toEqual(['deepseek-v4-flash', 'deepseek-v4-pro'])
+  it('contains the official V4 models with peak = 2x off', () => {
+    expect(DEFAULT_PRICES.map((p) => p.model)).toEqual([
+      'deepseek-v4-flash',
+      'deepseek-v4-pro',
+      'deepseek-v4-flash-vision-exp',
+    ])
     for (const p of DEFAULT_PRICES) {
       expect(p.peakMiss).toBeCloseTo(p.offMiss * 2)
       expect(p.peakOut).toBeCloseTo(p.offOut * 2)
     }
+  })
+  it('prices vision-exp identically to flash (official price table)', () => {
+    const flash = DEFAULT_PRICES.find((p) => p.model === 'deepseek-v4-flash')!
+    const vision = DEFAULT_PRICES.find((p) => p.model === 'deepseek-v4-flash-vision-exp')!
+    expect(vision.peakHit).toBe(flash.peakHit)
+    expect(vision.peakMiss).toBe(flash.peakMiss)
+    expect(vision.peakOut).toBe(flash.peakOut)
+    expect(vision.offHit).toBe(flash.offHit)
+    expect(vision.offMiss).toBe(flash.offMiss)
+    expect(vision.offOut).toBe(flash.offOut)
   })
 })
