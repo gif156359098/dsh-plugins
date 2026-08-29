@@ -30,9 +30,17 @@ export interface TimelineDom {
  */
 export function createTimelineDom(root: Document, reducedMotion?: () => boolean): TimelineDom {
   let cached: SessionLocations | null = null
+  /** 当前挂载点元素（mountHost 创建；unmountHost 移除；脱离文档后失效重建）。 */
+  let host: HTMLElement | null = null
 
   const locate = (): SessionLocations | null => {
-    if (cached !== null && cached.scrollport.isConnected) return cached
+    // 缓存失效需同时检查 flow 与 scrollport 均在文档中：官方切换
+    // 「对话/轨迹/记忆」view 时 ChatView 整体卸载、flow 脱离 DOM（scrollport
+    // 仍连接）——只查 scrollport 会一直命中旧 flow，挂载点反复挂到 detached
+    // 子树，切回对话后无法重建。
+    if (cached !== null && cached.flow.isConnected && cached.scrollport.isConnected) {
+      return cached
+    }
     cached = null
     const all = Array.from(root.querySelectorAll<HTMLElement>(FLOW_SELECTOR))
     // 优先可见的会话流（offsetParent 非空）；jsdom 无布局时退化为第一个。
@@ -48,20 +56,34 @@ export function createTimelineDom(root: Document, reducedMotion?: () => boolean)
   }
 
   const mountHost = (): HTMLElement | null => {
-    if (locate() === null) return null
-    const existing = root.body.querySelector<HTMLElement>('[' + MOUNT_ATTR + ']')
-    if (existing !== null) return existing
+    const loc = locate()
+    if (loc === null) return null
+    // 已挂载且仍挂在当前 flow 下：幂等复用（防重复 createRoot）。
+    if (host !== null && host.isConnected && host.parentElement === loc.flow) return host
+    // flow 内残留挂载点（上一轮 teardown 遗漏等）：接管复用。
+    const existing = loc.flow.querySelector<HTMLElement>('[' + MOUNT_ATTR + ']')
+    if (existing !== null) {
+      host = existing
+      return host
+    }
     const el = root.createElement('div')
     el.setAttribute(MOUNT_ATTR, '')
-    // portal 到 body 顶层：rail 以 fixed 悬浮于视口（containing block =
-    // 视口），完全脱离聊天区 DOM/流/层叠上下文，不被任何 UI 节点排挤或
-    // 遮挡；位置由 wiring 实时测量 scrollport rect 计算。
-    root.body.appendChild(el)
-    return el
+    // 挂载到对话输出容器（[data-chat-flow]）内部末尾：官方按当前 view 插槽
+    // 条件渲染 ChatView（ConversationSession 的 renderSlot only:active.id），
+    // 切换「对话/轨迹/记忆」type 标签时 flow 随 ChatView 整体卸载——挂载点
+    // 跟随消失，rail 自动隐藏；切回对话后 flow 重建，由 wiring 看护轮询
+    // 重新挂载。挂载点自身仍是 position: fixed（containing block = 视口，
+    // flow 及祖先均无 transform/filter，定位与 body 顶层挂载完全一致），
+    // 脱离正常流/层叠上下文，不影响 flow 的 flex 布局与 collectRows 遍历
+    //（无 data-chat-flow-kind 属性，被行采集跳过）。
+    loc.flow.appendChild(el)
+    host = el
+    return host
   }
 
   const unmountHost = (): void => {
-    root.body.querySelector('[' + MOUNT_ATTR + ']')?.remove()
+    if (host !== null && host.isConnected) host.remove()
+    host = null
   }
 
   const collectRows = (seqOf: SeqResolver): { seq: number; element: HTMLElement }[] => {

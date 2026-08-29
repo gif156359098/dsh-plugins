@@ -128,4 +128,25 @@ describe('TimelineRail', () => {
     item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     expect(onJump).toHaveBeenCalledWith(1)
   })
+
+  it('键盘聚焦 tick 展开面板（WCAG 1.4.13：内容在 hover 或 focus 时均可见）', async () => {
+    const { host } = render(base)
+    await waitForRail(host)
+    const item = host.querySelector('[' + 'data-tick' + ']') as HTMLElement
+    item.focus()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.wrapShow)).toBeTruthy()
+      expect(host.querySelector('.' + styles.bgHidden)).toBeTruthy()
+    })
+    // 焦点在 rail 内 tick 间移动（Tab）：面板保持展开，不触发延迟关闭
+    const second = host.querySelectorAll('[' + 'data-tick' + ']')[1] as HTMLElement
+    second.focus()
+    await new Promise((r) => setTimeout(r, 200)) // 超过 CLOSE_DELAY 150ms
+    expect(host.querySelector('.' + styles.wrapShow)).toBeTruthy()
+    // 焦点移出 rail：面板延迟关闭
+    ;(document.activeElement as HTMLElement).blur()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.wrapShow)).toBeNull()
+    })
+  })
 })

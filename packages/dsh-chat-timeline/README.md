@@ -17,15 +17,19 @@
 ## 工作原理
 
 - Host 侧仅注册设置命名空间（enabled + side）。
-- Client 侧把 React 子树（createRoot）挂到 **body 顶层**（挂载点带
-  `data-dsh-chat-timeline` 标记）：以 `position: fixed` 悬浮于视口——containing
-  block 是视口，完全脱离聊天区 DOM/正常流/层叠上下文，滚动内容与其无关，
-  不会被任何 UI 节点排挤或遮挡（官方 ScrollNav 同款架构）。
+- Client 侧把 React 子树（createRoot）挂到**对话输出容器**（官方
+  `[data-chat-flow]`）内部末尾（挂载点带 `data-dsh-chat-timeline` 标记），
+  挂载点自身以 `position: fixed` 悬浮于视口——containing block 是视口
+  （flow 及祖先无 transform/filter），完全脱离聊天区 DOM/正常流/层叠上下文，
+  滚动内容与其无关，不会被任何 UI 节点排挤或遮挡（官方 ScrollNav 同款架构）。
+  挂载点跟随 flow 的生命周期：官方切换「对话/轨迹/记忆」type 标签时
+  ChatView 按当前 view 条件渲染、整体卸载，挂载点随 flow 消失 → rail 自动
+  隐藏；切回「对话」后 flow 重建，由挂载看护轮询（500ms）检测并重建 rail。
 - 挂载点位置由 wiring 实时测量官方滚动容器 rect 计算：高度 = `min(300, 可视高)`
   （官网 ScrollNav 固定 300px），垂直居中；水平方向贴聊天区边缘内侧 12px
   （右侧 `innerWidth − rect.right + 12`，左侧 `rect.left + 12`，对称镜像）。
   测量用 ResizeObserver（侧栏折叠/工作台开合）+ scroll + window resize +
-  2s 轮询兜底。
+  500ms 轮询兜底。
 - 视觉结构逐条对应官网 ScrollNav：折叠态为毛玻璃胶囊背景（blur 5px）+
   等距短横线（8×2px，间距 30px，轨高 300px）；悬停展开毛玻璃面板
   （blur 16px + 阴影 + 细边框，> 8 条消息固定 240px 宽否则自适应），

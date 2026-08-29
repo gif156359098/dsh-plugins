@@ -1,12 +1,14 @@
 /* dsh-chat-timeline —— 官网 ScrollNav（chat.deepseek.com 对话导航栏）风格：
-   34px 毛玻璃竖轨 + 8×2px 短横线指示 + 悬停展开文字面板。颜色一律走 DSH
-   design token（深浅主题自动适配），尺寸/结构/交互逐条对应官网原版。 */
-/* 挂载点（wiring 创建的 [data-dsh-chat-timeline] div，portal 到 body 顶层）
-   以 fixed 悬浮于视口：containing block 是视口，天然脱离聊天区 DOM/正常流/
-   层叠上下文，滚动内容与其无关，也不会被任何 UI 节点排挤或遮挡。位置
-   （top/height/left/right）由 wiring 实时测量官方滚动容器 rect 计算
-   （垂直居中 + 贴合聊天区边缘）。挂载点 pointer-events:none 透传点击，
-   交互由 rail 自身处理。 */
+   34px 毛玻璃竖轨 + 8×2px 短横线指示 + 悬停/聚焦展开文字面板。颜色一律走
+   DSH design token（深浅主题自动适配），尺寸/结构/交互逐条对应官网原版。 */
+/* 挂载点（wiring 创建的 [data-dsh-chat-timeline] div）挂在对话输出容器
+   [data-chat-flow] 内部末尾，自身以 fixed 悬浮于视口：containing block 是
+   视口（flow 及祖先无 transform/filter），天然脱离正常流/层叠上下文，滚动
+   内容与其无关，也不会被任何 UI 节点排挤或遮挡。官方切换「对话/轨迹/记忆」
+   view 时 ChatView 整体卸载，挂载点随 flow 消失 → rail 自动隐藏，切回后由
+   wiring 看护轮询重建。位置（top/height/left/right）由 wiring 实时测量官方
+   滚动容器 rect 计算（垂直居中 + 贴合聊天区边缘）。挂载点 pointer-events:
+   none 透传点击，交互由 rail 自身处理。 */
 :global([data-dsh-chat-timeline]) {
   position: fixed;
   width: 34px;
@@ -102,7 +104,9 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(0, 0, 0, 0.15) transparent;
+  /* 滚动条颜色走前景 token 的 color-mix：浅色主题为深灰 thumb、深色主题
+     为浅灰 thumb——固定 rgba(0,0,0) 在深色主题下会隐形 */
+  scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 30%, transparent) transparent;
 }
 .pageLeft {
   padding: 15px 24px 15px 0;

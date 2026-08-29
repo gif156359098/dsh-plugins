@@ -68,34 +68,62 @@ describe('createTimelineDom', () => {
     expect(dom.locate()).toBeNull()
   })
 
-  it('mountHost 幂等创建带标记的挂载点（挂到 body 顶层，脱离聊天区 DOM）', () => {
-    const { scrollport, root } = buildDom()
+  it('mountHost 幂等创建带标记的挂载点（挂到对话输出容器 flow 内）', () => {
+    const { scrollport, flow } = buildDom()
     const dom = createTimelineDom(document)
     const a = dom.mountHost()
     const b = dom.mountHost()
     expect(a).toBe(b)
     expect(a!.hasAttribute(MOUNT_ATTR)).toBe(true)
-    expect(a!.parentElement).toBe(document.body)
-    expect(document.body.querySelectorAll('[' + MOUNT_ATTR + ']').length).toBe(1)
-    expect(Array.from(root.children).some((c) => c.hasAttribute(MOUNT_ATTR))).toBe(false)
-    expect(scrollport.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    // 挂载点跟随对话输出容器（[data-chat-flow]）：官方切换「对话/轨迹/记忆」
+    // view 时 ChatView 整体卸载，挂载点随之消失 → rail 自动隐藏
+    expect(a!.parentElement).toBe(flow)
+    expect(document.querySelectorAll('[' + MOUNT_ATTR + ']').length).toBe(1)
+    expect(scrollport.querySelector('[' + MOUNT_ATTR + ']')).not.toBeNull()
+    // 挂载点仍在文档内（flow 位于 body 下，故 body 可查找到）
+    expect(document.body.querySelector('[' + MOUNT_ATTR + ']')).not.toBeNull()
   })
 
-  it('mountHost column-host 模式同样挂到 body 顶层', () => {
-    const { outer } = buildColumnHostDom()
+  it('mountHost column-host 模式同样挂到 flow 内', () => {
+    const { outer, flow } = buildColumnHostDom()
     const dom = createTimelineDom(document)
     const el = dom.mountHost()
     expect(el).not.toBeNull()
-    expect(el!.parentElement).toBe(document.body)
-    expect(outer.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    expect(el!.parentElement).toBe(flow)
+    // 挂载点位于 outer 内部（flow 在 outer 下），但 fixed 定位以视口为
+    // containing block，行为与 body 顶层挂载一致
+    expect(outer.querySelector('[' + MOUNT_ATTR + ']')).not.toBeNull()
+    expect(flow.querySelector('[' + MOUNT_ATTR + ']')).not.toBeNull()
   })
 
-  it('unmountHost 移除挂载点', () => {
+  it('unmountHost 移除挂载点（flow 仍连接时）', () => {
     buildDom()
     const dom = createTimelineDom(document)
     dom.mountHost()
     dom.unmountHost()
-    expect(document.body.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+  })
+
+  it('flow 被卸载（切换 view）后：挂载点随 flow 消失，mountHost 在 flow 重建后新建', () => {
+    const { flow } = buildDom()
+    const dom = createTimelineDom(document)
+    const first = dom.mountHost()
+    expect(first).not.toBeNull()
+    // 模拟官方卸载 ChatView（切换「轨迹/记忆」view）：flow 连同挂载点一起
+    // 从 DOM 移除
+    flow.remove()
+    expect(first!.isConnected).toBe(false)
+    // 挂载点已脱离文档：unmountHost 幂等（不抛错、无残留）
+    dom.unmountHost()
+    expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    // 模拟切回「对话」view：flow 重建后重新挂载（新元素）
+    const flow2 = document.createElement('div')
+    flow2.setAttribute('data-chat-flow', '')
+    document.body.appendChild(flow2)
+    const second = dom.mountHost()
+    expect(second).not.toBeNull()
+    expect(second).not.toBe(first)
+    expect(second!.parentElement).toBe(flow2)
   })
 
   it('collectRows 只收 user/steering 行并按 seqOf 映射（一次解析复用）', () => {

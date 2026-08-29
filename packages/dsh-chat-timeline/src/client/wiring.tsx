@@ -60,9 +60,11 @@ export interface TimelineWiring {
 
 /**
  * 组装 rail 全链路：会话/快照/设置订阅 + DOM 观察 + 滚动 rAF + 跳转补页，
- * 挂载 React 子树到 body 顶层（portal 式挂载点 fixed 悬浮于视口，位置按
- * 官方滚动容器 rect 实时测量；rail z-index 8/panel 10 < overlayLayer 20，
- * 全局面板天然盖住 rail）。
+ * 挂载 React 子树到对话输出容器（[data-chat-flow]，见 timeline-dom）——
+ * 挂载点 fixed 悬浮于视口（containing block = 视口），位置按官方滚动容器
+ * rect 实时测量；rail z-index 8/panel 10 < overlayLayer 20，全局面板天然
+ * 盖住 rail。官方切换「对话/轨迹/记忆」view 时 ChatView 整体卸载，挂载点
+ * 随 flow 消失 → rail 自动隐藏，切回后由看护轮询重建。
  */
 export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
   const dom: TimelineDom = createTimelineDom(deps.root)
@@ -190,6 +192,9 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       if (disposed || !started) return
       // 已卸载（enabled=false / 会话切换中）：跳过全量 read()，订阅保留待恢复
       if (root === null || mountPoint === null) return
+      // 挂载点已脱离文档（官方切换「对话/轨迹/记忆」view 卸载 ChatView）：
+      // 跳过渲染（避免写 detached 树），等看护轮询拆除并重建
+      if (!mountPoint.isConnected) return
       controller.refresh()
       measureRect()
       render(controller.getSnapshot())
@@ -256,6 +261,8 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       for (let i = 0; ; i++) {
         // 会话切换/销毁后放弃：避免幽灵补页打到新会话的 DOM 上
         if (disposed || gen !== sessionGen) return
+        // 挂载点随 ChatView 卸载（切换「对话/轨迹/记忆」view）：放弃在途补页
+        if (mountPoint === null || !mountPoint.isConnected) return
         const rows = dom.collectRows(seqOf())
         const target = rows.find((r) => r.seq === seq)
         if (target !== undefined) {
@@ -325,13 +332,24 @@ export function createTimelineWiring(deps: TimelineWiringDeps): TimelineWiring {
       // 投影变化（host 推送全会话索引）：timeline 条目实时更新。
       offProjection = deps.projection?.subscribe(refresh) ?? null
       // 挂载看护：start 时 ChatView 可能尚未渲染（locate 失败 → mountRail
-      // 静默放弃），flow 出现后由轮询补挂载；已挂载时兼作布局兜底轮询
-      //（兜住 ResizeObserver 未覆盖的布局漂移）。不随 teardownRail 停止——
-      // enabled=false 时看护跳过挂载，会话切换的 teardown 窗口也由它兜底。
+      // 静默放弃），flow 出现后由轮询补挂载；官方切换「对话/轨迹/记忆」
+      // view 时 ChatView 整体卸载、挂载点随 flow 消失——轮询检测到挂载点
+      // 脱离文档即拆除旧 root/观察器，flow 重现后重建 rail（切回对话自动
+      // 恢复）；已挂载时兼作布局兜底轮询（兜住 ResizeObserver 未覆盖的
+      // 布局漂移）。不随 teardownRail 停止——enabled=false 时看护跳过
+      // 挂载，会话切换的 teardown 窗口也由它兜底。
       interval = window.setInterval(() => {
-        if (root !== null) {
+        if (disposed || !started) return
+        if (root !== null && mountPoint !== null) {
+          if (!mountPoint.isConnected) {
+            // 挂载点已随 ChatView 卸载：拆除旧树与观察器（flow 若重现，
+            // 下方分支立即重建；未重现则下轮再看）
+            teardownRail()
+            if (settings.enabled) mountRail()
+            return
+          }
           measureRect()
-        } else if (settings.enabled && started && !disposed) {
+        } else if (settings.enabled) {
           mountRail()
         }
       }, WATCH_INTERVAL_MS)

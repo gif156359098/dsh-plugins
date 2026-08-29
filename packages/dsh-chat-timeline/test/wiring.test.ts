@@ -129,30 +129,33 @@ afterEach(() => {
 })
 
 describe('createTimelineWiring', () => {
-  it('start 后挂载 rail（挂到 body 顶层）并渲染指示线', async () => {
-    buildDom()
+  it('start 后挂载 rail（挂到对话输出容器 flow 内）并渲染指示线', async () => {
+    const { flow } = buildDom()
     const wiring = createTimelineWiring(fakeDeps())
     wiring.start()
     await vi.waitFor(() => {
       const mount = document.querySelector('[' + MOUNT_ATTR + ']')
       expect(mount).toBeTruthy()
-      expect(mount!.parentElement).toBe(document.body)
+      expect(mount!.parentElement).toBe(flow)
       expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
     })
     wiring.dispose()
   })
 
-  it('column-host 模式：挂载点同样挂到 body，不在任何聊天区容器内', async () => {
-    const { outer, scroll } = buildColumnHostDom()
+  it('column-host 模式：挂载点同样挂到 flow 内（fixed 定位与 body 挂载等价）', async () => {
+    const { outer, scroll, flow } = buildColumnHostDom()
     const wiring = createTimelineWiring(fakeDeps())
     wiring.start()
     await vi.waitFor(() => {
       const mount = document.querySelector('[' + MOUNT_ATTR + ']')
       expect(mount).toBeTruthy()
-      expect(mount!.parentElement).toBe(document.body)
+      expect(mount!.parentElement).toBe(flow)
       expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
-      expect(outer.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
-      expect(scroll.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+      // 挂载点不挂在滚动容器/外层容器上，只挂在 flow 内
+      expect(scroll.querySelector('[' + MOUNT_ATTR + ']')).not.toBeNull()
+      expect(outer.querySelector('[' + MOUNT_ATTR + ']')).not.toBeNull()
+      // 挂载点在文档内（flow 是 body 的后代），但不直接挂在 body 下
+      expect(document.body.querySelector('[' + MOUNT_ATTR + ']')).not.toBeNull()
     })
     wiring.dispose()
   })
@@ -414,9 +417,47 @@ describe('createTimelineWiring', () => {
     await vi.waitFor(() => expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeTruthy())
     sessionListeners.forEach((l) => l())
     await vi.waitFor(() => {
-      // 重建后挂载点仍在（body 顶层重新创建）
+      // 重建后挂载点仍在（flow 内重新创建）
       expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeTruthy()
     })
+    wiring.dispose()
+  })
+
+  it('切换「对话/轨迹/记忆」view：flow 卸载 → rail 消失；切回后看护轮询重建', async () => {
+    // 官方 ConversationSession 按 active view 条件渲染 ChatView（renderSlot
+    // only:active.id）——切到「轨迹/记忆」时 [data-chat-flow] 连同挂载点
+    // 一起被 React 卸载；切回「对话」时 flow 重建。挂载点跟随 flow 消失后，
+    // 看护轮询须拆除旧 root/观察器并在 flow 重现时重建 rail。
+    const { flow } = buildDom()
+    const wiring = createTimelineWiring(fakeDeps())
+    wiring.start()
+    await vi.waitFor(() => {
+      const mount = document.querySelector('[' + MOUNT_ATTR + ']')
+      expect(mount).toBeTruthy()
+      expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
+    })
+    // 模拟官方卸载 ChatView（切换 view）：flow 连同挂载点整体移出 DOM
+    flow.remove()
+    expect(document.querySelector('[' + MOUNT_ATTR + ']')).toBeNull()
+    // 模拟切回「对话」：flow 重建（新元素）
+    const flow2 = document.createElement('div')
+    flow2.setAttribute('data-chat-flow', '')
+    const row = document.createElement('div')
+    row.setAttribute('data-chat-flow-kind', 'user')
+    row.setAttribute('data-chat-flow-key', 'k1')
+    stubRowRect(row, 300)
+    flow2.appendChild(row)
+    document.body.appendChild(flow2)
+    // 看护轮询（500ms）检测到挂载点缺失 → 重建 rail
+    await vi.waitFor(
+      () => {
+        const mount = document.querySelector('[' + MOUNT_ATTR + ']')
+        expect(mount).toBeTruthy()
+        expect(mount!.parentElement).toBe(flow2)
+        expect(mount!.querySelector('[role="navigation"]')).toBeTruthy()
+      },
+      { timeout: 3000 },
+    )
     wiring.dispose()
   })
 
