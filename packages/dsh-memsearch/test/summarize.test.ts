@@ -4,6 +4,7 @@ import {
   loadHeadlessSlimPatch,
   pickWindowsCmdPath,
   resolveSummarizeMode,
+  trimForSummary,
 } from '../src/summarize.js'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -122,6 +123,15 @@ describe('loadHeadlessSlimPatch', () => {
     expect(patch).toContain('- id: session-persistence-jsonl')
     expect(patch).toContain('root: "C:/tmp/x"')
     expect(patch).not.toContain('disabled: true')
+  })
+})
+
+describe('trimForSummary', () => {
+  it('截断到摘要输入上限，避免把完整 capture 发给子代理', () => {
+    const long = 'x'.repeat(6000)
+    const trimmed = trimForSummary(long)
+    expect(trimmed).toHaveLength(3000)
+    expect(trimmed).toBe('x'.repeat(3000))
   })
 })
 

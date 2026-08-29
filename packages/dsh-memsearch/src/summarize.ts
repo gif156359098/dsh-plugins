@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { SUMMARIZE_TIMEOUT_MS } from './model.js'
+import { SUMMARIZE_INPUT_CHARS, SUMMARIZE_TIMEOUT_MS } from './model.js'
 import { readMemsearchConfigValue } from './search.js'
 import { detectMemsearchCmd, pythonCmd } from './cli.js'
 
@@ -172,6 +172,11 @@ export function detectDshCmd(): string[] | null {
   return null
 }
 
+/** 摘要请求的 transcript 上限：比 capture 更短，控制低命中子代理请求体积。 */
+export function trimForSummary(render: string): string {
+  return render.slice(0, SUMMARIZE_INPUT_CHARS)
+}
+
 /** custom-llm 后端：单次 python3 summarize.py（stdin 传 transcript）。 */
 function summarizeCustomLlm(
   opts: SummarizeOptions,
@@ -206,7 +211,7 @@ function summarizeCustomLlm(
     child.stdin.on('error', () => {
       /* 子进程已退出，忽略写入错误 */
     })
-    child.stdin.write(render)
+    child.stdin.write(trimForSummary(render))
     child.stdin.end()
     const timer = setTimeout(() => {
       try {
@@ -306,7 +311,7 @@ function summarizeHeadless(
           opts.agentName,
         )
     }
-    const task = `${systemPrompt}\n\nTranscript:\n${render}`
+    const task = `${systemPrompt}\n\nTranscript:\n${trimForSummary(render)}`
     const args = ['--profile', 'headless', '--patch', patchFile, task]
     const child = spawn(dshCmd[0], [...dshCmd.slice(1), ...args], {
       cwd: opts.projectDir,

@@ -9,23 +9,33 @@ import {
   writeCapture,
 } from './capture.js'
 import { runMaintenance } from './maintenance.js'
-import { Config, DEFAULT_AGENT_NAME, MAINTENANCE_INTERVAL_MS, NS } from './model.js'
+import {
+  Config,
+  DEFAULT_AGENT_NAME,
+  INJECT_SEARCH_CACHE_TTL_MS,
+  MAINTENANCE_INTERVAL_MS,
+  NS,
+  REINJECT_INTERVAL_MS,
+} from './model.js'
 import { registerMemoryRecallSkill } from './recall.js'
 import { registerSkillReviewRoutes } from './routes.js'
 import {
   deriveCollection,
   hasMemoryFiles,
   indexMemory,
+  latestMemoryFileMtime,
   memsearchDirFor,
   readMemsearchConfigValue,
   renderMemoryBlock,
   runSearch,
+  type SearchChunk,
 } from './search.js'
 import { detectMemsearchCmd, runMemsearchSync } from './cli.js'
 import { resolveSummarizeMode, summarizeTurn } from './summarize.js'
 import { loadKnownProjects, persistKnownProjects, rememberProject } from './projects.js'
 import { readGlobalScopes } from './scopes.js'
 import type { MemsearchConfig } from './model.js'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
@@ -120,17 +130,53 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
     session?.header?.cwd || process.cwd()
   const memDirFor = (projectDir: string): string => memoryDirForProject(memsearchDirFor(projectDir))
 
-  // --- Recall skill（始终注册） ---
-  registerMemoryRecallSkill({
-    skills: ctx.skills,
-    pluginDir: PLUGIN_DIR,
-    agentName: opts.agentName,
-    memsearchCmd,
-    projectDir: bootProjectDir,
-    collection: bootCollection,
-    milvusUri: opts.milvusUri,
-    logger: ctx.logger,
-  })
+  // --- 注入节流与搜索缓存（进程内） ---
+  interface InjectionState {
+    lastInjectHash?: string
+    lastInjectTime?: number
+    lastMemoryMtime?: number | null
+  }
+  const injectionStates = new Map<string, InjectionState>()
+  const searchCache = new Map<string, { at: number; promise: Promise<SearchChunk[] | null> }>()
+  const searchFailureWarned = new Set<string>()
+  const runSearchCached = (
+    searchOpts: Parameters<typeof runSearch>[0],
+  ): Promise<SearchChunk[] | null> => {
+    const key = JSON.stringify([
+      searchOpts.memsearchCmd,
+      searchOpts.query,
+      searchOpts.collection,
+      searchOpts.projectDir,
+      searchOpts.milvusUri,
+    ])
+    const now = Date.now()
+    const cached = searchCache.get(key)
+    if (cached && now - cached.at < INJECT_SEARCH_CACHE_TTL_MS) return cached.promise
+    const promise = runSearch(searchOpts)
+    searchCache.set(key, { at: now, promise })
+    return promise
+  }
+
+  // --- Recall skill（懒注册：有记忆文件才注册，无记忆会话不再承担技能前缀成本） ---
+  let recallRegistered = false
+  const ensureRecallSkill = (projectDir: string): void => {
+    if (recallRegistered) return
+    const memoryDir = memDirFor(projectDir)
+    if (!hasMemoryFiles(memoryDir)) return
+    const collection = resolveCollection(projectDir)
+    if (!collection) return
+    recallRegistered = registerMemoryRecallSkill({
+      skills: ctx.skills,
+      pluginDir: PLUGIN_DIR,
+      agentName: opts.agentName,
+      memsearchCmd,
+      projectDir,
+      collection,
+      milvusUri: opts.milvusUri,
+      logger: ctx.logger,
+    })
+  }
+  ensureRecallSkill(bootProjectDir)
 
   // --- 预步注入：仅在有相关记忆时注入（否则零上下文成本） ---
   ctx.on(
@@ -150,18 +196,47 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
       const memoryDir = memDirFor(projectDir)
       if (!hasMemoryFiles(memoryDir)) return decision
 
+      // 冷却期内或记忆文件未变时不重新注入：首轮注入 + 记忆变化时刷新，
+      // 避免逐轮在 prompt 末尾追加新的 miss token。
+      const sessionId = String(agent.session.id)
+      const state = injectionStates.get(sessionId)
+      const memoryMtime = latestMemoryFileMtime(memoryDir)
+      const now = Date.now()
+      if (state?.lastInjectHash) {
+        if (now - (state.lastInjectTime ?? 0) < REINJECT_INTERVAL_MS) return decision
+        if (
+          state.lastMemoryMtime !== undefined &&
+          memoryMtime !== null &&
+          state.lastMemoryMtime === memoryMtime
+        ) {
+          return decision
+        }
+      }
+
       const collection = resolveCollection(projectDir)
       if (!collection) return decision
-      const chunks = await runSearch({
+      const chunks = await runSearchCached({
         memsearchCmd,
         query: question,
         collection,
         projectDir,
         milvusUri: opts.milvusUri,
       })
-      if (!chunks || chunks.length === 0) return decision
+      if (chunks === null) {
+        // null = CLI 失败（区别于「无相关记忆」的空数组），只告警一次。
+        if (!searchFailureWarned.has(collection)) {
+          searchFailureWarned.add(collection)
+          ctx.logger.warn(
+            '[memsearch] search failed; memory injection skipped (check memsearch config / embedding credentials)',
+          )
+        }
+        return decision
+      }
+      if (chunks.length === 0) return decision
 
       const text = renderMemoryBlock(chunks)
+      const blockHash = createHash('sha256').update(text).digest('hex')
+      if (state && state.lastInjectHash === blockHash) return decision
       const memoryMessage = createUserMessage({
         content: [{ type: 'text', text }],
         source: {
@@ -170,6 +245,11 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
           form: 'snapshot',
           sections: [{ name, text }],
         },
+      })
+      injectionStates.set(sessionId, {
+        lastInjectHash: blockHash,
+        lastInjectTime: now,
+        lastMemoryMtime: memoryMtime,
       })
       return { kind: 'enter', messages: [...decision.messages, memoryMessage] }
     },
@@ -218,6 +298,7 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
     }
     writeCapture(memoryDir, body, sessionId, turn, dbPath)
     markProject(projectDir)
+    ensureRecallSkill(projectDir)
     const collection = resolveCollection(projectDir)
     if (collection && hasMemoryFiles(memoryDir)) {
       indexMemory({

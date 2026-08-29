@@ -1,8 +1,15 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { runMemsearch, runMemsearchSync, spawnMemsearchDetached } from './cli.js'
-import { INJECT_SNIPPET_CHARS, MEMSEARCH_MARKER, SEARCH_TOP_K, SEARCH_TIMEOUT_MS } from './model.js'
+import {
+  DAILY_FILE_RE,
+  INJECT_MIN_SCORE,
+  INJECT_SNIPPET_CHARS,
+  MEMSEARCH_MARKER,
+  SEARCH_TOP_K,
+  SEARCH_TIMEOUT_MS,
+} from './model.js'
 
 /** `--milvus-uri <uri>` 参数段；uri 为空时返回空数组（memsearch 用自己的配置）。 */
 function milvusUriArgs(milvusUri: string): string[] {
@@ -50,6 +57,44 @@ export function readMemsearchConfigValue(
 export interface SearchChunk {
   content: string
   source?: string
+  score?: number
+  chunkHash?: string
+}
+
+/**
+ * 注入块内容过滤：低分剔除、chunk_hash/内容去重，并限制在 SEARCH_TOP_K 内。
+ * 旧版 CLI 无 score/chunk_hash 字段时退化为「空白内容剔除」。
+ */
+export function filterChunks(chunks: SearchChunk[]): SearchChunk[] {
+  const seen = new Set<string>()
+  const filtered: SearchChunk[] = []
+  for (const chunk of chunks) {
+    const content = (chunk.content || '').trim()
+    if (!content) continue
+    if (typeof chunk.score === 'number' && chunk.score < INJECT_MIN_SCORE) continue
+    const key =
+      chunk.chunkHash || createHash('sha256').update(content.replace(/\s+/g, ' ')).digest('hex')
+    if (seen.has(key)) continue
+    seen.add(key)
+    filtered.push(chunk)
+    if (filtered.length >= SEARCH_TOP_K) break
+  }
+  return filtered
+}
+
+/** 记忆目录里当日 markdown 文件的最新 mtime；无文件/不可读返回 null。 */
+export function latestMemoryFileMtime(memoryDir: string): number | null {
+  try {
+    let latest: number | null = null
+    for (const file of readdirSync(memoryDir)) {
+      if (!DAILY_FILE_RE.test(file)) continue
+      const mtime = statSync(join(memoryDir, file)).mtimeMs
+      if (latest === null || mtime > latest) latest = mtime
+    }
+    return latest
+  } catch {
+    return null
+  }
 }
 
 export function runSearch(opts: {
@@ -82,21 +127,30 @@ export function runSearch(opts: {
       (error, stdout) => {
         if (error) return resolvePromise(null)
         try {
-          const chunks = JSON.parse(stdout) as
-            { content?: unknown; source?: unknown; scope?: unknown }[] | null
-          if (!Array.isArray(chunks)) return resolvePromise(null)
+          const raw = JSON.parse(stdout) as
+            | {
+                content?: unknown
+                source?: unknown
+                scope?: unknown
+                score?: unknown
+                chunk_hash?: unknown
+              }[]
+            | null
+          if (!Array.isArray(raw)) return resolvePromise(null)
           // 归一化 source 标记：multi-scope CLI（PR #525 起）输出 scope 字段（如 project/personal），
           // 旧版本只有 source（文件路径）；两者都映射到 SearchChunk.source 供注入块展示。
-          resolvePromise(
-            chunks
-              .map((c) => ({
-                content: typeof c.content === 'string' ? c.content : '',
-                source:
-                  (typeof c.scope === 'string' && c.scope) ||
-                  (typeof c.source === 'string' ? c.source : ''),
-              }))
-              .filter((c) => c.content.length > 0),
-          )
+          const chunks = raw
+            .map((c) => ({
+              content: typeof c.content === 'string' ? c.content : '',
+              source:
+                (typeof c.scope === 'string' && c.scope) ||
+                (typeof c.source === 'string' ? c.source : ''),
+              score: typeof c.score === 'number' ? c.score : undefined,
+              chunkHash:
+                typeof c.chunk_hash === 'string' && c.chunk_hash ? c.chunk_hash : undefined,
+            }))
+            .filter((c) => c.content.length > 0)
+          resolvePromise(filterChunks(chunks))
         } catch {
           resolvePromise(null)
         }

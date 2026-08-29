@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { memsearchArgv } from '../src/cli.js'
 import {
   deriveCollection,
+  filterChunks,
   hasMemoryFiles,
+  latestMemoryFileMtime,
   memsearchDirFor,
   renderMemoryBlock,
 } from '../src/search.js'
@@ -59,6 +61,49 @@ describe('renderMemoryBlock', () => {
     expect(block).toContain('[memsearch] Memory available.')
     expect(block).toContain('1. [memory] alpha beta')
     expect(block).toContain('2. [2026-08-01.md] gamma')
+  })
+
+  it('snippet 截断到 INJECT_SNIPPET_CHARS', () => {
+    const long = 'x'.repeat(200)
+    const block = renderMemoryBlock([{ content: long, source: 'memory' }])
+    expect(block).toContain('x'.repeat(120))
+    expect(block).not.toContain('x'.repeat(121))
+  })
+})
+
+describe('filterChunks', () => {
+  it('低分 chunk 被过滤，空内容剔除', () => {
+    const chunks = [
+      { content: 'good', score: 0.5 },
+      { content: 'bad', score: 0.01 },
+      { content: '   ', score: 0.9 },
+    ]
+    expect(filterChunks(chunks)).toEqual([{ content: 'good', score: 0.5 }])
+  })
+
+  it('chunk_hash 相同去重，内容相同也去重（无 hash 时）', () => {
+    expect(
+      filterChunks([
+        { content: 'a', chunkHash: 'h1' },
+        { content: 'a2', chunkHash: 'h1' },
+        { content: '  b \n ', source: 'x' },
+        { content: 'b', source: 'y' },
+      ]),
+    ).toEqual([
+      { content: 'a', chunkHash: 'h1' },
+      { content: '  b \n ', source: 'x' },
+    ])
+  })
+
+  it('无 score 字段的旧 CLI 结果不过滤并限制 top-k', () => {
+    const chunks = [{ content: 'a' }, { content: 'b' }, { content: 'c' }, { content: 'd' }]
+    expect(filterChunks(chunks).map((c) => c.content)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('latestMemoryFileMtime', () => {
+  it('目录不存在返回 null', () => {
+    expect(latestMemoryFileMtime('C:/definitely/not/exist-xyz')).toBeNull()
   })
 })
 

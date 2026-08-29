@@ -25,15 +25,15 @@ export interface RecallOptions {
   logger: { warn?: (msg: string) => void }
 }
 
-/** 注册 memory-recall 运行时 skill（search → expand → transcript）。 */
-export function registerMemoryRecallSkill(opts: RecallOptions): void {
+/** 注册 memory-recall 运行时 skill（search → expand → transcript）；模板缺失时返回 false。 */
+export function registerMemoryRecallSkill(opts: RecallOptions): boolean {
   const skillPath = join(opts.pluginDir, 'skills', 'memory-recall', 'SKILL.md')
   let content: string
   try {
     content = readFileSync(skillPath, 'utf-8')
   } catch (error) {
     opts.logger.warn?.(`[memsearch] could not read memory-recall skill: ${String(error)}`)
-    return
+    return false
   }
   const agentName = opts.agentName ?? DEFAULT_AGENT_NAME
   content = content
@@ -60,4 +60,5 @@ export function registerMemoryRecallSkill(opts: RecallOptions): void {
     source: 'runtime',
     invocation: { modelInvocable: true, userInvocable: true },
   })
+  return true
 }
