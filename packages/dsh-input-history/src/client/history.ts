@@ -10,7 +10,8 @@ export interface HistoryNodeLike {
 }
 
 /**
- * 从会话消息节点派生历史条目：user + steering 节点的 text 块拼接；
+ * 从会话消息节点派生历史条目：user + steering 节点的 text 块拼接
+ * （多块之间以换行分隔，避免文本+代码等组合回忆时粘连不可读）；
  * 空文本（含纯图片）跳过；连续重复去重；返回旧→新顺序。
  */
 export function deriveEntries(nodes: readonly HistoryNodeLike[]): readonly string[] {
@@ -20,7 +21,10 @@ export function deriveEntries(nodes: readonly HistoryNodeLike[]): readonly strin
     if (node.kind !== 'user' && node.kind !== 'steering') continue
     let text = ''
     for (const block of node.content) {
-      if (block.type === 'text' && typeof block.text === 'string') text += block.text
+      if (block.type !== 'text' || typeof block.text !== 'string') continue
+      if (block.text === '') continue
+      if (text !== '') text += '\n'
+      text += block.text
     }
     if (text.trim() === '') continue
     if (text === prev) continue

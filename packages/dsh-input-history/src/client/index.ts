@@ -109,8 +109,66 @@ export function apply(ctx: ClientContext): void {
     }
   }
 
-  const isComposer = (el: EventTarget | null): el is HTMLTextAreaElement =>
-    el instanceof HTMLTextAreaElement && el.hasAttribute('data-phase')
+  /**
+   * 官方 composer 输入表面：≤0.1.1-rc.2 为 <textarea>；官方后续版本已迁移为
+   * Lexical contenteditable（deepseek-harness main 实测）。两种表面统一抽象为
+   * 「草稿文本 + 光标偏移 + 光标定位」，keydown 拦截与编辑打断只依赖该抽象，
+   * 避免 DSH 升级后插件整体静默失效（textarea 判定永远为 false）。
+   */
+  interface ComposerSurface {
+    getDraft(): string
+    getCaret(): number
+    setCaretToEnd(): void
+  }
+
+  /** contenteditable 中光标相对表面的字符偏移（块级换行与 innerText 同构）。 */
+  function caretOffsetIn(editable: HTMLElement): number {
+    const sel = window.getSelection()
+    if (sel === null || sel.rangeCount === 0) return editable.innerText.length
+    const anchor = sel.anchorNode
+    if (anchor === null || !editable.contains(anchor)) return editable.innerText.length
+    const range = sel.getRangeAt(0).cloneRange()
+    range.selectNodeContents(editable)
+    range.setEnd(anchor, sel.anchorOffset)
+    return range.toString().length
+  }
+
+  /** contenteditable 光标定位到末尾。 */
+  function setCaretToEndIn(editable: HTMLElement): void {
+    const sel = window.getSelection()
+    if (sel === null) return
+    const range = document.createRange()
+    range.selectNodeContents(editable)
+    range.collapse(false)
+    sel.removeAllRanges()
+    sel.addRange(range)
+  }
+
+  /** 解析事件目标为官方 composer 表面；非官方表面返回 null。 */
+  function resolveSurface(target: EventTarget | null): ComposerSurface | null {
+    if (!(target instanceof HTMLElement)) return null
+    // textarea 表面（官方 rc.x）：直接命中；readOnly/disabled（官方
+    // machineBusy 等阶段置 readOnly）时不参与导航，也不打断。
+    if (target instanceof HTMLTextAreaElement && target.hasAttribute('data-phase')) {
+      if (target.readOnly || target.disabled) return null
+      return {
+        getDraft: () => target.value,
+        getCaret: () => target.selectionStart ?? target.value.length,
+        setCaretToEnd: () => target.setSelectionRange(target.value.length, target.value.length),
+      }
+    }
+    // contenteditable 表面（官方后续版本）：keydown/input 的 target 可能是
+    // 内部子元素（Lexical 的 <p>/<span>），向上找带 data-phase 的编辑面。
+    const editable = target.closest('[contenteditable][data-phase]')
+    if (!(editable instanceof HTMLElement)) return null
+    if (editable.getAttribute('contenteditable') === 'false') return null
+    if (editable.getAttribute('aria-disabled') === 'true') return null
+    return {
+      getDraft: () => editable.innerText,
+      getCaret: () => caretOffsetIn(editable),
+      setCaretToEnd: () => setCaretToEndIn(editable),
+    }
+  }
 
   // ── keydown 拦截（capture：先于 InputBar 的 bubble 处理）────────
   const onKeyDown = (e: KeyboardEvent) => {
@@ -118,15 +176,17 @@ export function apply(ctx: ClientContext): void {
       // 更早注册的 capture 处理器已消费该键时，不再触发本插件的 setDraft。
       if (e.defaultPrevented) return
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+      // 修饰键一律放行：Shift+↑/↓ 是标准"扩展选区"手势（首行扩展选区到行首、
+      // 末行扩展到行尾），Alt/Ctrl/Meta 属于系统快捷键或官方手势，绝不劫持。
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return
       if (e.isComposing || e.keyCode === 229) return
-      const target = e.target
-      if (!isComposer(target)) return
-      if (target.readOnly || target.disabled) return
+      const surface = resolveSurface(e.target)
+      if (surface === null) return
       if (!menuClosed()) return
 
       const dir = e.key === 'ArrowUp' ? 'up' : 'down'
-      const draft = target.value
-      const caret = target.selectionStart ?? draft.length
+      const draft = surface.getDraft()
+      const caret = surface.getCaret()
       if (dir === 'up' && !caretAtFirstLine(draft, caret)) return
       if (dir === 'down' && !caretAtLastLine(draft, caret)) return
 
@@ -146,9 +206,8 @@ export function apply(ctx: ClientContext): void {
       } finally {
         programmatic = false
       }
-      // 光标移到末尾（下一帧，等官方同步 textarea value）
-      const len = result.draft.length
-      requestAnimationFrame(() => target.setSelectionRange(len, len))
+      // 光标移到末尾（下一帧，等官方同步 textarea value / contenteditable 文本）
+      requestAnimationFrame(() => surface.setCaretToEnd())
     } catch {
       /* 插件异常绝不吞官方输入行为：放行 */
     }
@@ -158,7 +217,7 @@ export function apply(ctx: ClientContext): void {
   const onInput = (e: Event) => {
     try {
       if (programmatic) return
-      if (!isComposer(e.target)) return
+      if (resolveSurface(e.target) === null) return
       if (nav.get().cursor !== null) nav.set(navInterrupt(nav.get()))
     } catch {
       /* ignore */

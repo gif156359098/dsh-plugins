@@ -37,6 +37,7 @@
     "@types/node": "^22",
     "@types/react": "^18.3.31",
     "esbuild": "^0.25.0",
+    "lightningcss": "^1.33.0",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
   },

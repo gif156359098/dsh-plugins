@@ -1,0 +1,19 @@
+/* 工具行历史导航徽标：官方 caption 级辅助文本 token（deepseek-harness
+   SkillRow/MenuView 同款 --dsw-alias-label-caption）。 */
+.badge {
+  display: inline-block;
+  min-width: 60px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--dsw-alias-label-caption);
+  white-space: nowrap;
+  user-select: none;
+  /* n/m 数字宽度稳定（1→10 时数字宽度不变，避免徽标自身抖动） */
+  font-variant-numeric: tabular-nums;
+}
+
+/* 未激活时占位不消失：导航激活/退出时工具行零布局跳动（CLS） */
+.hidden {
+  visibility: hidden;
+}

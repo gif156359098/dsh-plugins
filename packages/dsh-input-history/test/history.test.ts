@@ -17,9 +17,9 @@ const n = (kind: string, ...texts: (string | null)[]): HistoryNodeLike => ({
 const IDLE: NavState = { entries: [], cursor: null, liveDraft: '' }
 
 describe('deriveEntries', () => {
-  it('joins text blocks of user nodes, oldest first', () => {
+  it('joins text blocks of user nodes with newlines, oldest first', () => {
     const nodes = [n('user', 'a'), n('user', 'b', 'c')]
-    expect(deriveEntries(nodes)).toEqual(['a', 'bc'])
+    expect(deriveEntries(nodes)).toEqual(['a', 'b\nc'])
   })
   it('skips image-only and empty messages', () => {
     const nodes = [n('user', null), n('user', ''), n('user', '  '), n('user', 'x')]

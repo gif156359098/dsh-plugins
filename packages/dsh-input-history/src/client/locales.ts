@@ -3,10 +3,12 @@ export const NS = 'dsh-input-history'
 
 export const zh = {
   'badge.history': '历史',
+  'badge.hint.restore': '再按 ↓ 恢复草稿',
 }
 
 export const en = {
   'badge.history': 'History',
+  'badge.hint.restore': 'Press ↓ to restore your draft',
 }
 
 /** 字典键并集（保持与 zh 同步）。 */

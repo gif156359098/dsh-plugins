@@ -1,6 +1,7 @@
 // src/client/HistoryBadge.tsx
 import { useEffect, useState } from 'react'
 import type { NavStore } from './navStore.js'
+import css from './badge.module.css'
 
 interface HistoryBadgeProps {
   /** inject 面（Task 5 注入 NavStore 实例）。 */
@@ -9,26 +10,30 @@ interface HistoryBadgeProps {
   t: (key: string) => string
 }
 
-/** 工具行徽标：导航激活时显示「历史 n/m」，否则 null（零布局占用）。 */
+/**
+ * 工具行徽标：导航激活时显示「历史 n/m」，未激活时隐藏但保留占位
+ * （visibility 切换，工具行零布局跳动）；role="status" 供屏幕阅读器
+ * 播报导航位置。back === 0 表示"越过最新"的过渡位（sentinel）：
+ * 草稿仍显示最新条目，再按 ↓ 将恢复原始草稿（title 提示）。
+ */
 export function HistoryBadge({ nav, t }: HistoryBadgeProps) {
   const [state, setState] = useState(nav.get())
   useEffect(() => nav.subscribe(() => setState(nav.get())), [nav])
 
-  if (state.cursor === null) return null
+  const active = state.cursor !== null
   const total = state.entries.length
-  const back = Math.max(1, total - state.cursor) // 从最近往回数：cursor=len-1 → 1；sentinel(cursor===len) 时夹到 1
+  // 从最近往回数：cursor=len-1 → 1；sentinel（cursor===len，越过最新）→ 0
+  const back = active ? total - (state.cursor as number) : 0
+  const label = active ? `${t('badge.history')} ${back}/${total}` : ''
   return (
     <span
+      className={active ? css.badge : `${css.badge} ${css.hidden}`}
+      role="status"
+      aria-atomic="true"
       data-plugin="dsh-input-history"
-      style={{
-        fontSize: 12,
-        lineHeight: 1,
-        color: 'var(--dsw-alias-label-caption)',
-        whiteSpace: 'nowrap',
-        userSelect: 'none',
-      }}
+      title={active && back === 0 ? t('badge.hint.restore') : undefined}
     >
-      {t('badge.history')} {back}/{total}
+      {label}
     </span>
   )
 }
