@@ -55,7 +55,9 @@ export function McpServerRow({
   const editable = !readOnly
   return (
     <div className={styles.row}>
+      {/* 状态点纯装饰（title 给鼠标提示）；sr-only 文本承载状态语义（SR 播报） */}
       <span className={DOT_CLASS[status]} title={t(STATUS_KEY[status])} aria-hidden="true" />
+      <span className={styles.srOnly}>{t(STATUS_KEY[status])}</span>
       <span className={styles.serverName}>{entry.serverName}</span>
       <span className={styles.badge}>{entry.transport}</span>
       {entry.disabled && <span className={styles.badge}>{t('card.disabled')}</span>}
@@ -100,7 +102,7 @@ export function McpServerRow({
                 onClick={onConfirmDelete}
                 disabled={busy}
               >
-                {t('card.delete')}
+                {busy ? t('row.deleting') : t('card.delete')}
               </button>
               <button
                 type="button"
@@ -122,7 +124,11 @@ export function McpServerRow({
             </button>
           ))}
       </span>
-      {exported && <span className={styles.exported}>{t('card.exported')}</span>}
+      {exported && (
+        <span className={styles.exported} role="status">
+          {t('card.exported')}
+        </span>
+      )}
     </div>
   )
 }

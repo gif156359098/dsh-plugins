@@ -138,8 +138,8 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
             onStartDelete={() => setConfirmingId(entry.id)}
             onCancelDelete={() => setConfirmingId(null)}
             onConfirmDelete={() => {
-              setConfirmingId(null)
-              void model.remove(entry.id)
+              // confirmingId 保持到删除完成：确认条内按钮显示「删除中…」反馈
+              void model.remove(entry.id).finally(() => setConfirmingId(null))
             }}
           />
         ))}

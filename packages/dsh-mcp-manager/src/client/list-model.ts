@@ -107,24 +107,44 @@ export function createListModel(
       return true
     },
     async remove(id) {
-      const r = await api.remove(id)
-      if (!r.ok) {
-        snapshot = { ...snapshot, errorMessage: r.error.message }
+      snapshot = { ...snapshot, busy: true }
+      emit()
+      try {
+        const r = await api.remove(id)
+        if (!r.ok) {
+          snapshot = { ...snapshot, errorMessage: r.error.message }
+          emit()
+          return false
+        }
+        await refresh()
+        return true
+      } finally {
+        snapshot = { ...snapshot, busy: false }
         emit()
-        return false
       }
-      await refresh()
-      return true
     },
     async test(entry) {
       snapshot = { ...snapshot, busy: true }
       emit()
-      const r = await api.test(entry)
-      const result = r.ok
-        ? { id: entry.id, ok: r.value.ok, tools: r.value.tools, error: r.value.error }
-        : { id: entry.id, ok: false, error: r.error.message }
-      snapshot = { ...snapshot, busy: false, testResult: result }
-      emit()
+      try {
+        const r = await api.test(entry)
+        const result = r.ok
+          ? { id: entry.id, ok: r.value.ok, tools: r.value.tools, error: r.value.error }
+          : { id: entry.id, ok: false, error: r.error.message }
+        snapshot = { ...snapshot, busy: false, testResult: result }
+      } catch (err) {
+        snapshot = {
+          ...snapshot,
+          busy: false,
+          testResult: {
+            id: entry.id,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+        }
+      } finally {
+        emit()
+      }
     },
     startPolling() {
       if (timer !== undefined) return

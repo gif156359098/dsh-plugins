@@ -2,6 +2,7 @@
    服务器列表行（非镜像，仅官方 design token；badge 为官方 fields.module.css
    镜像）。2026-08-25 由 card-styles.ts 迁移为 CSS Modules（推广阶段）。 */
 .row {
+  position: relative; /* sr-only 状态文本的定位锚点 */
   border-top: 1px solid var(--dsw-alias-border-l2);
   align-items: center;
   gap: 8px;
@@ -60,12 +61,20 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
-  opacity: 0.35;
   transition: opacity 0.16s;
 }
-.row:hover .actions,
+/* 键盘焦点恢复不透明度（无 hover 能力设备上操作恒显） */
 .actions:focus-within {
   opacity: 1;
+}
+/* 悬停揭示仅对 hover 设备生效：触屏/无指针设备上操作按钮完全可见 */
+@media (hover: hover) {
+  .actions {
+    opacity: 0.6;
+  }
+  .row:hover .actions {
+    opacity: 1;
+  }
 }
 .action {
   appearance: none;
@@ -146,4 +155,16 @@
   font-size: 12px;
   line-height: 1.5;
   flex: none;
+}
+/* 屏幕阅读器专用文本：视觉隐藏、可访问树保留 */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

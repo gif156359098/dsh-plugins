@@ -24,7 +24,9 @@ export interface EntryEditorProps {
   busy: boolean
   /** 工具列表分隔符（zh 顿号 / en 逗号）；缺省按 zh */
   locale?: 'zh' | 'en'
-  /** 只读模式（详情查看）：字段全部禁用，无保存/测试/增删行，底部仅「关闭」 */
+  /** 只读模式（详情查看）：字段全部禁用，无保存/测试/增删行，底部仅「关闭」。
+   *  注意：当前 McpSettingsSection 未启用该模式（readOnly 仅随 fileError 全局只读），
+   *  保留供后续「详情查看」扩展。 */
   readOnly?: boolean
   onSave(entry: McpServerEntry): void
   onCancel(): void
@@ -125,8 +127,25 @@ export function EntryEditor({
   const localeSeparator = locale === 'en' ? ', ' : '、'
   // 新增模式 id 建议：用户手改过 id 后不再自动覆盖
   const idEditedRef = useRef(false)
+  // 高级区（details）：校验失败时自动展开，保证折叠内错误可见
+  const advancedRef = useRef<HTMLDetailsElement>(null)
   // 只读（详情查看）时所有输入一律禁用
   const locked = readOnly || busy
+
+  /** 提交校验失败：记录错误并展开高级区（数字/超时错误在折叠内）。 */
+  const failWith = (nextErrors: Record<string, string>): void => {
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) {
+      advancedRef.current?.setAttribute('open', '')
+    }
+  }
+
+  /** 正整数文本 → number；空/非数字返回 null。 */
+  const toNumber = (value: string): number | null => {
+    if (value.trim() === '') return null
+    const n = Number(value)
+    return Number.isFinite(n) ? n : null
+  }
 
   const update = (patch: Partial<EditorForm>): void => {
     setForm((f) => ({ ...f, ...patch }))
@@ -202,6 +221,15 @@ export function EntryEditor({
       if (url === '') next.url = t('form.urlRequired')
       else if (!URL_PATTERN.test(url)) next.url = t('form.urlInvalid')
     }
+    // 数字字段：非数字/空直接拒绝，避免 NaN 静默写成 null 配置
+    for (const key of [
+      'toolCallTimeoutMs',
+      'reconnectInitialDelayMs',
+      'reconnectMaxDelayMs',
+      'reconnectMaxAttempts',
+    ] as const) {
+      if (toNumber(form[key]) === null) next[key] = t('form.numberInvalid')
+    }
     return next
   }
 
@@ -242,7 +270,7 @@ export function EntryEditor({
 
   const handleSave = (): void => {
     const nextErrors = validate()
-    setErrors(nextErrors)
+    failWith(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
     onSave(buildEntry())
   }
@@ -251,7 +279,7 @@ export function EntryEditor({
   const handleTest = async (): Promise<void> => {
     if (onTest === undefined) return
     const nextErrors = validate()
-    setErrors(nextErrors)
+    failWith(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
     setTesting(true)
     setTestOutcome(undefined)
@@ -267,13 +295,19 @@ export function EntryEditor({
   const inputClass = (invalid: boolean): string =>
     invalid ? styles.input + ' ' + styles.inputInvalid : styles.input
 
-  const kvRow = (rows: KvRow[], onChange: (rows: KvRow[]) => void) =>
+  const kvRow = (
+    rows: KvRow[],
+    onChange: (rows: KvRow[]) => void,
+    keyLabel: string,
+    valueLabel: string,
+  ) =>
     rows.map((row, i) => (
       <div className={styles.kvRow} key={i}>
         <input
           className={styles.input + ' ' + styles.kvKey}
           value={row.key}
-          placeholder={t('form.envKey')}
+          placeholder={keyLabel}
+          aria-label={keyLabel}
           onChange={(e) => onChange(updateRow(rows, i, { key: e.target.value }))}
           disabled={locked}
         />
@@ -281,7 +315,8 @@ export function EntryEditor({
           className={styles.input + ' ' + styles.kvValue}
           type={masked ? 'password' : 'text'}
           value={row.value}
-          placeholder={t('form.envValue')}
+          placeholder={valueLabel}
+          aria-label={valueLabel}
           onChange={(e) => onChange(updateRow(rows, i, { value: e.target.value }))}
           disabled={locked}
         />
@@ -311,7 +346,9 @@ export function EntryEditor({
   return (
     <div className={styles.editor}>
       <div className={styles.field}>
-        <span className={styles.label}>{t('form.id')}</span>
+        <label className={styles.label} htmlFor="dmm-id">
+          {t('form.id')}
+        </label>
         <input
           id="dmm-id"
           className={inputClass(errors.id !== undefined)}
@@ -319,19 +356,33 @@ export function EntryEditor({
           placeholder={entry === null ? 'mcp-' : undefined}
           onChange={(e) => onIdChange(e.target.value)}
           disabled={locked}
+          aria-invalid={errors.id !== undefined}
+          aria-describedby={errors.id !== undefined ? 'dmm-id-error' : undefined}
         />
-        {errors.id !== undefined && <p className={styles.invalid}>{errors.id}</p>}
+        {errors.id !== undefined && (
+          <p id="dmm-id-error" className={styles.invalid}>
+            {errors.id}
+          </p>
+        )}
       </div>
       <div className={styles.field}>
-        <span className={styles.label}>{t('form.serverName')}</span>
+        <label className={styles.label} htmlFor="dmm-serverName">
+          {t('form.serverName')}
+        </label>
         <input
           id="dmm-serverName"
           className={inputClass(errors.serverName !== undefined)}
           value={form.serverName}
           onChange={(e) => onServerNameChange(e.target.value)}
           disabled={locked}
+          aria-invalid={errors.serverName !== undefined}
+          aria-describedby={errors.serverName !== undefined ? 'dmm-serverName-error' : undefined}
         />
-        {errors.serverName !== undefined && <p className={styles.invalid}>{errors.serverName}</p>}
+        {errors.serverName !== undefined && (
+          <p id="dmm-serverName-error" className={styles.invalid}>
+            {errors.serverName}
+          </p>
+        )}
       </div>
       <div className={styles.field}>
         <span className={styles.label}>{t('form.transport')}</span>
@@ -363,19 +414,30 @@ export function EntryEditor({
       {form.transport === 'stdio' && (
         <>
           <div className={styles.field}>
-            <span className={styles.label}>{t('form.command')}</span>
+            <label className={styles.label} htmlFor="dmm-command">
+              {t('form.command')}
+            </label>
             <input
               id="dmm-command"
               className={inputClass(errors.command !== undefined)}
               value={form.command}
               onChange={(e) => update({ command: e.target.value })}
               disabled={locked}
+              aria-invalid={errors.command !== undefined}
+              aria-describedby={errors.command !== undefined ? 'dmm-command-error' : undefined}
             />
-            {errors.command !== undefined && <p className={styles.invalid}>{errors.command}</p>}
+            {errors.command !== undefined && (
+              <p id="dmm-command-error" className={styles.invalid}>
+                {errors.command}
+              </p>
+            )}
           </div>
           <div className={styles.field}>
-            <span className={styles.label}>{t('form.args')}</span>
+            <label className={styles.label} htmlFor="dmm-args">
+              {t('form.args')}
+            </label>
             <textarea
+              id="dmm-args"
               className={styles.textarea}
               value={form.argsText}
               onChange={(e) => update({ argsText: e.target.value })}
@@ -384,7 +446,12 @@ export function EntryEditor({
           </div>
           <div className={styles.field}>
             <span className={styles.label}>{t('form.env')}</span>
-            {kvRow(form.envRows, (rows) => update({ envRows: rows }))}
+            {kvRow(
+              form.envRows,
+              (rows) => update({ envRows: rows }),
+              t('form.envKey'),
+              t('form.envValue'),
+            )}
             {!readOnly && (
               <button
                 type="button"
@@ -397,8 +464,11 @@ export function EntryEditor({
             )}
           </div>
           <div className={styles.field}>
-            <span className={styles.label}>{t('form.cwd')}</span>
+            <label className={styles.label} htmlFor="dmm-cwd">
+              {t('form.cwd')}
+            </label>
             <input
+              id="dmm-cwd"
               className={styles.input}
               value={form.cwd}
               onChange={(e) => update({ cwd: e.target.value })}
@@ -410,19 +480,32 @@ export function EntryEditor({
       {form.transport === 'streamable-http' && (
         <>
           <div className={styles.field}>
-            <span className={styles.label}>{t('form.url')}</span>
+            <label className={styles.label} htmlFor="dmm-url">
+              {t('form.url')}
+            </label>
             <input
               id="dmm-url"
               className={inputClass(errors.url !== undefined)}
               value={form.url}
               onChange={(e) => update({ url: e.target.value })}
               disabled={locked}
+              aria-invalid={errors.url !== undefined}
+              aria-describedby={errors.url !== undefined ? 'dmm-url-error' : undefined}
             />
-            {errors.url !== undefined && <p className={styles.invalid}>{errors.url}</p>}
+            {errors.url !== undefined && (
+              <p id="dmm-url-error" className={styles.invalid}>
+                {errors.url}
+              </p>
+            )}
           </div>
           <div className={styles.field}>
             <span className={styles.label}>{t('form.headers')}</span>
-            {kvRow(form.headersRows, (rows) => update({ headersRows: rows }))}
+            {kvRow(
+              form.headersRows,
+              (rows) => update({ headersRows: rows }),
+              t('form.envKey'),
+              t('form.envValue'),
+            )}
             {!readOnly && (
               <button
                 type="button"
@@ -438,16 +521,28 @@ export function EntryEditor({
           </div>
         </>
       )}
-      <details className={styles.advanced}>
+      <details ref={advancedRef} className={styles.advanced}>
         <summary className={styles.advancedSummary}>{t('form.advanced')}</summary>
         <div className={styles.field}>
-          <span className={styles.label}>{t('form.toolCallTimeoutMs')}</span>
+          <label className={styles.label} htmlFor="dmm-timeout">
+            {t('form.toolCallTimeoutMs')}
+          </label>
           <input
-            className={styles.input}
+            id="dmm-timeout"
+            className={inputClass(errors.toolCallTimeoutMs !== undefined)}
             value={form.toolCallTimeoutMs}
             onChange={(e) => update({ toolCallTimeoutMs: e.target.value })}
             disabled={locked}
+            aria-invalid={errors.toolCallTimeoutMs !== undefined}
+            aria-describedby={
+              errors.toolCallTimeoutMs !== undefined ? 'dmm-timeout-error' : undefined
+            }
           />
+          {errors.toolCallTimeoutMs !== undefined && (
+            <p id="dmm-timeout-error" className={styles.invalid}>
+              {errors.toolCallTimeoutMs}
+            </p>
+          )}
         </div>
         <label className={styles.checkRow}>
           <input
@@ -468,31 +563,69 @@ export function EntryEditor({
           {t('form.reconnectEnabled')}
         </label>
         <div className={styles.field}>
-          <span className={styles.label}>{t('form.reconnectInitialDelayMs')}</span>
+          <label className={styles.label} htmlFor="dmm-reconnect-initial">
+            {t('form.reconnectInitialDelayMs')}
+          </label>
           <input
-            className={styles.input}
+            id="dmm-reconnect-initial"
+            className={inputClass(errors.reconnectInitialDelayMs !== undefined)}
             value={form.reconnectInitialDelayMs}
             onChange={(e) => update({ reconnectInitialDelayMs: e.target.value })}
             disabled={locked}
+            aria-invalid={errors.reconnectInitialDelayMs !== undefined}
+            aria-describedby={
+              errors.reconnectInitialDelayMs !== undefined
+                ? 'dmm-reconnect-initial-error'
+                : undefined
+            }
           />
+          {errors.reconnectInitialDelayMs !== undefined && (
+            <p id="dmm-reconnect-initial-error" className={styles.invalid}>
+              {errors.reconnectInitialDelayMs}
+            </p>
+          )}
         </div>
         <div className={styles.field}>
-          <span className={styles.label}>{t('form.reconnectMaxDelayMs')}</span>
+          <label className={styles.label} htmlFor="dmm-reconnect-maxdelay">
+            {t('form.reconnectMaxDelayMs')}
+          </label>
           <input
-            className={styles.input}
+            id="dmm-reconnect-maxdelay"
+            className={inputClass(errors.reconnectMaxDelayMs !== undefined)}
             value={form.reconnectMaxDelayMs}
             onChange={(e) => update({ reconnectMaxDelayMs: e.target.value })}
             disabled={locked}
+            aria-invalid={errors.reconnectMaxDelayMs !== undefined}
+            aria-describedby={
+              errors.reconnectMaxDelayMs !== undefined ? 'dmm-reconnect-maxdelay-error' : undefined
+            }
           />
+          {errors.reconnectMaxDelayMs !== undefined && (
+            <p id="dmm-reconnect-maxdelay-error" className={styles.invalid}>
+              {errors.reconnectMaxDelayMs}
+            </p>
+          )}
         </div>
         <div className={styles.field}>
-          <span className={styles.label}>{t('form.reconnectMaxAttempts')}</span>
+          <label className={styles.label} htmlFor="dmm-reconnect-attempts">
+            {t('form.reconnectMaxAttempts')}
+          </label>
           <input
-            className={styles.input}
+            id="dmm-reconnect-attempts"
+            className={inputClass(errors.reconnectMaxAttempts !== undefined)}
             value={form.reconnectMaxAttempts}
             onChange={(e) => update({ reconnectMaxAttempts: e.target.value })}
             disabled={locked}
+            aria-invalid={errors.reconnectMaxAttempts !== undefined}
+            aria-describedby={
+              errors.reconnectMaxAttempts !== undefined ? 'dmm-reconnect-attempts-error' : undefined
+            }
           />
+          {errors.reconnectMaxAttempts !== undefined && (
+            <p id="dmm-reconnect-attempts-error" className={styles.invalid}>
+              {errors.reconnectMaxAttempts}
+            </p>
+          )}
         </div>
       </details>
       <div className={styles.dialogFoot}>

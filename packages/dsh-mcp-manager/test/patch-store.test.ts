@@ -29,9 +29,14 @@ function entry(over: Partial<McpServerEntry>): McpServerEntry {
     headers: over.headers ?? {},
   }
 }
-/** 手写 insert 文件片段（区块外形态）。 */
+/** 手写 insert 文件片段（区块外形态）：- id 子项行 4 空格、其余映射键 6 空格（合法 YAML）。 */
 function handwrittenInsert(children: string): string {
-  return ['- insert:', ...children.split('\n').map((l) => `    ${l}`)].join('\n') + '\n'
+  return (
+    [
+      '- insert:',
+      ...children.split('\n').map((l) => (l.startsWith('- ') ? `    ${l}` : `      ${l}`)),
+    ].join('\n') + '\n'
+  )
 }
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true })
@@ -398,7 +403,8 @@ describe('removeEntryFromText（文本级物理移除）', () => {
     const out = removeEntryFromText(src, 'mcp-a')
     expect(out).not.toContain('mcp-a')
     expect(out).not.toContain('disabled')
-    expect(out.trim()).toBe('- insert:')
+    // insert 子项与 disabled 标记两处都被移除；insert 变空按既定行为删整行 → 输出空
+    expect(out.trim()).toBe('')
   })
   it('id 带引号也能匹配', () => {
     const src = [
@@ -500,8 +506,15 @@ describe('防回归：接管/保存后文件可被 dsh loader 正常加载（无
   }
   const simulateBoot = (patchFile: string): { composed: unknown[]; warnings: string[] } => {
     const content = readFileSync(patchFile, 'utf8')
-    const patches = load(content) as unknown[]
+    const parsed = load(content)
+    // 空文件 / 纯注释：loader 视为空配置（load 返回 null 不可迭代）
+    const patches = parsed === null || parsed === undefined ? [] : (parsed as unknown[])
     const { composed, warnings } = applyEntryPatches([], patches)
+    // loader 语义：未标记 disabled 的条目默认启用（renderBlock 只对禁用条目写标记行）
+    for (const e of composed) {
+      const o = e as Record<string, unknown>
+      if (o.disabled === undefined) o.disabled = false
+    }
     assertNoDuplicate(composed)
     return { composed, warnings }
   }

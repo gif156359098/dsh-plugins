@@ -225,4 +225,45 @@ describe('EntryEditor', () => {
     root.unmount()
     host.remove()
   })
+  it('数字字段非数字 → 保存被拦截并展开高级区显示错误', async () => {
+    const { host, root, onSave } = render({})
+    const setValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set
+      setter?.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    setValue(host.querySelector('#dmm-timeout') as HTMLInputElement, 'abc')
+    ;(host.querySelector('.' + editorStyles.save) as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      // 高级区（details）被自动展开，错误可见
+      const details = host.querySelector('.' + editorStyles.advanced) as HTMLDetailsElement
+      expect(details.open).toBe(true)
+      expect(host.querySelector('.' + editorStyles.invalid)?.textContent).toBe('form.numberInvalid')
+    })
+    expect(onSave).not.toHaveBeenCalled()
+    // aria-invalid + aria-describedby 关联到错误文本
+    const input = host.querySelector('#dmm-timeout') as HTMLInputElement
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toBe('dmm-timeout-error')
+    root.unmount()
+    host.remove()
+  })
+  it('字段可访问名称：label[for] 关联 + kvRow aria-label', async () => {
+    const { host, root } = render({ env: { K: 'v' } })
+    expect(host.querySelector('label[for="dmm-id"]')?.textContent).toBe('form.id')
+    expect(host.querySelector('label[for="dmm-serverName"]')?.textContent).toBe('form.serverName')
+    expect(host.querySelector('label[for="dmm-command"]')?.textContent).toBe('form.command')
+    expect(host.querySelector('label[for="dmm-args"]')?.textContent).toBe('form.args')
+    expect(host.querySelector('label[for="dmm-cwd"]')?.textContent).toBe('form.cwd')
+    // kvRow 输入有 aria-label（键/值）
+    const key = host.querySelector('.' + editorStyles.kvKey) as HTMLInputElement
+    const value = host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement
+    expect(key.getAttribute('aria-label')).toBe('form.envKey')
+    expect(value.getAttribute('aria-label')).toBe('form.envValue')
+    root.unmount()
+    host.remove()
+  })
 })

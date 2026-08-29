@@ -137,6 +137,16 @@ describe('McpSettingsSection', () => {
     root.unmount()
     host.remove()
   })
+  it('状态点旁有 sr-only 状态文本（SR 可感知在线/离线）', async () => {
+    const { host, root } = renderSection(listFetch())
+    await waitRows(host)
+    const srs = host.querySelectorAll('.' + rowStyles.srOnly)
+    expect(srs).toHaveLength(2)
+    expect((srs[0] as HTMLElement).textContent).toBe('card.online')
+    expect((srs[1] as HTMLElement).textContent).toBe('card.offline')
+    root.unmount()
+    host.remove()
+  })
   it('点击添加 → 弹窗打开（不内联在列表中）', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
