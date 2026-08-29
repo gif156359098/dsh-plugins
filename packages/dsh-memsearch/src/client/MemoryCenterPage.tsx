@@ -190,7 +190,7 @@ function ConfigCard({
     summarizeMode: Mode
   } | null>(null)
   const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
 
   const value = (state.value ?? {}) as {
     captureEnabled?: boolean
@@ -207,20 +207,20 @@ function ConfigCard({
   const dirty = draft !== null
   const set = (patch: Partial<typeof effective>): void => {
     setDraft((prev) => ({ ...(prev ?? effective), ...patch }))
-    setFailed(false)
+    setFailed(null)
   }
   const save = async (): Promise<void> => {
     if (!dirty || saving) return
     setSaving(true)
-    setFailed(false)
+    setFailed(null)
     try {
       await scope.set('captureEnabled', effective.captureEnabled)
       await scope.set('injectEnabled', effective.injectEnabled)
       await scope.set('summarizeEnabled', effective.summarizeEnabled)
       await scope.set('summarizeMode', effective.summarizeMode)
       setDraft(null)
-    } catch {
-      setFailed(true)
+    } catch (err) {
+      setFailed(err instanceof Error ? err.message : String(err))
     } finally {
       setSaving(false)
     }
@@ -275,28 +275,28 @@ function ConfigCard({
           <p className={styles.hint}>{t('config.summarizeHint')}</p>
         </div>
         <div className={styles.field}>
-          <div className={styles.head}>
-            <span className={styles.label}>{t('config.mode')}</span>
-          </div>
-          {MODES.map((m) => (
-            <label className={styles.radioRow} key={m.value}>
-              <input
-                type="radio"
-                name="dms-mode"
-                checked={effective.summarizeMode === m.value}
-                onChange={() => set({ summarizeMode: m.value })}
-              />
-              <span className={styles.radioText}>
-                <span className={styles.radioLabel}>{t(`config.mode.${m.value}`)}</span>
-                <span className={styles.radioHint}>{t(m.hint)}</span>
-              </span>
-            </label>
-          ))}
+          <fieldset className={styles.radioGroup}>
+            <legend className={styles.radioLegend}>{t('config.mode')}</legend>
+            {MODES.map((m) => (
+              <label className={styles.radioRow} key={m.value}>
+                <input
+                  type="radio"
+                  name="dms-mode"
+                  checked={effective.summarizeMode === m.value}
+                  onChange={() => set({ summarizeMode: m.value })}
+                />
+                <span className={styles.radioText}>
+                  <span className={styles.radioLabel}>{t(`config.mode.${m.value}`)}</span>
+                  <span className={styles.radioHint}>{t(m.hint)}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
         </div>
         <div className={styles.footer}>
-          {failed && (
+          {failed !== null && (
             <p className={styles.failed} role="status">
-              {t('card.saveFailed')}
+              {t('card.saveFailed', { message: failed })}
             </p>
           )}
           <button

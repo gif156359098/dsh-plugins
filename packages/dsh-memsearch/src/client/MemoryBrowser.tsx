@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import type { DirListing, MemsearchApi } from './api.js'
 import { ChevronIcon } from './icons.js'
 import { renderMarkdown } from './markdown.js'
@@ -38,9 +38,20 @@ interface Preview {
   err?: string
 }
 
+/** 树扁平化后的可见行（仅展开的目录含子项）。rel 为路径（根为 ''），全局唯一。 */
+interface TreeRow {
+  rel: string
+  name: string
+  kind: 'dir' | 'file'
+  depth: number
+  ext?: string
+  previewable?: boolean
+}
+
 /**
  * 只读 .memsearch 文件浏览：左树右预览。树惰性加载（每目录缓存一份 listing），
- * 请求竞态用单调序号守卫；无任何写能力。
+ * 请求竞态用单调序号守卫；无任何写能力。树为 ARIA tree 语义：roving tabindex
+ * （仅当前行可 Tab）+ ↑/↓/←/→/Home/End 键盘导航 + aria-expanded/aria-selected。
  */
 export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserProps) {
   const [listings, setListings] = useState<Record<string, DirListing>>({})
@@ -51,6 +62,8 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
   const reqSeq = useRef(0)
   const treeRef = useRef<HTMLDivElement | null>(null)
   const previewRef = useRef<HTMLDivElement | null>(null)
+  // roving tabindex：当前可 Tab 的行（初始为根目录行）
+  const [activeRel, setActiveRel] = useState<string>('')
 
   // 独立滚动区兜底：树/预览各自滚动，滚动到边界时阻止默认动作（防浏览器滚动链
   // 带动另一侧/外层）。React 18 合成 onWheel 是 passive，preventDefault 无效，
@@ -107,6 +120,7 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
     setExpanded({})
     setSel(null)
     setPreview(null)
+    setActiveRel('')
   }, [dir])
 
   useEffect(() => {
@@ -141,72 +155,108 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
       })
   }
 
-  // 递归树渲染（普通函数非组件，避免重渲染时整树卸载）
-  const renderDir = (rel: string, name: string, depth: number): ReactNode => {
-    const key = rel || '/'
-    const isOpen = !!expanded[key]
-    const listing = listings[key]
-    let children: ReactNode = null
-    if (isOpen && listing) {
-      const dirChildren = (listing.dirs ?? []).map((d) =>
-        renderDir(rel ? `${rel}/${d}` : d, d, depth + 1),
-      )
-      const fileChildren = (listing.files ?? []).map((f) => {
+  /** 树扁平化：DFS 可见行序列（仅展开目录包含子项）。 */
+  const visibleRows = useMemo<TreeRow[]>(() => {
+    const out: TreeRow[] = []
+    const walk = (rel: string, name: string, depth: number): void => {
+      out.push({ rel, name, kind: 'dir', depth })
+      const key = rel || '/'
+      const listing = listings[key]
+      if (!expanded[key] || listing === undefined) return
+      for (const d of listing.dirs ?? []) walk(rel ? `${rel}/${d}` : d, d, depth + 1)
+      for (const f of listing.files ?? []) {
         const fRel = rel ? `${rel}/${f}` : f
         const dot = f.lastIndexOf('.')
         const ext = dot >= 0 ? f.slice(dot + 1).toLowerCase() : ''
-        const previewable = PREVIEW_EXTS.includes(ext)
-        const isSel = sel !== null && sel.rel === fRel
-        return (
-          <div
-            key={fRel}
-            role="button"
-            tabIndex={0}
-            className={
-              styles.row +
-              (isSel ? ' ' + styles.rowSel : '') +
-              (previewable ? '' : ' ' + styles.rowMuted)
-            }
-            style={{ paddingLeft: 8 + (depth + 1) * 14 }}
-            onClick={() => openFile(fRel, f, ext)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                openFile(fRel, f, ext)
-              }
-            }}
-          >
-            {/* 文件行无折叠图标（折叠语义专属目录）；空占位保持名字与目录行对齐 */}
-            <span className={styles.icon} />
-            <span className={styles.name}>{f}</span>
-          </div>
-        )
-      })
-      children = <div key="kids">{dirChildren.concat(fileChildren as ReactNode[])}</div>
+        out.push({
+          rel: fRel,
+          name: f,
+          kind: 'file',
+          depth: depth + 1,
+          ext,
+          previewable: PREVIEW_EXTS.includes(ext),
+        })
+      }
     }
-    return (
-      <div key={key}>
-        <div
-          role="button"
-          tabIndex={0}
-          className={styles.row}
-          style={{ paddingLeft: 8 + depth * 14 }}
-          onClick={() => toggleDir(rel)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              toggleDir(rel)
-            }
-          }}
-        >
-          <span className={styles.icon}>
-            <ChevronIcon className={isOpen && listing ? styles.chevronOpen : styles.chevron} />
-          </span>
-          <span className={styles.name}>{name}</span>
-        </div>
-        {children}
-      </div>
+    walk('', '.memsearch/', 0)
+    return out
+  }, [listings, expanded])
+
+  // roving tabindex 兜底：activeRel 因折叠等原因不可见时，回退到首行（保证恰好一行可 Tab）
+  const effectiveActive = visibleRows.some((r) => r.rel === activeRel)
+    ? activeRel
+    : (visibleRows[0]?.rel ?? '')
+
+  // 键盘导航后把焦点移到目标行（roving tabindex 的 focus 管理）
+  useEffect(() => {
+    const el = treeRef.current
+    if (el === null) return
+    const target = Array.from(el.querySelectorAll<HTMLElement>('[data-rel]')).find(
+      (n) => n.dataset.rel === effectiveActive,
     )
+    target?.focus()
+  }, [effectiveActive])
+
+  /** 树键盘导航（ARIA tree 交互子集）：↑/↓ 移动、← 折叠/回父级、→ 展开/进子项、Home/End。 */
+  const onTreeKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const el = e.target as HTMLElement
+    const cur = el.closest('[data-rel]')?.getAttribute('data-rel') ?? ''
+    const idx = visibleRows.findIndex((r) => r.rel === cur)
+    if (idx < 0) return
+    const row = visibleRows[idx]
+    switch (e.key) {
+      case 'Enter':
+      case ' ': {
+        e.preventDefault()
+        if (row.kind === 'dir') toggleDir(row.rel)
+        else openFile(row.rel, row.name, row.ext ?? '')
+        break
+      }
+      case 'ArrowDown': {
+        e.preventDefault()
+        if (idx + 1 < visibleRows.length) setActiveRel(visibleRows[idx + 1].rel)
+        break
+      }
+      case 'ArrowUp': {
+        e.preventDefault()
+        if (idx > 0) setActiveRel(visibleRows[idx - 1].rel)
+        break
+      }
+      case 'ArrowRight': {
+        e.preventDefault()
+        if (row.kind === 'dir' && !expanded[row.rel || '/']) {
+          toggleDir(row.rel)
+        } else if (idx + 1 < visibleRows.length) {
+          setActiveRel(visibleRows[idx + 1].rel) // 已展开 → 进入第一个子项
+        }
+        break
+      }
+      case 'ArrowLeft': {
+        e.preventDefault()
+        if (row.kind === 'dir' && expanded[row.rel || '/']) {
+          toggleDir(row.rel) // 折叠当前目录
+        } else {
+          // 文件/未展开目录 → 回父级（向上找第一个更浅的行）
+          for (let j = idx - 1; j >= 0; j--) {
+            if (visibleRows[j].depth < row.depth) {
+              setActiveRel(visibleRows[j].rel)
+              break
+            }
+          }
+        }
+        break
+      }
+      case 'Home': {
+        e.preventDefault()
+        if (visibleRows.length > 0) setActiveRel(visibleRows[0].rel)
+        break
+      }
+      case 'End': {
+        e.preventDefault()
+        if (visibleRows.length > 0) setActiveRel(visibleRows[visibleRows.length - 1].rel)
+        break
+      }
+    }
   }
 
   // 预览统一结构：.preview（相对定位）> .previewContent（绝对定位滚动容器）> 内容。
@@ -237,8 +287,48 @@ export function MemoryBrowser({ api, sessionId, dir, fill, t }: MemoryBrowserPro
     <div className={styles.browser + (fill ? ' ' + styles.fill : '')}>
       <div className={styles.body}>
         <div className={styles.tree}>
-          <div key="root" className={styles.treeWrapper} ref={treeRef}>
-            {renderDir('', '.memsearch/', 0)}
+          <div
+            role="tree"
+            aria-label={t('browser.tree')}
+            className={styles.treeWrapper}
+            ref={treeRef}
+            onKeyDown={onTreeKeyDown}
+          >
+            {visibleRows.map((row) => {
+              const isActive = row.rel === effectiveActive
+              const isSel = row.kind === 'file' && sel !== null && sel.rel === row.rel
+              const isOpen = row.kind === 'dir' && !!expanded[row.rel || '/']
+              return (
+                <div
+                  key={row.rel}
+                  data-rel={row.rel}
+                  role="treeitem"
+                  aria-level={row.depth + 1}
+                  aria-expanded={row.kind === 'dir' ? isOpen : undefined}
+                  aria-selected={row.kind === 'file' ? isSel : undefined}
+                  tabIndex={isActive ? 0 : -1}
+                  className={
+                    styles.row +
+                    (isSel ? ' ' + styles.rowSel : '') +
+                    (row.kind === 'file' && row.previewable === false ? ' ' + styles.rowMuted : '')
+                  }
+                  style={{ paddingLeft: 8 + row.depth * 14 }}
+                  onClick={() =>
+                    row.kind === 'dir'
+                      ? toggleDir(row.rel)
+                      : openFile(row.rel, row.name, row.ext ?? '')
+                  }
+                >
+                  {/* 目录行放 chevron，文件行空占位（保持名字对齐） */}
+                  <span className={styles.icon}>
+                    {row.kind === 'dir' ? (
+                      <ChevronIcon className={isOpen ? styles.chevronOpen : styles.chevron} />
+                    ) : null}
+                  </span>
+                  <span className={styles.name}>{row.name}</span>
+                </div>
+              )
+            })}
           </div>
         </div>
         {previewPane}

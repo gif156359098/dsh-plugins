@@ -71,7 +71,7 @@ export function CandidateList({
             <div className={styles.meta}>
               {candidate.sources.length > 0 && (
                 <>
-                  from{' '}
+                  {t('candidates.from')}{' '}
                   {candidate.sources.slice(0, 3).map((s) => (
                     <code key={s}>{s}</code>
                   ))}
@@ -95,7 +95,7 @@ export function CandidateList({
                   disabled={busy === candidate.name || actionsDisabled}
                   onClick={() => act(candidate, 'review')}
                 >
-                  {t('candidates.review')}
+                  {busy === candidate.name ? t('candidates.pending') : t('candidates.review')}
                 </button>
                 <button
                   type="button"
@@ -103,7 +103,7 @@ export function CandidateList({
                   disabled={busy === candidate.name || actionsDisabled}
                   onClick={() => act(candidate, 'install')}
                 >
-                  {t('candidates.install')}
+                  {busy === candidate.name ? t('candidates.pending') : t('candidates.install')}
                 </button>
                 {actionsDisabled && (
                   <span className={styles.hint}>{t('candidates.sessionHint')}</span>
