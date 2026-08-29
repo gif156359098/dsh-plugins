@@ -282,4 +282,77 @@ describe('SyncSection', () => {
     expect(host.textContent).toContain('云端当前为加密备份')
     expect(host.textContent).toContain('转换为明文')
   })
+  it('Client ID 暂存：逐键输入不提交，失焦才发一次 PUT', async () => {
+    const setConfig = vi.fn<SyncApi['setConfig']>()
+    setConfig.mockResolvedValue({
+      ok: true,
+      value: { autoSync: true, encryption: { enabled: false, passphrase: null }, clientId: 'abc' },
+    })
+    const host = render(<SyncSection close={() => {}} api={api({ setConfig })} t={t} />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flushSync(() => {})
+    const input = host.querySelector('#dss-client-id') as HTMLInputElement
+    expect(input).toBeTruthy()
+    // 逐键输入（React 受控输入走原生 setter + input 事件）
+    const setValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set
+      setter?.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    setValue(input, 'a')
+    setValue(input, 'ab')
+    setValue(input, 'abc')
+    flushSync(() => {})
+    // 输入期间零次提交（原实现每键一次 PUT）
+    expect(setConfig).not.toHaveBeenCalled()
+    // 失焦提交一次（React onBlur 由 focusout 事件委托驱动）
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(setConfig).toHaveBeenCalledTimes(1)
+    })
+    host.remove()
+  })
+  it('弹层：role=dialog + aria-modal，Esc 关闭', async () => {
+    const encrypted = {
+      autoSync: true,
+      encryption: { enabled: true, passphrase: 'secret' },
+      clientId: 'cid',
+    }
+    const status = async () => ({
+      ok: true as const,
+      value: {
+        loggedIn: true,
+        account: 'tester',
+        config: encrypted,
+        lastSyncAt: 't1',
+        lastRemoteAt: 't2',
+        conflict: null,
+        error: null,
+        syncing: false,
+      },
+    })
+    const history = async () => ({
+      ok: true as const,
+      value: [{ version: 'v1', committedAt: '2026-01-01T00:00:00Z' }],
+    })
+    const host = render(<SyncSection close={() => {}} api={api({ status, history })} t={t} />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flushSync(() => {})
+    const restoreBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '还原',
+    )
+    restoreBtn!.click()
+    flushSync(() => {})
+    const dialog = host.querySelector('[role="dialog"]') as HTMLElement
+    expect(dialog).toBeTruthy()
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    // Esc 关闭弹层
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    flushSync(() => {})
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    host.remove()
+  })
 })

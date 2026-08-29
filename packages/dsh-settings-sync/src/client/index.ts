@@ -28,9 +28,11 @@ export function apply(ctx: ClientContext): void {
         inject: (): {
           api: ReturnType<typeof createSyncApi>
           t: (key: string, params?: Record<string, string>) => string
+          locale: 'zh' | 'en'
         } => ({
           api,
           t,
+          locale: ctx.locale.getSnapshot().active.toLowerCase().startsWith('zh') ? 'zh' : 'en',
         }),
       },
       SyncSection,
