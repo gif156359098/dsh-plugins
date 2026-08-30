@@ -12,10 +12,12 @@ import { runMaintenance } from './maintenance.js'
 import {
   Config,
   DEFAULT_AGENT_NAME,
+  INJECT_SEARCH_BUDGET_MS,
   INJECT_SEARCH_CACHE_TTL_MS,
   MAINTENANCE_INTERVAL_MS,
   NS,
   REINJECT_INTERVAL_MS,
+  SEARCH_FAILURE_BACKOFF_MS,
 } from './model.js'
 import { registerMemoryRecallSkill } from './recall.js'
 import { registerSkillReviewRoutes } from './routes.js'
@@ -179,6 +181,30 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
   ensureRecallSkill(bootProjectDir)
 
   // --- 预步注入：仅在有相关记忆时注入（否则零上下文成本） ---
+  // 注入搜索带预算：CLI 每次调用都是冷启动（Python + ONNX 模型加载，秒级），
+  // 超过预算立即放行模型（跳过本次注入），搜索结果后台完成后进 60s 缓存供后续轮次复用；
+  // CLI 确定性失败后进入冷却，冷却期内直接跳过（如 Windows milvus-lite 不可用）。
+  let searchBackoffUntil = 0
+  const runSearchCachedWithBudget = (
+    searchOpts: Parameters<typeof runSearch>[0],
+    budgetMs: number,
+  ): Promise<{ chunks: SearchChunk[] | null; timedOut: boolean }> => {
+    const promise = runSearchCached(searchOpts)
+    if (budgetMs <= 0) return promise.then((chunks) => ({ chunks, timedOut: false }))
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve({ chunks: null, timedOut: true }), budgetMs)
+      promise.then(
+        (chunks) => {
+          clearTimeout(timer)
+          resolve({ chunks, timedOut: false })
+        },
+        () => {
+          clearTimeout(timer)
+          resolve({ chunks: null, timedOut: false })
+        },
+      )
+    })
+  }
   ctx.on(
     'agent/pre-step',
     async ({ agent, step, signal }, next) => {
@@ -215,21 +241,32 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
 
       const collection = resolveCollection(projectDir)
       if (!collection) return decision
-      const chunks = await runSearchCached({
-        memsearchCmd,
-        query: question,
-        collection,
-        projectDir,
-        milvusUri: opts.milvusUri,
-      })
+      // CLI 冷却期内直接跳过（环境问题：不再每次白等冷启动）。
+      if (now < searchBackoffUntil) return decision
+      const { chunks, timedOut } = await runSearchCachedWithBudget(
+        {
+          memsearchCmd,
+          query: question,
+          collection,
+          projectDir,
+          milvusUri: opts.milvusUri,
+        },
+        INJECT_SEARCH_BUDGET_MS,
+      )
+      if (timedOut) {
+        // 预算耗尽：不阻塞模型，本次跳过注入；搜索结果后台完成后进缓存供后续轮次复用。
+        ctx.logger.debug?.('[memsearch] inject search over budget; skipped injection')
+        return decision
+      }
       if (chunks === null) {
-        // null = CLI 失败（区别于「无相关记忆」的空数组），只告警一次。
+        // null = CLI 失败（区别于「无相关记忆」的空数组），只告警一次并进入冷却。
         if (!searchFailureWarned.has(collection)) {
           searchFailureWarned.add(collection)
           ctx.logger.warn(
-            '[memsearch] search failed; memory injection skipped (check memsearch config / embedding credentials)',
+            '[memsearch] search failed; memory injection paused (check memsearch config / embedding credentials / Milvus availability)',
           )
         }
+        searchBackoffUntil = Date.now() + SEARCH_FAILURE_BACKOFF_MS
         return decision
       }
       if (chunks.length === 0) return decision

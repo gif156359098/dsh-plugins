@@ -10,6 +10,9 @@ memory-recall 技能、后台维护任务与技能候选评审面板。UI 位于
   Codex / OpenClaw / OpenCode 插件共享同一记忆库（anchor 格式字节兼容），写后立即后台索引。
 - **Inject** —— 会话首轮注入相关记忆（`[memsearch] Memory available.` 块，零上下文成本）；
   之后仅在记忆文件变化且超过冷却期（10 分钟）时刷新，不再逐轮追加，降低缓存 miss 与上下文膨胀。
+  **注入搜索是尽力而为**：带 1s 预算（`INJECT_SEARCH_BUDGET_MS`），CLI 冷启动超过预算时
+  直接放行模型（不阻塞首轮对话），搜索结果后台完成后进入 60s 缓存供后续轮次复用；
+  CLI 确定性失败（如 Windows 无 milvus-lite）后进入 10 分钟冷却，不再每次白等。
 - **Recall** —— 注册 `memory-recall` 运行时技能（search → expand → transcript）。
 - **Maintenance** —— 会话结束 + 6h 兜底触发 PROJECT.md / USER.md 维护与
   memory-to-skill 蒸馏（memsearch config `[plugins.dsh.*]` 控制，默认关闭）。
@@ -68,6 +71,19 @@ quota      = 2
 | --------------------------------- | ----------------------- | ---------------------------------------------- |
 | 会话页顶部「记忆」tab             | session（有会话上下文） | 当前工作区的 `.memsearch/memory/` 文件         |
 | 设置 → 记忆中心「全局记忆文件」卡 | root（无会话上下文）    | `[[scopes]]` 可写目录（多个 scope 可下拉切换） |
+
+## 性能与平台注意
+
+- **CLI 每次调用都是冷启动**：memsearch 是 Python CLI，非常驻服务。Windows 实测
+  `--version` ~1.2s、`search`（含 bge-m3-onnx-int8 模型加载）~3.9s。因此首轮注入
+  有 1s 预算（超时跳过注入、模型立即开始），记忆仍可通过 `memory-recall` 技能按需获取。
+- **Windows 需要远程 Milvus**：`milvus-lite` 无 Windows wheel，本地默认
+  `~/.memsearch/milvus.db` 会直接报错（`index`/`search` 均失败）。两种修法：
+  - Docker：`docker run -d -p 19530:19530 milvusdb/milvus:latest standalone`，然后
+    `memsearch config set milvus.uri http://localhost:19530`
+  - 或在 WSL2 内运行 memsearch（见官方文档）
+- 想让首轮注入在预算内完成：改用 API embedding（`memsearch[openai]` 等，无本地模型加载）
+  或更小模型（`memsearch[local]`，all-MiniLM-L6-v2）；换 embedding 需重新索引。
 
 ## 开发
 

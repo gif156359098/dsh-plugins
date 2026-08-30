@@ -39,22 +39,25 @@ function tryVersion(argv: string[]): boolean {
 let cachedMemsearchCmd: string | null = null
 
 /**
- * 检测 memsearch CLI：PATH 试错 → uv tool 默认 bin 目录直查（不依赖 dsh 进程 PATH）
+ * 检测 memsearch CLI：uv tool bin 目录直查（官方安装方式，零开销）→ PATH 试错
  * → uvx fallback（tool 目录 → PATH）→ 裸命令兜底。结果进程内缓存。
+ * PATH 试错（`--version`）会同步冷启动 Python（Windows 实测 ~1.2s），放在直查之后，
+ * 避免插件 apply 时阻塞主进程。
  */
 export function detectMemsearchCmd(): string {
   if (cachedMemsearchCmd !== null) return cachedMemsearchCmd
-  // 1. PATH 二进制
-  if (tryVersion(['memsearch'])) {
-    cachedMemsearchCmd = 'memsearch'
-    return cachedMemsearchCmd
-  }
-  // 2. uv tool 默认 bin 目录直查（~/.local/bin，Windows 为 %USERPROFILE%\.local\bin）
+  // 1. uv tool 默认 bin 目录直查（~/.local/bin，Windows 为 %USERPROFILE%\.local\bin）：
+  //    存在即用（uv tool install 为官方推荐安装方式），不跑 --version 验证。
   const uvBin = join(homeDir(), '.local', 'bin')
   const exe = process.platform === 'win32' ? '.exe' : ''
   const uvMemsearch = join(uvBin, `memsearch${exe}`)
   if (existsSync(uvMemsearch)) {
     cachedMemsearchCmd = uvMemsearch
+    return cachedMemsearchCmd
+  }
+  // 2. PATH 二进制
+  if (tryVersion(['memsearch'])) {
+    cachedMemsearchCmd = 'memsearch'
     return cachedMemsearchCmd
   }
   // 3. uvx fallback（tool 目录 → PATH）
