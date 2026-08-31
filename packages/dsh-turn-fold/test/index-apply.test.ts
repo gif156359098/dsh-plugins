@@ -30,6 +30,7 @@ function fakeScope(initial: { status?: string; value?: unknown; writable?: boole
     },
     set: async () => undefined,
     unset: async () => undefined,
+    mutate: async () => undefined,
     publish(s: typeof snapshot) {
       snapshot = s
       for (const l of listeners) l()

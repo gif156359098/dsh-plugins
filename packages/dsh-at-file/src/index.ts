@@ -1,13 +1,13 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { DEFAULT_EXCLUDE, searchFiles } from './search.js'
 import { createSearchHandler, type AtFileConfig } from './handler.js'
 
 export const name = 'dsh-at-file'
 export const inject = ['webServer']
-export const NS = settingsNamespace('at-file')
+export const NS = 'at-file'
 
 export const Config = z.object({
   enabled: z.boolean().default(true),
@@ -45,7 +45,7 @@ export const Config = z.object({
 
 export function apply(ctx: Context, config: AtFileConfig): void {
   let configSource: () => AtFileConfig = () => config
-  installSettingsSection(ctx, NS, Config, config, {
+  ctx.settings.installSection(ctx, NS, Config, config, {
     setSource: (current) => {
       configSource = current
     },

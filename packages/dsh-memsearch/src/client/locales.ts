@@ -34,7 +34,8 @@ export const en: Record<string, string> = {
   'candidates.review': 'Review',
   'candidates.install': 'Install',
   'candidates.dismiss': 'Dismiss',
-  'candidates.sessionHint': 'Review & install are unavailable here — there is no live conversation session.',
+  'candidates.sessionHint':
+    'Review & install are unavailable here — there is no live conversation session.',
   'candidates.refresh': 'Refresh',
   'candidates.occurrences': 'seen {count} time(s)',
   'candidates.installedTo': 'installed to {path}',

@@ -1,5 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
 import {
   routeConfig,
@@ -17,7 +17,7 @@ import { createRuntime } from './runtime.js'
 export const name = 'dsh-settings-sync'
 
 /** Settings namespace（仅作设置页 section 就绪判定，配置自管走路由）。 */
-export const NS = settingsNamespace('settings-sync')
+export const NS = 'settings-sync'
 
 export const Config = z.object({})
 
@@ -100,7 +100,7 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
 }
 
 export function apply(ctx: Context, config: Record<string, never>): void {
-  installSettingsSection(ctx, NS, Config, config, {
+  ctx.settings.installSection(ctx, NS, Config, config, {
     setSource: () => {},
     onChange: () => {},
   })

@@ -1,11 +1,11 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 
 export const name = 'dsh-turn-fold'
 
 /** Settings namespace for the per-turn work folding. */
-export const NS = settingsNamespace('turn-fold')
+export const NS = 'turn-fold'
 
 /** Composition schema: `enabled` master switch, `autoFold` auto-fold on turn completion. */
 export const Config = z.object({
@@ -29,7 +29,7 @@ export function apply(ctx: Context, config: TurnFoldConfig): void {
   // register the namespace with the composition entry as base; the client reads
   // the resolved section through its own settingsScope bind. The host has no
   // server-side behavior, so the source sink and change hook are no-ops.
-  installSettingsSection(ctx, NS, Config, config, {
+  ctx.settings.installSection(ctx, NS, Config, config, {
     setSource: () => {},
     onChange: () => {},
   })

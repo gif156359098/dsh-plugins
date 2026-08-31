@@ -1,10 +1,13 @@
-import type { ClientContext, SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
 // ctx.locale ← dsh-client-locale；ctx.settingsScope + SlotMap['settings.section'] ←
 // dsh-client-ui-settings；SlotMap['conversation.view'] ← dsh-client-ui-conversation。
 // 删除会使上述 ctx.* 属性/插槽键类型检查失败（dsh-mcp-manager 同款模式）。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+// 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：Context.settingsScope + SlotMap['settings.section']
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：SlotMap['conversation.view']（dsh-client-ui-conversation 声明，官方 conversation 组合 props 类型）

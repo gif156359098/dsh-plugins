@@ -1,13 +1,13 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { routeGenerate } from './generate.js'
 import { createGenerateRoutes } from './wiring.js'
 
 export const name = 'dsh-turn-status'
 
 /** Settings namespace for the playful turn-status phrases. */
-export const NS = settingsNamespace('turn-status')
+export const NS = 'turn-status'
 
 /** Composition schema: `enabled` master switch, `phrases` user list (empty = built-ins),
  * `refreshInterval` mid-turn refresh cadence in seconds (0 = turn-start only). */
@@ -93,7 +93,7 @@ export function apply(ctx: Context, config: TurnStatusConfig): void {
   // namespace with the composition entry as base; the client reads the
   // resolved section through its own settingsScope bind. The host has no
   // server-side behavior, so the source sink and change hook are no-ops.
-  installSettingsSection(ctx, NS, Config, config, {
+  ctx.settings.installSection(ctx, NS, Config, config, {
     setSource: () => {},
     onChange: () => {},
   })

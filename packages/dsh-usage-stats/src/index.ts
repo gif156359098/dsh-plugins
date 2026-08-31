@@ -1,6 +1,6 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { summarize, type Range, type Summary } from './aggregate'
 import { Ledger } from './ledger'
@@ -16,7 +16,7 @@ export const name = 'dsh-usage-stats'
 // （keyed slot，key = namespace）。本插件配置自管（config.json + HTTP 路由，不走
 // settings 系统），此处仅注册 namespace 让 Plugins 页能派发设置卡片；schema 为
 // 空对象，无读写，setSource/onChange 空转（同 dsh-desktop 模式）。
-export const NS = settingsNamespace('usage-stats')
+export const NS = 'usage-stats'
 
 /** Presence schema（见上）：usage-stats 配置不经 settings 系统读写。 */
 export const Config = z.object({})
@@ -84,7 +84,7 @@ export async function apply(ctx: Context): Promise<void> {
 
   // In-memory live config: seeded from disk at startup, replaced on save.
   let config: UsageStatsConfig = normalizeConfig(await configStore.load())
-  installSettingsSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
+  ctx.settings.installSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
 
   // Degradation reporting (spec §6): ledger append failures are surfaced as a
   // log line (ctx.logger.warn, console.warn as fallback) AND as a counter the

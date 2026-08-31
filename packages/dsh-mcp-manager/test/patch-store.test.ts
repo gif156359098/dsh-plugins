@@ -29,9 +29,10 @@ function entry(over: Partial<McpServerEntry>): McpServerEntry {
     headers: over.headers ?? {},
   }
 }
-/** 手写 insert 文件片段（区块外形态）。 */
+/** 手写 insert 文件片段（区块外形态）。首行 `- id` 缩进 4 格，其字段与子行缩进 6/8 格。 */
 function handwrittenInsert(children: string): string {
-  return ['- insert:', ...children.split('\n').map((l) => `    ${l}`)].join('\n') + '\n'
+  const lines = children.split('\n')
+  return ['- insert:', ...lines.map((l, i) => (i === 0 ? `    ${l}` : `      ${l}`))].join('\n') + '\n'
 }
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true })
@@ -398,7 +399,8 @@ describe('removeEntryFromText（文本级物理移除）', () => {
     const out = removeEntryFromText(src, 'mcp-a')
     expect(out).not.toContain('mcp-a')
     expect(out).not.toContain('disabled')
-    expect(out.trim()).toBe('- insert:')
+    // insert 子项删空后整个顶层 insert 块随之删除（removeEntryFromText 设计语义）
+    expect(out.trim()).toBe('')
   })
   it('id 带引号也能匹配', () => {
     const src = [
@@ -500,7 +502,8 @@ describe('防回归：接管/保存后文件可被 dsh loader 正常加载（无
   }
   const simulateBoot = (patchFile: string): { composed: unknown[]; warnings: string[] } => {
     const content = readFileSync(patchFile, 'utf8')
-    const patches = load(content) as unknown[]
+    // 空文件（js-yaml load 返回 undefined/null）视为空 patch 列表
+    const patches = (load(content) ?? []) as unknown[]
     const { composed, warnings } = applyEntryPatches([], patches)
     assertNoDuplicate(composed)
     return { composed, warnings }
@@ -537,7 +540,8 @@ describe('防回归：接管/保存后文件可被 dsh loader 正常加载（无
     const byId = new Map((composed as Record<string, unknown>[]).map((e) => [String(e.id), e]))
     // 编辑生效：配置为托管新值；新增条目已注册且禁用
     expect(byId.get('mcp-handmade')?.config).toMatchObject({ serverName: 'handmade-v2' })
-    expect(byId.get('mcp-handmade')?.disabled).toBe(false)
+    // insert 子项无 disabled 标记时 loader 不设置该字段（undefined），仅显式 patch 行才写入
+    expect(byId.get('mcp-handmade')?.disabled).toBeUndefined()
     expect(byId.get('mcp-new')?.config).toMatchObject({ serverName: 'new' })
     expect(byId.get('mcp-new')?.disabled).toBe(true)
     // 非 MCP 条目不受影响

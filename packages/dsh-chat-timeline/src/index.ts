@@ -1,12 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { timelineProjection } from './projection.js'
 
 export const name = 'dsh-chat-timeline'
 
 /** Settings namespace for the chat timeline rail. */
-export const NS = settingsNamespace('chat-timeline')
+export const NS = 'chat-timeline'
 
 /** Composition schema: `enabled` master switch, `side` rail placement. */
 export const Config = z.object({
@@ -30,7 +30,7 @@ export function apply(ctx: Context, config: TimelineConfig): void {
   // namespace with the composition entry as base; the client reads the
   // resolved section through its own settingsScope bind. The host has no
   // server-side behavior, so the source sink and change hook are no-ops.
-  installSettingsSection(ctx, NS, Config, config, {
+  ctx.settings.installSection(ctx, NS, Config, config, {
     setSource: () => {},
     onChange: () => {},
   })

@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
-import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
+import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createCardModel } from './card-model.js'
 import { parsePhrases } from './phrases.js'
 import { GenerateDialog } from './generate-dialog.js'

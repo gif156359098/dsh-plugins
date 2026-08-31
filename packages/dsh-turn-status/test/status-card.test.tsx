@@ -34,6 +34,7 @@ function fakeScope(options: { writable?: boolean; phrases?: string[] } = {}) {
     },
     set: async () => {},
     unset: async () => {},
+    mutate: async () => {},
   }
   return { scope }
 }

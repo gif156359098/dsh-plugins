@@ -1,5 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
 import { routeEntry, routeList, routeTest } from './routes.js'
 import type { McpRoutes } from './routes.js'
@@ -8,7 +8,7 @@ import { createRuntime } from './runtime.js'
 export const name = 'dsh-mcp-manager'
 
 /** Settings namespace for the MCP server management card. */
-export const NS = settingsNamespace('mcp-manager')
+export const NS = 'mcp-manager'
 
 /** 本插件无 host 侧可配置项（设置卡片为只读展示 + 条目管理）。 */
 export const Config = z.object({})
@@ -82,7 +82,7 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
 export function apply(ctx: Context, config: Record<string, never>): void {
   // Canonical optional-settings wiring（同 dsh-turn-status/dsh-at-file）：注册空
   // namespace 作为设置卡片入口；host 无服务端行为，source sink 与 change hook 为空。
-  installSettingsSection(ctx, NS, Config, config, {
+  ctx.settings.installSection(ctx, NS, Config, config, {
     setSource: () => {},
     onChange: () => {},
   })

@@ -1,9 +1,11 @@
-import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // 类型级 import：拉入 settings.section 的 SlotMap 声明（dsh-client-ui-settings）与 ctx.settingsScope
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+// 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { SyncSection } from './SyncSection.js'
 import { createSyncApi } from './api.js'
 import { NS, en, zh } from './locales.js'

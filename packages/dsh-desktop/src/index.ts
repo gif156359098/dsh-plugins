@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { ConfigStore, normalizeConfig, type DesktopConfig } from './config-store'
 import { routeConfig, routeService, routeShortcut, routeStatus, type DesktopRoutes } from './routes'
@@ -24,7 +24,7 @@ export const name = 'dsh-desktop'
 // （keyed slot，key = namespace）。本插件配置自管（config.json + HTTP 路由，不走
 // settings 系统），此处仅注册 namespace 让 Plugins 页能派发卡片；schema 为空对象，
 // 无读写，setSource/onChange 空转。
-export const NS = settingsNamespace('desktop')
+export const NS = 'desktop'
 
 /** Presence schema（见上）：desktop 配置不经 settings 系统读写。 */
 export const Config = z.object({})
@@ -90,7 +90,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const dir = home + '/plugins/dsh-desktop'
   const store = new ConfigStore(dir + '/config.json')
   let config: DesktopConfig = normalizeConfig(await store.load())
-  installSettingsSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
+  ctx.settings.installSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
   // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
   // 到 @gif156359098 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
   const pluginModulePath = fileURLToPath(import.meta.url)

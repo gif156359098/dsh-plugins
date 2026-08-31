@@ -34,9 +34,9 @@ describe('createFileSource', () => {
     })
     const result = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'a.ts', position: 'inline', signal: new AbortController().signal },
+      { query: 'a.ts', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
-    expect(result).toEqual([{ name: 'src/a.ts', icon: '📄' }])
+    expect(result).toEqual([{ name: 'src/a.ts', icon: 'file' }])
     const url = String(fetchImpl.mock.calls[0][0])
     expect(url).toContain('/dsh-at-file/search?cwd=C%3A%5Cmy%20proj')
     expect(url).toContain('q=a.ts')
@@ -50,7 +50,7 @@ describe('createFileSource', () => {
     expect(
       await noCwd.candidates(
         { sessionId: SESSION_ID },
-        { query: 'x', position: 'inline', signal: new AbortController().signal },
+        { query: 'x', position: 'inline', drilled: false, signal: new AbortController().signal },
       ),
     ).toEqual([])
     const fetchImpl = vi.fn(async () => new Response('nope', { status: 500 }))
@@ -62,7 +62,7 @@ describe('createFileSource', () => {
     expect(
       await failing.candidates(
         { sessionId: SESSION_ID },
-        { query: 'x', position: 'inline', signal: new AbortController().signal },
+        { query: 'x', position: 'inline', drilled: false, signal: new AbortController().signal },
       ),
     ).toEqual([])
   })
@@ -77,6 +77,7 @@ describe('createFileSource', () => {
       session: { sessionId: SESSION_ID },
       position: 'inline',
       via: 'enter',
+      action: 'pick',
       span: { start: 0, end: 6, draftRev: 1 },
     })
     expect(outcome).toEqual({
@@ -100,6 +101,7 @@ describe('createFileSource', () => {
       session: { sessionId: SESSION_ID },
       position: 'inline',
       via: 'enter',
+      action: 'pick',
       span: { start: 0, end: 3, draftRev: 1 },
     })
     expect(outcome).toEqual({
@@ -144,11 +146,11 @@ describe('createFileSource', () => {
     })
     const result = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: '', position: 'inline', signal: new AbortController().signal },
+      { query: '', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     expect(result).toEqual([
-      { name: 'src/', icon: '📁' },
-      { name: 'README.md', icon: '📄' },
+      { name: 'src/', icon: 'folder' },
+      { name: 'README.md', icon: 'file' },
     ])
   })
 
@@ -166,7 +168,7 @@ describe('createFileSource', () => {
     })
     const result = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: '', position: 'inline', signal: new AbortController().signal },
+      { query: '', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     expect(result).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -182,6 +184,7 @@ describe('createFileSource', () => {
       session: { sessionId: SESSION_ID },
       position: 'inline',
       via: 'enter',
+      action: 'pick',
       span: { start: 0, end: 3, draftRev: 1 },
     })
     expect(outcome).toEqual({ text: '@docs/plans/', continue: true })
@@ -197,6 +200,7 @@ describe('createFileSource', () => {
       session: { sessionId: SESSION_ID },
       position: 'inline',
       via: 'enter',
+      action: 'pick',
       span: { start: 0, end: 3, draftRev: 1 },
     })
     expect(outcome).toEqual({ text: '@src/', continue: true })
@@ -227,6 +231,7 @@ describe('createFileSource fast reject layers', () => {
       {
         query: '最新版本更新了哪些内容啊这次',
         position: 'leading',
+        drilled: false,
         signal: new AbortController().signal,
       },
     )
@@ -240,7 +245,7 @@ describe('createFileSource fast reject layers', () => {
     expect(
       await source.candidates(
         { sessionId: SESSION_ID },
-        { query: 'a|b', position: 'inline', signal: new AbortController().signal },
+        { query: 'a|b', position: 'inline', drilled: false, signal: new AbortController().signal },
       ),
     ).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -257,20 +262,25 @@ describe('createFileSource fast reject layers', () => {
     // 先走一次搜索使索引就绪（merge 在 candidates resolve 前同步完成）
     await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'src', position: 'inline', signal: new AbortController().signal },
+      { query: 'src', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     fetchImpl.mockClear()
     const miss = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'opencode-ai/cli', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'opencode-ai/cli',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
     expect(miss).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
     const hit = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'src', position: 'inline', signal: new AbortController().signal },
+      { query: 'src', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
-    expect(hit).toEqual([{ name: 'src/a.ts', icon: '📄' }])
+    expect(hit).toEqual([{ name: 'src/a.ts', icon: 'file' }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
@@ -300,9 +310,14 @@ describe('createFileSource fast reject layers', () => {
     const source = sourceWith(fetchImpl)
     const result = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'opencode-ai/cli', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'opencode-ai/cli',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
-    expect(result).toEqual([{ name: 'src/a.ts', icon: '📄' }])
+    expect(result).toEqual([{ name: 'src/a.ts', icon: 'file' }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
@@ -313,13 +328,13 @@ describe('createFileSource fast reject layers', () => {
     // 第一次搜索（无索引）→ 返回项并合并进索引
     await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'plan', position: 'inline', signal: new AbortController().signal },
+      { query: 'plan', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     fetchImpl.mockClear()
     // 索引已含 plan.md：'docs' 命中索引 → 走第 2 层搜索（有匹配则正常展示）
     await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'docs', position: 'inline', signal: new AbortController().signal },
+      { query: 'docs', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     expect(fetchImpl).toHaveBeenCalledTimes(1)
     fetchImpl.mockClear()
@@ -327,13 +342,13 @@ describe('createFileSource fast reject layers', () => {
     items = []
     await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'plan', position: 'inline', signal: new AbortController().signal },
+      { query: 'plan', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     fetchImpl.mockClear()
     // 修剪后 'docs' 不再命中索引 → layer 1 直接返回 []
     const after = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'docs', position: 'inline', signal: new AbortController().signal },
+      { query: 'docs', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     expect(after).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -381,14 +396,19 @@ describe('createFileSource fast reject layers', () => {
     // 先走一次搜索使索引就绪
     await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'src', position: 'inline', signal: new AbortController().signal },
+      { query: 'src', position: 'inline', drilled: false, signal: new AbortController().signal },
     )
     fetchImpl.mockClear()
     const result = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'opencode-ai/cli', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'opencode-ai/cli',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
-    expect(result).toEqual([{ name: 'src/a.ts', icon: '📄' }])
+    expect(result).toEqual([{ name: 'src/a.ts', icon: 'file' }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
@@ -423,7 +443,12 @@ describe('createFileSource fast reject layers', () => {
     // scope/pkg（@scope/pkg 包名）：scope 不在工作区 → 零帧关闭
     const scoped = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'scope/pkg', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'scope/pkg',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
     expect(scoped).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -431,7 +456,12 @@ describe('createFileSource fast reject layers', () => {
     // pkg/foo：hasMatch 子串命中但非真实路径前缀 → R3 拦截（indexFastMiss 漏网的补位）
     const substring = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'pkg/foo', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'pkg/foo',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
     expect(substring).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -439,7 +469,12 @@ describe('createFileSource fast reject layers', () => {
     // /components（@/components 别名）：首段为空 → 恒拒绝
     const alias = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: '/components', position: 'inline', signal: new AbortController().signal },
+      {
+        query: '/components',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
     expect(alias).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -447,16 +482,26 @@ describe('createFileSource fast reject layers', () => {
     // docs/plan.md（完整存在于索引）：R3 不误杀真实路径 → 走第 2 层搜索
     const real = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'docs/plan.md', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'docs/plan.md',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
-    expect(real).toEqual([{ name: 'docs/plan.md', icon: '📄' }])
+    expect(real).toEqual([{ name: 'docs/plan.md', icon: 'file' }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
 
     // docs/guide：首段合法（R3 放行）但完整路径不存在 → indexFastMiss 兜底拦截
     fetchImpl.mockClear()
     const missing = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'docs/guide', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'docs/guide',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
     expect(missing).toEqual([])
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -485,9 +530,14 @@ describe('createFileSource fast reject layers', () => {
     // 'pkg/foo'：hasMatch 子串命中（indexFastMiss 放行）；R3 关闭 → 走第 2 层搜索
     const result = await source.candidates(
       { sessionId: SESSION_ID },
-      { query: 'pkg/foo', position: 'inline', signal: new AbortController().signal },
+      {
+        query: 'pkg/foo',
+        position: 'inline',
+        drilled: false,
+        signal: new AbortController().signal,
+      },
     )
-    expect(result).toEqual([{ name: 'xpkg/foo.ts', icon: '📄' }])
+    expect(result).toEqual([{ name: 'xpkg/foo.ts', icon: 'file' }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })

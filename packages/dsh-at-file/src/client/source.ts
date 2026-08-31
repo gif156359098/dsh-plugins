@@ -3,7 +3,7 @@ import type {
   InputTriggerCandidate,
   InputTriggerSource,
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
-import type { ISessions } from '@deepseek-ai/dsh-client-runtime/client'
+import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import { normalizeFastReject, shouldFastReject, type FastRejectConfig } from './fast-reject.js'
 import { createFileIndex, type FileIndex, type FileIndexEntry } from './file-index.js'
 
@@ -125,7 +125,10 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
       refresh(session.sessionId, cwd)
       startPeriodic()
     },
-    async candidates(session, { query, signal }) {
+    async candidates(session, { query, signal, drilled }) {
+      // 0.1.2-alpha.2 契约：官方 ui-reference 同 trigger 提供目录下钻（drill），
+      // 本源无下钻能力，drilled 时返回空让位官方 reference 源。
+      if (drilled) return []
       const cwd = deps.sessions.list.getSnapshot().byId[session.sessionId]?.cwd
       if (cwd === undefined) return []
       const config = deps.getConfig()
@@ -177,19 +180,22 @@ export function createFileSource(deps: FileSourceDeps): InputTriggerSource {
           const isDir = item.kind === 'dir'
           return {
             name: isDir ? item.rel + '/' : item.rel,
-            // 目录 📁 / 文件 📄 统一前缀图标（与官方菜单 icon 位对齐）
-            icon: isDir ? '📁' : '📄',
+            // 目录 folder / 文件 file（0.1.2-alpha.2 起官方图标词汇表为
+            // 'file' | 'folder' | 'session'，替代旧的 emoji 前缀）
+            icon: isDir ? 'folder' : 'file',
           }
         })
       } catch {
         return []
       }
     },
-    onPick({ candidate }) {
+    onPick({ candidate, action }) {
       const isDir = candidate.name.endsWith('/')
       const ref = candidate.name
       // rc.8 渲染升级：目录跟随官方 text+continue（插入纯文本继续补全下一级，
       // 不再生成目录引用）；文件 label 用完整相对路径（非胶囊渲染完整显示）。
+      // 0.1.2-alpha.2：action 区分 pick/drill——本源无 drill，两者同走 text+continue。
+      void action
       if (isDir) {
         return { text: '@' + ref, continue: true }
       }
