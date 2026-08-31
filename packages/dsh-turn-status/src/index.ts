@@ -1,13 +1,13 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { routeGenerate } from './generate.js'
 import { createGenerateRoutes } from './wiring.js'
 
 export const name = 'dsh-turn-status'
 
 /** Settings namespace for the playful turn-status phrases. */
-export const NS = settingsNamespace('turn-status')
+export const NS = 'turn-status'
 
 /** Composition schema: `enabled` master switch, `phrases` user list (empty = built-ins),
  * `refreshInterval` mid-turn refresh cadence in seconds (0 = turn-start only). */
@@ -93,9 +93,14 @@ export function apply(ctx: Context, config: TurnStatusConfig): void {
   // namespace with the composition entry as base; the client reads the
   // resolved section through its own settingsScope bind. The host has no
   // server-side behavior, so the source sink and change hook are no-ops.
-  installSettingsSection(ctx, NS, Config, config, {
-    setSource: () => {},
-    onChange: () => {},
+  // ctx.inject: settings 是异步可用的 service（官方 dsh-settings 的提供者
+  // 需要先加载文档），直接 ctx.settings 访问会因未声明 inject 报错；
+  // 回调在 settings 可用后执行，加载时序无关。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: () => {},
+      onChange: () => {},
+    })
   })
 
   // Official extension point (dsh-host-webserver): exact route serving the

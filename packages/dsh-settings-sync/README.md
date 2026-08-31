@@ -11,7 +11,7 @@ DSH 设置同步（类 VSCode Settings Sync）：GitHub 账号 + 私有 Gist，�
 ## 工作原理（简要）
 
 - **host 全权**：同步引擎、GitHub 设备码登录、私有 Gist 存储、冲突检测、历史版本、插件安装全部在 host 侧（`src/`），通过 `/dsh-settings-sync/*` 路由（status / login / sync-now / conflicts / history / restore / config 等）供页面调用
-- **设置页面**：官方设置弹窗侧边栏的「设置同步」页面（`settings.section` slot，order 17，紧跟 MCP 服务），纯展示与操作入口，不参与同步逻辑
+- **设置页面**：官方设置弹窗侧边栏的「设置同步」页面（`settings.section` slot，order 22，紧跟 MCP 服务），纯展示与操作入口，不参与同步逻辑
 - **数据目录**：`~/.dsh/plugins/dsh-settings-sync/`
   - `config.json`：Client ID、autoSync、加密口令
   - `state.json`：machineId、gistId、同步基线、最近同步时间、冲突标记
@@ -73,7 +73,7 @@ DSH 设置同步（类 VSCode Settings Sync）：GitHub 账号 + 私有 Gist，�
 
 按以下顺序在真实环境验证（配合真实 GitHub 账号）：
 
-1. 重启 `dsh web` → 打开设置弹窗 → 侧边栏出现「设置同步」（MCP 服务下方，order 17），样式与官方一致（对照仓库 AGENTS.md UI 一致性清单）
+1. 重启 `dsh web` → 打开设置弹窗 → 侧边栏出现「设置同步」（MCP 服务下方，order 22），样式与官方一致（对照仓库 AGENTS.md UI 一致性清单）
 2. 注册 GitHub OAuth App（Callback URL 填 `http://localhost`）→ 填入 Client ID → 保存成功
 3. [使用 GitHub 登录] → 显示设备码 → 打开授权页输入 → 授权 → 页面出现账号名
 4. 修改 `~/.dsh/settings.yaml` → 5 秒内自动推送 → GitHub 打开 gist（按 description 找到）确认内容更新

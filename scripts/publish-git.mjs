@@ -20,9 +20,10 @@
 // <profile>/pnpm-workspace.yaml 的 allowBuilds 后重跑即可（dsh 会自动提示写法）。
 
 import { spawnSync } from 'node:child_process'
-import { readdirSync, readFileSync, existsSync, openSync, closeSync, unlinkSync } from 'node:fs'
+import { readFileSync, existsSync, openSync, closeSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { discoverPackages, logRetiredSkip } from './lib/package-discovery.mjs'
 
 const USAGE = `用法:
   node scripts/publish-git.mjs [--dry-run] [--no-push] [--tag] [pkg...]
@@ -82,29 +83,31 @@ if (rootProbe.status !== 0 || !rootProbe.stdout) {
 const ROOT = rootProbe.stdout
 const headSha = git(['rev-parse', 'HEAD'], { dryRun: false }).stdout
 
-// 发现包：packages/ 子目录中 package.json 声明了 dsh.bundle.patch 的目录
-const packagesRoot = join(ROOT, 'packages')
-const candidates = readdirSync(packagesRoot, { withFileTypes: true })
-  .filter((e) => e.isDirectory())
-  .map((e) => e.name)
-  .filter((name) => {
-    const p = join(packagesRoot, name, 'package.json')
-    try {
-      return JSON.parse(readFileSync(p, 'utf8')).dsh?.bundle?.patch !== undefined
-    } catch {
-      return false
+// 发现包（公共逻辑）：packages/ 子目录中 package.json 声明了 dsh.bundle.patch 的目录。
+// 退役包默认跳过（dsh.retired 标记）；显式指定包名时警告后仍发布（用户意图优先）。
+const discovered = discoverPackages(ROOT)
+const candidates = discovered.map((p) => p.name)
+const retiredNames = new Set(discovered.filter((p) => p.retired).map((p) => p.name))
+let packages
+if (wanted.length > 0) {
+  packages = wanted
+  for (const name of wanted) {
+    if (!candidates.includes(name)) {
+      console.error(`publish-git: 未知包 "${name}"（当前发现: ${candidates.join(', ')}）`)
+      process.exit(1)
     }
-  })
-  .sort()
-const packages = wanted.length > 0 ? wanted : candidates
-for (const name of wanted) {
-  if (!candidates.includes(name)) {
-    console.error(`publish-git: 未知包 "${name}"（当前发现: ${candidates.join(', ')}）`)
-    process.exit(1)
+    if (retiredNames.has(name)) {
+      console.warn(`publish-git: 警告：${name} 已退役，仍按显式指定发布`)
+    }
+  }
+} else {
+  packages = candidates.filter((name) => !retiredNames.has(name))
+  for (const pkg of discovered) {
+    if (pkg.retired) logRetiredSkip(pkg, 'publish-git: 跳过')
   }
 }
 if (packages.length === 0) {
-  console.error('publish-git: 未发现任何声明 dsh.bundle 的包')
+  console.error('publish-git: 未发现任何可发布的包（全部已退役）')
   process.exit(1)
 }
 

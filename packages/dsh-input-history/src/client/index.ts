@@ -1,5 +1,6 @@
 // src/client/index.ts（Task 5：会话跟踪 + keydown 拦截 + 守卫）
-import type { ClientContext, SessionId } from '@deepseek-ai/dsh-client-runtime/client'
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序
 // （ctx.conversation ← dsh-client-ui-conversation；ctx.inputTriggers ←
 // dsh-client-ui-input-trigger；'conversation.input.left' 槽位契约 ←
@@ -10,6 +11,10 @@ import type { ConversationSlotProps } from '@deepseek-ai/dsh-client-ui-conversat
 import type { InputTriggerServiceContract } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.locale
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+// 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+// 同上：ctx.sessions 声明由 dsh-api-session-controller/client 提供
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { NS, en, zh } from './locales.js'
 import { NavStore } from './navStore.js'
 import { HistoryBadge } from './HistoryBadge.js'

@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { installSettingsSection } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import {
   captureExists,
   memoryDirForProject,
@@ -79,23 +79,28 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
   }
 
   // 官方 settings 接线：UI 可改、live 生效；entry 为 schema 默认值兜底。
+  // ctx.inject: settings 是异步可用的 service，直接 ctx.settings 访问会因
+  // 未声明 inject 报错；回调在 settings 可用后执行，加载时序无关
+  // （settings 缺席时 installSection 不执行，其余功能照常）。
   let source: () => MemsearchConfig = () => config
-  installSettingsSection(ctx, NS, Config, config, {
-    setSource: (current) => {
-      source = () => current() as MemsearchConfig
-    },
-    onChange: () => {
-      // 配置变更时重解析 summarizeMode（auto 需重查 memsearch config）。
-      const resolved = resolveSummarizeMode(
-        memsearchCmd,
-        { summarizeMode: source().summarizeMode },
-        {},
-        ctx.logger,
-      )
-      opts.summarizeMode = resolved.mode
-      if (resolved.provider) opts.summarizeProvider = resolved.provider
-      if (resolved.model) opts.summarizeModel = resolved.model
-    },
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: (current) => {
+        source = () => current() as MemsearchConfig
+      },
+      onChange: () => {
+        // 配置变更时重解析 summarizeMode（auto 需重查 memsearch config）。
+        const resolved = resolveSummarizeMode(
+          memsearchCmd,
+          { summarizeMode: source().summarizeMode },
+          {},
+          ctx.logger,
+        )
+        opts.summarizeMode = resolved.mode
+        if (resolved.provider) opts.summarizeProvider = resolved.provider
+        if (resolved.model) opts.summarizeModel = resolved.model
+      },
+    })
   })
 
   const opts = {

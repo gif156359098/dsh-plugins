@@ -1,12 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { timelineProjection } from './projection.js'
 
 export const name = 'dsh-chat-timeline'
 
 /** Settings namespace for the chat timeline rail. */
-export const NS = settingsNamespace('chat-timeline')
+export const NS = 'chat-timeline'
 
 /** Composition schema: `enabled` master switch, `side` rail placement. */
 export const Config = z.object({
@@ -30,9 +30,13 @@ export function apply(ctx: Context, config: TimelineConfig): void {
   // namespace with the composition entry as base; the client reads the
   // resolved section through its own settingsScope bind. The host has no
   // server-side behavior, so the source sink and change hook are no-ops.
-  installSettingsSection(ctx, NS, Config, config, {
-    setSource: () => {},
-    onChange: () => {},
+  // ctx.inject: settings 是异步可用的 service，直接 ctx.settings 访问会因
+  // 未声明 inject 报错；回调在 settings 可用后执行，加载时序无关。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: () => {},
+      onChange: () => {},
+    })
   })
   // 会话投影单元：增量统计整个会话的用户消息（全会话覆盖，含未加载的
   // 更早历史）——client 时间线数据源，持久化缓存保证刷新秒出。投影系统

@@ -1,6 +1,8 @@
 use crate::launcher::ServerConfig;
+use std::io::BufRead;
 use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub fn port_open(port: u16, timeout: Duration) -> bool {
@@ -53,14 +55,38 @@ pub fn build_spawn_command(command: &[String]) -> SpawnCommand {
     SpawnCommand { program, args }
 }
 
-pub fn spawn_server(cfg: &ServerConfig) -> Result<Child, String> {
+/// 壳拉起的服务进程：child 句柄 + stdout 解析出的认证 URL。
+///
+/// dsh 0.1.2 起 dsh web 强制浏览器 token 认证（无 token 且无有效 cookie 的
+/// 访问返回 401），启动时在 stdout 打印 `dsh web: <url>?token=...`。壳不再
+/// 丢弃 stdout：后台读线程持续读取并解析该 URL，供导航使用（端口就绪后
+/// launch_url 可能尚未出现，调用方需短等待；旧版 dsh 不打印 → 恒为 None）。
+pub struct SpawnedServer {
+    pub child: Child,
+    pub launch_url: Arc<Mutex<Option<String>>>,
+}
+
+/// 从 dsh web 的 stdout 行提取认证 URL。行格式（dsh-web-app startup）：
+/// `dsh web: http://127.0.0.1:<port>/?token=<t>`，可能带 ` (LAN: <url>)` 后缀；
+/// `dsh web: opening the default browser; ...` 等无 URL 行返回 None。
+pub fn parse_launch_url(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix("dsh web: ")?;
+    let url = rest.split_whitespace().next()?;
+    if url.starts_with("http://") || url.starts_with("https://") {
+        Some(url.to_string())
+    } else {
+        None
+    }
+}
+
+pub fn spawn_server(cfg: &ServerConfig) -> Result<SpawnedServer, String> {
     let sc = build_spawn_command(&cfg.command);
     let mut cmd = Command::new(&sc.program);
     cmd.args(&sc.args)
         .current_dir(&cfg.cwd)
         .envs(&cfg.env)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -74,7 +100,26 @@ pub fn spawn_server(cfg: &ServerConfig) -> Result<Child, String> {
         // 独立进程组，便于整树终止
         cmd.process_group(0);
     }
-    cmd.spawn().map_err(|e| format!("拉起服务失败: {e}"))
+    let mut child = cmd.spawn().map_err(|e| format!("拉起服务失败: {e}"))?;
+    // stdout 读线程：持续读取防止管道缓冲阻塞服务；解析到首个认证 URL 即
+    // 写入共享状态（后续行忽略）。服务退出 → read_line 返回 0 → 线程结束。
+    let launch_url = Arc::new(Mutex::new(None));
+    if let Some(stdout) = child.stdout.take() {
+        let launch_url = launch_url.clone();
+        std::thread::spawn(move || {
+            let reader = std::io::BufReader::new(stdout);
+            for line in reader.lines() {
+                let Ok(line) = line else { break };
+                if let Some(url) = parse_launch_url(&line) {
+                    let mut guard = launch_url.lock().unwrap();
+                    if guard.is_none() {
+                        *guard = Some(url);
+                    }
+                }
+            }
+        });
+    }
+    Ok(SpawnedServer { child, launch_url })
 }
 
 /// 命令中显式指定的端口（`--port <p>` 或 `--port=<p>`）；缺失/非法 → None。
@@ -96,13 +141,47 @@ pub fn explicit_port(command: &[String]) -> Option<u16> {
     None
 }
 
-/// 将 `--port <p>` 注入命令参数（动态端口拉起）：命令已显式指定 --port 时
-/// 原样返回（尊重用户指定，不注入）；存在 `--` 分隔符时插入其前（分隔符后的
-/// token 属 app 位置参数，web flag family 解析不到）——与 launcher-writer
-/// buildCommand 的 --no-open 注入规则一致。
+/// 将 `--port <p>` 注入命令参数（动态端口拉起）：命令已显式指定**有效**端口
+/// （>0）时原样返回（尊重用户指定，不注入）；`--port 0` / `--port=0`（OS 分配）
+/// 与非法值会被**替换**为具体端口（壳必须探测真实监听端口，OS 随机端口无法
+/// 等待——2026-08-31 实测：launcher.json 的 command 带 `--port 0` 时壳等
+/// pick_free_port 的端口 60s 超时）；无 --port 时插入。存在 `--` 分隔符时
+/// 插入其前（分隔符后的 token 属 app 位置参数，web flag family 解析不到）——
+/// 与 launcher-writer buildCommand 的 --no-open 注入规则一致。
 pub fn inject_port_arg(command: &[String], port: u16) -> Vec<String> {
-    if command.iter().any(|a| a == "--port" || a.starts_with("--port=")) {
-        return command.to_vec();
+    // `--port <v>` 空格形式
+    if let Some(at) = command.iter().position(|a| a == "--port") {
+        let valid = command
+            .get(at + 1)
+            .and_then(|v| v.parse::<u16>().ok())
+            .map_or(false, |p| p > 0);
+        if valid {
+            return command.to_vec();
+        }
+        let mut args = command.to_vec();
+        // 有值（0/非法，且非 `--` 分隔符）→ 原地替换；缺值/值为 `--` → 插入
+        match args.get(at + 1) {
+            Some(value) if value != "--" => {
+                args[at + 1] = port.to_string();
+            }
+            _ => {
+                args.insert(at + 1, port.to_string());
+            }
+        }
+        return args;
+    }
+    // `--port=<v>` 等号形式
+    if let Some(at) = command.iter().position(|a| a.starts_with("--port=")) {
+        let valid = command[at]
+            .strip_prefix("--port=")
+            .and_then(|v| v.parse::<u16>().ok())
+            .map_or(false, |p| p > 0);
+        if valid {
+            return command.to_vec();
+        }
+        let mut args = command.to_vec();
+        args[at] = format!("--port={port}");
+        return args;
     }
     let mut args = command.to_vec();
     let at = args.iter().position(|a| a == "--").unwrap_or(args.len());
@@ -164,6 +243,57 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
     use std::time::Duration;
+
+    #[test]
+    fn parse_launch_url_extracts_authenticated_url() {
+        // 标准格式：`dsh web: http://127.0.0.1:<port>/?token=<t>`
+        let line =
+            "dsh web: http://127.0.0.1:64092/?token=HFnHuQ_SRyIhDtSrlWCWWhyF349-b6kY4EIFQt7WD8E";
+        assert_eq!(
+            parse_launch_url(line),
+            Some(
+                "http://127.0.0.1:64092/?token=HFnHuQ_SRyIhDtSrlWCWWhyF349-b6kY4EIFQt7WD8E"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn parse_launch_url_takes_first_url_when_lan_suffix() {
+        // LAN 后缀：` (LAN: http://...)` 在空格之后，只取第一个 URL
+        let line =
+            "dsh web: http://127.0.0.1:3080/?token=a (LAN: http://192.168.1.5:3080/?token=a)";
+        assert_eq!(
+            parse_launch_url(line),
+            Some("http://127.0.0.1:3080/?token=a".to_string())
+        );
+    }
+
+    #[test]
+    fn parse_launch_url_ignores_browser_open_line() {
+        // `dsh web: opening the default browser...` 行无 URL → None
+        assert_eq!(
+            parse_launch_url("dsh web: opening the default browser; pass --no-open to disable"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_launch_url_none_for_unrelated_lines() {
+        assert_eq!(parse_launch_url(""), None);
+        assert_eq!(parse_launch_url("some other log line"), None);
+        assert_eq!(parse_launch_url("dsh web: "), None);
+        assert_eq!(parse_launch_url("dsh web: 不是 URL"), None);
+    }
+
+    #[test]
+    fn parse_launch_url_trims_whitespace_and_crlf() {
+        // 管道行可能带 \r（Windows）或前导空白
+        assert_eq!(
+            parse_launch_url("  dsh web: http://127.0.0.1:3080/?token=b\r\n"),
+            Some("http://127.0.0.1:3080/?token=b".to_string())
+        );
+    }
 
     #[test]
     fn port_open_true_when_listening() {
@@ -300,6 +430,45 @@ mod tests {
         assert_eq!(inject_port_arg(&cmd, 43987), cmd);
         let cmd_eq = vec!["dsh".into(), "web".into(), "--port=8080".into()];
         assert_eq!(inject_port_arg(&cmd_eq, 43987), cmd_eq);
+    }
+
+    #[test]
+    fn inject_port_replaces_zero_port() {
+        // `--port 0`（OS 分配）壳无法探测 → 替换为具体端口（2026-08-31 实测超时 bug）
+        let cmd = vec!["node".into(), "dsh".into(), "--port".into(), "0".into()];
+        assert_eq!(
+            inject_port_arg(&cmd, 43987),
+            vec!["node", "dsh", "--port", "43987"]
+        );
+    }
+
+    #[test]
+    fn inject_port_replaces_zero_port_equals() {
+        let cmd = vec!["dsh".into(), "web".into(), "--port=0".into()];
+        assert_eq!(
+            inject_port_arg(&cmd, 43987),
+            vec!["dsh", "web", "--port=43987"]
+        );
+    }
+
+    #[test]
+    fn inject_port_replaces_invalid_value() {
+        // 非法值（非数字）：替换为具体端口
+        let cmd = vec!["dsh".into(), "web".into(), "--port".into(), "abc".into()];
+        assert_eq!(
+            inject_port_arg(&cmd, 43987),
+            vec!["dsh", "web", "--port", "43987"]
+        );
+    }
+
+    #[test]
+    fn inject_port_fills_missing_value_before_double_dash() {
+        // `--port -- foo`：缺值且 `--` 后是位置参数 → 值插在 `--` 前
+        let cmd = vec!["dsh".into(), "web".into(), "--port".into(), "--".into(), "pos1".into()];
+        assert_eq!(
+            inject_port_arg(&cmd, 43987),
+            vec!["dsh", "web", "--port", "43987", "--", "pos1"]
+        );
     }
 
     #[test]

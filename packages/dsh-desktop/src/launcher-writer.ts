@@ -87,6 +87,14 @@ export interface LauncherSnapshotSource {
   cwd: string
   /** 关键环境变量 DSH_HOME 的值 */
   home: string
+  /**
+   * 可选：把普通 URL 变为带 launch token 的认证 URL（官方 connection service
+   * 的 authenticatedUrl）。dsh 0.1.2 起 dsh web 强制浏览器 token 认证——壳
+   * 导航无 token 地址会收到 401；注入后 launcher.json 的 server.url 带 token，
+   * 壳"复用已有服务"分支可直接导航换 cookie。connection service 异步可用，
+   * 未就绪时不传（旧版 dsh 无该 service 时同样不传，保持无 token URL 兼容）。
+   */
+  authenticateUrl?: (url: string) => string
 }
 
 /** 由配置 + 运行时环境构造启动快照（review Finding：launcher.json 只在 apply 时写
@@ -117,6 +125,7 @@ export function buildLauncherSnapshotFrom(source: LauncherSnapshotSource): Launc
     }
   }
   if (port === 0 || url.length === 0) return null
+  if (source.authenticateUrl !== undefined) url = source.authenticateUrl(url)
   const command = buildCommand(source.argv, source.execPath)
   if (command.length === 0) return null
   return buildLauncherSnapshot({

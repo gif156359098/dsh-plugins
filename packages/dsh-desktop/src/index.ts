@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { ConfigStore, normalizeConfig, type DesktopConfig } from './config-store'
 import { routeConfig, routeService, routeShortcut, routeStatus, type DesktopRoutes } from './routes'
@@ -24,7 +24,7 @@ export const name = 'dsh-desktop'
 // （keyed slot，key = namespace）。本插件配置自管（config.json + HTTP 路由，不走
 // settings 系统），此处仅注册 namespace 让 Plugins 页能派发卡片；schema 为空对象，
 // 无读写，setSource/onChange 空转。
-export const NS = settingsNamespace('desktop')
+export const NS = 'desktop'
 
 /** Presence schema（见上）：desktop 配置不经 settings 系统读写。 */
 export const Config = z.object({})
@@ -90,7 +90,15 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const dir = home + '/plugins/dsh-desktop'
   const store = new ConfigStore(dir + '/config.json')
   let config: DesktopConfig = normalizeConfig(await store.load())
-  installSettingsSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
+  // ctx.inject: settings 是异步可用的 service（提供者需先加载文档），直接
+  // ctx.settings 访问会因未声明 inject 报错；回调在 settings 可用后执行，
+  // 加载时序无关（settings 缺席时仅无设置卡片，其余功能照常）。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: () => {},
+      onChange: () => {},
+    })
+  })
   // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
   // 到 @gif156359098 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
   const pluginModulePath = fileURLToPath(import.meta.url)
@@ -158,6 +166,13 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   // command/env 构造与 port 解析/钳制（u16：0 < p <= 65535，越界视为无端口）统一在
   // launcher-writer.ts 的 buildLauncherSnapshotFrom 内（Task 2 spike 结论见该文件
   // 注释）；解析失败时不写文件（壳错误态兜底："未找到启动配置"）。
+  // launcher.json 的 server.url 需要带 launch token（dsh 0.1.2 起 dsh web 强制
+  // 浏览器 token 认证：无 token 且无有效 cookie 的访问返回 401，壳的"复用已有
+  // 服务"分支直接导航该地址）。connection service（官方 dsh-client-connection
+  // 的 HostConnectionService，暴露 authenticatedUrl）异步可用——见下方
+  // ctx.inject 延迟接线；旧版 dsh 无该 service 时保持 undefined（无 token URL，
+  // 旧版无认证，兼容）。
+  let authenticateUrl: ((url: string) => string) | undefined
   async function refreshLauncherSnapshot(cfg: DesktopConfig): Promise<void> {
     const wsPort = typeof webServer?.port === 'number' && webServer.port > 0 ? webServer.port : 0
     const snapshot = buildLauncherSnapshotFrom({
@@ -169,6 +184,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       execPath: process.execPath,
       cwd: process.cwd(),
       home,
+      authenticateUrl,
     })
     if (snapshot) {
       const result = await writeLauncherSnapshot(snapshot, dir + '/launcher.json')
@@ -176,6 +192,16 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     }
   }
   await refreshLauncherSnapshot(config)
+
+  // connection service 异步可用：延迟到可用后重写快照（url 带 token，内容
+  // 变化 → 幂等检查放行写入）。
+  ctx.inject(['connection'], (connectionCtx) => {
+    const connection = (
+      connectionCtx as unknown as { connection: { authenticatedUrl(baseUrl: string): string } }
+    ).connection
+    authenticateUrl = (url) => connection.authenticatedUrl(url)
+    void refreshLauncherSnapshot(config)
+  })
 
   // ── 卸载/停用清理（设计 §8）──────────────────────────────────────────────
   // Cordis 4.0.1 生命周期探索结论（以 node_modules/@deepseek-ai/cordis 类型与

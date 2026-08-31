@@ -1,8 +1,8 @@
 import z from '@deepseek-ai/schemastery'
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 
 /** 设置命名空间（设置中心「记忆中心」页与 host 共享）。 */
-export const NS = settingsNamespace('memsearch')
+export const NS = 'memsearch'
 
 /** 记忆中心配置 schema：capture/inject/summarize 总开关 + summarizeMode。 */
 export const Config = z.object({

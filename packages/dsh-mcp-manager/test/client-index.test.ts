@@ -36,7 +36,7 @@ function fakeCtx() {
 }
 
 describe('client apply', () => {
-  it('注册 locale 与 settings.section 侧边栏条目（id=mcp-manager, order=16）', () => {
+  it('注册 locale 与 settings.section 侧边栏条目（id=mcp-manager, order=21）', () => {
     const ctx = fakeCtx() as never
     apply(ctx)
     const keys = (ctx as unknown as { registered: unknown[] }).registered as Array<
@@ -50,6 +50,6 @@ describe('client apply', () => {
     }
     expect(reg.name).toBe('settings.section')
     expect(reg.id).toBe('mcp-manager')
-    expect(reg.order).toBe(16)
+    expect(reg.order).toBe(21)
   })
 })

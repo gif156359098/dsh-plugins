@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
+import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { MemsearchApi } from './api.js'
 import { CandidateList } from './CandidateList.js'
 import { MemoryBrowser } from './MemoryBrowser.js'

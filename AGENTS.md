@@ -202,3 +202,24 @@ var(--dsw-alias-button-info-fill)`
   模拟鼠标真实按下移动（**注入式标题栏拖拽条不是全宽顶部：left=280px、right=112px、
   高 15px，y 取 top+8 才落在拖拽区**）；每次实验后须连壳 spawn 的 node 子进程一起
   清理（Stop-Process 强杀壳不杀子树，残留监听器会让端口"立即就绪"污染下一轮实验）。
+- **2026-08-31（dsh 0.1.2-alpha.2 两处插件适配坑）**：
+  1. **settings service 必须 ctx.inject 动态注入**：0.1.2 起 dsh-settings 改为
+     Service 提供（SettingsProvider 需先加载文档并 publish 才可注入），cordis 4.0.2
+     下插件 apply 里直接 `ctx.settings`（未声明 inject）在 settings 可用前执行即抛
+     `cannot get property "settings" without inject`（实测并行加载时序下 6/8 插件
+     稳定崩溃，剩余 2 个仅因时序侥幸通过）。官方模式（dsh-llm-deepseek 等）：
+     `ctx.inject(['settings'], (settingsCtx) => settingsCtx.settings.installSection(ctx, NS, ...))`
+     ——回调延迟到 service 可用后执行、与加载时序无关，service 缺席时仅无设置卡片、
+     其余功能照常。**访问任何异步 service 一律用 ctx.inject，禁止 apply 内直接
+     ctx.<service> 访问（同一注入检查适用 connection/sessions 等）。**
+  2. **dsh web 浏览器 token 认证（壳 401 根因）**：0.1.2 起 dsh web 强制认证——
+     启动在 stdout 打印 `dsh web: <url>?token=<t>`（launchToken 进程级随机、重启
+     变化），浏览器必须经该 URL 换取 authority 绑定签名 cookie（有效期 1 天，
+     secret 持久化于 credentials，跨重启有效）；无 token 且无有效 cookie 的访问
+     一律 401。**自动化客户端（壳 webview）不能导航裸 `http://127.0.0.1:<port>`**：
+     壳必须捕获服务 stdout 解析认证 URL（server.rs spawn_server 的 stdout 读线程 +
+     parse_launch_url）；同进程插件可经 `connection` service 的
+     `authenticatedUrl(baseUrl)` 拿带 token URL（dsh-desktop 用它写
+     launcher.json 的 server.url，壳"复用已有服务"分支导航同一地址）。排查特征：
+     壳/浏览器页面出现 "dsh web authentication required; reopen the URL printed
+     by dsh web"（dsh-client-connection 的 401 文案）。

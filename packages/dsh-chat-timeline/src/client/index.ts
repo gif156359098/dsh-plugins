@@ -1,7 +1,12 @@
-import type { ClientContext, SettingsScope } from '@deepseek-ai/dsh-client-runtime/client'
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import（构建时被 esbuild 擦除）
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+// 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+// 同上：ctx.sessions 声明由 dsh-api-session-controller/client 提供
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 SlotMap['settings.plugin.item']

@@ -29,13 +29,11 @@ function entry(over: Partial<McpServerEntry>): McpServerEntry {
     headers: over.headers ?? {},
   }
 }
-/** 手写 insert 文件片段（区块外形态）：- id 子项行 4 空格、其余映射键 6 空格（合法 YAML）。 */
+/** 手写 insert 文件片段（区块外形态）。首行 `- id` 缩进 4 格，其字段与子行缩进 6/8 格。 */
 function handwrittenInsert(children: string): string {
+  const lines = children.split('\n')
   return (
-    [
-      '- insert:',
-      ...children.split('\n').map((l) => (l.startsWith('- ') ? `    ${l}` : `      ${l}`)),
-    ].join('\n') + '\n'
+    ['- insert:', ...lines.map((l, i) => (i === 0 ? `    ${l}` : `      ${l}`))].join('\n') + '\n'
   )
 }
 afterEach(() => {
@@ -403,7 +401,7 @@ describe('removeEntryFromText（文本级物理移除）', () => {
     const out = removeEntryFromText(src, 'mcp-a')
     expect(out).not.toContain('mcp-a')
     expect(out).not.toContain('disabled')
-    // insert 子项与 disabled 标记两处都被移除；insert 变空按既定行为删整行 → 输出空
+    // insert 子项删空后整个顶层 insert 块随之删除（removeEntryFromText 设计语义）
     expect(out.trim()).toBe('')
   })
   it('id 带引号也能匹配', () => {
@@ -506,9 +504,8 @@ describe('防回归：接管/保存后文件可被 dsh loader 正常加载（无
   }
   const simulateBoot = (patchFile: string): { composed: unknown[]; warnings: string[] } => {
     const content = readFileSync(patchFile, 'utf8')
-    const parsed = load(content)
-    // 空文件 / 纯注释：loader 视为空配置（load 返回 null 不可迭代）
-    const patches = parsed === null || parsed === undefined ? [] : (parsed as unknown[])
+    // 空文件（js-yaml load 返回 undefined/null）视为空 patch 列表
+    const patches = (load(content) ?? []) as unknown[]
     const { composed, warnings } = applyEntryPatches([], patches)
     // loader 语义：未标记 disabled 的条目默认启用（renderBlock 只对禁用条目写标记行）
     for (const e of composed) {
@@ -550,7 +547,8 @@ describe('防回归：接管/保存后文件可被 dsh loader 正常加载（无
     const byId = new Map((composed as Record<string, unknown>[]).map((e) => [String(e.id), e]))
     // 编辑生效：配置为托管新值；新增条目已注册且禁用
     expect(byId.get('mcp-handmade')?.config).toMatchObject({ serverName: 'handmade-v2' })
-    expect(byId.get('mcp-handmade')?.disabled).toBe(false)
+    // insert 子项无 disabled 标记时 loader 不设置该字段（undefined），仅显式 patch 行才写入
+    expect(byId.get('mcp-handmade')?.disabled).toBeUndefined()
     expect(byId.get('mcp-new')?.config).toMatchObject({ serverName: 'new' })
     expect(byId.get('mcp-new')?.disabled).toBe(true)
     // 非 MCP 条目不受影响
