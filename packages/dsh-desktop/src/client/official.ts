@@ -48,10 +48,14 @@ export const uiCss = `
 .dsd-toggle{flex:none;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-button-primary-fill);cursor:pointer}
 .dsd-toggle:disabled{cursor:default;opacity:.4}
 .dsd-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.dsd-selectWrap{position:relative;display:inline-flex;align-items:center;flex:none}
-.dsd-select{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);height:30px;color:var(--dsw-alias-label-primary);font:inherit;border-radius:8px;padding:0 28px 0 10px;font-size:13px;line-height:1.5;appearance:none;cursor:pointer}
-.dsd-select:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}
-.dsd-selectChevron{pointer-events:none;position:absolute;right:8px;color:var(--dsw-alias-label-tertiary);display:inline-flex}
+/* 下拉框选择器：逐字镜像官方 locale LanguageRow.module.css 的 .selector（Settings-Cell 图
+   'Selector'：h36 r18 胶囊，bg-module-platform 填充，hover 升交互底色；右侧 chevron 用
+   官方 IconChevronDownOutline14 同款 path，转 180° 表示展开态） */
+.dsd-selector{display:inline-flex;align-items:center;gap:12px;height:36px;padding:0 14px;border:none;border-radius:18px;background:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer}
+.dsd-selector:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsd-selector:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsd-selector svg{flex:none;color:var(--dsw-alias-label-caption);transition:transform .12s}
+.dsd-selector[data-open=true] svg{transform:rotate(180deg)}
 .dsd-status{margin:0;font-size:12px;line-height:1.5}
 .dsd-status[data-tone=success]{color:var(--dsw-alias-state-success-primary)}
 .dsd-status[data-tone=error]{color:var(--dsw-alias-label-error)}

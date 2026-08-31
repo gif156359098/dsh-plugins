@@ -95,24 +95,44 @@
   font-weight: 500;
   line-height: 1.5;
 }
-/* 摘要后端下拉（select）：与 scopeSelect 同款控件语言，宽度撑满字段行 */
-.modeSelect {
+/* 摘要后端选择触发器：逐字镜像官方 locale LanguageRow.module.css 的 .selector
+   （Settings-Cell 图 'Selector'：h36 r18 胶囊，bg-module-platform 填充，hover 升交互底色；
+   右侧 chevron 用官方 IconChevronDownOutline14 同款 path，转 180° 表示展开态） */
+.selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 18px;
+  background: var(--dsw-alias-bg-module-platform);
   font: inherit;
+  font-size: 14px;
+  line-height: 22px;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  padding: 5px 10px;
-  font-size: 13px;
-  line-height: 1.5;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
   cursor: pointer;
 }
-.modeSelect:focus-visible {
+.selector:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.selector:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
+}
+.selector svg {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 120ms ease;
+}
+.selector[data-open='true'] svg {
+  transform: rotate(180deg);
+}
+.selectorLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .badge {
   white-space: nowrap;
@@ -185,22 +205,6 @@
 }
 .spacer {
   flex: 1;
-}
-.scopeSelect {
-  font: inherit;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  padding: 4px 10px;
-  font-size: 12px;
-  line-height: 1.5;
-  max-width: 300px;
-  min-width: 0;
-}
-.scopeSelect:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
 }
 .toast {
   border: 1px solid var(--dsw-alias-border-l2);

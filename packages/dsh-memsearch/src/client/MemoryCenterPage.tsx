@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Menu, IconChevronDownOutline14 } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { LlmProviderEntry, MemsearchApi } from './api.js'
 import { CandidateList } from './CandidateList.js'
@@ -62,6 +64,7 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
     globalDirs: { name: string; dir: string }[]
   } | null>(null)
   const [globalDir, setGlobalDir] = useState<string | null>(null)
+  const [dirOpen, setDirOpen] = useState(false)
 
   const load = (): void => {
     setCandidates(null)
@@ -146,17 +149,33 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
           <span className={styles.cardTitle}>{t('browser.title')}</span>
           <span className={styles.spacer} />
           {env !== null && env.globalDirs.length > 1 && (
-            <select
-              className={styles.scopeSelect}
-              value={globalDir ?? ''}
-              onChange={(e) => setGlobalDir(e.target.value)}
-            >
-              {env.globalDirs.map((g) => (
-                <option key={g.dir} value={g.dir} title={g.dir}>
-                  {g.name} — {g.dir}
-                </option>
-              ))}
-            </select>
+            <Menu
+              open={dirOpen}
+              portal
+              align="end"
+              items={env.globalDirs.map((g) => ({ id: g.dir, label: `${g.name} — ${g.dir}` }))}
+              selectedId={globalDir ?? undefined}
+              onSelect={(id) => {
+                setGlobalDir(id)
+                setDirOpen(false)
+              }}
+              onClose={() => setDirOpen(false)}
+              anchor={
+                <button
+                  type="button"
+                  className={styles.selector}
+                  data-open={dirOpen}
+                  aria-haspopup="menu"
+                  aria-expanded={dirOpen}
+                  onClick={() => setDirOpen((v) => !v)}
+                >
+                  {env.globalDirs.find((g) => g.dir === globalDir)?.name ??
+                    env.globalDirs[0]?.name ??
+                    ''}
+                  <IconChevronDownOutline14 size={14} />
+                </button>
+              }
+            />
           )}
         </div>
         <div className={styles.cardBody}>
@@ -208,6 +227,7 @@ function ConfigCard({
   } | null>(null)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  const [modeOpen, setModeOpen] = useState(false)
   // DSH 已配置模型（host 枚举 ctx.llm；null = 加载中，[] = llm 缺席/无模型）。
   const [providers, setProviders] = useState<LlmProviderEntry[] | null>(null)
 
@@ -287,6 +307,32 @@ function ConfigCard({
     modeValue.startsWith('dsh-model:') &&
     !providers.some((p) => p.models.some((m) => `dsh-model:${p.id}/${m.id}` === modeValue))
 
+  // 下拉 item 列表：固定模式 + 分隔线 + 「已配置模型」分组标题 + 模型行 + 占位提示
+  // （官方 primitives Menu 的 MenuEntry 支持 separator/label 行，语义同原生 optgroup 分组）。
+  const modelItems: MenuEntry[] = [...FIXED_MODES.map((m) => ({ id: m.value, label: t(`config.mode.${m.value}`) }))]
+  if ((providers ?? []).length > 0) {
+    modelItems.push({ type: 'separator', id: 'dms-models-sep' })
+    modelItems.push({ type: 'label', id: 'dms-models-label', text: t('config.mode.modelsDivider') })
+    for (const p of providers ?? []) {
+      for (const m of p.models) {
+        modelItems.push({ id: `dsh-model:${p.id}/${m.id}`, label: `${p.name} · ${m.name}` })
+      }
+    }
+  }
+  if (providers !== null && providers.length === 0) {
+    modelItems.push({ type: 'label', id: 'dms-nomodels-label', text: t('config.mode.noModels') })
+  }
+  if (savedModelMissing) {
+    modelItems.push({
+      id: modeValue,
+      label: t('config.mode.savedModel', { model: modeValue.slice('dsh-model:'.length) }),
+    })
+  }
+  // 触发器显示当前选中项的 label（与 disabled option 的文本一致）。
+  const modeLabel =
+    (modelItems.find((e) => !('type' in e) && e.id === modeValue) as { label?: string } | undefined)
+      ?.label ?? modeValue
+
   return (
     <div className={styles.card}>
       <div className={styles.cardHead}>
@@ -335,48 +381,37 @@ function ConfigCard({
           </label>
           <p className={styles.hint}>{t('config.summarizeHint')}</p>
         </div>
-        <div className={styles.field}>
-          <label className={styles.radioLegend} htmlFor="dms-mode">
-            {t('config.mode')}
-          </label>
-          <select
-            id="dms-mode"
-            className={styles.modeSelect}
-            value={modeValue}
-            onChange={(e) => selectMode(e.target.value)}
-          >
-            {FIXED_MODES.map((m) => (
-              <option key={m.value} value={m.value}>
-                {t(`config.mode.${m.value}`)}
-              </option>
-            ))}
-            {(providers ?? []).length > 0 && (
-              <option disabled value="">
-                {t('config.mode.modelsDivider')}
-              </option>
-            )}
-            {(providers ?? []).map((p) =>
-              p.models.map((m) => (
-                <option key={`${p.id}/${m.id}`} value={`dsh-model:${p.id}/${m.id}`}>
-                  {p.name} · {m.name}
-                </option>
-              )),
-            )}
-            {providers !== null && providers.length === 0 && (
-              <option disabled value="">
-                {t('config.mode.noModels')}
-              </option>
-            )}
-            {savedModelMissing && (
-              <option value={modeValue}>
-                {t('config.mode.savedModel', {
-                  model: modeValue.slice('dsh-model:'.length),
-                })}
-              </option>
-            )}
-          </select>
-          <p className={styles.hint}>{t(modeHintKey(effective.summarizeMode))}</p>
-        </div>
+          <div className={styles.field}>
+            <label className={styles.radioLegend} htmlFor="dms-mode">
+              {t('config.mode')}
+            </label>
+            <Menu
+              open={modeOpen}
+              portal
+              align="start"
+              items={modelItems}
+              selectedId={modeValue}
+              onSelect={(id) => {
+                selectMode(id)
+                setModeOpen(false)
+              }}
+              onClose={() => setModeOpen(false)}
+              anchor={
+                <button
+                  type="button"
+                  className={styles.selector}
+                  data-open={modeOpen}
+                  aria-haspopup="menu"
+                  aria-expanded={modeOpen}
+                  onClick={() => setModeOpen((v) => !v)}
+                >
+                  <span className={styles.selectorLabel}>{modeLabel}</span>
+                  <IconChevronDownOutline14 size={14} />
+                </button>
+              }
+            />
+            <p className={styles.hint}>{t(modeHintKey(effective.summarizeMode))}</p>
+          </div>
         <div className={styles.footer}>
           {failed !== null && (
             <p className={styles.failed} role="status">
