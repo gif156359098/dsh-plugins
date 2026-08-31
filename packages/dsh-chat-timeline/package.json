@@ -26,6 +26,10 @@
     },
     "client": {
       "platform": "web"
+    },
+    "retired": {
+      "since": "0.1.2-alpha.2",
+      "reason": "官方 0.1.2 起已内置对话时间线导航（ScrollNav），不再推荐使用"
     }
   },
   "devDependencies": {
