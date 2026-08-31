@@ -84,7 +84,15 @@ export async function apply(ctx: Context): Promise<void> {
 
   // In-memory live config: seeded from disk at startup, replaced on save.
   let config: UsageStatsConfig = normalizeConfig(await configStore.load())
-  ctx.settings.installSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
+  // ctx.inject: settings 是异步可用的 service（提供者需先加载文档），直接
+  // ctx.settings 访问会因未声明 inject 报错；回调在 settings 可用后执行，
+  // 加载时序无关（settings 缺席时仅无设置卡片，其余功能照常）。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: () => {},
+      onChange: () => {},
+    })
+  })
 
   // Degradation reporting (spec §6): ledger append failures are surfaced as a
   // log line (ctx.logger.warn, console.warn as fallback) AND as a counter the

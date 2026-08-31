@@ -100,9 +100,13 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
 }
 
 export function apply(ctx: Context, config: Record<string, never>): void {
-  ctx.settings.installSection(ctx, NS, Config, config, {
-    setSource: () => {},
-    onChange: () => {},
+  // ctx.inject: settings 是异步可用的 service，直接 ctx.settings 访问会因
+  // 未声明 inject 报错；回调在 settings 可用后执行，加载时序无关。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: () => {},
+      onChange: () => {},
+    })
   })
   const runtime = createRuntime(ctx)
   runtime.registrar.ensure(() => {

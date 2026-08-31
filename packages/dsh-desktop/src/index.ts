@@ -90,7 +90,15 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const dir = home + '/plugins/dsh-desktop'
   const store = new ConfigStore(dir + '/config.json')
   let config: DesktopConfig = normalizeConfig(await store.load())
-  ctx.settings.installSection(ctx, NS, Config, config, { setSource: () => {}, onChange: () => {} })
+  // ctx.inject: settings 是异步可用的 service（提供者需先加载文档），直接
+  // ctx.settings 访问会因未声明 inject 报错；回调在 settings 可用后执行，
+  // 加载时序无关（settings 缺席时仅无设置卡片，其余功能照常）。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: () => {},
+      onChange: () => {},
+    })
+  })
   // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
   // 到 @gif156359098 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
   const pluginModulePath = fileURLToPath(import.meta.url)

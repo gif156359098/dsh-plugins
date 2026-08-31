@@ -45,11 +45,15 @@ export const Config = z.object({
 
 export function apply(ctx: Context, config: AtFileConfig): void {
   let configSource: () => AtFileConfig = () => config
-  ctx.settings.installSection(ctx, NS, Config, config, {
-    setSource: (current) => {
-      configSource = current
-    },
-    onChange: () => {},
+  // ctx.inject: settings 是异步可用的 service，直接 ctx.settings 访问会因
+  // 未声明 inject 报错；回调在 settings 可用后执行，加载时序无关。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: (current) => {
+        configSource = current
+      },
+      onChange: () => {},
+    })
   })
   ctx.effect(
     () =>

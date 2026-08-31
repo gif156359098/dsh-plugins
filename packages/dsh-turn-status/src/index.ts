@@ -93,9 +93,14 @@ export function apply(ctx: Context, config: TurnStatusConfig): void {
   // namespace with the composition entry as base; the client reads the
   // resolved section through its own settingsScope bind. The host has no
   // server-side behavior, so the source sink and change hook are no-ops.
-  ctx.settings.installSection(ctx, NS, Config, config, {
-    setSource: () => {},
-    onChange: () => {},
+  // ctx.inject: settings 是异步可用的 service（官方 dsh-settings 的提供者
+  // 需要先加载文档），直接 ctx.settings 访问会因未声明 inject 报错；
+  // 回调在 settings 可用后执行，加载时序无关。
+  ctx.inject(['settings'], (settingsCtx) => {
+    settingsCtx.settings.installSection(ctx, NS, Config, config, {
+      setSource: () => {},
+      onChange: () => {},
+    })
   })
 
   // Official extension point (dsh-host-webserver): exact route serving the
