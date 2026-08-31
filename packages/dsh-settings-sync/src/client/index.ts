@@ -17,14 +17,15 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS) as (key: string, params?: Record<string, string>) => string
   const api = createSyncApi()
 
-  // settings.section（官方设置弹窗侧边栏页面，order 17 紧跟 MCP 服务）：
+  // settings.section（官方设置弹窗侧边栏页面，order 22 紧跟 MCP 服务 21，
+  // 保证第三方插件排在全部官方 section 之后）：
   // 每页一个侧边栏条目，id 驱动导航、label 本地化。
   ctx.slots.inject('settings.section', () =>
     ctx.slots.register(
       {
         name: 'settings.section',
         id: 'settings-sync',
-        order: 17,
+        order: 22,
         label: () => t('nav'),
         locale: NS,
         inject: (): {

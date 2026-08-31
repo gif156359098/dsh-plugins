@@ -21,7 +21,7 @@ function formatTime(iso: string | null, fallback: string): string {
 }
 
 /**
- * dsh-settings-sync 设置页面（settings.section "设置同步"，order 17）：
+ * dsh-settings-sync 设置页面（settings.section "设置同步"，order 22）：
  * 登录区 / 同步状态区 / 冲突区 / 历史区 / 安装结果区。
  */
 export function SyncSection({ api, t }: SyncSectionProps) {

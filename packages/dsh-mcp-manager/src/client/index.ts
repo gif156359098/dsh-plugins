@@ -22,7 +22,8 @@ export function apply(ctx: ClientContext): void {
   const scope = ctx.settingsScope.bind({ namespace: 'mcp-manager' })
   const api = createMcpApi()
 
-  // settings.section（官方设置弹窗侧边栏页面，order 16 紧跟「插件配置」）：
+  // settings.section（官方设置弹窗侧边栏页面，order 21 紧跟官方「Agent 预设」20，
+  // 保证第三方插件排在全部官方 section 之后）：
   // 每页一个侧边栏条目，id 驱动导航、label 本地化。UI 从 settings.plugin.item
   // 配置卡片上提一级：列表 + 弹窗编辑，而非卡片内联表单。
   ctx.slots.inject('settings.section', () =>
@@ -30,7 +31,7 @@ export function apply(ctx: ClientContext): void {
       {
         name: 'settings.section',
         id: 'mcp-manager',
-        order: 16,
+        order: 21,
         label: () => t('nav'),
         locale: NS,
         // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把

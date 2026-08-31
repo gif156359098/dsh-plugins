@@ -36,13 +36,13 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS) as (key: string, params?: Record<string, string>) => string
   const api = createMemsearchApi()
 
-  // 设置中心一级侧边栏「记忆中心」（order 18，紧跟数据同步 17）
+  // 设置中心一级侧边栏「记忆中心」（order 23，紧跟设置同步 22，排在全部官方 section 之后）
   ctx.slots.inject('settings.section', () =>
     ctx.slots.register(
       {
         name: 'settings.section',
         id: 'memsearch',
-        order: 18,
+        order: 23,
         label: () => t('nav'),
         locale: NS,
         // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
