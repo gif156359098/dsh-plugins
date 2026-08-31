@@ -56,6 +56,8 @@
   disabled: true
 - id: web-search-deepseek
   disabled: true
+- id: web-fetch-http
+  disabled: true
 - id: workflow-worker-thread
   disabled: true
 - id: commands
