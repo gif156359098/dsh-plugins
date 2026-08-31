@@ -67,6 +67,7 @@ export async function cleanupDesktopData(
     'window-state.json',
     'service.json',
     'tray-hint.json',
+    'brand-icon.ico',
   ]) {
     try {
       await rm(join(dir, name), { recursive: true, force: true })

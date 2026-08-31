@@ -7,6 +7,8 @@ mod window_state;
 mod service_info;
 #[path = "tray-hint.rs"]
 mod tray_hint;
+#[path = "aumid-brand.rs"]
+mod aumid_brand;
 pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
@@ -1206,13 +1208,15 @@ fn is_dev_exe_path() -> bool {
 }
 
 // ---- Windows 品牌 AUMID 注册检测（bug 修复：toast 静默丢弃）----
-// unpackaged Win32 应用注册 AUMID 的唯一途径是 Start Menu（或桌面）快捷方式
-// 的 System.AppUserModel.ID 属性（安装器/插件快捷方式创建时写入）。未注册时
+// unpackaged Win32 应用注册 AUMID 的途径：① Start Menu（或桌面）快捷方式的
+// System.AppUserModel.ID 属性（安装器/插件快捷方式创建时写入）；② HKCU 注册表
+// Software\Classes\AppUserModelId\<aumid> 的 DisplayName/IconUri（2026-09-01 起
+// 由 aumid_brand 模块启动期注册，npm 直装形态无安装器也生效）。两者都未注册时
 // 用该 AUMID 调 CreateToastNotifierWithId + Show() 会返回 Ok 但 toast 被
-// Win10/11 静默丢弃——npm 平台包形态无安装器，必须检测后回退 notify-rust
-// 默认的 PowerShell AUMID（系统自带注册，必显示，与开发态行为一致）。
+// Win10/11 静默丢弃——必须检测后回退 notify-rust 默认的 PowerShell AUMID
+// （系统自带注册，必显示，与开发态行为一致）。
 //
-// 检测实现：.lnk 的 ExtraData PropertyStore 以 UTF-16LE 原样存储该属性值，
+// 快捷方式检测实现：.lnk 的 ExtraData PropertyStore 以 UTF-16LE 原样存储该属性值，
 // 扫描 .lnk 字节即可；AUMID 字符串不会以其他形式出现在 .lnk 中（TargetPath
 // 等路径不含它），无注册即无匹配。
 
@@ -1353,6 +1357,34 @@ fn aumid_registered_cached(aumid: &str) -> bool {
     }
 }
 
+/// 品牌 AUMID 是否可用于 toast（2026-09-01 起含注册表方案）：发布形态（非 dev）
+/// 且 AUMID 已注册——快捷方式（.lnk 属性，aumid_registered_cached）或本进程
+/// 启动期注册表注册（aumid_brand::registered_ok）任一成立即可。
+#[cfg(windows)]
+fn brand_aumid_usable(app: &AppHandle) -> bool {
+    !is_dev_exe_path()
+        && (aumid_registered_cached(&app.config().identifier) || aumid_brand::registered_ok())
+}
+
+/// 启动期注册 Windows toast 品牌 AUMID（2026-09-01）：释放品牌图标到插件目录 +
+/// 写 HKCU 注册表 DisplayName/IconUri，npm 直装形态（无安装器）通知不再回退
+/// PowerShell 归属。失败仅记日志（回退 .lnk 扫描 / PowerShell AUMID，同旧版）。
+#[cfg(windows)]
+fn ensure_brand_aumid(app: &AppHandle) {
+    let icon_path = plugin_dir().join(aumid_brand::BRAND_ICON_FILE);
+    let ok = aumid_brand::ensure_brand_icon(&plugin_dir())
+        .and_then(|()| {
+            aumid_brand::ensure_registered(&app.config().identifier, "DSH", &icon_path)
+        })
+        .is_ok();
+    aumid_brand::record_registration(ok);
+    append_log(if ok {
+        "aumid: 品牌 AUMID 注册成功（toast 显示 DSH 名称与图标）"
+    } else {
+        "aumid: 品牌 AUMID 注册失败（回退 PowerShell AUMID）"
+    });
+}
+
 // 前台判定（bug 修复：Windows 聚焦抑制失效）。tao 的 is_focused 在 Windows 上
 // 是 is_active && is_focused，其中 is_focused 只由顶层窗口的 WM_SETFOCUS /
 // WM_KILLFOCUS 置位——本壳的内容 webview 是顶层窗口的 WS_CHILD 子窗口（wry
@@ -1465,14 +1497,15 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
                 n.id(session_id_to_u32(sid));
             }
         }
-        // Windows 品牌标识（审查 I-2 + bug 修复）：发布/安装形态（exe 不在
-        // target/{debug,release}）且品牌 AUMID 已注册（Start Menu/桌面快捷方式
-        // 带 System.AppUserModel.ID 属性，aumid_registered）时设置 AppUserModelID；
-        // 否则回退 notify-rust 默认的 PowerShell AUMID（系统自带注册，必显示）。
-        // 未注册 AUMID 的 toast 会被 Win10/11 静默丢弃（Show() 返回 Ok 但不显示）——
-        // npm 平台包形态没有安装器注册 AUMID，此前通知全部不可见。
+        // Windows 品牌标识（审查 I-2 + bug 修复 + 2026-09-01 注册表方案）：
+        // 发布/安装形态（exe 不在 target/{debug,release}）且品牌 AUMID 已注册
+        // （快捷方式 .lnk 属性，或本进程启动期注册表注册 DisplayName/IconUri）
+        // 时设置 AppUserModelID；否则回退 notify-rust 默认的 PowerShell AUMID
+        // （系统自带注册，必显示）。未注册 AUMID 的 toast 会被 Win10/11 静默丢弃
+        // （Show() 返回 Ok 但不显示）——npm 平台包形态没有安装器注册 AUMID，
+        // 2026-09-01 起由 aumid_brand 模块启动期注册，通知中心显示 DSH 品牌。
         #[cfg(windows)]
-        if !is_dev_exe_path() && aumid_registered_cached(&app.config().identifier) {
+        if brand_aumid_usable(&app) {
             n.app_id(&app.config().identifier);
         }
         // Windows 通知铃声（bug 修复）：notify-rust 未设 sound_name 时 windows.rs
@@ -1584,6 +1617,10 @@ pub fn run() {
                     .map(|h| h.shown)
                     .unwrap_or(false),
             }));
+            // Windows toast 品牌注册（2026-09-01）：setup 早期执行，不依赖窗口/
+            // 托盘；失败仅记日志（见 ensure_brand_aumid 注释）。
+            #[cfg(windows)]
+            ensure_brand_aumid(&app.handle());
 
             let window = app.get_window("main").expect("main window missing");
             // 跨平台标题栏（Task 2）：Windows 毛玻璃。Mica（Win11）→ Acrylic（Win10 1703+）
@@ -1751,9 +1788,7 @@ pub fn run() {
                                 n.summary("DSH 仍在后台运行")
                                     .body("窗口已最小化到托盘，点击托盘图标可恢复。");
                                 #[cfg(windows)]
-                                if !is_dev_exe_path()
-                                    && aumid_registered_cached(&hint_app.config().identifier)
-                                {
+                                if brand_aumid_usable(&hint_app) {
                                     n.app_id(&hint_app.config().identifier);
                                 }
                                 match n.show() {

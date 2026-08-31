@@ -34,8 +34,10 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # 前台判定（bug 修复）：GetForegroundWindow() == hwnd 才是"窗口在前台"的真实判定。
 # 拖动检测（2026-08-28）：GetAsyncKeyState(VK_LBUTTON) 判断用户是否按住左键拖动窗口。
-# windows crate 已是 tauri/tao/wry 的传递依赖（Cargo.lock 0.61.3），此处仅按需开三个 feature。
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+# toast 品牌 AUMID 注册（2026-09-01）：RegSetKeyValueW 写 HKCU 注册表
+# DisplayName/IconUri（unpackaged 应用 toast 品牌方案，见 aumid-brand.rs）。
+# windows crate 已是 tauri/tao/wry 的传递依赖（Cargo.lock 0.61.3），此处仅按需开 feature。
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry"] }
 
 # A1 性能优化（2026-08-20）：LTO 链接期优化 + 单编译单元 + 剥符号 + panic=abort。
 # 收益：exe 体积 -20~30%（11.77MB → 8-9MB）、启动略快；代价：release 编译时长 +50~80%。

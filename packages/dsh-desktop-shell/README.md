@@ -136,6 +136,12 @@ macOS 下按钮由系统交通灯接管，均不渲染窗口按钮（不重复�
   `tray-hint.json`（与 launcher.json 同目录），置位后跨进程不再提示；重装或
   清理插件数据（`cleanupDesktopData`）后重新提示——窗口消失无提示时用户会
   误以为应用已退出。
+- 通知品牌（2026-09-01）：Windows toast 的来源标识（AUMID）——未注册时
+  notify-rust 回退 PowerShell AUMID，通知中心显示「Windows PowerShell」+ 系统
+  图标。壳启动期在 `HKCU\Software\Classes\AppUserModelId\<identifier>` 写入
+  `DisplayName`/`IconUri`（图标为嵌入壳二进制的 `icons/icon.ico`，释放到插件
+  目录 `brand-icon.ico`），npm 直装形态（无安装器）也能显示 DSH 名称与品牌
+  图标；注册失败仅记日志，回退 .lnk 快捷方式扫描 / PowerShell AUMID。
 - 动态端口（2026-08-29）：壳拉起服务时优先官方默认端口 3080（与 Web 版一致、地址
   稳定）；3080 被占用（端口冲突无法启动）时自动选一个 OS 分配的空闲端口，以
   `--port <p>` 注入拉起命令（命令已显式 `--port` 时尊重用户指定、不注入）。导航
