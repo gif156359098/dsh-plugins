@@ -25,6 +25,10 @@
     },
     "client": {
       "platform": "web"
+    },
+    "retired": {
+      "since": "0.1.2-alpha.2",
+      "reason": "@ 文件/目录引用已由官方 ui-reference 覆盖（含下钻），不再推荐使用"
     }
   },
   "devDependencies": {

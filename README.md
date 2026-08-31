@@ -11,7 +11,8 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 
 | 包                            | 说明                                                                                                                                                                      |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/dsh-at-file/`       | 输入框 `@` 快捷引用工作区文件/目录（rc.8 非胶囊引用渲染，完整路径显示；目录逐级补全；快速索引过滤）                                                                       |
+| `packages/dsh-at-file/`       | ~~输入框 `@` 快捷引用工作区文件/目录~~（**已退役**：官方 ui-reference 已覆盖 @ 文件/目录/会话引用，含下钻）                                                               |
+| `packages/dsh-turn-fold/`     | ~~回合完成后自动折叠工具调用与思考过程~~（**已退役**：官方 0.1.2 起默认折叠过程内容与 System prompt）                                                                     |
 | `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                              |
 | `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                           |
 | `packages/dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌）   |
@@ -32,10 +33,11 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 - `scripts/build.mjs`：esbuild 双端构建 → `lib/index.js`（ESM）+ `lib/client.js`（loader 包装）
 - `lib/`、`node_modules/` 不入库（.gitignore）；依赖统一由根目录 `pnpm-lock.yaml`
   管理（pnpm workspace，子目录无锁文件）
-- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.1-rc.2、cordis 4.0.1、schemastery 3.18.1
+- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.2-alpha.2、cordis 4.0.1、schemastery 3.18.1
 - 槽位契约：`settings.plugin.item` 为 **keyed** 槽位，client 注册用 `key`
   （= settings namespace，如 `at-file`），不再用 `id`；host 侧经
-  `installSettingsSection` 注册的 namespace 自动被 settings.describe serve
+  `ctx.settings.installSection`（0.1.2-alpha.2 起；旧自由函数 `installSettingsSection`
+  已从 npm 包移除）注册的 namespace 自动被 settings.describe serve
   （rc.7 起已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
 
 > `packages/dsh-desktop-shell/` 不适用插件骨架（Rust/Tauri 源码在 `src-tauri/`，详见其

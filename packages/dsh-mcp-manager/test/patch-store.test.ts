@@ -32,7 +32,9 @@ function entry(over: Partial<McpServerEntry>): McpServerEntry {
 /** 手写 insert 文件片段（区块外形态）。首行 `- id` 缩进 4 格，其字段与子行缩进 6/8 格。 */
 function handwrittenInsert(children: string): string {
   const lines = children.split('\n')
-  return ['- insert:', ...lines.map((l, i) => (i === 0 ? `    ${l}` : `      ${l}`))].join('\n') + '\n'
+  return (
+    ['- insert:', ...lines.map((l, i) => (i === 0 ? `    ${l}` : `      ${l}`))].join('\n') + '\n'
+  )
 }
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true })

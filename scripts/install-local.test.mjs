@@ -18,6 +18,7 @@ import {
   profilePackageDir,
   ensureRootAddSetting,
   ensureStoreDirSetting,
+  filterTargets,
 } from './install-local.mjs'
 
 let failures = 0
@@ -116,6 +117,55 @@ try {
     'profilePackageDir: 未知 tarball 返回 null',
     profilePackageDir(profileDir, 'unknown-0.0.0.tgz', pkgByName) === null,
     '',
+  )
+
+  // ---- filterTargets（退役 tarball 过滤） ----------------------------------
+  const isShellTarball = (t) => t.startsWith('gif156359098-dsh-desktop-shell-')
+  const retiredPrefixes = ['gif156359098-dsh-at-file-', 'gif156359098-dsh-turn-fold-']
+  const tarballs = [
+    'gif156359098-dsh-at-file-0.1.0.tgz',
+    'gif156359098-dsh-turn-fold-0.1.1.tgz',
+    'gif156359098-dsh-turn-status-0.1.0.tgz',
+    'gif156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz',
+  ]
+
+  const def = filterTargets(tarballs, [], { isShellTarball, retiredPrefixes })
+  check(
+    'filterTargets: 默认排除壳与退役包',
+    def.targets.join(',') === 'gif156359098-dsh-turn-status-0.1.0.tgz' && def.warnings.length === 2,
+    JSON.stringify(def),
+  )
+  check(
+    'filterTargets: 默认模式退役提示点名 tarball',
+    def.warnings.some((w) => w.includes('dsh-at-file-0.1.0.tgz')),
+    def.warnings.join(' | '),
+  )
+
+  const exp = filterTargets(tarballs, ['at-file'], { isShellTarball, retiredPrefixes })
+  check(
+    'filterTargets: 显式指定退役包仍安装并警告',
+    exp.targets.join(',') === 'gif156359098-dsh-at-file-0.1.0.tgz' &&
+      exp.warnings.some((w) => w.includes('已退役')),
+    JSON.stringify(exp),
+  )
+
+  const norm = filterTargets(tarballs, ['turn-status'], { isShellTarball, retiredPrefixes })
+  check(
+    'filterTargets: 显式指定普通包无警告',
+    norm.targets.join(',') === 'gif156359098-dsh-turn-status-0.1.0.tgz' &&
+      norm.warnings.length === 0,
+    JSON.stringify(norm),
+  )
+
+  // 退役包版本变化（旧 tarball 残留）仍按前缀命中
+  const old = filterTargets(['gif156359098-dsh-at-file-0.0.9.tgz', 'x.tgz'], [], {
+    isShellTarball,
+    retiredPrefixes,
+  })
+  check(
+    'filterTargets: 退役前缀匹配任意版本',
+    old.targets.join(',') === 'x.tgz' && old.warnings.length === 1,
+    JSON.stringify(old),
   )
 
   // ---- ensureRootAddSetting（行级幂等，真实写盘验证） ---------------------

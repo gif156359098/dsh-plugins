@@ -41,6 +41,7 @@ import { readdirSync, existsSync, readFileSync, writeFileSync, rmSync } from 'no
 import { join, dirname, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { discoverPackages } from './lib/package-discovery.mjs'
 
 const USAGE = `用法:
   node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
@@ -123,6 +124,39 @@ export function profilePackageDir(profileDir, tarball, pkgByName) {
   return info.scope
     ? join(profileDir, 'node_modules', info.scope, info.name)
     : join(profileDir, 'node_modules', info.name)
+}
+
+/**
+ * 从 dist-tgz 挑选安装目标。
+ * 默认模式：排除壳 tarball 与退役包 tarball（dsh.retired 标记，按包名前缀匹配——
+ * 退役包任意版本都不再安装）。显式 wanted 时按文件名包含匹配，命中退役包仅警告
+ * 仍安装（用户意图优先）。
+ * @param {string[]} tarballs - dist-tgz 下全部 .tgz 文件名。
+ * @param {string[]} wanted - 显式指定的包名片段（可为空）。
+ * @param {{ isShellTarball: (t: string) => boolean, retiredPrefixes: string[] }} ctx
+ * @returns {{ targets: string[], warnings: string[] }}
+ */
+export function filterTargets(tarballs, wanted, { isShellTarball, retiredPrefixes }) {
+  const isRetiredTarball = (t) => retiredPrefixes.some((pre) => t.startsWith(pre))
+  const warnings = []
+  if (wanted.length > 0) {
+    for (const w of wanted) {
+      const hit = tarballs.find((t) => !isShellTarball(t) && isRetiredTarball(t) && t.includes(w))
+      if (hit) warnings.push(`install-local: 警告：${hit} 对应已退役包，仍按显式指定安装`)
+    }
+    return {
+      targets: tarballs.filter((t) => !isShellTarball(t) && wanted.some((w) => t.includes(w))),
+      warnings,
+    }
+  }
+  for (const t of tarballs) {
+    if (!isShellTarball(t) && isRetiredTarball(t))
+      warnings.push(`install-local: 跳过退役包 tarball ${t}`)
+  }
+  return {
+    targets: tarballs.filter((t) => !isShellTarball(t) && !isRetiredTarball(t)),
+    warnings,
+  }
 }
 
 // pnpm 11 兼容：确保 profile 的 pnpm-workspace.yaml 顶层声明
@@ -255,10 +289,15 @@ if (isMain) {
 
   // 壳 tarball 不直接安装：经 profile overrides 随 dsh-desktop 的 optionalDependencies 自动解析
   const isShellTarball = (t) => t.startsWith('gif156359098-dsh-desktop-shell-')
-  const targets =
-    wanted.length > 0
-      ? tarballs.filter((t) => !isShellTarball(t) && wanted.some((w) => t.includes(w)))
-      : tarballs.filter((t) => !isShellTarball(t))
+  // 退役包 tarball（dsh.retired 标记）：默认跳过任意版本；显式指定时警告仍装
+  const retiredPrefixes = discoverPackages(ROOT)
+    .filter((p) => p.retired)
+    .map((p) => p.pkgJson.name.replace(/^@/, '').replace('/', '-') + '-')
+  const { targets, warnings } = filterTargets(tarballs, wanted, {
+    isShellTarball,
+    retiredPrefixes,
+  })
+  for (const w of warnings) console.warn(w)
   if (targets.length === 0) {
     console.error(`install-local: 没有匹配的 tarball（已有: ${tarballs.join(', ')}）`)
     process.exit(1)
