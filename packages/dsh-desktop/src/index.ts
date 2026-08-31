@@ -166,6 +166,13 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   // command/env 构造与 port 解析/钳制（u16：0 < p <= 65535，越界视为无端口）统一在
   // launcher-writer.ts 的 buildLauncherSnapshotFrom 内（Task 2 spike 结论见该文件
   // 注释）；解析失败时不写文件（壳错误态兜底："未找到启动配置"）。
+  // launcher.json 的 server.url 需要带 launch token（dsh 0.1.2 起 dsh web 强制
+  // 浏览器 token 认证：无 token 且无有效 cookie 的访问返回 401，壳的"复用已有
+  // 服务"分支直接导航该地址）。connection service（官方 dsh-client-connection
+  // 的 HostConnectionService，暴露 authenticatedUrl）异步可用——见下方
+  // ctx.inject 延迟接线；旧版 dsh 无该 service 时保持 undefined（无 token URL，
+  // 旧版无认证，兼容）。
+  let authenticateUrl: ((url: string) => string) | undefined
   async function refreshLauncherSnapshot(cfg: DesktopConfig): Promise<void> {
     const wsPort = typeof webServer?.port === 'number' && webServer.port > 0 ? webServer.port : 0
     const snapshot = buildLauncherSnapshotFrom({
@@ -177,6 +184,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       execPath: process.execPath,
       cwd: process.cwd(),
       home,
+      authenticateUrl,
     })
     if (snapshot) {
       const result = await writeLauncherSnapshot(snapshot, dir + '/launcher.json')
@@ -184,6 +192,16 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     }
   }
   await refreshLauncherSnapshot(config)
+
+  // connection service 异步可用：延迟到可用后重写快照（url 带 token，内容
+  // 变化 → 幂等检查放行写入）。
+  ctx.inject(['connection'], (connectionCtx) => {
+    const connection = (
+      connectionCtx as unknown as { connection: { authenticatedUrl(baseUrl: string): string } }
+    ).connection
+    authenticateUrl = (url) => connection.authenticatedUrl(url)
+    void refreshLauncherSnapshot(config)
+  })
 
   // ── 卸载/停用清理（设计 §8）──────────────────────────────────────────────
   // Cordis 4.0.1 生命周期探索结论（以 node_modules/@deepseek-ai/cordis 类型与

@@ -10,7 +10,7 @@ pub mod server;
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
 use notify_rust::NotificationResponse;
 use server::{kill_process_tree, port_open, spawn_server};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -39,6 +39,10 @@ pub struct ShellState {
     // kill_process_tree；run_startup 超时分支 kill 成功后同样 take 置空，
     // 避免对已终止进程重复 taskkill（审查 M4）。
     pub child: Option<std::process::Child>,
+    // 壳拉起服务的 stdout 解析出的 dsh web 认证 URL（带 launch token；
+    // 0.1.2 起 dsh web 强制 token 认证）。spawn 后由 server.rs 读线程填充；
+    // 复用已有服务/未 spawn 时恒为 None。
+    pub launch_url: Option<Arc<Mutex<Option<String>>>>,
     // 托盘是否创建成功（修复轮 1）：托盘不可用（创建/菜单失败）时关闭请求
     // 不能走"隐藏"分支（无托盘可恢复，应用看似死了服务还在跑），按
     // closeToTray=false 语义停服放行直接退出。
@@ -275,6 +279,10 @@ const TITLEBAR_HEIGHT: f64 = 40.0;
 // A3 退避（2026-08-20）：慢窗口间隔从 500ms 收窄到 300ms；快窗口（前 2s）用 150ms。
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
 const STARTUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+// 端口就绪后等待 dsh web stdout 认证 URL 出现的上限（dsh-web-app 在
+// webserver listen 后打印 `dsh web: <url>?token=...`，通常紧随端口就绪；
+// 超时回退无 token URL——旧版 dsh 无认证 / WebView2 已有有效 cookie 场景）。
+const LAUNCH_URL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn layout_bounds(window_width: f64, window_height: f64) -> (tauri::Rect, tauri::Rect) {
     #[cfg(target_os = "macos")]
@@ -422,12 +430,14 @@ fn run_startup(app: AppHandle) {
         let mut spawn_cfg = cfg.clone();
         spawn_cfg.server.command = server::inject_port_arg(&cfg.server.command, launch_port);
         match spawn_server(&spawn_cfg.server) {
-            Ok(child) => {
-                // 已由壳拉起：记录 child 句柄到共享状态（Task 6 关闭窗口时按配置停服）。
+            Ok(spawned) => {
+                // 已由壳拉起：记录 child 句柄与 stdout 认证 URL 槽位到共享状态
+                // （Task 6 关闭窗口时按配置停服；0.1.2 起导航用带 token 的 URL）。
                 // 锁内仅短写，push_state 在锁外（std Mutex 不可重入，见修复轮 2 锁重构模式）。
                 {
                     let mut guard = state.lock().unwrap();
-                    guard.child = Some(child);
+                    guard.child = Some(spawned.child);
+                    guard.launch_url = Some(spawned.launch_url);
                 }
                 push_state(
                     &app,
@@ -496,10 +506,48 @@ fn run_startup(app: AppHandle) {
                     );
                 } else if ready {
                     append_log("startup: 端口就绪");
+                    // 0.1.2 起 dsh web 强制浏览器 token 认证：无 token 且无有效
+                    // cookie 的访问返回 401。dsh web 在 stdout 打印
+                    // `dsh web: <url>?token=...`（webserver listen 后），读线程已
+                    // 解析进 launch_url——端口就绪后短暂等待该 URL（通常紧随其
+                    // 后），拿到则导航认证 URL；超时回退无 token URL（旧版 dsh
+                    // 无认证 / WebView2 已有有效 cookie 的场景兼容）。
+                    let launch_url = {
+                        let deadline = std::time::Instant::now() + LAUNCH_URL_TIMEOUT;
+                        loop {
+                            let url = state
+                                .lock()
+                                .unwrap()
+                                .launch_url
+                                .as_ref()
+                                .and_then(|u| u.lock().unwrap().clone());
+                            if url.is_some() {
+                                break url;
+                            }
+                            // 服务已退出则不再等（避免白等超时窗口）
+                            let exited = {
+                                let mut guard = state.lock().unwrap();
+                                match guard.child.as_mut() {
+                                    Some(c) => c.try_wait().ok().flatten().is_some(),
+                                    None => true,
+                                }
+                            };
+                            if exited || std::time::Instant::now() >= deadline {
+                                break None;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                    };
                     // 服务地址回写（2026-08-29）：壳拉起动态端口实例导航前落盘
                     // service.json（source=shell + 进程 id），设置卡片显示当前地址。
                     let pid = state.lock().unwrap().child.as_ref().map(|c| c.id());
-                    let url = format!("http://127.0.0.1:{launch_port}");
+                    let url =
+                        launch_url.unwrap_or_else(|| format!("http://127.0.0.1:{launch_port}"));
+                    if url.contains("token=") {
+                        append_log("startup: 已取得带 launch token 的认证 URL");
+                    } else {
+                        append_log("startup: 未取得认证 URL（旧版 dsh 或超时），使用无 token 地址");
+                    }
                     save_service_info(launch_port, &url, "shell", pid);
                     push_state(
                         &app,
@@ -1515,6 +1563,7 @@ pub fn run() {
                 last_notify_payload: None,
                 last_focus_enter: None,
                 child: None,
+                launch_url: None,
                 tray_ok: false,
                 last_window_save: None,
                 last_window_snapshot: None,
