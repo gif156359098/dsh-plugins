@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { MemsearchApi } from './api.js'
+import type { LlmProviderEntry, MemsearchApi } from './api.js'
 import { CandidateList } from './CandidateList.js'
 import { MemoryBrowser } from './MemoryBrowser.js'
 import type { Candidate } from './types.js'
@@ -16,12 +16,25 @@ export interface MemoryCenterPageProps {
   locale: 'zh' | 'en'
 }
 
-export type Mode = 'auto' | 'dsh-headless' | 'custom-llm'
-const MODES: { value: Mode; hint: string }[] = [
-  { value: 'auto', hint: 'config.mode.autoHint' },
-  { value: 'dsh-headless', hint: 'config.mode.headlessHint' },
-  { value: 'custom-llm', hint: 'config.mode.customHint' },
+export type Mode = 'memsearch-local' | 'dsh-default' | 'dsh-model'
+
+/** 旧值（v0.1.x）→ 新枚举归一化（与 host model.ts 的 normalizeSummarizeMode 保持一致）。 */
+function normalizeMode(raw: unknown): Mode {
+  if (raw === 'memsearch-local' || raw === 'dsh-default' || raw === 'dsh-model') return raw
+  if (raw === 'custom-llm') return 'memsearch-local'
+  return 'dsh-default'
+}
+
+/** 固定选项（不依赖 DSH 模型枚举）；已配置模型在下方平铺。 */
+const FIXED_MODES: { value: Mode; hint: string }[] = [
+  { value: 'memsearch-local', hint: 'config.mode.localHint' },
+  { value: 'dsh-default', hint: 'config.mode.defaultHint' },
 ]
+
+/** 下拉 hint 文案键：dsh-model 用通用提示，其余用各自 hint。 */
+function modeHintKey(mode: Mode): string {
+  return mode === 'dsh-model' ? 'config.mode.modelHint' : `config.mode.${mode}Hint`
+}
 
 /**
  * 记忆中心设置页（root 作用域，无会话上下文）：
@@ -97,7 +110,7 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
       <p className={styles.intro}>{t('page.intro')}</p>
 
       {/* 状态与配置卡：settingsScope 读写（scope.set 逐字段写） */}
-      <ConfigCard scope={scope} t={t} env={env} />
+      <ConfigCard scope={scope} api={api} t={t} env={env} />
 
       {/* 技能候选卡（按默认项目展示；root 作用域无 live session，Review/Install 禁用） */}
       <div className={styles.card}>
@@ -169,13 +182,15 @@ export function MemoryCenterPage({ scope, api, t }: MemoryCenterPageProps) {
   )
 }
 
-/** 状态与配置卡：CLI 状态徽标 + 默认项目记忆目录 + 四个配置字段（staged 编辑，保存时逐字段 scope.set）。 */
+/** 状态与配置卡：CLI 状态徽标 + 默认项目记忆目录 + 配置字段（staged 编辑，保存时逐字段 scope.set）。 */
 function ConfigCard({
   scope,
+  api,
   t,
   env,
 }: {
   scope: SettingsScope<unknown>
+  api: MemsearchApi
   t: (key: string, params?: Record<string, string>) => string
   env: { cliOk: boolean; dir: string; globalDirs: { name: string; dir: string }[] } | null
 }) {
@@ -188,21 +203,44 @@ function ConfigCard({
     injectEnabled: boolean
     summarizeEnabled: boolean
     summarizeMode: Mode
+    summarizeProvider: string
+    summarizeModel: string
   } | null>(null)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  // DSH 已配置模型（host 枚举 ctx.llm；null = 加载中，[] = llm 缺席/无模型）。
+  const [providers, setProviders] = useState<LlmProviderEntry[] | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .listModels()
+      .then((list) => {
+        if (!cancelled) setProviders(list)
+      })
+      .catch(() => {
+        if (!cancelled) setProviders([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api])
 
   const value = (state.value ?? {}) as {
     captureEnabled?: boolean
     injectEnabled?: boolean
     summarizeEnabled?: boolean
-    summarizeMode?: Mode
+    summarizeMode?: unknown
+    summarizeProvider?: string
+    summarizeModel?: string
   }
   const effective = draft ?? {
     captureEnabled: value.captureEnabled !== false,
     injectEnabled: value.injectEnabled !== false,
     summarizeEnabled: value.summarizeEnabled !== false,
-    summarizeMode: value.summarizeMode ?? ('auto' as Mode),
+    summarizeMode: normalizeMode(value.summarizeMode),
+    summarizeProvider: value.summarizeProvider ?? '',
+    summarizeModel: value.summarizeModel ?? '',
   }
   const dirty = draft !== null
   const set = (patch: Partial<typeof effective>): void => {
@@ -218,6 +256,8 @@ function ConfigCard({
       await scope.set('injectEnabled', effective.injectEnabled)
       await scope.set('summarizeEnabled', effective.summarizeEnabled)
       await scope.set('summarizeMode', effective.summarizeMode)
+      await scope.set('summarizeProvider', effective.summarizeProvider)
+      await scope.set('summarizeModel', effective.summarizeModel)
       setDraft(null)
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
@@ -225,6 +265,27 @@ function ConfigCard({
       setSaving(false)
     }
   }
+
+  // 下拉 value：固定选项用模式名，已配置模型用 `dsh-model:provider/model`。
+  const modeValue =
+    effective.summarizeMode === 'dsh-model' &&
+    effective.summarizeProvider &&
+    effective.summarizeModel
+      ? `dsh-model:${effective.summarizeProvider}/${effective.summarizeModel}`
+      : effective.summarizeMode
+  const selectMode = (raw: string): void => {
+    if (raw === 'memsearch-local' || raw === 'dsh-default') {
+      set({ summarizeMode: raw, summarizeProvider: '', summarizeModel: '' })
+      return
+    }
+    const m = /^dsh-model:(.+)\/(.+)$/.exec(raw)
+    if (m) set({ summarizeMode: 'dsh-model', summarizeProvider: m[1], summarizeModel: m[2] })
+  }
+  // 已保存的 dsh-model 若不在当前枚举中（provider 后删），补一个选项保证可见。
+  const savedModelMissing =
+    providers !== null &&
+    modeValue.startsWith('dsh-model:') &&
+    !providers.some((p) => p.models.some((m) => `dsh-model:${p.id}/${m.id}` === modeValue))
 
   return (
     <div className={styles.card}>
@@ -275,23 +336,46 @@ function ConfigCard({
           <p className={styles.hint}>{t('config.summarizeHint')}</p>
         </div>
         <div className={styles.field}>
-          <fieldset className={styles.radioGroup}>
-            <legend className={styles.radioLegend}>{t('config.mode')}</legend>
-            {MODES.map((m) => (
-              <label className={styles.radioRow} key={m.value}>
-                <input
-                  type="radio"
-                  name="dms-mode"
-                  checked={effective.summarizeMode === m.value}
-                  onChange={() => set({ summarizeMode: m.value })}
-                />
-                <span className={styles.radioText}>
-                  <span className={styles.radioLabel}>{t(`config.mode.${m.value}`)}</span>
-                  <span className={styles.radioHint}>{t(m.hint)}</span>
-                </span>
-              </label>
+          <label className={styles.radioLegend} htmlFor="dms-mode">
+            {t('config.mode')}
+          </label>
+          <select
+            id="dms-mode"
+            className={styles.modeSelect}
+            value={modeValue}
+            onChange={(e) => selectMode(e.target.value)}
+          >
+            {FIXED_MODES.map((m) => (
+              <option key={m.value} value={m.value}>
+                {t(`config.mode.${m.value}`)}
+              </option>
             ))}
-          </fieldset>
+            {(providers ?? []).length > 0 && (
+              <option disabled value="">
+                {t('config.mode.modelsDivider')}
+              </option>
+            )}
+            {(providers ?? []).map((p) =>
+              p.models.map((m) => (
+                <option key={`${p.id}/${m.id}`} value={`dsh-model:${p.id}/${m.id}`}>
+                  {p.name} · {m.name}
+                </option>
+              )),
+            )}
+            {providers !== null && providers.length === 0 && (
+              <option disabled value="">
+                {t('config.mode.noModels')}
+              </option>
+            )}
+            {savedModelMissing && (
+              <option value={modeValue}>
+                {t('config.mode.savedModel', {
+                  model: modeValue.slice('dsh-model:'.length),
+                })}
+              </option>
+            )}
+          </select>
+          <p className={styles.hint}>{t(modeHintKey(effective.summarizeMode))}</p>
         </div>
         <div className={styles.footer}>
           {failed !== null && (

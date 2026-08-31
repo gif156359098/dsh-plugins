@@ -86,51 +86,33 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.radioRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  cursor: pointer;
-}
-/* 摘要后端 radio 组（fieldset）：重置默认边框/边距，保持字段行分隔语义 */
-.radioGroup {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .radioLegend {
   padding: 0;
-  margin: 0 0 2px;
+  margin: 0;
   min-width: 0;
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.5;
 }
-.radioRow input {
-  accent-color: var(--dsw-alias-button-info-fill);
-  margin: 2px 0 0;
+/* 摘要后端下拉（select）：与 scopeSelect 同款控件语言，宽度撑满字段行 */
+.modeSelect {
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   cursor: pointer;
 }
-.radioText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.radioLabel {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
-}
-.radioHint {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
+.modeSelect:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
 }
 .badge {
   white-space: nowrap;

@@ -7,6 +7,12 @@ export interface DirListing {
   files: string[]
 }
 
+export interface LlmProviderEntry {
+  id: string
+  name: string
+  models: { id: string; name: string }[]
+}
+
 export interface MemsearchApi {
   listCandidates(sessionId: string, dir?: string): Promise<Candidate[]>
   review(sessionId: string, name: string): Promise<{ ok: boolean; error?: string }>
@@ -22,6 +28,8 @@ export interface MemsearchApi {
     projects: string[]
     globalDirs: { name: string; dir: string }[]
   }>
+  /** 枚举 DSH 设置中心已配置的 LLM provider + 模型（摘要后端下拉用）。 */
+  listModels(): Promise<LlmProviderEntry[]>
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
@@ -97,6 +105,13 @@ export function createMemsearchApi(fetchImpl: FetchLike = fetch.bind(globalThis)
         projects: string[]
         globalDirs: { name: string; dir: string }[]
       }>(fetchImpl, `/memsearch-dsh/env?sessionId=${encodeURIComponent(sessionId)}`)
+    },
+    async listModels() {
+      const data = await json<{ providers?: LlmProviderEntry[] }>(
+        fetchImpl,
+        '/memsearch-dsh/models',
+      )
+      return Array.isArray(data.providers) ? data.providers : []
     },
   }
 }

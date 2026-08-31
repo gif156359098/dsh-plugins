@@ -4,17 +4,48 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { SUMMARIZE_INPUT_CHARS, SUMMARIZE_TIMEOUT_MS } from './model.js'
-import { readMemsearchConfigValue } from './search.js'
-import { detectMemsearchCmd, pythonCmd } from './cli.js'
+import { pythonCmd } from './cli.js'
+import type { SummarizeMode } from './model.js'
 
-export type SummarizeMode = 'auto' | 'dsh-headless' | 'custom-llm'
+export type { SummarizeMode }
 
 export interface SummarizeOptions {
   agentName: string
   summarizeMode?: SummarizeMode
   summarizeProvider?: string
   summarizeModel?: string
+  /**
+   * 进程内直连的 llm 服务最小接口（dsh-model 后端用；由 host 注入 ctx.llm，
+   * duck-typed，测试可注入 fake 流）。
+   */
+  llm?: LlmLike | null
   projectDir: string
+}
+
+/**
+ * 进程内直连所需的最小 llm 接口：stream 用于摘要调用（dsh-model 后端），
+ * listProviders/listModels 用于设置中心枚举已配置模型（models 路由）。
+ * 结构与 @deepseek-ai/dsh-llm 的 LlmRuntime 对齐，duck-typed 便于测试注入。
+ */
+export interface LlmProviderLike {
+  id: string
+  name: string
+}
+export interface LlmModelLike {
+  provider: string
+  id: string
+  name: string
+}
+export interface LlmLike {
+  stream(options: {
+    provider: string
+    model: string
+    system?: string
+    messages: unknown[]
+    signal?: AbortSignal
+  }): AsyncIterable<{ type: string; text?: string; [key: string]: unknown }>
+  listProviders?(): LlmProviderLike[]
+  listModels?(provider: string): Promise<readonly LlmModelLike[]>
 }
 
 export interface SummarizeLogger {
@@ -22,45 +53,28 @@ export interface SummarizeLogger {
 }
 
 /**
- * 解析有效摘要后端：显式模式直接采用；auto 查 memsearch config
- * `plugins.dsh.summarize.provider`（有 provider 且 enabled !== false → custom-llm，
- * 否则 dsh-headless）。config 读取失败视为未配置并 warn，回退 dsh-headless。
+ * 解析有效摘要后端：显式模式直接采用；缺省/未知按 dsh-default 兜底。
+ * 旧值（auto / dsh-headless / custom-llm）由 normalizeSummarizeMode 归一化。
  */
 export function resolveSummarizeMode(
-  memsearchCmd: string,
-  opts: { summarizeMode?: SummarizeMode; summarizeProvider?: string; summarizeModel?: string },
-  _config: Record<string, unknown>,
+  opts: {
+    summarizeMode?: SummarizeMode
+    summarizeProvider?: string
+    summarizeModel?: string
+  },
   logger?: SummarizeLogger,
-): { mode: 'dsh-headless' | 'custom-llm'; provider?: string; model?: string } {
-  if (opts.summarizeMode === 'custom-llm' || opts.summarizeMode === 'dsh-headless') {
-    return {
-      mode: opts.summarizeMode,
-      provider: opts.summarizeProvider,
-      model: opts.summarizeModel,
+): { mode: SummarizeMode; provider?: string; model?: string } {
+  const mode = opts.summarizeMode ?? 'dsh-default'
+  if (mode === 'dsh-model') {
+    if (!opts.summarizeProvider || !opts.summarizeModel) {
+      logger?.warn?.(
+        '[memsearch] summarizeMode=dsh-model requires provider and model; falling back to dsh-default',
+      )
+      return { mode: 'dsh-default' }
     }
+    return { mode, provider: opts.summarizeProvider, model: opts.summarizeModel }
   }
-  if (opts.summarizeMode !== undefined && opts.summarizeMode !== 'auto') {
-    logger?.warn?.(`[memsearch] unknown summarizeMode '${opts.summarizeMode}'; treating as auto`)
-  }
-  const provider = readMemsearchConfigValue(memsearchCmd, 'plugins.dsh.summarize.provider')
-  if (!provider.ok) {
-    logger?.warn?.(
-      '[memsearch] could not read [plugins.dsh.summarize] provider from memsearch config; using dsh-headless',
-    )
-    return { mode: 'dsh-headless', provider: opts.summarizeProvider, model: opts.summarizeModel }
-  }
-  if (provider.value) {
-    const model = readMemsearchConfigValue(memsearchCmd, 'plugins.dsh.summarize.model')
-    const enabled = readMemsearchConfigValue(memsearchCmd, 'plugins.dsh.summarize.enabled')
-    if (enabled.ok && (enabled.value === null || enabled.value === 'true')) {
-      return {
-        mode: 'custom-llm',
-        provider: provider.value,
-        model: model.ok ? model.value || '' : '',
-      }
-    }
-  }
-  return { mode: 'dsh-headless', provider: opts.summarizeProvider, model: opts.summarizeModel }
+  return { mode, provider: opts.summarizeProvider, model: opts.summarizeModel }
 }
 
 /**
@@ -177,7 +191,7 @@ export function trimForSummary(render: string): string {
   return render.slice(0, SUMMARIZE_INPUT_CHARS)
 }
 
-/** custom-llm 后端：单次 python3 summarize.py（stdin 传 transcript）。 */
+/** memsearch-local 后端：单次 python3 summarize.py（stdin 传 transcript）。 */
 function summarizeCustomLlm(
   opts: SummarizeOptions,
   pluginDir: string,
@@ -258,7 +272,7 @@ export function loadHeadlessSlimPatch(pluginDir: string, root: string): string {
   }
 }
 
-/** dsh-headless 后端：一次性 `dsh --profile headless` 子 agent（递归防护 env）。
+/** dsh-default 后端：一次性 `dsh --profile headless` 子 agent（递归防护 env）。
  * 经瘦身 `--patch` overlay：摘要会话持久化 root 隔离到一次性临时目录（防污染
  * Web 会话列表），并禁用工具/标题/技能等非必要插件（纯摘要只需指令+转写），
  * 进程退出后递归清理临时目录。 */
@@ -300,17 +314,7 @@ function summarizeHeadless(
         /* 清理失败不阻断摘要结果 */
       })
     }
-    const promptFile = join(pluginDir, 'prompts', 'summarize.txt')
-    let systemPrompt: string
-    try {
-      systemPrompt = readFileSync(promptFile, 'utf-8').replaceAll('{{AGENT_NAME}}', opts.agentName)
-    } catch {
-      systemPrompt =
-        'You are a third-person note-taker for {{AGENT_NAME}}. Record the following transcript as 2-10 bullet points in the same language as the [User] text. Output ONLY bullet points.'.replaceAll(
-          '{{AGENT_NAME}}',
-          opts.agentName,
-        )
-    }
+    const systemPrompt = loadSummarizePrompt(pluginDir, opts.agentName)
     const task = `${systemPrompt}\n\nTranscript:\n${trimForSummary(render)}`
     const args = ['--profile', 'headless', '--patch', patchFile, task]
     const child = spawn(dshCmd[0], [...dshCmd.slice(1), ...args], {
@@ -351,7 +355,83 @@ function summarizeHeadless(
 }
 
 /**
- * 按配置后端摘要一轮 turn。未显式指定模式时自动解析（auto → config 驱动）。
+ * dsh-model 后端：进程内直连 DSH LLM 服务（ctx.llm.stream），复用
+ * summarize.txt 提示词模板。不再起子 agent——apiKey/baseURL/推理档位
+ * 全部继承 DSH 官方 provider 配置（llm-deepseek / llm-pi-ai 等）。
+ * 失败/超时抛错（调用方写 unavailable note）。
+ */
+function summarizeDshModel(
+  opts: SummarizeOptions,
+  pluginDir: string,
+  render: string,
+): Promise<string> {
+  const llm = opts.llm
+  if (!llm || !opts.summarizeProvider || !opts.summarizeModel) {
+    return Promise.reject(
+      new Error(
+        'dsh-model backend unavailable: llm service or provider/model not configured; ' +
+          'fall back to dsh-default or configure a model in Settings → Models',
+      ),
+    )
+  }
+  return new Promise((resolve, reject) => {
+    const systemPrompt = loadSummarizePrompt(pluginDir, opts.agentName)
+    const transcript = trimForSummary(render)
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), SUMMARIZE_TIMEOUT_MS)
+    timer.unref?.()
+    const chunks: string[] = []
+    ;(async () => {
+      try {
+        for await (const chunk of llm.stream({
+          provider: opts.summarizeProvider as string,
+          model: opts.summarizeModel as string,
+          system: systemPrompt,
+          messages: [
+            {
+              id: `memsearch-summarize-${Date.now()}`,
+              role: 'user',
+              content: [{ type: 'text', text: transcript }],
+            },
+          ],
+          signal: controller.signal,
+        })) {
+          if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
+            chunks.push(chunk.text)
+          }
+          // 终止 finish：error/aborted 视为失败（failure 携带稳定错误码与消息）。
+          if (chunk.type === 'finish') {
+            const reason = chunk.reason as { kind?: string; failure?: { message?: string } }
+            if (reason?.kind === 'error' || reason?.kind === 'aborted') {
+              throw new Error(reason.failure?.message || `dsh model stream ${reason.kind}`)
+            }
+          }
+        }
+        resolve(chunks.join('').trim())
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)))
+      } finally {
+        clearTimeout(timer)
+      }
+    })()
+  })
+}
+
+/** 加载摘要系统提示词模板（prompts/summarize.txt；缺失时用内联兜底）。 */
+function loadSummarizePrompt(pluginDir: string, agentName: string): string {
+  const promptFile = join(pluginDir, 'prompts', 'summarize.txt')
+  try {
+    return readFileSync(promptFile, 'utf-8').replaceAll('{{AGENT_NAME}}', agentName)
+  } catch {
+    return 'You are a third-person note-taker for {{AGENT_NAME}}. Record the following transcript as 2-10 bullet points in the same language as the [User] text. Output ONLY bullet points.'.replaceAll(
+      '{{AGENT_NAME}}',
+      agentName,
+    )
+  }
+}
+
+/**
+ * 按配置后端摘要一轮 turn。未显式指定模式时按 dsh-default 兜底。
  * 失败抛错（调用方写 unavailable note）；无自动后端降级。
  */
 export async function summarizeTurn(
@@ -360,21 +440,25 @@ export async function summarizeTurn(
   pluginDir: string,
   render: string,
 ): Promise<string | null> {
-  let { summarizeMode, summarizeProvider, summarizeModel } = opts
-  if (summarizeMode !== 'custom-llm' && summarizeMode !== 'dsh-headless') {
-    const resolved = resolveSummarizeMode(
-      detectMemsearchCmd(),
-      { summarizeMode, summarizeProvider, summarizeModel },
-      {},
-      ctx,
-    )
-    summarizeMode = resolved.mode
-    summarizeProvider = resolved.provider || summarizeProvider
-    summarizeModel = resolved.model || summarizeModel
-  }
-  if (summarizeMode === 'custom-llm') {
+  const { summarizeMode, summarizeProvider, summarizeModel, llm } = opts
+  const resolved = resolveSummarizeMode({ summarizeMode, summarizeProvider, summarizeModel }, ctx)
+  const mode = resolved.mode
+  if (mode === 'memsearch-local') {
     return await summarizeCustomLlm(
       { ...opts, summarizeMode, summarizeProvider, summarizeModel },
+      pluginDir,
+      render,
+    )
+  }
+  if (mode === 'dsh-model') {
+    return await summarizeDshModel(
+      {
+        ...opts,
+        summarizeMode,
+        summarizeProvider: resolved.provider,
+        summarizeModel: resolved.model,
+        llm,
+      },
       pluginDir,
       render,
     )

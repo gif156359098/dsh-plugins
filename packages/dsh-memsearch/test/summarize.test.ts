@@ -4,38 +4,155 @@ import {
   loadHeadlessSlimPatch,
   pickWindowsCmdPath,
   resolveSummarizeMode,
+  summarizeTurn,
   trimForSummary,
+  type LlmLike,
 } from '../src/summarize.js'
+import { normalizeSummarizeMode } from '../src/model.js'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 
+describe('normalizeSummarizeMode', () => {
+  it('新枚举原样保留', () => {
+    expect(normalizeSummarizeMode('memsearch-local')).toBe('memsearch-local')
+    expect(normalizeSummarizeMode('dsh-default')).toBe('dsh-default')
+    expect(normalizeSummarizeMode('dsh-model')).toBe('dsh-model')
+  })
+
+  it('旧值映射到新枚举（auto/dsh-headless → dsh-default；custom-llm → memsearch-local）', () => {
+    expect(normalizeSummarizeMode('auto')).toBe('dsh-default')
+    expect(normalizeSummarizeMode('dsh-headless')).toBe('dsh-default')
+    expect(normalizeSummarizeMode('custom-llm')).toBe('memsearch-local')
+  })
+
+  it('未知值回退 dsh-default', () => {
+    expect(normalizeSummarizeMode('bogus')).toBe('dsh-default')
+    expect(normalizeSummarizeMode(undefined)).toBe('dsh-default')
+    expect(normalizeSummarizeMode(null)).toBe('dsh-default')
+  })
+})
+
 describe('resolveSummarizeMode', () => {
   const base = { summarizeMode: undefined, summarizeProvider: undefined, summarizeModel: undefined }
 
-  it('显式 custom-llm 直接采用', () => {
-    const r = resolveSummarizeMode('memsearch', { ...base, summarizeMode: 'custom-llm' }, {})
-    expect(r.mode).toBe('custom-llm')
+  it('显式 memsearch-local 直接采用', () => {
+    const r = resolveSummarizeMode({ ...base, summarizeMode: 'memsearch-local' })
+    expect(r.mode).toBe('memsearch-local')
   })
 
-  it('显式 dsh-headless 直接采用', () => {
-    const r = resolveSummarizeMode('memsearch', { ...base, summarizeMode: 'dsh-headless' }, {})
-    expect(r.mode).toBe('dsh-headless')
+  it('显式 dsh-default 直接采用', () => {
+    const r = resolveSummarizeMode({ ...base, summarizeMode: 'dsh-default' })
+    expect(r.mode).toBe('dsh-default')
   })
 
-  it('未知显式模式按 auto 处理并 warn', () => {
+  it('dsh-model 缺 provider/model 时回退 dsh-default 并 warn', () => {
     const warns: string[] = []
     const r = resolveSummarizeMode(
-      'memsearch',
-      { ...base, summarizeMode: 'bogus' as never },
-      {},
+      { ...base, summarizeMode: 'dsh-model' },
       { warn: (m: string) => warns.push(m) },
     )
-    expect(r.mode).toBe('dsh-headless')
-    // unknown 模式本身 warn 一次；auto 分支读 config 失败（本机无 bash）还会再 warn 一次，
-    // 故按内容断言而非精确次数
-    expect(warns.some((m) => m.includes('unknown summarizeMode'))).toBe(true)
+    expect(r.mode).toBe('dsh-default')
+    expect(warns.some((m) => m.includes('requires provider and model'))).toBe(true)
+  })
+
+  it('dsh-model 带 provider/model 时返回路由', () => {
+    const r = resolveSummarizeMode({
+      ...base,
+      summarizeMode: 'dsh-model',
+      summarizeProvider: 'deepseek-official',
+      summarizeModel: 'deepseek-v4-pro',
+    })
+    expect(r).toEqual({
+      mode: 'dsh-model',
+      provider: 'deepseek-official',
+      model: 'deepseek-v4-pro',
+    })
+  })
+
+  it('缺省模式按 dsh-default 兜底', () => {
+    const r = resolveSummarizeMode(base)
+    expect(r.mode).toBe('dsh-default')
+  })
+})
+
+describe('summarizeTurn 进程内直连（dsh-model）', () => {
+  const base = {
+    agentName: 'DeepSeek Harness',
+    projectDir: PLUGIN_DIR,
+  }
+
+  it('流式 text-delta 组装为摘要文本', async () => {
+    const chunks = [
+      { type: 'block-start', index: 0, blockType: 'text' },
+      { type: 'text-delta', index: 0, text: '- first bullet' },
+      { type: 'text-delta', index: 0, text: '\n- second bullet' },
+      {
+        type: 'block-end',
+        index: 0,
+        block: { type: 'text', text: '- first bullet\n- second bullet' },
+      },
+      { type: 'usage', usage: { inputTokens: 10, outputTokens: 20 } },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ]
+    const llm: LlmLike = {
+      stream: async function* () {
+        for (const c of chunks) yield c
+      },
+    }
+    const out = await summarizeTurn(
+      {},
+      {
+        ...base,
+        summarizeMode: 'dsh-model',
+        summarizeProvider: 'deepseek-official',
+        summarizeModel: 'deepseek-v4-flash',
+        llm,
+      },
+      PLUGIN_DIR,
+      '[User] hello\n[Assistant] hi',
+    )
+    expect(out).toBe('- first bullet\n- second bullet')
+  })
+
+  it('error finish 抛错（调用方写 unavailable note）', async () => {
+    const llm: LlmLike = {
+      stream: async function* () {
+        yield { type: 'finish', reason: { kind: 'error', failure: { message: 'AUTH failed' } } }
+      },
+    }
+    await expect(
+      summarizeTurn(
+        {},
+        {
+          ...base,
+          summarizeMode: 'dsh-model',
+          summarizeProvider: 'deepseek-official',
+          summarizeModel: 'deepseek-v4-flash',
+          llm,
+        },
+        PLUGIN_DIR,
+        'transcript',
+      ),
+    ).rejects.toThrow()
+  })
+
+  it('llm 服务缺席时抛错', async () => {
+    await expect(
+      summarizeTurn(
+        {},
+        {
+          ...base,
+          summarizeMode: 'dsh-model',
+          summarizeProvider: 'deepseek-official',
+          summarizeModel: 'deepseek-v4-flash',
+          llm: null,
+        },
+        PLUGIN_DIR,
+        'transcript',
+      ),
+    ).rejects.toThrow(/dsh-model backend unavailable/)
   })
 })
 

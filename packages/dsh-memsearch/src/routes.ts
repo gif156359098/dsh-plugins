@@ -44,6 +44,11 @@ export interface RouteContext {
     projects: string[]
     globalDirs: { name: string; dir: string }[]
   }
+  /**
+   * 枚举 DSH 设置中心已配置的 LLM provider + 模型（设置下拉用）。
+   * llm 服务缺席（未装 provider 插件）时返回空数组，由调用方降级。
+   */
+  listModels?: () => Promise<{ id: string; name: string; models: { id: string; name: string }[] }[]>
 }
 
 export interface SkillCandidate {
@@ -202,6 +207,24 @@ export function registerSkillReviewRoutes(
         projects: probe.projects ?? [],
         globalDirs: probe.globalDirs ?? [],
       })
+    },
+  })
+
+  // 设置中心「摘要后端」下拉的模型列表：枚举 DSH 已配置的 LLM provider + 模型。
+  // llm 服务缺席时返回空数组，client 侧降级为仅显示固定选项。
+  webServer.register({
+    kind: 'exact',
+    path: '/memsearch-dsh/models',
+    handler: (req, res) => {
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })
+      if (!ctx.listModels) return sendJson(res, 200, { providers: [] })
+      ctx
+        .listModels()
+        .then((providers) => sendJson(res, 200, { providers }))
+        .catch((error: Error) => {
+          ctx.logger.warn?.(`[memsearch] listModels failed: ${error.message}`)
+          sendJson(res, 200, { providers: [] })
+        })
     },
   })
 

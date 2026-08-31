@@ -4,12 +4,30 @@ import type {} from '@deepseek-ai/dsh-settings'
 /** 设置命名空间（设置中心「记忆中心」页与 host 共享）。 */
 export const NS = 'memsearch'
 
-/** 记忆中心配置 schema：capture/inject/summarize 总开关 + summarizeMode。 */
+/**
+ * 记忆中心配置 schema：capture/inject/summarize 总开关 + summarizeMode。
+ * summarizeMode 含旧值（auto / dsh-headless / custom-llm）仅为兼容读取，
+ * 有效值统一走 normalizeSummarizeMode 归一化（见下）。
+ */
 export const Config = z.object({
   captureEnabled: z.boolean().default(true),
   injectEnabled: z.boolean().default(true),
   summarizeEnabled: z.boolean().default(true),
-  summarizeMode: z.union(['auto', 'dsh-headless', 'custom-llm']).default('auto'),
+  summarizeMode: z
+    .union([
+      'memsearch-local',
+      'dsh-default',
+      'dsh-model',
+      // 旧值（兼容读取；归一化为新枚举，不写入新配置）
+      'auto',
+      'dsh-headless',
+      'custom-llm',
+    ])
+    .default('dsh-default'),
+  /** dsh-model 时的 provider 路由（如 deepseek-official）；其余模式忽略。 */
+  summarizeProvider: z.string().default(''),
+  /** dsh-model 时的模型 id（如 deepseek-v4-pro）；其余模式忽略。 */
+  summarizeModel: z.string().default(''),
 })
 
 /** 解析后的配置形态（schemastery 3.18.1 无 z.infer，结构镜像 Config）。 */
@@ -17,10 +35,31 @@ export interface MemsearchConfig {
   captureEnabled: boolean
   injectEnabled: boolean
   summarizeEnabled: boolean
-  summarizeMode: 'auto' | 'dsh-headless' | 'custom-llm'
+  summarizeMode: SummarizeMode
+  summarizeProvider: string
+  summarizeModel: string
 }
 
-export const SUMMARIZE_MODES = ['auto', 'dsh-headless', 'custom-llm'] as const
+/** 有效摘要后端：memsearch 本地 LLM / 跟随 DSH 默认模型 / 显式 DSH 模型。 */
+export const SUMMARIZE_MODES = ['memsearch-local', 'dsh-default', 'dsh-model'] as const
+export type SummarizeMode = (typeof SUMMARIZE_MODES)[number]
+
+/** 旧值（v0.1.x 时代）→ 新枚举的归一化映射；未知值一律落 dsh-default。 */
+const LEGACY_MODE_MAP: Record<string, SummarizeMode> = {
+  auto: 'dsh-default',
+  'dsh-headless': 'dsh-default',
+  'custom-llm': 'memsearch-local',
+}
+
+/** 归一化 summarizeMode：旧值映射新枚举、未知值回退 dsh-default。 */
+export function normalizeSummarizeMode(raw: unknown): SummarizeMode {
+  if (typeof raw === 'string') {
+    if ((SUMMARIZE_MODES as readonly string[]).includes(raw)) return raw as SummarizeMode
+    const mapped = LEGACY_MODE_MAP[raw]
+    if (mapped) return mapped
+  }
+  return 'dsh-default'
+}
 
 export const DEFAULT_AGENT_NAME = 'DeepSeek Harness'
 export const MEMSEARCH_MARKER = '[memsearch] Memory available.'

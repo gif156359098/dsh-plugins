@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { listSkillCandidates, resolveProjectDir, safeJoinWithin } from '../src/routes.js'
+import {
+  listSkillCandidates,
+  registerSkillReviewRoutes,
+  resolveProjectDir,
+  safeJoinWithin,
+  type RouteContext,
+  type WebServerLike,
+} from '../src/routes.js'
 
 const tmpDirs: string[] = []
 function makeTmp(): string {
@@ -63,5 +70,102 @@ describe('listSkillCandidates', () => {
     const list = listSkillCandidates(root)
     expect(list.map((c) => c.name)).toEqual(['zeta', 'alpha'])
     expect(list[1].installedPaths).toEqual(['/x'])
+  })
+})
+
+describe('models 路由', () => {
+  interface CapturedRoute {
+    path: string
+    handler: (req: unknown, res: unknown) => void
+  }
+
+  /** 注册 skill-review 路由并捕获全部 handler；返回 models 路由 + 一个可复用的 res 收集器。 */
+  function captureModelsRoute(ctx: RouteContext): {
+    handler: (req: unknown, res: unknown) => void
+    call: (req?: unknown) => Promise<unknown>
+  } {
+    const routes: CapturedRoute[] = []
+    const webServer: WebServerLike = {
+      register(route) {
+        // WebServerLike 的 handler 是 (ReqLike, ResLike) => void；这里窄化为 unknown 便于直接调用
+        routes.push({
+          path: route.path,
+          handler: route.handler as (req: unknown, res: unknown) => void,
+        })
+      },
+    }
+    registerSkillReviewRoutes(ctx, webServer, 'memsearch')
+    const handler = routes.find((r) => r.path === '/memsearch-dsh/models')!.handler
+    // 返回一次调用即收集一次响应的 res mock
+    const call = (
+      req: unknown = { method: 'GET', url: '/memsearch-dsh/models' },
+    ): Promise<unknown> =>
+      new Promise((resolve) => {
+        const res = {
+          writeHead(): unknown {
+            return undefined
+          },
+          end(payload: string): unknown {
+            resolve(JSON.parse(payload) as unknown)
+            return undefined
+          },
+        }
+        handler(req, res)
+      })
+    return { handler, call }
+  }
+
+  const baseCtx = (): RouteContext => ({
+    envProbe: () => ({ cliOk: true, dir: '', projects: [], globalDirs: [] }),
+    logger: {},
+  })
+
+  it('llm 服务缺席（无 listModels）时返回空 providers', async () => {
+    const { call } = captureModelsRoute(baseCtx())
+    expect(await call()).toEqual({ providers: [] })
+  })
+
+  it('枚举 provider + 模型（异步完成后写入响应）', async () => {
+    const ctx = baseCtx()
+    ctx.listModels = async () => [
+      {
+        id: 'deepseek-official',
+        name: 'DeepSeek',
+        models: [
+          { id: 'deepseek-v4-flash', name: 'deepseek-v4-flash' },
+          { id: 'deepseek-v4-pro', name: 'deepseek-v4-pro' },
+        ],
+      },
+    ]
+    const { call } = captureModelsRoute(ctx)
+    expect(await call()).toEqual({
+      providers: [
+        {
+          id: 'deepseek-official',
+          name: 'DeepSeek',
+          models: [
+            { id: 'deepseek-v4-flash', name: 'deepseek-v4-flash' },
+            { id: 'deepseek-v4-pro', name: 'deepseek-v4-pro' },
+          ],
+        },
+      ],
+    })
+  })
+
+  it('listModels 抛错时降级为空列表', async () => {
+    const ctx = baseCtx()
+    ctx.listModels = async () => {
+      throw new Error('llm unavailable')
+    }
+    const { call } = captureModelsRoute(ctx)
+    expect(await call()).toEqual({ providers: [] })
+  })
+
+  it('非 GET 返回 405', async () => {
+    const { call } = captureModelsRoute(baseCtx())
+    const body = (await call({ method: 'POST', url: '/memsearch-dsh/models' })) as {
+      error?: string
+    }
+    expect(body.error).toBe('method not allowed')
   })
 })

@@ -33,10 +33,10 @@ import {
   type SearchChunk,
 } from './search.js'
 import { detectMemsearchCmd, runMemsearchSync } from './cli.js'
-import { resolveSummarizeMode, summarizeTurn } from './summarize.js'
+import { resolveSummarizeMode, summarizeTurn, type SummarizeOptions } from './summarize.js'
 import { loadKnownProjects, persistKnownProjects, rememberProject } from './projects.js'
 import { readGlobalScopes } from './scopes.js'
-import type { MemsearchConfig } from './model.js'
+import type { MemsearchConfig, SummarizeMode } from './model.js'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,7 +62,7 @@ declare module '@deepseek-ai/cordis' {
 export const name = 'dsh-memsearch'
 
 /** 插件依赖的服务（Cordis inject 声明）。 */
-export const inject = ['agents', 'skills', 'sessionPersistence']
+export const inject = ['agents', 'skills', 'sessionPersistence', 'llm']
 
 const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -89,11 +89,13 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
         source = () => current() as MemsearchConfig
       },
       onChange: () => {
-        // 配置变更时重解析 summarizeMode（auto 需重查 memsearch config）。
+        // 配置变更时重解析摘要后端（新枚举由 normalizeSummarizeMode 归一化）。
         const resolved = resolveSummarizeMode(
-          memsearchCmd,
-          { summarizeMode: source().summarizeMode },
-          {},
+          {
+            summarizeMode: source().summarizeMode,
+            summarizeProvider: source().summarizeProvider,
+            summarizeModel: source().summarizeModel,
+          },
           ctx.logger,
         )
         opts.summarizeMode = resolved.mode
@@ -106,9 +108,11 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
   const opts = {
     injectEnabled: source().injectEnabled,
     summarizeEnabled: source().summarizeEnabled,
-    summarizeMode: source().summarizeMode as 'auto' | 'dsh-headless' | 'custom-llm',
-    summarizeProvider: undefined as string | undefined,
-    summarizeModel: undefined as string | undefined,
+    summarizeMode: source().summarizeMode as SummarizeMode,
+    summarizeProvider: source().summarizeProvider || undefined,
+    summarizeModel: source().summarizeModel || undefined,
+    // dsh-model 后端：进程内直连 DSH LLM 服务（inject 已声明 'llm'，此处结构对齐 LlmLike）。
+    llm: ctx.llm as SummarizeOptions['llm'] | undefined,
     agentName: DEFAULT_AGENT_NAME,
     milvusUri: '',
   }
@@ -430,6 +434,29 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
               // 全局记忆目录：每个 scope 的每个可写路径一条（设置中心 root 作用域浏览用）。
               globalDirs: scopes.flatMap((s) => s.paths.map((dir) => ({ name: s.name, dir }))),
             }
+          },
+          // 设置中心「摘要后端」下拉：枚举 DSH 已配置模型（deepseek-official / 第三方 API）。
+          listModels: async () => {
+            const llm = opts.llm as
+              | {
+                  listProviders?: () => { id: string; name: string }[]
+                  listModels?: (
+                    provider: string,
+                  ) => Promise<readonly { id: string; name: string }[]>
+                }
+              | undefined
+            if (!llm || typeof llm.listProviders !== 'function') return []
+            const providers = llm.listProviders()
+            const out: { id: string; name: string; models: { id: string; name: string }[] }[] = []
+            for (const p of providers) {
+              const models = llm.listModels ? await llm.listModels(p.id) : []
+              out.push({
+                id: p.id,
+                name: p.name,
+                models: models.map((m) => ({ id: m.id, name: m.name })),
+              })
+            }
+            return out
           },
         },
         webServer as never,
