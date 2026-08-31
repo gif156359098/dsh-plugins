@@ -5,6 +5,8 @@ mod launcher;
 mod window_state;
 #[path = "service-info.rs"]
 mod service_info;
+#[path = "tray-hint.rs"]
+mod tray_hint;
 pub mod server;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
@@ -55,8 +57,10 @@ pub struct ShellState {
     // current_state.is_none() 判断"封面期"，但启动流程一开始就 push loading 状态
     // （current_state 非 None），守卫失效，封面期拖动/缩放/关闭仍会覆盖记忆状态。
     pub window_state_applied: bool,
-    // 托盘首次隐藏提示（2026-08-31，P1-4）：进程生命周期内第一次"关闭到托盘"
-    // 时弹系统通知（"仍在后台运行"），避免用户误以为应用已退出；之后静默。
+    // 托盘首次隐藏提示（2026-08-31，P1-4；2026-09-01 改持久化）：安装后第一次
+    // "关闭到托盘"时弹系统通知（"仍在后台运行"），避免用户误以为应用已退出；
+    // 置位即落盘 tray-hint.json（见 tray_hint_path），跨进程不再重复提示——
+    // 此前为进程内布尔，每次启动后第一次关闭都会再次提示。
     pub tray_hint_shown: bool,
 }
 
@@ -199,6 +203,12 @@ fn window_state_path() -> std::path::PathBuf {
 /// 卸载清理（cleanupDesktopData 的 window-state.json 同批）一并覆盖。
 fn service_info_path() -> std::path::PathBuf {
     plugin_dir().join("service.json")
+}
+
+/// 托盘首次隐藏提示标志路径（2026-09-01）：与 window-state.json 同目录，卸载清理
+/// （cleanupDesktopData）一并覆盖——重装/清理后重新提示，符合"安装后第一次"语义。
+fn tray_hint_path() -> std::path::PathBuf {
+    plugin_dir().join("tray-hint.json")
 }
 
 /// 当前 Unix 秒（service.json started_at 用）。
@@ -1568,7 +1578,11 @@ pub fn run() {
                 last_window_save: None,
                 last_window_snapshot: None,
                 window_state_applied: false,
-                tray_hint_shown: false,
+                // 持久化标志：读取 tray-hint.json，已提示过（shown=true）→ 本次
+                // 启动不再提示；缺失/损坏 → 未提示过（安装后首次关闭时提示）。
+                tray_hint_shown: tray_hint::load(&tray_hint_path())
+                    .map(|h| h.shown)
+                    .unwrap_or(false),
             }));
 
             let window = app.get_window("main").expect("main window missing");
@@ -1703,13 +1717,14 @@ pub fn run() {
                         if let Some(w) = app_handle.get_window("main") {
                             let _ = w.hide();
                         }
-                        // 托盘首次隐藏提示（2026-08-31，P1-4）：进程生命周期内第一次
-                        // 关闭到托盘时弹系统通知，告知"仍在后台运行、点击托盘恢复"——
-                        // 窗口直接消失无提示时用户会误以为应用已退出（服务仍在后台）。
-                        // 之后静默（每次启动最多提示一次，避免打扰）。走 notify-rust
-                        // 与通知桥同一通道（tauri 2.11 TrayIcon 无气泡 API）；Windows
-                        // AUMID 处理与 notify 桥同款（未注册时回退 PowerShell AUMID）。
-                        // 通知无需点击回调（恢复窗口是托盘图标的职责）。
+                        // 托盘首次隐藏提示（2026-08-31，P1-4；2026-09-01 持久化）：
+                        // 安装后第一次关闭到托盘时弹系统通知，告知"仍在后台运行、
+                        // 点击托盘恢复"——窗口直接消失无提示时用户会误以为应用已退出
+                        // （服务仍在后台）。置位即落盘 tray-hint.json，之后跨进程
+                        // 静默（不再提示）。走 notify-rust 与通知桥同一通道（tauri
+                        // 2.11 TrayIcon 无气泡 API）；Windows AUMID 处理与 notify 桥
+                        // 同款（未注册时回退 PowerShell AUMID）。通知无需点击回调
+                        // （恢复窗口是托盘图标的职责）。
                         let hint = {
                             let state = app_handle.state::<Mutex<ShellState>>();
                             let mut guard = state.lock().unwrap();
@@ -1721,6 +1736,15 @@ pub fn run() {
                             }
                         };
                         if hint {
+                            // 置位即落盘（锁外，同 window-state 模式）：进程被杀/
+                            // 崩溃也不丢失标志；落盘失败仅记日志（下次启动可能
+                            // 再提示一次，尽力而为）。
+                            if let Err(e) = tray_hint::save(
+                                &tray_hint_path(),
+                                &tray_hint::TrayHint { shown: true },
+                            ) {
+                                append_log(&format!("tray: 首次隐藏提示标志落盘失败: {e}"));
+                            }
                             let hint_app = app_handle.clone();
                             std::thread::spawn(move || {
                                 let mut n = notify_rust::Notification::new();

@@ -66,6 +66,7 @@ export async function cleanupDesktopData(
     'splash-meta.json',
     'window-state.json',
     'service.json',
+    'tray-hint.json',
   ]) {
     try {
       await rm(join(dir, name), { recursive: true, force: true })
