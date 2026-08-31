@@ -315,7 +315,7 @@ function summarizeHeadless(
       })
     }
     const systemPrompt = loadSummarizePrompt(pluginDir, opts.agentName)
-    const task = `${systemPrompt}\n\nTranscript:\n${trimForSummary(render)}`
+    const task = `${systemPrompt}${languageDirective(detectUserLanguage(render))}\n\nTranscript:\n${trimForSummary(render)}`
     const args = ['--profile', 'headless', '--patch', patchFile, task]
     const child = spawn(dshCmd[0], [...dshCmd.slice(1), ...args], {
       cwd: opts.projectDir,
@@ -375,7 +375,8 @@ function summarizeDshModel(
     )
   }
   return new Promise((resolve, reject) => {
-    const systemPrompt = loadSummarizePrompt(pluginDir, opts.agentName)
+    const systemPrompt =
+      loadSummarizePrompt(pluginDir, opts.agentName) + languageDirective(detectUserLanguage(render))
     const transcript = trimForSummary(render)
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), SUMMARIZE_TIMEOUT_MS)
@@ -428,6 +429,46 @@ function loadSummarizePrompt(pluginDir: string, agentName: string): string {
       agentName,
     )
   }
+}
+
+export type UserLanguage = 'zh' | 'en' | 'other'
+
+/**
+ * 检测 transcript 中 [User] 文本的主导语言：CJK 字符 ≥ 拉丁字母一半 → zh。
+ * 部分第三方托管模型（如 AMD GPU Cloud 的 DeepSeek 系列）对模板里
+ * 「跟随 [User] 语言」这类软规则遵循不佳、默认英文输出，需代码显式判定
+ * 后注入硬性指令（见 languageDirective）。
+ */
+export function detectUserLanguage(render: string): UserLanguage {
+  const userText = render
+    .split('\n')
+    .filter((line) => line.startsWith('[User]'))
+    .map((line) => line.replace(/^\[User\][:：]?\s*/, ''))
+    .join('\n')
+  if (!userText.trim()) return 'other'
+  const han = (userText.match(/\p{Script=Han}/gu) ?? []).length
+  const latin = (userText.match(/[A-Za-z]/g) ?? []).length
+  if (han > 0 && han >= latin * 0.5) return 'zh'
+  if (latin > 0) return 'en'
+  return 'other'
+}
+
+/** 按检测到的用户语言生成硬性语言指令；other 返回空串（交给模型判断）。 */
+export function languageDirective(lang: UserLanguage): string {
+  if (lang === 'zh') {
+    return (
+      '\n\nIMPORTANT: the [User] text is in Simplified Chinese. ' +
+      'You MUST write every bullet point in Simplified Chinese, matching the ' +
+      "user's language. Never write in English or any other language."
+    )
+  }
+  if (lang === 'en') {
+    return (
+      '\n\nIMPORTANT: the [User] text is in English. ' +
+      'You MUST write every bullet point in English.'
+    )
+  }
+  return ''
 }
 
 /**

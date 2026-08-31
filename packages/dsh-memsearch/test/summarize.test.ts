@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   detectDshCmd,
+  detectUserLanguage,
+  languageDirective,
   loadHeadlessSlimPatch,
   pickWindowsCmdPath,
   resolveSummarizeMode,
@@ -77,27 +79,68 @@ describe('resolveSummarizeMode', () => {
   })
 })
 
+describe('detectUserLanguage', () => {
+  it('中文 [User] 文本判定为 zh（纯中文）', () => {
+    expect(detectUserLanguage('[User]: 帮我配置一下记忆搜索插件\n[Assistant]: 好的')).toBe('zh')
+  })
+
+  it('中文为主、夹杂代码/英文术语仍判定 zh', () => {
+    expect(detectUserLanguage('[User]: 把 summarize.ts 的 LLM 调用改成流式')).toBe('zh')
+  })
+
+  it('英文 [User] 文本判定为 en', () => {
+    expect(detectUserLanguage('[User]: Please refactor the API client\n[Assistant]: Done')).toBe(
+      'en',
+    )
+  })
+
+  it('无 [User] 行时返回 other', () => {
+    expect(detectUserLanguage('[Assistant]: 你好')).toBe('other')
+    expect(detectUserLanguage('')).toBe('other')
+  })
+})
+
+describe('languageDirective', () => {
+  it('zh 生成硬性中文指令（禁止英文）', () => {
+    const d = languageDirective('zh')
+    expect(d).toContain('Simplified Chinese')
+    expect(d).toContain('Never write in English')
+  })
+
+  it('en 生成英文指令', () => {
+    const d = languageDirective('en')
+    expect(d).toContain('English')
+    expect(d).not.toContain('Simplified Chinese')
+  })
+
+  it('other 返回空串（交给模型判断）', () => {
+    expect(languageDirective('other')).toBe('')
+  })
+})
+
 describe('summarizeTurn 进程内直连（dsh-model）', () => {
   const base = {
     agentName: 'DeepSeek Harness',
     projectDir: PLUGIN_DIR,
   }
 
-  it('流式 text-delta 组装为摘要文本', async () => {
+  it('流式 text-delta 组装为摘要文本，且中文 transcript 注入硬性语言指令', async () => {
     const chunks = [
       { type: 'block-start', index: 0, blockType: 'text' },
-      { type: 'text-delta', index: 0, text: '- first bullet' },
-      { type: 'text-delta', index: 0, text: '\n- second bullet' },
+      { type: 'text-delta', index: 0, text: '- 第一条' },
+      { type: 'text-delta', index: 0, text: '\n- 第二条' },
       {
         type: 'block-end',
         index: 0,
-        block: { type: 'text', text: '- first bullet\n- second bullet' },
+        block: { type: 'text', text: '- 第一条\n- 第二条' },
       },
       { type: 'usage', usage: { inputTokens: 10, outputTokens: 20 } },
       { type: 'finish', reason: { kind: 'stop' } },
     ]
+    let capturedSystem = ''
     const llm: LlmLike = {
-      stream: async function* () {
+      stream: async function* (options) {
+        capturedSystem = options.system ?? ''
         for (const c of chunks) yield c
       },
     }
@@ -111,9 +154,12 @@ describe('summarizeTurn 进程内直连（dsh-model）', () => {
         llm,
       },
       PLUGIN_DIR,
-      '[User] hello\n[Assistant] hi',
+      '[User] 帮我总结一下这段对话\n[Assistant] 好的',
     )
-    expect(out).toBe('- first bullet\n- second bullet')
+    expect(out).toBe('- 第一条\n- 第二条')
+    expect(capturedSystem).toContain('Mandatory language rule')
+    expect(capturedSystem).toContain('IMPORTANT: the [User] text is in Simplified Chinese')
+    expect(capturedSystem).toContain('Never write in English')
   })
 
   it('error finish 抛错（调用方写 unavailable note）', async () => {
