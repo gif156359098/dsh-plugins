@@ -24,9 +24,25 @@ function makeStatus(): HTMLElement {
   return el
 }
 
+/** 0.1.2-alpha.3 起的官方中文文案（chat.deepDiving zh 值）。 */
+function makeZhStatus(): HTMLElement {
+  const el = document.createElement('div')
+  el.setAttribute('role', 'status')
+  el.setAttribute('aria-live', 'polite')
+  el.append(document.createTextNode('深度求索中...'))
+  const clock = document.createElement('span')
+  clock.className = 'clock'
+  el.append(clock)
+  return el
+}
+
 describe('isOriginalStatus', () => {
   it('原文文本 → true', () => {
     expect(isOriginalStatus(makeStatus())).toBe(true)
+  })
+
+  it('官方中文文案 → true（alpha.3 多语言回归）', () => {
+    expect(isOriginalStatus(makeZhStatus())).toBe(true)
   })
 
   it('已替换文本 → false（不重复写）', () => {
@@ -40,6 +56,16 @@ describe('isOriginalStatus', () => {
     el.setAttribute('role', 'status')
     expect(isOriginalStatus(el)).toBe(false)
   })
+
+  it('候选集以注入的官方文本为准（不含英文时英文原文 → false）', () => {
+    expect(isOriginalStatus(makeStatus(), ['深度求索中...'])).toBe(false)
+    expect(isOriginalStatus(makeZhStatus(), ['深度求索中...'])).toBe(true)
+  })
+
+  it('候选集为空数组 → 回退静态双语表', () => {
+    expect(isOriginalStatus(makeStatus(), [])).toBe(true)
+    expect(isOriginalStatus(makeZhStatus(), [])).toBe(true)
+  })
 })
 
 describe('patchStatusText', () => {
@@ -50,11 +76,22 @@ describe('patchStatusText', () => {
     expect(el.lastChild?.textContent).toBe('')
   })
 
+  it('官方中文文案同样可替换（alpha.3 多语言回归）', () => {
+    const el = makeZhStatus()
+    expect(patchStatusText(el, '摸鱼中')).toBe(true)
+    expect(el.firstChild?.textContent).toBe('摸鱼中')
+  })
+
   it('非原文时 no-op 返回 false', () => {
     const el = makeStatus()
     patchStatusText(el, '摸鱼中')
     expect(patchStatusText(el, '划水中')).toBe(false)
     expect(el.firstChild?.textContent).toBe('摸鱼中')
+  })
+
+  it('候选集限定匹配范围', () => {
+    expect(patchStatusText(makeStatus(), '摸鱼中', ['深度求索中...'])).toBe(false)
+    expect(patchStatusText(makeZhStatus(), '摸鱼中', ['深度求索中...'])).toBe(true)
   })
 })
 
@@ -128,6 +165,38 @@ describe('StatusPatcher', () => {
     flow.append(makeStatus())
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('Deep diving...')
+    patcher.dispose()
+  })
+
+  it('中文环境（官方文本为「深度求索中...」）→ 正常替换（0.1.2-alpha.3 多语言回归）', async () => {
+    const flow = setup()
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
+    patcher.start()
+    flow.append(makeZhStatus())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('摸鱼中')
+    patcher.dispose()
+  })
+
+  it('动态官方文本提供者：仅认可注入的候选（模拟未来新语言/未知文案）', async () => {
+    const flow = setup()
+    const el = document.createElement('div')
+    el.setAttribute('role', 'status')
+    el.setAttribute('aria-live', 'polite')
+    el.append(document.createTextNode('正在偷偷地想…'))
+    flow.append(el)
+    const patcher = new StatusPatcher(
+      document,
+      () => ({ enabled: true, phrases: ['摸鱼中'], refreshInterval: 0 }),
+      () => ['正在偷偷地想…'],
+    )
+    patcher.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('摸鱼中')
     patcher.dispose()
   })
 

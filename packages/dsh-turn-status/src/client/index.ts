@@ -12,7 +12,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 SlotMap['settings.plugin.item']
 import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
-import { StatusPatcher, type StatusConfig } from './patcher.js'
+import {
+  StatusPatcher,
+  DEFAULT_OFFICIAL_STATUS_TEXTS,
+  type OfficialTextProvider,
+  type StatusConfig,
+} from './patcher.js'
 import { resolvePhrases } from './phrases.js'
 import { StatusCard } from './StatusCard.js'
 import { NS, en, zh } from './locales.js'
@@ -49,9 +54,28 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => scope.subscribe(refresh), 'dsh-turn-status: settings sync')
   ctx.effect(() => ctx.locale.subscribe(refresh), 'dsh-turn-status: locale sync')
 
+  /**
+   * 官方状态原文候选：0.1.2-alpha.3 起官方 `chat.deepDiving` 随 locale 翻译
+   * （zh: 「深度求索中...」/ en: "Deep diving..."），仅匹配英文原文会让中文
+   * 环境永远判定失败。此处动态绑定官方 chat 命名空间读取当前 locale 的官方
+   * 文本；字典未注册（返回 key 本身）时回退静态双语表。
+   */
+  const officialStatusTexts: OfficialTextProvider = (): readonly string[] => {
+    const KEY = 'chat.deepDiving'
+    try {
+      const translated = ctx.locale.bind('chat')(KEY)
+      if (typeof translated === 'string' && translated !== '' && translated !== KEY) {
+        return [translated]
+      }
+    } catch {
+      // bind 或字典不可得：走静态兜底
+    }
+    return DEFAULT_OFFICIAL_STATUS_TEXTS
+  }
+
   ctx.effect(() => {
     if (typeof document === 'undefined') return () => {}
-    const patcher = new StatusPatcher(document, () => config)
+    const patcher = new StatusPatcher(document, () => config, officialStatusTexts)
     patcher.start()
     return () => patcher.dispose()
   }, 'dsh-turn-status: status patcher')

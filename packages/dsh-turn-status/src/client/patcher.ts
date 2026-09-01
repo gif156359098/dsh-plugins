@@ -1,7 +1,29 @@
 import { pickPhrase } from './phrases.js'
 
-/** The official hard-coded status text this plugin replaces (graceful no-op if upstream changes it). */
+/**
+ * 官方英文原文（alpha.2 及更早的唯一形态；保留作常量与文档基准）。
+ * 注意：0.1.2-alpha.3 起官方 `chat.deepDiving` 随 locale 翻译（zh: 「深度求索中...」），
+ * 仅按此常量匹配会让中文环境永远判定失败 —— 匹配一律走
+ * `DEFAULT_OFFICIAL_STATUS_TEXTS` 或调用方按当前 locale 动态提供的候选集。
+ */
 export const ORIGINAL_STATUS_TEXT = 'Deep diving...'
+
+/**
+ * 官方状态原文候选集（静态兜底）：当前 DSH 官方翻译的已知值。
+ * 优先使用调用方按 active locale 动态解析的候选（client 端绑定官方 `chat`
+ * 命名空间读 `chat.deepDiving`）；字典不可得时才回退本表。
+ * 官方新增语言时本表需同步补充，或依赖动态候选避免失配。
+ */
+export const DEFAULT_OFFICIAL_STATUS_TEXTS: readonly string[] = [
+  ORIGINAL_STATUS_TEXT,
+  '深度求索中...',
+]
+
+/**
+ * 官方状态原文提供者：每次 patch 时调用，按当前 locale 返回候选文本集。
+ * 返回空数组时由 patcher 内部回退到 {@link DEFAULT_OFFICIAL_STATUS_TEXTS}。
+ */
+export type OfficialTextProvider = () => readonly string[]
 
 /** Status element selector: unique in the app (aria-live="polite" appears once). */
 export const STATUS_SELECTOR = 'div[role="status"][aria-live="polite"]'
@@ -16,25 +38,39 @@ export interface StatusConfig {
   refreshInterval: number
 }
 
-/** Whether the element still shows the official original text. */
-export function isOriginalStatus(el: Element): boolean {
+function normalizeOfficialTexts(officialTexts: readonly string[]): readonly string[] {
+  // 空候选视为调用方放弃（异常态）：回退静态双语表，避免静默失效。
+  const texts = officialTexts.map((s) => s.trim()).filter((s) => s !== '')
+  return texts.length > 0 ? texts : DEFAULT_OFFICIAL_STATUS_TEXTS
+}
+
+/** Whether the element still shows one of the official original texts. */
+export function isOriginalStatus(
+  el: Element,
+  officialTexts: readonly string[] = DEFAULT_OFFICIAL_STATUS_TEXTS,
+): boolean {
   const first = el.firstChild
   return (
     first !== null &&
     first.nodeType === Node.TEXT_NODE &&
-    (first.textContent ?? '').trim() === ORIGINAL_STATUS_TEXT
+    normalizeOfficialTexts(officialTexts).includes((first.textContent ?? '').trim())
   )
 }
 
 /**
  * Replace the official text node with the phrase; leaves the run-clock span
- * and any other children untouched. Returns false when the text is not the
- * original (already patched, or upstream changed) — no-op then.
+ * and any other children untouched. Returns false when the text is not one of
+ * the official originals (already patched, or upstream changed) — no-op then.
  */
-export function patchStatusText(el: Element, phrase: string): boolean {
+export function patchStatusText(
+  el: Element,
+  phrase: string,
+  officialTexts: readonly string[] = DEFAULT_OFFICIAL_STATUS_TEXTS,
+): boolean {
   const first = el.firstChild
   if (first === null || first.nodeType !== Node.TEXT_NODE) return false
-  if ((first.textContent ?? '').trim() !== ORIGINAL_STATUS_TEXT) return false
+  if (!normalizeOfficialTexts(officialTexts).includes((first.textContent ?? '').trim()))
+    return false
   first.textContent = phrase
   return true
 }
@@ -64,6 +100,8 @@ export class StatusPatcher {
   constructor(
     private readonly root: Document,
     private readonly getConfig: () => StatusConfig,
+    /** 官方原文候选（按当前 locale 动态解析）；缺省回退静态双语表。 */
+    private readonly getOfficialTexts: OfficialTextProvider = () => DEFAULT_OFFICIAL_STATUS_TEXTS,
   ) {}
 
   start(): void {
@@ -117,7 +155,8 @@ export class StatusPatcher {
   }
 
   private tryPatch(el: Element): void {
-    if (!isOriginalStatus(el)) return
+    const officialTexts = this.getOfficialTexts()
+    if (!isOriginalStatus(el, officialTexts)) return
     const config = this.getConfig()
     if (!config.enabled || config.phrases.length === 0) return
     let phrase = this.chosen.get(el)
@@ -129,7 +168,7 @@ export class StatusPatcher {
       // 新一轮任务开始（元素首次挂载）：从此刻起计时，轮中每 interval 秒刷新。
       this.lastRefreshAt = Date.now()
     }
-    patchStatusText(el, phrase)
+    patchStatusText(el, phrase, officialTexts)
   }
 
   /** Mid-turn refresh: force a new phrase on every status element this patcher
