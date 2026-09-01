@@ -372,7 +372,10 @@ export function CardView({
                   onSelect={(id) => {
                     patch((c) => ({
                       ...c,
-                      notifications: { ...c.notifications, channel: id as 'shell' | 'shell+browser' },
+                      notifications: {
+                        ...c.notifications,
+                        channel: id as 'shell' | 'shell+browser',
+                      },
                     }))
                     setChannelOpen(false)
                   }}
@@ -386,7 +389,11 @@ export function CardView({
                       aria-expanded={channelOpen}
                       onClick={() => setChannelOpen((v) => !v)}
                     >
-                      {t(config.notifications.channel === 'shell' ? 'card.channelShell' : 'card.channelBoth')}
+                      {t(
+                        config.notifications.channel === 'shell'
+                          ? 'card.channelShell'
+                          : 'card.channelBoth',
+                      )}
                       <IconChevronDownOutline14 size={14} />
                     </button>
                   }

@@ -27,15 +27,18 @@ function normalizeMode(raw: unknown): Mode {
   return 'dsh-default'
 }
 
-/** 固定选项（不依赖 DSH 模型枚举）；已配置模型在下方平铺。 */
-const FIXED_MODES: { value: Mode; hint: string }[] = [
-  { value: 'memsearch-local', hint: 'config.mode.localHint' },
-  { value: 'dsh-default', hint: 'config.mode.defaultHint' },
+/** 固定选项（不依赖 DSH 模型枚举）；已配置模型在下方平铺。labelKey/hintKey 为
+ *  字典键（枚举值是 'memsearch-local'/'dsh-default' 字符串，不能直接拼成 key）。 */
+const FIXED_MODES: { value: Mode; labelKey: string; hintKey: string }[] = [
+  { value: 'memsearch-local', labelKey: 'config.mode.local', hintKey: 'config.mode.localHint' },
+  { value: 'dsh-default', labelKey: 'config.mode.default', hintKey: 'config.mode.defaultHint' },
 ]
 
 /** 下拉 hint 文案键：dsh-model 用通用提示，其余用各自 hint。 */
 function modeHintKey(mode: Mode): string {
-  return mode === 'dsh-model' ? 'config.mode.modelHint' : `config.mode.${mode}Hint`
+  return mode === 'dsh-model'
+    ? 'config.mode.modelHint'
+    : (FIXED_MODES.find((m) => m.value === mode)?.hintKey ?? 'config.mode.modelHint')
 }
 
 /**
@@ -309,7 +312,9 @@ function ConfigCard({
 
   // 下拉 item 列表：固定模式 + 分隔线 + 「已配置模型」分组标题 + 模型行 + 占位提示
   // （官方 primitives Menu 的 MenuEntry 支持 separator/label 行，语义同原生 optgroup 分组）。
-  const modelItems: MenuEntry[] = [...FIXED_MODES.map((m) => ({ id: m.value, label: t(`config.mode.${m.value}`) }))]
+  const modelItems: MenuEntry[] = [
+    ...FIXED_MODES.map((m) => ({ id: m.value, label: t(m.labelKey) })),
+  ]
   if ((providers ?? []).length > 0) {
     modelItems.push({ type: 'separator', id: 'dms-models-sep' })
     modelItems.push({ type: 'label', id: 'dms-models-label', text: t('config.mode.modelsDivider') })
@@ -381,37 +386,43 @@ function ConfigCard({
           </label>
           <p className={styles.hint}>{t('config.summarizeHint')}</p>
         </div>
-          <div className={styles.field}>
-            <label className={styles.radioLegend} htmlFor="dms-mode">
-              {t('config.mode')}
-            </label>
-            <Menu
-              open={modeOpen}
-              portal
-              align="start"
-              items={modelItems}
-              selectedId={modeValue}
-              onSelect={(id) => {
-                selectMode(id)
-                setModeOpen(false)
-              }}
-              onClose={() => setModeOpen(false)}
-              anchor={
-                <button
-                  type="button"
-                  className={styles.selector}
-                  data-open={modeOpen}
-                  aria-haspopup="menu"
-                  aria-expanded={modeOpen}
-                  onClick={() => setModeOpen((v) => !v)}
-                >
-                  <span className={styles.selectorLabel}>{modeLabel}</span>
-                  <IconChevronDownOutline14 size={14} />
-                </button>
-              }
-            />
-            <p className={styles.hint}>{t(modeHintKey(effective.summarizeMode))}</p>
+        {/* 摘要后端配置行：官方 GeneralSection 行（LanguageRow/FontSizeRow 同族）
+            镜像——title 左列（rows 语义）、胶囊 selector 控件右列，Hint 描述行置于
+            控件行下方（官方 PluginCard fields 的 hint 位）；随字段体系 border-top 分隔。
+            下拉 align="end" 对齐触发器右缘（同官方 LanguageRow）。 */}
+        <div className={styles.fieldRow}>
+          <div className={styles.fieldRowText}>
+            <span className={styles.fieldRowTitle}>{t('config.mode')}</span>
           </div>
+          <Menu
+            open={modeOpen}
+            portal
+            align="end"
+            items={modelItems}
+            selectedId={modeValue}
+            onSelect={(id) => {
+              selectMode(id)
+              setModeOpen(false)
+            }}
+            onClose={() => setModeOpen(false)}
+            anchor={
+              <button
+                type="button"
+                className={styles.selector}
+                data-open={modeOpen}
+                aria-haspopup="menu"
+                aria-expanded={modeOpen}
+                onClick={() => setModeOpen((v) => !v)}
+              >
+                <span className={styles.selectorLabel}>{modeLabel}</span>
+                <IconChevronDownOutline14 size={14} />
+              </button>
+            }
+          />
+        </div>
+        <p className={styles.hint + ' ' + styles.modeHint}>
+          {t(modeHintKey(effective.summarizeMode))}
+        </p>
         <div className={styles.footer}>
           {failed !== null && (
             <p className={styles.failed} role="status">

@@ -49,9 +49,12 @@ export const uiCss = `
 .dsd-toggle:disabled{cursor:default;opacity:.4}
 .dsd-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 /* 下拉框选择器：逐字镜像官方 locale LanguageRow.module.css 的 .selector（Settings-Cell 图
-   'Selector'：h36 r18 胶囊，bg-module-platform 填充，hover 升交互底色；右侧 chevron 用
-   官方 IconChevronDownOutline14 同款 path，转 180° 表示展开态） */
-.dsd-selector{display:inline-flex;align-items:center;gap:12px;height:36px;padding:0 14px;border:none;border-radius:18px;background:var(--dsw-alias-bg-module-platform);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer}
+   'Selector'：h36 r18 胶囊，hover 升交互底色；右侧 chevron 用官方 IconChevronDownOutline14
+   同款 path，转 180° 表示展开态）。填充层级同 memory-center.module.css .selector：官方
+   LanguageRow 位于面板（bg-layer-2）上，填充 bg-module-platform（dark #353638 = bg-layer-3）
+   可见；本卡为插件设置卡（bg-layer-3 #353638）→ 同 token 在 dark 下同色隐身，故卡内行改用
+   官方 button-elevated-fill（dark #43454a 亮一档、light 白）保证非聚焦即可见。 */
+.dsd-selector{display:inline-flex;align-items:center;gap:12px;height:36px;padding:0 14px;border:none;border-radius:18px;background:var(--dsw-alias-button-elevated-fill);font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);cursor:pointer}
 .dsd-selector:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dsd-selector:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dsd-selector svg{flex:none;color:var(--dsw-alias-label-caption);transition:transform .12s}
