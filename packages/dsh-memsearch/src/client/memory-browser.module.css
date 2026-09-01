@@ -14,10 +14,17 @@
 .body {
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 280px;
   max-height: 380px;
   /* 裁剪边界：子滚动区（树/预览）必须在内部滚动，不向 body 之外透出滚动 */
   overflow: hidden;
+  /* composer 浮层视图契约（镜像官方轨迹 views.module.css 的 .ledger）：内容
+     滚动区按浮层实际高度预留 + 16px 间距；--dsh-composer-height 由官方
+     ConversationRoot 发布在 [data-conversation-scroll] 上并沿子树继承，
+     未发布时兜底官方默认 152px（composer 稳定高度），确保首帧不被浮层遮挡。
+     仅在 data-conversation-composer-overlay 场景被引用（见下方 overlay 规则）。 */
+  --dsh-memsearch-bottom-clearance: calc(var(--dsh-composer-height, 152px) + 16px);
 }
 .fill .body {
   max-height: none;
@@ -200,4 +207,15 @@
   .chevron {
     transition: none;
   }
+}
+
+/* composer 浮层视图契约（镜像官方轨迹视图）：官方 ConversationRoot 对声明
+   data-conversation-composer-overlay 的视图（见 memory-view.module.css）会把
+   composer 座位改为绝对定位浮层（覆盖会话滚动容器底部），视图自滚动内容必须
+   预留该浮层的实际高度 + 16px（--dsh-memsearch-bottom-clearance，定义见 .body；
+   官方轨迹视图同样预留），否则内容底部会被输入卡遮挡。设置中心场景
+   （无该属性祖先）不命中，保持原底部留白。 */
+[data-conversation-composer-overlay] .treeWrapper,
+[data-conversation-composer-overlay] .previewContent {
+  bottom: var(--dsh-memsearch-bottom-clearance);
 }
