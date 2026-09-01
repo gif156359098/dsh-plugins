@@ -9,14 +9,27 @@
 // 本桥点击回调走 winrt Activated 事件（notify-rust wait_for_response），
 // 无需 CustomActivator。注册与探测均为进程内启动期一次，失败仅记日志、
 // 下次启动重试（回退 .lnk 扫描与 PowerShell AUMID，行为同旧版）。
+//
+// 2026-09-01 实测修正（Win10 22H2 19045.6466，通知平台对 AUMID 的资产缓存
+// HandlerAssets 为空 + 写注册表 IconUri 后 handler 不刷新）：注册表 IconUri
+// 不会让 toast 左上角显示图标（DisplayName 生效、IconUri 不生效），因此
+// toast 本体改用显式 <image placement="appLogoOverride">（见 lib.rs
+// show_brand_toast），图标源用 512×512 PNG——多帧 .ico 会被系统选中小帧
+// 放大导致模糊（实测对比）。注册表 IconUri 保留（通知中心/设置页资产）。
 
 use std::path::Path;
 
-/// toast 品牌图标文件名（释放到插件数据目录，IconUri 指向它）。
+/// toast 品牌图标文件名（释放到插件数据目录，注册表 IconUri 指向它；.ico 多帧）。
 pub const BRAND_ICON_FILE: &str = "brand-icon.ico";
+
+/// toast 显式 appLogoOverride 图标文件名（512×512 PNG，XML image src 指向它）。
+pub const BRAND_ICON_PNG_FILE: &str = "brand-icon.png";
 
 /// 嵌入的品牌图标（编译期嵌入，随壳二进制分发——npm 直装形态也可靠）。
 pub const BRAND_ICON_BYTES: &[u8] = include_bytes!("../icons/icon.ico");
+
+/// 嵌入的品牌图标 PNG（512×512，appLogoOverride 用）。
+pub const BRAND_ICON_PNG_BYTES: &[u8] = include_bytes!("../icons/icon.png");
 
 /// AUMID 注册表键路径（HKCU 下相对路径；纯函数可单测）。
 pub fn registry_key_path(aumid: &str) -> String {
@@ -25,15 +38,25 @@ pub fn registry_key_path(aumid: &str) -> String {
 
 /// 释放品牌图标到插件数据目录（幂等：已存在且长度一致则跳过）。
 pub fn ensure_brand_icon(dir: &Path) -> Result<(), String> {
-    let path = dir.join(BRAND_ICON_FILE);
+    ensure_brand_icon_file(dir, BRAND_ICON_FILE, BRAND_ICON_BYTES)
+}
+
+/// 释放品牌图标 PNG 到插件数据目录（幂等，同 ensure_brand_icon 语义）。
+pub fn ensure_brand_icon_png(dir: &Path) -> Result<(), String> {
+    ensure_brand_icon_file(dir, BRAND_ICON_PNG_FILE, BRAND_ICON_PNG_BYTES)
+}
+
+/// 释放图标资源到插件数据目录（幂等：已存在且长度一致则跳过）。
+fn ensure_brand_icon_file(dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
+    let path = dir.join(file);
     let exists_ok = std::fs::metadata(&path)
-        .map(|m| m.len() == BRAND_ICON_BYTES.len() as u64)
+        .map(|m| m.len() == bytes.len() as u64)
         .unwrap_or(false);
     if exists_ok {
         return Ok(());
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    std::fs::write(&path, BRAND_ICON_BYTES).map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -112,17 +135,25 @@ mod tests {
     #[test]
     fn brand_icon_embedded_non_empty() {
         assert!(!BRAND_ICON_BYTES.is_empty());
+        assert!(!BRAND_ICON_PNG_BYTES.is_empty());
+        // PNG 魔数（区分 .ico 多帧资源，避免混淆）
+        assert_eq!(&BRAND_ICON_PNG_BYTES[..4], &[0x89, b'P', b'N', b'G']);
     }
 
     #[test]
     fn ensure_brand_icon_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(BRAND_ICON_FILE);
+        let png_path = dir.path().join(BRAND_ICON_PNG_FILE);
         ensure_brand_icon(dir.path()).unwrap();
+        ensure_brand_icon_png(dir.path()).unwrap();
         assert!(path.exists());
+        assert!(png_path.exists());
         // 幂等：再次调用不报错、内容一致
         ensure_brand_icon(dir.path()).unwrap();
+        ensure_brand_icon_png(dir.path()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), BRAND_ICON_BYTES);
+        assert_eq!(std::fs::read(&png_path).unwrap(), BRAND_ICON_PNG_BYTES);
     }
 
     /// 真实注册表闭环验证（手动运行：`cargo test -- --ignored`）：写 HKCU

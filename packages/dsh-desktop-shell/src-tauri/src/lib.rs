@@ -1190,23 +1190,6 @@ fn session_id_to_u32(session_id: &str) -> u32 {
     hash
 }
 
-// Windows：exe 位于 target/{debug,release} 目录视为开发态（镜像
-// tauri-plugin-notification desktop.rs 的判断），此时不设置 AppUserModelID——
-// 未注册的 AUMID 可能导致 toast 不显示。
-#[cfg(windows)]
-fn is_dev_exe_path() -> bool {
-    let Some(exe) = tauri::utils::platform::current_exe().ok() else {
-        return false;
-    };
-    let dir = exe
-        .parent()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
-    let sep = std::path::MAIN_SEPARATOR.to_string();
-    dir.ends_with(&format!("{sep}target{sep}debug"))
-        || dir.ends_with(&format!("{sep}target{sep}release"))
-}
-
 // ---- Windows 品牌 AUMID 注册检测（bug 修复：toast 静默丢弃）----
 // unpackaged Win32 应用注册 AUMID 的途径：① Start Menu（或桌面）快捷方式的
 // System.AppUserModel.ID 属性（安装器/插件快捷方式创建时写入）；② HKCU 注册表
@@ -1214,7 +1197,11 @@ fn is_dev_exe_path() -> bool {
 // 由 aumid_brand 模块启动期注册，npm 直装形态无安装器也生效）。两者都未注册时
 // 用该 AUMID 调 CreateToastNotifierWithId + Show() 会返回 Ok 但 toast 被
 // Win10/11 静默丢弃——必须检测后回退 notify-rust 默认的 PowerShell AUMID
-// （系统自带注册，必显示，与开发态行为一致）。
+// （系统自带注册，必显示）。
+// 2026-09-01 修正：原 is_dev_exe_path() 守卫（镜像 tauri-plugin-notification
+// desktop.rs 的"dev 不设 AUMID"判断）已删除——注册表方案在所有形态（含 dev）
+// 启动期执行注册，注册成功即 AUMID 有效，dev 不再回退 PowerShell；注册失败时
+// registered_ok=false 且无 .lnk 仍走兜底，无静默丢弃风险。见 brand_aumid_usable。
 //
 // 快捷方式检测实现：.lnk 的 ExtraData PropertyStore 以 UTF-16LE 原样存储该属性值，
 // 扫描 .lnk 字节即可；AUMID 字符串不会以其他形式出现在 .lnk 中（TargetPath
@@ -1357,22 +1344,32 @@ fn aumid_registered_cached(aumid: &str) -> bool {
     }
 }
 
-/// 品牌 AUMID 是否可用于 toast（2026-09-01 起含注册表方案）：发布形态（非 dev）
-/// 且 AUMID 已注册——快捷方式（.lnk 属性，aumid_registered_cached）或本进程
-/// 启动期注册表注册（aumid_brand::registered_ok）任一成立即可。
+/// 品牌 AUMID 是否可用于 toast（2026-09-01 起含注册表方案）：AUMID 已注册——
+/// 快捷方式（.lnk 属性，aumid_registered_cached）或本进程启动期注册表注册
+/// （aumid_brand::registered_ok）任一成立即可。
+///
+/// 2026-09-01 修正：不再校验 is_dev_exe_path()——原守卫镜像
+/// tauri-plugin-notification desktop.rs 的"未注册 AUMID 的 toast 被静默丢弃"
+/// 假设；9/1 起 ensure_brand_aumid 在**所有启动形态**（含 dev）都执行注册表
+/// 注册，注册成功即 AUMID 有效，dev 形态（target\{debug,release} 下跑）发布
+/// 同一身份不再需要回退 PowerShell（注册失败时 registered_ok=false 且无 .lnk
+/// 仍会回退，静默丢弃风险不存在）。
 #[cfg(windows)]
 fn brand_aumid_usable(app: &AppHandle) -> bool {
-    !is_dev_exe_path()
-        && (aumid_registered_cached(&app.config().identifier) || aumid_brand::registered_ok())
+    aumid_registered_cached(&app.config().identifier) || aumid_brand::registered_ok()
 }
 
 /// 启动期注册 Windows toast 品牌 AUMID（2026-09-01）：释放品牌图标到插件目录 +
 /// 写 HKCU 注册表 DisplayName/IconUri，npm 直装形态（无安装器）通知不再回退
 /// PowerShell 归属。失败仅记日志（回退 .lnk 扫描 / PowerShell AUMID，同旧版）。
+/// 2026-09-01 实测修正：同时释放 512×512 PNG（show_brand_toast 的
+/// appLogoOverride 用）——注册表 IconUri 只服务通知中心资产，toast 左上角
+/// 图标须 XML 显式指定（见 aumid-brand.rs 头注释）。
 #[cfg(windows)]
 fn ensure_brand_aumid(app: &AppHandle) {
     let icon_path = plugin_dir().join(aumid_brand::BRAND_ICON_FILE);
     let ok = aumid_brand::ensure_brand_icon(&plugin_dir())
+        .and_then(|()| aumid_brand::ensure_brand_icon_png(&plugin_dir()))
         .and_then(|()| {
             aumid_brand::ensure_registered(&app.config().identifier, "DSH", &icon_path)
         })
@@ -1451,6 +1448,59 @@ fn should_suppress_notification(
     }
 }
 
+/// 品牌 toast 图标的本地路径字符串（正斜杠；纯函数可单测）。
+/// tauri-winrt-notification 的 Toast::icon() 内部拼 `src="file:///{}"`——
+/// 此处只传正斜杠路径，**不得**再带 file:/// 前缀（否则双重前缀图片加载失败）。
+#[cfg(windows)]
+fn brand_icon_path() -> String {
+    local_path_slashes(&plugin_dir().join(aumid_brand::BRAND_ICON_PNG_FILE))
+}
+
+/// Windows 本地路径 → 正斜杠路径字符串（WinRT image src 消费；纯函数可单测）。
+#[cfg(windows)]
+fn local_path_slashes(path: &std::path::Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// 品牌 toast 展示（Win10/11，2026-09-01 无图标问题修复）：notify-rust 4.18 的
+/// Windows 后端无 appLogoOverride API（其 icon() 只生成正文 <image>），而通知
+/// 平台对本 AUMID 的资产缓存为空（实测 HandlerAssets 无记录、写注册表 IconUri
+/// 不触发刷新；仅 DisplayName 生效——名称显示 DSH 但图标缺失），故改为
+/// tauri-winrt-notification 直接构造 XML——显式
+/// <image placement="appLogoOverride" src="file:///.../brand-icon.png"/>，
+/// 图标显示不依赖系统对 AUMID 的资产解析。512×512 PNG 由系统缩放渲染 48×48
+/// （多帧 .ico 会被选中小帧放大导致模糊——实测对比）。
+/// click 为 Some 时挂 on_activated（通知点击 → 聚焦窗口 + 派发 focus 事件，
+/// 与旧 notify-rust wait_for_response 同一个 WinRT ToastNotification.Activated
+/// 事件通道）；None 时不挂（托盘提示，恢复窗口是托盘图标的职责）。
+#[cfg(windows)]
+fn show_brand_toast(
+    app: &AppHandle,
+    title: &str,
+    body: &str,
+    click: Option<NotifyPayload>,
+) -> Result<(), String> {
+    use tauri_winrt_notification::{IconCrop, Sound, Toast};
+    let mut toast = Toast::new(&app.config().identifier)
+        .title(title)
+        .text1("")
+        .text2(body)
+        .sound(Some(Sound::Default))
+        .icon(
+            std::path::Path::new(&brand_icon_path()),
+            IconCrop::Square,
+            "DSH",
+        );
+    if let Some(payload) = click {
+        let app = app.clone();
+        toast = toast.on_activated(move |_| {
+            on_notification_clicked(&app, &payload);
+            Ok(())
+        });
+    }
+    toast.show().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     if let Err(e) = validate_notify_payload(&payload) {
@@ -1488,6 +1538,27 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
     // 拿到（Windows 经 winrt toast Activated 事件，进程存活时派发到本进程）；插件保留
     // 注册供 JS 侧 API 使用，本桥不走插件。见 SPIKE.md Task 5 决策。
     std::thread::spawn(move || {
+        // Windows 品牌 toast（2026-09-01 无图标修复）：品牌 AUMID 可用时走
+        // show_brand_toast——显式 appLogoOverride，不依赖系统对 AUMID 的资产
+        // 解析（注册表 IconUri 在这台 Win10 22H2 上不生效，系统已缓存空资产；
+        // 见 show_brand_toast 注释）。点击回调由 on_activated 派发（与旧
+        // wait_for_response 同一 WinRT 事件通道）。失败仅记日志（不额外回退，
+        // 与旧版缺陷静默的粒度一致）。
+        #[cfg(windows)]
+        if brand_aumid_usable(&app) {
+            match show_brand_toast(&app, &payload.title, &payload.body, Some(payload.clone())) {
+                Ok(()) => {
+                    if let Ok(mut state) = app.state::<Mutex<ShellState>>().lock() {
+                        state.last_notify_payload = serde_json::to_value(&payload).ok();
+                    }
+                    append_log(&format!("notify: 已展示通知 title={}", payload.title));
+                }
+                Err(e) => append_log(&format!("notify: 品牌 toast 展示失败: {e}")),
+            }
+            return;
+        }
+        // 兜底「品牌不可用 / 非 Windows」：notify-rust 默认 AUMID（Windows 为
+        // PowerShell，系统自带注册必显示）。
         let mut n = notify_rust::Notification::new();
         n.summary(&payload.title).body(&payload.body);
         // id 平台差异（审查 I-1）：仅 Linux(xdg replaces_id)/legacy macOS 读取，
@@ -1496,17 +1567,6 @@ fn notify(app: AppHandle, payload: NotifyPayload) -> Result<(), String> {
             if !sid.is_empty() {
                 n.id(session_id_to_u32(sid));
             }
-        }
-        // Windows 品牌标识（审查 I-2 + bug 修复 + 2026-09-01 注册表方案）：
-        // 发布/安装形态（exe 不在 target/{debug,release}）且品牌 AUMID 已注册
-        // （快捷方式 .lnk 属性，或本进程启动期注册表注册 DisplayName/IconUri）
-        // 时设置 AppUserModelID；否则回退 notify-rust 默认的 PowerShell AUMID
-        // （系统自带注册，必显示）。未注册 AUMID 的 toast 会被 Win10/11 静默丢弃
-        // （Show() 返回 Ok 但不显示）——npm 平台包形态没有安装器注册 AUMID，
-        // 2026-09-01 起由 aumid_brand 模块启动期注册，通知中心显示 DSH 品牌。
-        #[cfg(windows)]
-        if brand_aumid_usable(&app) {
-            n.app_id(&app.config().identifier);
         }
         // Windows 通知铃声（bug 修复）：notify-rust 未设 sound_name 时 windows.rs
         // build_toast 传 sound(None)，tauri-winrt-notification 渲染成
@@ -1784,13 +1844,27 @@ pub fn run() {
                             }
                             let hint_app = app_handle.clone();
                             std::thread::spawn(move || {
+                                // 2026-09-01 无图标修复：品牌 AUMID 可用时与 notify
+                                // 桥同走 show_brand_toast（显式 appLogoOverride）。
+                                // 无需点击回调（恢复窗口是托盘图标的职责）。
+                                #[cfg(windows)]
+                                if brand_aumid_usable(&hint_app) {
+                                    match show_brand_toast(
+                                        &hint_app,
+                                        "DSH 仍在后台运行",
+                                        "窗口已最小化到托盘，点击托盘图标可恢复。",
+                                        None,
+                                    ) {
+                                        Ok(()) => append_log("tray: 已展示首次隐藏提示"),
+                                        Err(e) => append_log(&format!(
+                                            "tray: 首次隐藏提示失败: {e}"
+                                        )),
+                                    }
+                                    return;
+                                }
                                 let mut n = notify_rust::Notification::new();
                                 n.summary("DSH 仍在后台运行")
                                     .body("窗口已最小化到托盘，点击托盘图标可恢复。");
-                                #[cfg(windows)]
-                                if brand_aumid_usable(&hint_app) {
-                                    n.app_id(&hint_app.config().identifier);
-                                }
                                 match n.show() {
                                     Ok(_) => append_log("tray: 已展示首次隐藏提示"),
                                     Err(e) => {
@@ -1987,6 +2061,18 @@ mod notify_tests {
         let b = session_id_to_u32("session-abc-123");
         assert_eq!(a, b);
         assert_ne!(a, session_id_to_u32("session-abc-124"));
+    }
+
+    // 2026-09-01 无图标修复回归：tauri-winrt-notification 的 Toast::icon() 内部
+    // 拼 src="file:///{}"——传入路径必须是正斜杠（不含 file:/// 前缀），否则
+    // 双重前缀导致图片加载失败（图标仍不显示）。
+    #[cfg(windows)]
+    #[test]
+    fn icon_source_uses_forward_slashes_without_scheme() {
+        let p = std::path::PathBuf::from(r"C:/Users/tester\.dsh\plugins\dsh-desktop\brand-icon.png");
+        let src = local_path_slashes(&p);
+        assert_eq!(src, "C:/Users/tester/.dsh/plugins/dsh-desktop/brand-icon.png");
+        assert!(!src.starts_with("file:///"), "不得带 file:/// 前缀，库会自行拼接");
     }
 
     // bug 修复回归：AUMID UTF-16LE 扫描（.lnk PropertyStore 存储格式）。

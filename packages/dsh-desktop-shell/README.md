@@ -139,9 +139,15 @@ macOS 下按钮由系统交通灯接管，均不渲染窗口按钮（不重复�
 - 通知品牌（2026-09-01）：Windows toast 的来源标识（AUMID）——未注册时
   notify-rust 回退 PowerShell AUMID，通知中心显示「Windows PowerShell」+ 系统
   图标。壳启动期在 `HKCU\Software\Classes\AppUserModelId\<identifier>` 写入
-  `DisplayName`/`IconUri`（图标为嵌入壳二进制的 `icons/icon.ico`，释放到插件
-  目录 `brand-icon.ico`），npm 直装形态（无安装器）也能显示 DSH 名称与品牌
-  图标；注册失败仅记日志，回退 .lnk 快捷方式扫描 / PowerShell AUMID。
+  `DisplayName`/`IconUri`（注册表资产，通知中心显示 DSH 名称），**toast 左上角
+  品牌图标经 XML `appLogoOverride` 显式指定**——图标源为嵌入壳二进制的
+  `icons/icon.png`（512×512），释放到插件目录 `brand-icon.png`。实测修正
+  （Win10 22H2）：注册表 `IconUri` 不会被 toast 消费（通知平台对 AUMID 的资产
+  缓存为空、写注册表不触发刷新，仅 `DisplayName` 生效；多帧 `.ico` 会被选中小帧
+  放大模糊，故 appLogoOverride 用 PNG）；notify-rust 4.18 无 appLogoOverride
+  API，品牌路径改用 `tauri-winrt-notification` 直接构造 toast（点击回调为同一
+  WinRT Activated 事件通道）。注册失败仅记日志，回退 .lnk 快捷方式扫描 /
+  PowerShell AUMID。
 - 动态端口（2026-08-29）：壳拉起服务时优先官方默认端口 3080（与 Web 版一致、地址
   稳定）；3080 被占用（端口冲突无法启动）时自动选一个 OS 分配的空闲端口，以
   `--port <p>` 注入拉起命令（命令已显式 `--port` 时尊重用户指定、不注入）。导航
