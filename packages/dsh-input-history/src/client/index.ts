@@ -28,6 +28,25 @@ import {
 } from './history.js'
 
 /**
+ * chat 视图快照的最小视图（官方 dsh-client-ui-chat 的 ChatSnapshot.legacy）。
+ * 0.1.2 起会话数据迁移到 conversation view assembly（dsh-client-ui-conversation），
+ * 会话快照不再携带 nodes；用户消息节点的唯一公开命令式数据面是 chat 视图快照
+ * 的 legacy.nodes 兼容投影（官方 StatsLine 组件同源）。此处只声明 deriveEntries
+ * 需要的子集，不引入官方 feature 包的运行时依赖。
+ */
+interface ChatSnapshotLike {
+  readonly legacy?: {
+    readonly nodes?: readonly HistoryNodeLike[]
+  }
+}
+
+declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
+  interface ConversationViewSnapshotMap {
+    chat: ChatSnapshotLike
+  }
+}
+
+/**
  * SessionInput 未从 @deepseek-ai/dsh-client-runtime/client 导出（0.1.0-rc.6 实测；
  * dsh-client-ui-conversation/client 亦未导出）。按 brief 注就地声明结构类型：
  * 本插件只用 setDraft 一个动词，运行时无差异。
@@ -36,7 +55,14 @@ interface SessionInputLike {
   setDraft(text: string): void
 }
 
-export const inject = ['sessions', 'conversation', 'inputTriggers', 'locale', 'slots']
+export const inject = [
+  'sessions',
+  'conversation',
+  'inputTriggers',
+  'locale',
+  'slots',
+  'uiConversation',
+]
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-input-history: dictionaries')
@@ -101,14 +127,12 @@ export function apply(ctx: ClientContext): void {
   function freshEntries(): readonly string[] {
     try {
       if (current === undefined) return []
-      const actx = ctx.sessions.scope(current)
-      if (!actx) return []
-      const session = ctx.sessions.sessionOf(actx)
-      if (!session) return []
-      // ConversationNode 并集含无 content 的节点（assistant/command/…）；
-      // deriveEntries 仅对 user/steering（必有 content）解引用，结构断言安全。
-      const nodes = session.getSnapshot().nodes as unknown as readonly HistoryNodeLike[]
-      return deriveEntries(nodes)
+      // 0.1.2 重构后 SessionSnapshot 不再携带 nodes（会话数据迁移到
+      // dsh-client-ui-conversation 的 view assembly）；消息节点经由 chat 视图
+      // 快照的 legacy 兼容投影读取（官方 StatsLine 同源）。target('chat')
+      // 未激活或快照未发布时为 undefined，按无历史降级（不破坏官方输入）。
+      const snapshot = ctx.uiConversation.binding(current).target('chat').getSnapshot()
+      return deriveEntries(snapshot?.legacy?.nodes ?? [])
     } catch {
       return []
     }

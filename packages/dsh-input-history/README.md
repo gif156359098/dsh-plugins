@@ -43,3 +43,7 @@ pnpm test         # 纯函数核心单测
 - 输入表面兼容：`<textarea>`（官方 ≤0.1.1-rc.2）与 contenteditable（官方
   后续版本，deepseek-harness main 已迁移 Lexical）均可识别；若官方后续
   变更 input API（`setDraft` 等），插件按异常放行降级，不会破坏官方输入
+- 消息来源兼容：0.1.2 起会话快照不再携带 `nodes`（会话数据迁移至
+  dsh-client-ui-conversation 的 view assembly），历史条目改经 chat 视图
+  快照的 `legacy.nodes` 兼容投影读取（官方 StatsLine 同源）；chat 视图
+  未激活时降级为无历史（不破坏官方输入）
