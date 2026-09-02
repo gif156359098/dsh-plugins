@@ -1,11 +1,4 @@
-import {
-  costOf,
-  isPeakTime,
-  matchPriceAt,
-  type HourWindow,
-  type PriceRule,
-  type UsageRecord,
-} from './pricing'
+import { costOf, matchPriceAt, type PriceRule, type UsageRecord } from './pricing'
 
 export type Range = 'today' | '7d' | '30d' | 'all'
 
@@ -89,8 +82,9 @@ function dayKeyAt(time: number, daysBack: number): string {
 
 /**
  * v2：单价由「规则匹配」（matchPriceAt：星期 × 时段最具体命中）决定，
- * 不再依赖每条记录的 peak/off 双档与全局窗口；isPeakTime 仅用于
- * costPeak/costOff 的「高峰/闲时」分类标签（与单价解耦）。
+ * 不再依赖每条记录的 peak/off 双档与全局窗口；「高峰/闲时」分类与单价
+ * 同源——命中带时段（hours 非空）的规则 → 高峰，命中全天兜底规则（或
+ * 未配置价格）→ 闲时，第三方全天同价模型因此天然归入闲时（无虚假高峰）。
  */
 function priceFor(model: string, time: number, prices: PriceRule[]) {
   return matchPriceAt(model, time, prices)
@@ -102,7 +96,6 @@ export function summarize(
     range: Range
     now: number
     prices: PriceRule[]
-    windows: HourWindow[]
     enabled: boolean
     corruptedCount: number
     writeFailures?: number
@@ -158,8 +151,8 @@ export function summarize(
     const price = priceFor(r.model, r.time, opts.prices)
     if (price === undefined) unPriced.add(r.model)
     const hour = new Date(r.time).getHours()
-    // 单价由规则匹配决定；isPeakTime 仅分类高峰/闲时（展示标签）
-    const peak = isPeakTime(r.time, opts.windows)
+    // 分类与单价同源：命中带时段的规则 → 高峰；全天兜底/未配置 → 闲时
+    const peak = price !== undefined && price.hours !== ''
     const p =
       price === undefined
         ? { hit: 0, miss: 0, out: 0 }

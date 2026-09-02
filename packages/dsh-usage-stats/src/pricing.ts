@@ -192,9 +192,9 @@ export const DEFAULT_PRICES: PriceRule[] = [
 
 /**
  * 工作日高峰窗口（北京时间 9-12、14-18），本地时区解释；
- * 2026-08-23 起周六、周日全天按闲时价（见 isPeakTime）。
- * v2 之后该窗口仅用于①旧价格格式迁移（展开为 weekday+hours 规则）；
- * ②costPeak/costOff 的「高峰/闲时」分类与 24h 图高亮（与规则单价解耦）。
+ * v2 之后该常量仅用于旧 v1 价格格式迁移（展开为 weekday+hours 规则）
+ * 的兜底窗口——config 中不再存独立字段，旧文件里的 peakWindows 仅在迁移时
+ * 宽容读取（见 config-store.normalizeConfig）。
  */
 export const DEFAULT_PEAK_WINDOWS = '9-12,14-18'
 
@@ -226,17 +226,6 @@ export function parsePeakWindows(text: string): HourWindow[] | null {
 
 export function isPeakHour(hour: number, windows: HourWindow[]): boolean {
   return windows.some(([start, end]) => hour >= start && hour < end)
-}
-
-/**
- * 官方峰谷判断（2026-08-23 起）：周六（6）、周日（0）全天按闲时价，
- * 工作日按 windows 判断；本地时区解释（与高峰窗口一致）。
- * v2 起仅用于「高峰/闲时」分类，价格单价由规则匹配决定。
- */
-export function isPeakTime(time: number, windows: HourWindow[]): boolean {
-  const day = new Date(time).getDay()
-  if (day === 0 || day === 6) return false
-  return isPeakHour(new Date(time).getHours(), windows)
 }
 
 export interface UsageRecord {

@@ -6,7 +6,6 @@ import {
   costOf,
   dayMaskAt,
   isPeakHour,
-  isPeakTime,
   matchPriceAt,
   parseDays,
   parsePeakWindows,
@@ -164,29 +163,6 @@ describe('isPeakHour', () => {
     expect(isPeakHour(18, w)).toBe(false)
     expect(isPeakHour(23, w)).toBe(false)
     expect(isPeakHour(0, w)).toBe(false)
-  })
-})
-
-// 2026-08-14 周五、08-15 周六、08-16 周日、08-17 周一（本地时区构造）
-describe('isPeakTime', () => {
-  const w = parsePeakWindows('9-12,14-18')!
-  it('marks weekday peak hours as peak', () => {
-    expect(isPeakTime(new Date(2026, 7, 14, 10, 0).getTime(), w)).toBe(true)
-    expect(isPeakTime(new Date(2026, 7, 14, 15, 0).getTime(), w)).toBe(true)
-  })
-  it('marks weekday off-peak hours as off', () => {
-    expect(isPeakTime(new Date(2026, 7, 14, 13, 0).getTime(), w)).toBe(false)
-    expect(isPeakTime(new Date(2026, 7, 17, 20, 0).getTime(), w)).toBe(false)
-  })
-  // 官方 2026-08-23 起：周六、周日全天按闲时价，不再区分峰谷
-  it('marks Saturday off-peak all day', () => {
-    expect(isPeakTime(new Date(2026, 7, 15, 10, 0).getTime(), w)).toBe(false)
-    expect(isPeakTime(new Date(2026, 7, 15, 15, 0).getTime(), w)).toBe(false)
-    expect(isPeakTime(new Date(2026, 7, 15, 23, 0).getTime(), w)).toBe(false)
-  })
-  it('marks Sunday off-peak all day', () => {
-    expect(isPeakTime(new Date(2026, 7, 16, 10, 0).getTime(), w)).toBe(false)
-    expect(isPeakTime(new Date(2026, 7, 16, 15, 0).getTime(), w)).toBe(false)
   })
 })
 

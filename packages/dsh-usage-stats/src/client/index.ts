@@ -106,12 +106,9 @@ export function apply(ctx: {
           heatmap: heatmapStore,
           model,
           prefs: prefsStore,
+          // 24h 高峰高亮窗口从价格表规则推导（无带时段规则 = 不高亮）
           windows: () =>
-            parseWindowsText(model.getSnapshot().peakWindowsText) ??
-            ([
-              [9, 12],
-              [14, 18],
-            ] as Array<[number, number]>),
+            parseWindowsText(model.getSnapshot().priceWindowsText) ?? ([] as Array<[number, number]>),
         }),
       },
       Dashboard,

@@ -35,7 +35,6 @@ describe('UsageCard', () => {
     const model = createCardModel(
       backend({
         enabled: true,
-        peakWindows: '9-12,14-18',
         prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
@@ -63,7 +62,6 @@ describe('UsageCard', () => {
     const root = createRoot(host)
     const b = backend({
       enabled: true,
-      peakWindows: '9-12,14-18',
       prices: [],
       retentionDays: 0,
       refreshSeconds: 15,
@@ -94,7 +92,6 @@ describe('UsageCard', () => {
     const b = backend({
       enabled: true,
       sidebarCost: true,
-      peakWindows: '9-12,14-18',
       prices: [],
       retentionDays: 0,
       refreshSeconds: 15,

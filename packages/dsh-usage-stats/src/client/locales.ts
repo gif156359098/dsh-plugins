@@ -53,15 +53,12 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'heatmap.wed': '三',
       'heatmap.fri': '五',
       'card.title': '用量统计设置',
-      'card.description': '高峰/闲时计价、窗口与自动刷新',
+      'card.description': '高峰/闲时计价与自动刷新',
       enabled: '启用统计',
       'card.sidebarCost': '侧边栏显示今日消费',
       'card.sidebarCostHint': '在左侧侧边栏用量统计按钮旁显示今日消费金额',
       'sidebar.costTooltip': '今日消费 ¥{value}',
       'sidebar.costUnavailable': '统计服务不可用',
-      peakWindows: '高峰窗口',
-      peakWindowsHint:
-        '工作日高峰窗口（本地时区小时区间，逗号分隔）；周六、周日全天按闲时价。默认 9-12,14-18（官方北京时间）',
       prices: '价格表（¥/百万 tokens）',
       pricesHint:
         '每行一条规则：模型 星期 [时段] 命中 未命中 输出。星期：daily/weekday/weekend/mon-fri/sat-sun 等；时段如 9-12,14-18（省略 = 全天）；同一模型可多行，按最具体命中（限定星期+时段 > 限定星期 > 每天+时段 > daily 兜底）',
@@ -147,16 +144,13 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'heatmap.wed': 'Wed',
       'heatmap.fri': 'Fri',
       'card.title': 'Usage Stats Settings',
-      'card.description': 'Peak/off-peak pricing, windows and auto-refresh',
+      'card.description': 'Peak/off-peak pricing and auto-refresh',
       enabled: 'Enable stats',
       'card.sidebarCost': "Show today's spend in sidebar",
       'card.sidebarCostHint':
         "Show today's spend next to the Usage Stats button in the left sidebar",
       'sidebar.costTooltip': 'Today spent ¥{value}',
       'sidebar.costUnavailable': 'Stats service unavailable',
-      peakWindows: 'Peak windows',
-      peakWindowsHint:
-        'Weekday peak windows (local-time hour ranges, comma-separated); Sat/Sun bill at off-peak all day. Default 9-12,14-18 (official Beijing time)',
       prices: 'Price table (¥/1M tokens)',
       pricesHint:
         'One rule per line: MODEL DAYS [HOURS] HIT MISS OUT. DAYS: daily/weekday/weekend/mon-fri/sat-sun etc; HOURS like 9-12,14-18 (omit = all day); same model may repeat, most specific rule wins (day+hours > day > daily+hours > daily)',

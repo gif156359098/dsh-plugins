@@ -18,7 +18,6 @@ describe('config-api', () => {
           ok: true,
           value: {
             enabled: false,
-            peakWindows: '8-10',
             prices: [],
             retentionDays: 30,
             refreshSeconds: 60,
@@ -41,7 +40,6 @@ describe('config-api', () => {
     })
     const cfg = {
       enabled: true,
-      peakWindows: '9-12,14-18',
       prices: [],
       retentionDays: 0,
       refreshSeconds: 15,

@@ -107,7 +107,6 @@ function render(opts: RenderOpts = {}) {
   const backend: ConfigBackend = {
     get: async () => ({
       enabled: true,
-      peakWindows: '9-12,14-18',
       prices: [],
       retentionDays: 0,
       refreshSeconds: 15,
@@ -132,7 +131,6 @@ function render(opts: RenderOpts = {}) {
       createPrefsStore({
         get: async () => ({
           enabled: true,
-          peakWindows: '9-12,14-18',
           prices: [],
           retentionDays: 0,
           refreshSeconds: 15,
@@ -336,7 +334,6 @@ describe('Dashboard', () => {
       model: createCardModel({
         get: async () => ({
           enabled: true,
-          peakWindows: '9-12,14-18',
           prices: [],
           retentionDays: 0,
           refreshSeconds: 0,
@@ -360,7 +357,6 @@ describe('Dashboard', () => {
         model: createCardModel({
           get: async () => ({
             enabled: true,
-            peakWindows: '9-12,14-18',
             prices: [],
             retentionDays: 0,
             refreshSeconds: 1,
@@ -579,7 +575,6 @@ describe('Dashboard chart toolbar', () => {
     const prefs = createPrefsStore({
       get: async () => ({
         enabled: true,
-        peakWindows: '9-12,14-18',
         prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
@@ -607,7 +602,6 @@ describe('Dashboard chart toolbar', () => {
     const prefs = createPrefsStore({
       get: async () => ({
         enabled: true,
-        peakWindows: '9-12,14-18',
         prices: [],
         retentionDays: 0,
         refreshSeconds: 15,

@@ -4,7 +4,6 @@ import type {} from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { summarize, type Range, type Summary } from './aggregate'
 import { Ledger } from './ledger'
-import { parsePeakWindows } from './pricing'
 import { Recorder } from './recorder'
 import { ConfigStore, normalizeConfig, type UsageStatsConfig } from './config-store'
 import { routeConfig, routeSummary, routeSyncPrices, type UsageRoutes } from './routes'
@@ -53,15 +52,10 @@ export class UsageStatsService extends Service {
       await this.ledger.prune(cutoff)
     }
     const { rows, corrupted } = await this.ledger.readAll()
-    const windows = parsePeakWindows(cfg.peakWindows) ?? [
-      [9, 12],
-      [14, 18],
-    ]
     return summarize(rows, {
       range: payload.range ?? 'today',
       now: this.now(),
       prices: cfg.prices,
-      windows,
       enabled: cfg.enabled,
       corruptedCount: corrupted,
       writeFailures: this.getWriteFailures(),

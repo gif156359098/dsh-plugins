@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ConfigStore, DEFAULT_CONFIG, normalizeConfig } from '../src/config-store'
-import { matchPriceAt, type PriceRule } from '../src/pricing'
+import { DEFAULT_PEAK_WINDOWS, matchPriceAt, type PriceRule } from '../src/pricing'
 
 let dir: string
 beforeEach(() => {
@@ -40,7 +40,7 @@ describe('normalizeConfig', () => {
     expect(normalizeConfig(null)).toEqual(DEFAULT_CONFIG)
     expect(normalizeConfig(undefined)).toEqual(DEFAULT_CONFIG)
   })
-  it('keeps valid v2 price rules', () => {
+  it('keeps valid v2 price rules (legacy peakWindows field is dropped)', () => {
     const cfg = normalizeConfig({
       enabled: false,
       sidebarCost: false,
@@ -51,7 +51,7 @@ describe('normalizeConfig', () => {
     })
     expect(cfg.enabled).toBe(false)
     expect(cfg.sidebarCost).toBe(false)
-    expect(cfg.peakWindows).toBe('8-10,20-22')
+    expect('peakWindows' in cfg).toBe(false)
     expect(cfg.prices).toEqual([v2({ model: 'glm-4.5', days: 'weekday', hours: '9-12' })])
     expect(cfg.retentionDays).toBe(30)
     expect(cfg.refreshSeconds).toBe(60)
@@ -102,9 +102,9 @@ describe('normalizeConfig legacy migration', () => {
     )
     expect(sunday?.miss).toBe(5)
   })
-  it('uses the normalized peakWindows when migrating (invalid -> default)', () => {
+  it('uses the legacy peakWindows when migrating (invalid -> default window)', () => {
     const cfg = normalizeConfig({ peakWindows: 'bad', prices: [legacy()] })
-    expect(cfg.prices[0].hours).toBe(DEFAULT_CONFIG.peakWindows)
+    expect(cfg.prices[0].hours).toBe(DEFAULT_PEAK_WINDOWS)
   })
   it('rejects legacy rows with negative numbers', () => {
     const cfg = normalizeConfig({ prices: [legacy({ peakHit: -1 })] })
@@ -186,7 +186,7 @@ describe('ConfigStore', () => {
     const store = new ConfigStore(file)
     const loaded = await store.load()
     expect(loaded.enabled).toBe(false)
-    expect(loaded.peakWindows).toBe(DEFAULT_CONFIG.peakWindows)
+    expect('peakWindows' in loaded).toBe(false)
     expect(loaded.retentionDays).toBe(0)
   })
 })

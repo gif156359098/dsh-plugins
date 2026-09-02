@@ -18,7 +18,6 @@ export interface UiPrefs {
 export interface UsageStatsConfig {
   enabled: boolean
   sidebarCost: boolean
-  peakWindows: string
   prices: PriceRule[]
   retentionDays: number
   refreshSeconds: number
@@ -28,7 +27,6 @@ export interface UsageStatsConfig {
 export const DEFAULT_CONFIG: UsageStatsConfig = {
   enabled: true,
   sidebarCost: true,
-  peakWindows: DEFAULT_PEAK_WINDOWS,
   prices: DEFAULT_PRICES,
   retentionDays: 0,
   refreshSeconds: 15,
@@ -133,21 +131,21 @@ export function normalizeConfig(partial: unknown): UsageStatsConfig {
     string,
     unknown
   >
-  // 峰值窗口先归一：旧价格行迁移需要把窗口写进 weekday 规则，故必须在
-  // prices 展开之前确定最终窗口（无效 → 默认窗口）。
-  const peakWindows =
+  // 旧 v1 兼容：config 结构已移除独立 peakWindows 字段，但旧文件可能仍带着它
+  // （或旧格式价格行依赖它展开）。此处仅宽容读取一次用于迁移（无效 → 默认
+  // 窗口），不再写回新配置——迁移产物是自含 days+hours 的 v2 规则。
+  const legacyWindows =
     typeof p.peakWindows === 'string' && parsePeakWindows(p.peakWindows) !== null
       ? canonicalHours(p.peakWindows)
-      : DEFAULT_CONFIG.peakWindows
+      : DEFAULT_PEAK_WINDOWS
   const prices = Array.isArray(p.prices)
     ? p.prices
-        .flatMap((v) => priceRules(v, peakWindows) ?? [])
+        .flatMap((v) => priceRules(v, legacyWindows) ?? [])
         .filter((r): r is PriceRule => r !== null)
     : []
   return {
     enabled: typeof p.enabled === 'boolean' ? p.enabled : DEFAULT_CONFIG.enabled,
     sidebarCost: typeof p.sidebarCost === 'boolean' ? p.sidebarCost : DEFAULT_CONFIG.sidebarCost,
-    peakWindows,
     prices: prices.length > 0 ? prices : DEFAULT_CONFIG.prices,
     retentionDays: intIn(p.retentionDays, 3650, DEFAULT_CONFIG.retentionDays),
     refreshSeconds: intIn(p.refreshSeconds, 3600, DEFAULT_CONFIG.refreshSeconds),

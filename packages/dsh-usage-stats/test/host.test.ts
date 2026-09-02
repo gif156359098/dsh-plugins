@@ -37,8 +37,7 @@ describe('UsageStatsService.summary', () => {
     await ledger.append(row())
     const config = () => ({
       enabled: true,
-      peakWindows: '9-12,14-18',
-      prices: [
+            prices: [
         {
           model: 'deepseek-v4-flash',
           days: 'weekday',
@@ -91,8 +90,7 @@ describe('UsageStatsService.summary', () => {
     const svc = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-        peakWindows: '9-12,14-18',
-        prices: [],
+                prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
       }),
@@ -111,8 +109,7 @@ describe('UsageStatsService.summary', () => {
     const svc = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-        peakWindows: '9-12,14-18',
-        prices: [],
+                prices: [],
         retentionDays: 1,
         refreshSeconds: 15,
       }),
@@ -129,8 +126,7 @@ describe('UsageStatsService.summary', () => {
     const svc = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-        peakWindows: '9-12,14-18',
-        prices: [],
+                prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
       }),
@@ -143,8 +139,7 @@ describe('UsageStatsService.summary', () => {
     const svc0 = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-        peakWindows: '9-12,14-18',
-        prices: [],
+                prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
       }),

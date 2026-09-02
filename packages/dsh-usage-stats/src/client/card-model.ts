@@ -12,8 +12,6 @@ export interface PriceRow {
   out: number
 }
 
-export const DEFAULT_PEAK_WINDOWS = '9-12,14-18'
-
 export const DEFAULT_PRICES_TEXT = [
   'deepseek-v4-flash weekday 9-12,14-18 0.10 3.0 9.0',
   'deepseek-v4-flash daily 0.05 1.5 4.5',
@@ -115,6 +113,30 @@ export function parseWindowsText(text: string): HourWindow[] | null {
 }
 
 /**
+ * 从价格表推导 24h 高峰高亮窗口：收集所有规则带时段（hours 非空）的
+ * 时段并集（排序、重叠/衔接合并）。任何规则都不带时段 → 空串
+ * （第三方全天同价 → 24h 图不高亮，避免误导）。
+ */
+export function deriveWindowsText(prices: readonly PriceRow[]): string {
+  const all: HourWindow[] = []
+  for (const p of prices) {
+    if (p.hours === '') continue
+    const win = parseWindowsText(p.hours)
+    if (win === null) continue
+    all.push(...win)
+  }
+  if (all.length === 0) return ''
+  const sorted = [...all].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const merged: HourWindow[] = []
+  for (const [s, e] of sorted) {
+    const last = merged[merged.length - 1]
+    if (last !== undefined && s <= last[1]) last[1] = Math.max(last[1], e)
+    else merged.push([s, e])
+  }
+  return merged.map(([s, e]) => s + '-' + e).join(',')
+}
+
+/**
  * 解析价格表文本（每行一条规则）：
  *   MODEL [DAYS] [HOURS] HIT MISS OUT
  * 中段 token（DAYS/HOURS）个数 0~1~2，按语义消歧：
@@ -183,7 +205,6 @@ export interface UiPrefs {
 export interface UsageStatsConfigLike {
   enabled?: boolean
   sidebarCost?: boolean
-  peakWindows?: string
   prices?: PriceRow[]
   retentionDays?: number
   refreshSeconds?: number
@@ -205,8 +226,6 @@ export interface CardSnapshot {
   loadFailed: boolean
   enabled: boolean
   sidebarCost: boolean
-  windowsText: string
-  windowsInvalid: boolean
   pricesText: string
   pricesInvalid: boolean
   retentionText: string
@@ -218,8 +237,9 @@ export interface CardSnapshot {
   failed: boolean
   /** Saved (baseline) auto-refresh seconds — drives the dashboard interval. */
   refreshSeconds: number
-  /** Saved (baseline) peak-window text — drives the 24h peak highlight. */
-  peakWindowsText: string
+  /** Saved (baseline) price-table derived window text — drives the 24h peak highlight.
+   * 空串 = 价格表无任何带时段规则（第三方全天同价 → 不高亮）。 */
+  priceWindowsText: string
 }
 
 export interface CardModel {
@@ -228,12 +248,10 @@ export interface CardModel {
   setEnabled(v: boolean): void
   setSidebarCost(v: boolean): void
   resetSidebarCost(): void
-  setWindowsText(v: string): void
   setPricesText(v: string): void
   setRetentionText(v: string): void
   setRefreshText(v: string): void
   resetEnabled(): void
-  resetWindows(): void
   resetPrices(): void
   resetRetention(): void
   resetRefresh(): void
@@ -250,8 +268,6 @@ interface Staged {
   enabledTouched: boolean
   sidebarCost: boolean
   sidebarCostTouched: boolean
-  windowsText: string
-  windowsTouched: boolean
   pricesText: string
   pricesTouched: boolean
   retentionText: string
@@ -266,8 +282,6 @@ function fromBaseline(baseline: UsageStatsConfigLike): Staged {
     enabledTouched: false,
     sidebarCost: baseline.sidebarCost ?? true,
     sidebarCostTouched: false,
-    windowsText: baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS,
-    windowsTouched: false,
     pricesText: serializePriceLines(baseline.prices ?? []),
     pricesTouched: false,
     retentionText: String(baseline.retentionDays ?? 0),
@@ -314,7 +328,6 @@ export function createCardModel(backend: ConfigBackend): CardModel {
 
   const current = (): CardSnapshot => {
     if (!snapDirty && snapCache !== null) return snapCache
-    const windowsInvalid = staged.windowsTouched && parseWindowsText(staged.windowsText) === null
     const pricesInvalid = staged.pricesTouched && parsePriceLines(staged.pricesText) === null
     const retentionNum = Number(staged.retentionText)
     const retentionInvalid =
@@ -325,7 +338,6 @@ export function createCardModel(backend: ConfigBackend): CardModel {
     const dirty =
       staged.sidebarCost !== (baseline.sidebarCost ?? true) ||
       staged.enabled !== (baseline.enabled ?? true) ||
-      staged.windowsText !== (baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS) ||
       staged.pricesText !== serializePriceLines(baseline.prices ?? []) ||
       staged.retentionText !== String(baseline.retentionDays ?? 0) ||
       staged.refreshText !== String(baseline.refreshSeconds ?? 15)
@@ -334,8 +346,6 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       loadFailed,
       enabled: staged.enabled,
       sidebarCost: staged.sidebarCost,
-      windowsText: staged.windowsText,
-      windowsInvalid,
       pricesText: staged.pricesText,
       pricesInvalid,
       retentionText: staged.retentionText,
@@ -346,7 +356,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       saving,
       failed,
       refreshSeconds: baseline.refreshSeconds ?? 15,
-      peakWindowsText: baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS,
+      priceWindowsText: deriveWindowsText(baseline.prices ?? []),
     }
     snapCache = snap
     snapDirty = false
@@ -362,11 +372,6 @@ export function createCardModel(backend: ConfigBackend): CardModel {
     setEnabled(v) {
       staged.enabled = v
       staged.enabledTouched = true
-      emit()
-    },
-    setWindowsText(v) {
-      staged.windowsText = v
-      staged.windowsTouched = true
       emit()
     },
     setPricesText(v) {
@@ -399,11 +404,6 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       staged.sidebarCostTouched = false
       emit()
     },
-    resetWindows() {
-      staged.windowsText = baseline.peakWindows ?? DEFAULT_PEAK_WINDOWS
-      staged.windowsTouched = false
-      emit()
-    },
     resetPrices() {
       staged.pricesText = serializePriceLines(baseline.prices ?? [])
       staged.pricesTouched = false
@@ -421,13 +421,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
     },
     async save() {
       const snap = current()
-      if (
-        snap.windowsInvalid ||
-        snap.pricesInvalid ||
-        snap.retentionInvalid ||
-        snap.refreshInvalid ||
-        !snap.dirty
-      ) {
+      if (snap.pricesInvalid || snap.retentionInvalid || snap.refreshInvalid || !snap.dirty) {
         failed = true
         emit()
         return
@@ -436,14 +430,10 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       failed = false
       emit()
       try {
-        const windows = parseWindowsText(staged.windowsText)!
-        const sortedWindows = [...windows].sort((a, b) => a[0] - b[0])
-        const canonicalWindows = sortedWindows.map(([s, e]) => s + '-' + e).join(',')
         const prices = parsePriceLines(staged.pricesText)!
         const next: UsageStatsConfigLike = {
           enabled: staged.enabled,
           sidebarCost: staged.sidebarCost,
-          peakWindows: canonicalWindows,
           prices,
           retentionDays: Number(staged.retentionText),
           refreshSeconds: Number(staged.refreshText),
@@ -468,7 +458,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       staged.pricesTouched = true
       emit()
       const snap = current()
-      if (snap.windowsInvalid || snap.retentionInvalid || snap.refreshInvalid) {
+      if (snap.retentionInvalid || snap.refreshInvalid) {
         // 其他字段未修好：仅填入价格文本（保持 dirty），由用户修正后保存。
         return 'staged'
       }
@@ -481,14 +471,10 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       failed = false
       emit()
       try {
-        const windows = parseWindowsText(staged.windowsText)!
-        const sortedWindows = [...windows].sort((a, b) => a[0] - b[0])
-        const canonicalWindows = sortedWindows.map(([s, e]) => s + '-' + e).join(',')
         const prices = parsePriceLines(staged.pricesText)!
         const next: UsageStatsConfigLike = {
           enabled: staged.enabled,
           sidebarCost: staged.sidebarCost,
-          peakWindows: canonicalWindows,
           prices,
           retentionDays: Number(staged.retentionText),
           refreshSeconds: Number(staged.refreshText),

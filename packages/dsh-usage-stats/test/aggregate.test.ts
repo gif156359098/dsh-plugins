@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { summarize, localDayKey, type Range } from '../src/aggregate'
-import { DEFAULT_PRICES, parsePeakWindows, type UsageRecord } from '../src/pricing'
+import { DEFAULT_PRICES, type UsageRecord } from '../src/pricing'
 
 // now = 2026-08-14 15:00 local. Use a fixed Date so tests are tz-stable.
 const NOW = new Date(2026, 7, 14, 15, 0, 0).getTime()
-const windows = parsePeakWindows('9-12,14-18')!
 
 const rec = (over: Partial<UsageRecord> & { time: number }): UsageRecord => ({
   session: 's1',
@@ -22,7 +21,6 @@ const opts = {
   range: 'all' as Range,
   now: NOW,
   prices: DEFAULT_PRICES,
-  windows,
   enabled: true,
   corruptedCount: 0,
 }
@@ -62,7 +60,7 @@ describe('summarize', () => {
     expect(m.inputMiss).toBe(1_000_000)
     expect(m.tokens).toBe(3_500_000)
   })
-  // Task 1: tokenPeak/tokenOff 拆分（与费用同源，按 isPeakTime 记账）
+  // Task 1: tokenPeak/tokenOff 拆分（与费用同源，按命中规则是否带时段记账）
   it('splits tokens by peak/off in daily and hourly rows', () => {
     const peak = rec({
       time: new Date(2026, 7, 14, 10, 0).getTime(),

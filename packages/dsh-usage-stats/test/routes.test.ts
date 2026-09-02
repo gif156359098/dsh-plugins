@@ -154,7 +154,7 @@ describe('routeConfig', () => {
     const res = await call(h, fakeReq('GET'))
     const body = JSON.parse(res.body)
     expect(body.ok).toBe(true)
-    expect(body.value.peakWindows).toBe(DEFAULT_CONFIG.peakWindows)
+    expect(body.value).toEqual(DEFAULT_CONFIG)
   })
   it('normalizes and persists a PUT', async () => {
     const saved: unknown[] = []
@@ -166,6 +166,7 @@ describe('routeConfig', () => {
         },
       }),
     )
+    // 兼容：请求体里残留的旧 peakWindows 字段被宽容读取并丢弃（不再写回）
     const res = await call(
       h,
       fakeReq('PUT', JSON.stringify({ enabled: false, peakWindows: '8-10', retentionDays: 300 })),
@@ -173,7 +174,7 @@ describe('routeConfig', () => {
     const body = JSON.parse(res.body)
     expect(body.ok).toBe(true)
     expect(body.value.enabled).toBe(false)
-    expect(body.value.peakWindows).toBe('8-10')
+    expect('peakWindows' in body.value).toBe(false)
     expect(body.value.retentionDays).toBe(300)
     expect(saved).toHaveLength(1)
     expect((saved[0] as { retentionDays: number }).retentionDays).toBe(300)
@@ -195,7 +196,7 @@ describe('routeConfig', () => {
     const saved: unknown[] = []
     const h = routeConfig(
       routes({
-        getConfig: () => ({ ...DEFAULT_CONFIG, enabled: false, peakWindows: '8-10' }),
+        getConfig: () => ({ ...DEFAULT_CONFIG, enabled: false }),
         setConfig: async (cfg) => {
           saved.push(cfg)
           return true
@@ -209,7 +210,6 @@ describe('routeConfig', () => {
     const body = JSON.parse(res.body)
     expect(body.ok).toBe(true)
     expect(body.value.enabled).toBe(false) // 部分写不覆盖其他字段
-    expect(body.value.peakWindows).toBe('8-10')
     expect(body.value.ui).toEqual({ metric: 'tokens', unit: 'cn', chart: 'line' })
     expect((saved[0] as { enabled: boolean }).enabled).toBe(false)
   })

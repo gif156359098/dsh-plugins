@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createCardModel,
+  deriveWindowsText,
   parsePriceLines,
   serializePriceLines,
   parseWindowsText,
@@ -110,13 +111,33 @@ describe('parseWindowsText', () => {
   })
 })
 
+describe('deriveWindowsText', () => {
+  it('collects and merges windows from rules with hours across models', () => {
+    expect(
+      deriveWindowsText([
+        { model: 'm1', days: 'weekday', hours: '9-12,14-18', hit: 1, miss: 2, out: 3 },
+        { model: 'm2', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+        { model: 'm3', days: 'weekend', hours: '10-13', hit: 1, miss: 2, out: 3 },
+      ]),
+    ).toBe('9-13,14-18') // 10-13 与 9-12 衔接合并为 9-13
+  })
+  it('returns empty when no rule carries hours (third-party flat pricing)', () => {
+    expect(deriveWindowsText([{ model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }])).toBe(
+      '',
+    )
+    expect(deriveWindowsText([])).toBe('')
+  })
+})
+
 describe('createCardModel', () => {
-  it('seeds from the backend value', async () => {
+  it('seeds from the backend value and derives the highlight window from prices', async () => {
     const b = backend({
       enabled: false,
       sidebarCost: false,
-      peakWindows: '9-12,14-18',
-      prices: [{ model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+      prices: [
+        { model: 'm1', days: 'weekday', hours: '9-12,14-18', hit: 1, miss: 2, out: 3 },
+        { model: 'm1', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
+      ],
       retentionDays: 7,
       refreshSeconds: 8,
     })
@@ -124,30 +145,29 @@ describe('createCardModel', () => {
     await settle()
     expect(m.getSnapshot().ready).toBe(true)
     expect(m.getSnapshot().enabled).toBe(false)
-    expect(m.getSnapshot().pricesText).toBe('m1 daily 1 2 3')
+    expect(m.getSnapshot().pricesText).toBe('m1 weekday 9-12,14-18 1 2 3\nm1 daily 4 5 6')
     expect(m.getSnapshot().retentionText).toBe('7')
     expect(m.getSnapshot().dirty).toBe(false)
     expect(m.getSnapshot().refreshSeconds).toBe(8)
-    expect(m.getSnapshot().peakWindowsText).toBe('9-12,14-18')
+    expect(m.getSnapshot().priceWindowsText).toBe('9-12,14-18')
     expect(m.getSnapshot().sidebarCost).toBe(false)
   })
   it('invalid fields block save and mark dirty', async () => {
     const m = createCardModel(backend({}))
     await settle()
-    m.setWindowsText('bad')
+    m.setPricesText('m1 daily 1 2')
     m.setRefreshText('99999')
-    expect(m.getSnapshot().windowsInvalid).toBe(true)
+    expect(m.getSnapshot().pricesInvalid).toBe(true)
     expect(m.getSnapshot().refreshInvalid).toBe(true)
     expect(m.getSnapshot().dirty).toBe(true)
     await m.save()
     expect(m.getSnapshot().failed).toBe(true)
   })
-  it('save sends ONE full config with v2 rules and normalizes windows order', async () => {
+  it('save sends ONE full config with v2 rules (no peakWindows field)', async () => {
     const b = backend({})
     const m = createCardModel(b)
     await settle()
     m.setPricesText('m1 weekday 9-12,14-18 1 2 3\nm1 daily 4 5 6')
-    m.setWindowsText('14-18,9-12')
     m.setRetentionText('30')
     m.setRefreshText('10')
     await m.save()
@@ -156,7 +176,6 @@ describe('createCardModel', () => {
     expect(b.saved[0]).toEqual({
       enabled: true,
       sidebarCost: true,
-      peakWindows: '9-12,14-18',
       prices: [
         { model: 'm1', days: 'weekday', hours: '9-12,14-18', hit: 1, miss: 2, out: 3 },
         { model: 'm1', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
@@ -165,6 +184,7 @@ describe('createCardModel', () => {
       refreshSeconds: 10,
     })
     expect(m.getSnapshot().dirty).toBe(false)
+    expect(m.getSnapshot().priceWindowsText).toBe('9-12,14-18') // 推导自刚保存的价格表
   })
   it('save includes sidebarCost when toggled', async () => {
     const b = backend({})
@@ -192,7 +212,6 @@ describe('createCardModel', () => {
   it('discard reverts edits', async () => {
     const b = backend({
       enabled: true,
-      peakWindows: '9-12,14-18',
       prices: [],
       retentionDays: 0,
       refreshSeconds: 15,
@@ -200,17 +219,16 @@ describe('createCardModel', () => {
     const m = createCardModel(b)
     await settle()
     m.setEnabled(false)
-    m.setWindowsText('0-24')
+    m.setPricesText('m2 daily 1 2 3')
     expect(m.getSnapshot().dirty).toBe(true)
     m.discard()
     expect(m.getSnapshot().enabled).toBe(true)
-    expect(m.getSnapshot().windowsText).toBe('9-12,14-18')
+    expect(m.getSnapshot().pricesText).toBe('')
     expect(m.getSnapshot().dirty).toBe(false)
   })
   it('per-field reset returns to baseline', async () => {
     const b = backend({
       enabled: true,
-      peakWindows: '9-12,14-18',
       prices: [],
       retentionDays: 0,
       refreshSeconds: 15,
@@ -258,7 +276,7 @@ describe('createCardModel.replacePrices', () => {
     const b = backend({})
     const m = createCardModel(b)
     await settle()
-    m.setWindowsText('bad')
+    m.setRefreshText('99999')
     const outcome = await m.replacePrices('glm-4.5 daily 5 2 20')
     expect(outcome).toBe('staged')
     expect(b.saved).toHaveLength(0)

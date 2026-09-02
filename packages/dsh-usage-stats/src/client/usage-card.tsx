@@ -82,20 +82,6 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
           </div>
           <div className={styles.field}>
             <div className={styles.labelRow}>
-              <label className={styles.label}>{t('usage-stats.peakWindows')}</label>
-              <button type="button" className={styles.reset} onClick={() => model.resetWindows()}>
-                {t('usage-stats.reset')}
-              </button>
-            </div>
-            <input
-              className={`${styles.input}${snap.windowsInvalid ? ' ' + styles.inputInvalid : ''}`}
-              value={snap.windowsText}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => model.setWindowsText(e.target.value)}
-            />
-            <span className={styles.hint}>{t('usage-stats.peakWindowsHint')}</span>
-          </div>
-          <div className={styles.field}>
-            <div className={styles.labelRow}>
               <label className={styles.label}>{t('usage-stats.prices')}</label>
               <button
                 type="button"
