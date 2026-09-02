@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { SUMMARIZE_INPUT_CHARS, SUMMARIZE_TIMEOUT_MS } from './model.js'
+import { MAX_SUMMARIZE_ATTEMPTS, SUMMARIZE_INPUT_CHARS, SUMMARIZE_TIMEOUT_MS } from './model.js'
 import { pythonCmd } from './cli.js'
 import type { SummarizeMode } from './model.js'
 
@@ -355,10 +355,79 @@ function summarizeHeadless(
 }
 
 /**
+ * 摘要 LLM 调用失败（dsh-model 后端内部错误形态）：
+ * 携带 dsh-llm 稳定错误码（如 RATE_LIMIT/TRANSPORT 等）与 provider 建议的
+ * 重试延迟，供有限重试判定使用；无码时按消息启发式（见 isRetryableSummarizeFailure）。
+ */
+class SummarizeLlmError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+    readonly providerRetryAfterMs?: number,
+  ) {
+    super(message)
+    this.name = 'SummarizeLlmError'
+  }
+}
+
+/** 与 dsh-llm retry-policy 默认重试集合一致的可重试错误码。 */
+const RETRYABLE_SUMMARIZE_CODES = new Set([
+  'EMPTY_RESPONSE',
+  'RATE_LIMIT',
+  'SERVER',
+  'TIMEOUT',
+  'TRANSPORT',
+])
+
+/** 无结构化错误码时按消息启发式判定瞬态错误（限速/服务端/超时/网络）。 */
+function isTransientSummarizeMessage(message: string): boolean {
+  return (
+    /\b429\b|rate.?limit|too many requests/i.test(message) ||
+    /\b5\d\d\b/.test(message) ||
+    /\btime(?:d)?\s*out\b|timeout/i.test(message) ||
+    /\b(?:network|connection|socket|fetch)\b|\bECONN[A-Z]+\b|premature close|terminated|other side closed|did not get a response|closed unexpectedly/i.test(
+      message,
+    )
+  )
+}
+
+/** 摘要失败是否值得有限重试（瞬态可重试；AUTH/QUOTA/CONTEXT_WINDOW 等不重试）。 */
+export function isRetryableSummarizeFailure(error: unknown): boolean {
+  if (error instanceof SummarizeLlmError) {
+    if (error.code !== undefined) return RETRYABLE_SUMMARIZE_CODES.has(error.code)
+    return isTransientSummarizeMessage(error.message)
+  }
+  if (error instanceof Error) return isTransientSummarizeMessage(error.message)
+  return false
+}
+
+function summarizeFailureCode(error: unknown): string | undefined {
+  return error instanceof SummarizeLlmError ? error.code : undefined
+}
+
+function summarizeFailureRetryAfter(error: unknown): number | undefined {
+  return error instanceof SummarizeLlmError ? error.providerRetryAfterMs : undefined
+}
+
+/** 有限重试的等待：优先 provider 建议延迟，否则指数退避 500ms*2^n（带 0~25% 抖动）。 */
+function summarizeRetryDelay(error: unknown, attempt: number): number {
+  const server = summarizeFailureRetryAfter(error)
+  if (server !== undefined && Number.isFinite(server) && server > 0) return server
+  return 500 * 2 ** (attempt - 1) * (1 - Math.random() * 0.25)
+}
+
+/**
  * dsh-model 后端：进程内直连 DSH LLM 服务（ctx.llm.stream），复用
  * summarize.txt 提示词模板。不再起子 agent——apiKey/baseURL/推理档位
  * 全部继承 DSH 官方 provider 配置（llm-deepseek / llm-pi-ai 等）。
- * 失败/超时抛错（调用方写 unavailable note）。
+ *
+ * 有限重试：DSH 的 llm-retry 只是在 agent/request-error 上对 agent 循环内
+ * 请求生效，本文路径（agent 外直连 stream）享受不到，因此对瞬态失败
+ * （RATE_LIMIT/SERVER/TIMEOUT/TRANSPORT/EMPTY_RESPONSE，或消息启发式命中
+ * 限速/网络）自行退避重试最多 MAX_SUMMARIZE_ATTEMPTS 次；重试总耗时受
+ * SUMMARIZE_TIMEOUT_MS 预算约束（单次尝试超时=剩余预算，退避超出预算不再
+ * 重试）。AUTH/QUOTA/CONTEXT_WINDOW 等非瞬态或不满足预算时立即失败。
+ * 最终错误消息带 provider/model 与尝试次数（调用方写 unavailable note）。
  */
 function summarizeDshModel(
   opts: SummarizeOptions,
@@ -374,19 +443,26 @@ function summarizeDshModel(
       ),
     )
   }
-  return new Promise((resolve, reject) => {
-    const systemPrompt =
-      loadSummarizePrompt(pluginDir, opts.agentName) + languageDirective(detectUserLanguage(render))
-    const transcript = trimForSummary(render)
+  const provider = opts.summarizeProvider as string
+  const model = opts.summarizeModel as string
+  const systemPrompt =
+    loadSummarizePrompt(pluginDir, opts.agentName) + languageDirective(detectUserLanguage(render))
+  const transcript = trimForSummary(render)
+  const deadline = Date.now() + SUMMARIZE_TIMEOUT_MS
+
+  /** 单次尝试：剩余预算内超时；失败抛 SummarizeLlmError（含稳定错误码）。 */
+  const attempt = async (): Promise<string> => {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new SummarizeLlmError('summarization timed out', 'TIMEOUT')
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), SUMMARIZE_TIMEOUT_MS)
+    const timer = setTimeout(() => controller.abort(), remaining)
     timer.unref?.()
-    const chunks: string[] = []
-    ;(async () => {
+    try {
+      const chunks: string[] = []
       try {
         for await (const chunk of llm.stream({
-          provider: opts.summarizeProvider as string,
-          model: opts.summarizeModel as string,
+          provider,
+          model,
           system: systemPrompt,
           messages: [
             {
@@ -402,20 +478,64 @@ function summarizeDshModel(
           }
           // 终止 finish：error/aborted 视为失败（failure 携带稳定错误码与消息）。
           if (chunk.type === 'finish') {
-            const reason = chunk.reason as { kind?: string; failure?: { message?: string } }
+            const reason = chunk.reason as {
+              kind?: string
+              failure?: { message?: string; code?: string; providerRetryAfterMs?: number }
+            }
             if (reason?.kind === 'error' || reason?.kind === 'aborted') {
-              throw new Error(reason.failure?.message || `dsh model stream ${reason.kind}`)
+              throw new SummarizeLlmError(
+                reason.failure?.message || `dsh model stream ${reason.kind}`,
+                reason.failure?.code,
+                reason.failure?.providerRetryAfterMs,
+              )
             }
           }
         }
-        resolve(chunks.join('').trim())
+        return chunks.join('').trim()
       } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)))
-      } finally {
-        clearTimeout(timer)
+        // 迭代中抛出的错误（网络/超时等）也归一为带码失败形态
+        const e = error instanceof Error ? error : new Error(String(error))
+        if (error instanceof SummarizeLlmError) throw error
+        throw new SummarizeLlmError(e.message)
       }
-    })()
-  })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  const sleep = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      const t = setTimeout(resolve, ms)
+      t.unref?.()
+    })
+
+  const fail = (error: unknown, attempts: number): SummarizeLlmError => {
+    const detail =
+      error instanceof SummarizeLlmError || error instanceof Error ? error.message : String(error)
+    return new SummarizeLlmError(
+      `summarize ${provider}/${model} failed after ${attempts} attempt(s): ${detail}`,
+      summarizeFailureCode(error),
+      summarizeFailureRetryAfter(error),
+    )
+  }
+
+  return (async () => {
+    let lastError: unknown
+    for (let attemptNo = 1; attemptNo <= MAX_SUMMARIZE_ATTEMPTS; attemptNo++) {
+      try {
+        return await attempt()
+      } catch (error) {
+        lastError = error
+        if (attemptNo >= MAX_SUMMARIZE_ATTEMPTS || !isRetryableSummarizeFailure(error)) {
+          throw fail(error, attemptNo)
+        }
+        const delay = summarizeRetryDelay(error, attemptNo)
+        if (Date.now() + delay >= deadline) throw fail(error, attemptNo)
+        await sleep(delay)
+      }
+    }
+    throw fail(lastError, MAX_SUMMARIZE_ATTEMPTS)
+  })()
 }
 
 /** 加载摘要系统提示词模板（prompts/summarize.txt；缺失时用内联兜底）。 */

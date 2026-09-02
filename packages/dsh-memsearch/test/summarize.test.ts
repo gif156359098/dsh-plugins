@@ -162,9 +162,11 @@ describe('summarizeTurn 进程内直连（dsh-model）', () => {
     expect(capturedSystem).toContain('Never write in English')
   })
 
-  it('error finish 抛错（调用方写 unavailable note）', async () => {
+  it('error finish 抛错（调用方写 unavailable note）；非瞬态 AUTH 不重试', async () => {
+    let calls = 0
     const llm: LlmLike = {
       stream: async function* () {
+        calls += 1
         yield { type: 'finish', reason: { kind: 'error', failure: { message: 'AUTH failed' } } }
       },
     }
@@ -181,7 +183,130 @@ describe('summarizeTurn 进程内直连（dsh-model）', () => {
         PLUGIN_DIR,
         'transcript',
       ),
+    ).rejects.toThrow(/deepseek-official\/deepseek-v4-flash/)
+    expect(calls).toBe(1)
+  })
+
+  it('RATE_LIMIT（429）瞬态错误：有限重试后成功，重试携带上下文', async () => {
+    let calls = 0
+    const llm: LlmLike = {
+      stream: async function* () {
+        calls += 1
+        if (calls < 3) {
+          yield {
+            type: 'finish',
+            reason: {
+              kind: 'error',
+              failure: { message: '429 status code (no body)', code: 'RATE_LIMIT' },
+            },
+          }
+        }
+        yield { type: 'text-delta', index: 0, text: '- 重试后的摘要' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+    const out = await summarizeTurn(
+      {},
+      {
+        ...base,
+        summarizeMode: 'dsh-model',
+        summarizeProvider: 'amd-cloud',
+        summarizeModel: 'DeepSeek-V4-Flash',
+        llm,
+      },
+      PLUGIN_DIR,
+      '[User] 帮我总结\n[Assistant] 好',
+    )
+    expect(out).toBe('- 重试后的摘要')
+    expect(calls).toBe(3) // 2 次 RATE_LIMIT + 1 次成功
+  })
+
+  it('RATE_LIMIT 持续限速：重试耗尽后抛错，消息含 provider/model 与尝试次数', async () => {
+    let calls = 0
+    const llm: LlmLike = {
+      stream: async function* () {
+        calls += 1
+        yield {
+          type: 'finish',
+          reason: {
+            kind: 'error',
+            failure: { message: '429 status code (no body)', code: 'RATE_LIMIT' },
+          },
+        }
+      },
+    }
+    await expect(
+      summarizeTurn(
+        {},
+        {
+          ...base,
+          summarizeMode: 'dsh-model',
+          summarizeProvider: 'amd-cloud',
+          summarizeModel: 'DeepSeek-V4-Flash',
+          llm,
+        },
+        PLUGIN_DIR,
+        'transcript',
+      ),
+    ).rejects.toThrow(/amd-cloud\/DeepSeek-V4-Flash.*3 attempt\(s\)/)
+    expect(calls).toBe(3)
+  })
+
+  it('QUOTA（余额不足）非瞬态：不重试', async () => {
+    let calls = 0
+    const llm: LlmLike = {
+      stream: async function* () {
+        calls += 1
+        yield {
+          type: 'finish',
+          reason: {
+            kind: 'error',
+            failure: { message: 'quota exceeded', code: 'QUOTA' },
+          },
+        }
+      },
+    }
+    await expect(
+      summarizeTurn(
+        {},
+        {
+          ...base,
+          summarizeMode: 'dsh-model',
+          summarizeProvider: 'amd-cloud',
+          summarizeModel: 'DeepSeek-V4-Flash',
+          llm,
+        },
+        PLUGIN_DIR,
+        'transcript',
+      ),
     ).rejects.toThrow()
+    expect(calls).toBe(1)
+  })
+
+  it('流中抛出的错误（无 finish chunk）也按瞬态判定重试', async () => {
+    let calls = 0
+    const llm: LlmLike = {
+      stream: async function* () {
+        calls += 1
+        if (calls < 2) throw new Error('network error: ECONNRESET')
+        yield { type: 'text-delta', index: 0, text: '- 第二次成功' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+    const out = await summarizeTurn(
+      {},
+      {
+        ...base,
+        summarizeMode: 'dsh-model',
+        summarizeProvider: 'amd-cloud',
+        summarizeModel: 'DeepSeek-V4-Flash',
+        llm,
+      },
+      PLUGIN_DIR,
+      'transcript',
+    )
+    expect(out).toBe('- 第二次成功')
+    expect(calls).toBe(2)
   })
 
   it('llm 服务缺席时抛错', async () => {

@@ -66,6 +66,8 @@ export const MEMSEARCH_MARKER = '[memsearch] Memory available.'
 export const SEARCH_TOP_K = 3
 export const SEARCH_TIMEOUT_MS = 15000
 export const SUMMARIZE_TIMEOUT_MS = 30000
+/** dsh-model 后端对瞬态失败（限速/服务端/网络/超时）的有限重试次数上限。 */
+export const MAX_SUMMARIZE_ATTEMPTS = 3
 export const CAPTURE_MAX_CHARS = 6000
 /** summarizer 输入上限：摘要子代理请求只发前 N 字符，降低低命中请求体积。 */
 export const SUMMARIZE_INPUT_CHARS = 3000
