@@ -54,6 +54,8 @@ export const zh = {
   'notif.questionBody': '会话「{title}」有一个问题待回答',
   'notif.taskDoneTitle': '任务完成',
   'notif.taskDoneBody': '会话「{title}」已完成',
+  'notif.taskDoneDeferredBody':
+    '会话「{title}」已结束，todo 状态可能未同步（{count} 项未标记完成）',
   'notif.taskFailTitle': '任务失败',
   'notif.taskFailBody': '会话「{title}」执行出错',
 } as const
@@ -109,6 +111,8 @@ export const en = {
   'notif.questionBody': 'Session "{title}" has a question waiting',
   'notif.taskDoneTitle': 'Task done',
   'notif.taskDoneBody': 'Session "{title}" has completed',
+  'notif.taskDoneDeferredBody':
+    'Session "{title}" has ended; todo may be out of sync ({count} item(s) not marked done)',
   'notif.taskFailTitle': 'Task failed',
   'notif.taskFailBody': 'Session "{title}" hit an error',
 } satisfies Record<DesktopLocaleKey, string>

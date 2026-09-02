@@ -39,6 +39,26 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 > `$DSH_HOME/plugins/dsh-desktop/config.json` 的 `shortcut.location` 字段修改
 > （`desktop` / `start-menu` / `both`）。
 
+## 通知：todo 感知（已知限制，待官方 API 完善后升级）
+
+会话任务创建 todo 列表并用子代理/子会话执行时，子项的完成不应打扰用户以为
+「整个任务完成」。本插件当前的 task-done 通知会读取会话自身的 todo 列表投影
+（`SessionProjectionMap.todos`）：完成时 todo 未全部标记 completed → 抑制通知，
+待 todo 补全或宽限期（60s）后降级提醒（正文注明 todo 可能未同步）。
+
+**已知限制**：DSH 当前（0.1.2-alpha.x 内测版）并未在任务完成事件中显式标识
+「本次完成的是 todo 列表项还是整个会话任务」，官方 API 也无 todo 项与子代理
+任务的直接关联信息。现实现是**基于 todo 投影状态的间接推断**，存在两个理论
+边界：①todo 未全部完成但会话真正结束（如用户中途取消/放弃剩余 todo）时，
+首次完成事件会被抑制，仅靠 60s 降级提醒兜底；②子代理会话自身的 todo 投影
+可能为空（todo 列表在主会话），此时按原行为通知。
+
+**升级计划**：DSH 发布正式版（或后续版本完善事件/API，例如 todo 完成事件、
+会话任务与 todo 项的关联字段）后，本实现应升级为直接消费官方事件（todo
+`todo/write` 增量 + 子代理完成事件配对），替换当前的间接推断。改动点
+集中在 `src/client/bridge.ts` 的 todo 感知逻辑（`checkSession` 完成分支 +
+`graceTodoSuppressed` 宽限回退），届时按官方事件语义重写即可。
+
 ## 数据文件
 
 - `$DSH_HOME/plugins/dsh-desktop/config.json` — 插件配置

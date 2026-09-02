@@ -62,6 +62,10 @@ interface SessionSummaryRow {
   parentId?: string
   /** 会话是否作为子代理创建（service.d.ts:45）。 */
   origin?: 'subagent'
+  /** 会话自身的 todo 列表投影（SessionProjectionMap.todos；null = 尚未写过）。 */
+  projectionValues?: {
+    todos?: readonly { content: string; status: 'pending' | 'in_progress' | 'completed' }[] | null
+  }
 }
 interface ConversationSnapshotView {
   pending: readonly { kind: 'approval' | 'question' }[]
@@ -280,6 +284,9 @@ export function apply(ctx: ClientCtx): void {
             // fix round 2：身份字段透传（通知桥用于排除子代理的 task-done）
             parentId: s.parentId,
             origin: s.origin,
+            // todo 感知：会话自身的 todo 列表投影（SessionProjectionMap.todos；
+            // null = 尚未写过；缺省 = 投影不可得）
+            todos: s.projectionValues?.todos ?? null,
           }))
       },
       subscribe: (fn) => ctx.sessions.list.subscribe(fn),
@@ -315,6 +322,11 @@ export function apply(ctx: ClientCtx): void {
     },
     notify: createNotifyImpl(() => configCache?.notifications.channel ?? 'shell'),
     now: () => Date.now(),
+    // todo 宽限补发调度：真实 setTimeout；桥 dispose/reset 时统一清理。
+    setTimer: (fn, ms) => {
+      const h = setTimeout(fn, ms)
+      return () => clearTimeout(h)
+    },
     // 通知文案走同一套字典（locales.ts notif.*）；t 已剥掉 NS 前缀
     t: (key, params) => t(key, params),
   })

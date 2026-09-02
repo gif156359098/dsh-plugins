@@ -23,6 +23,7 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
       running?: boolean
       origin?: 'subagent'
       parentId?: string
+      todos?: SessionRow['todos']
     }
   >()
   // 单会话快照状态：id → 快照字段（模拟 ConversationSnapshot 子集）
@@ -30,6 +31,8 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
   // B3：记录每次会话快照 getSnapshot 调用的会话 id（惰性验证）
   const sessionCalls: string[] = []
   let subscriber: (() => void) | null = null
+  // 宽限计时器替身：pending 数组 + fireAt(i) 手动触发 / cancelAll
+  const timers: Array<{ fn: () => void; cancelled: boolean }> = []
 
   const deps: BridgeDep = {
     list: {
@@ -42,6 +45,7 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
           completed: r.completed,
           parentId: r.parentId,
           origin: r.origin,
+          todos: r.todos ?? null,
         })),
       subscribe: (fn) => {
         subscriber = fn
@@ -73,6 +77,13 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
     // 文案桩：key 原样返回（{param} 插值由真实 locale 层负责，此处不测文案）
     t: (key: string, params?: Record<string, unknown>) =>
       params === undefined ? key : `${key}:${JSON.stringify(params)}`,
+    setTimer: (fn) => {
+      const t = { fn, cancelled: false }
+      timers.push(t)
+      return () => {
+        t.cancelled = true
+      }
+    },
     ...over,
   }
   return {
@@ -81,8 +92,15 @@ function makeDeps(over: Partial<BridgeDep> = {}) {
     rows,
     snaps,
     sessionCalls,
+    timers,
     /** 模拟 list 快照再次发布（状态未变 → 不应重复通知）。 */
     emitChange: () => subscriber?.(),
+    /** 手动触发第 i 个未取消的宽限计时器。 */
+    fireTimer: (i = 0) => {
+      const t = timers.filter((x) => !x.cancelled)[i]
+      if (t === undefined) throw new Error('no pending timer')
+      t.fn()
+    },
   }
 }
 
@@ -351,5 +369,163 @@ describe('createBridge', () => {
     const q = calls.find((c) => c.type === 'question')
     expect(q?.title).toBe('notif.questionTitle|')
     expect(q?.body).toBe('notif.questionBody|会话s1')
+  })
+
+  // ---- todo 感知：完成时 todo 未关 → 抑制 task-done（用户反馈修复）----
+  const todo = (
+    content: string,
+    status: 'pending' | 'in_progress' | 'completed' = 'completed',
+  ) => ({
+    content,
+    status,
+  })
+
+  it('todo 未完成（pending 存在）时 completed 升沿抑制 task-done', () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', {
+      completed: true,
+      todos: [todo('修复登录', 'completed'), todo('写测试', 'pending')],
+    })
+    bridge.start()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+  })
+
+  it('todo 全部完成时正常 task-done', () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { completed: true, todos: [todo('修复登录'), todo('写测试')] })
+    bridge.start()
+    expect(calls.some((c) => c.type === 'task-done' && c.sessionId === 's1')).toBe(true)
+  })
+
+  it('todo 未完成时 running 下降沿也抑制 task-done', () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { running: true, todos: [todo('修复登录', 'in_progress')] })
+    bridge.start()
+    rows.set('s1', { running: false, todos: [todo('修复登录', 'in_progress')] })
+    emitChange()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+  })
+
+  it('无 todo 列表（空/缺省）维持原行为（不抑制）', () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { completed: true, todos: null })
+    bridge.start()
+    expect(calls.some((c) => c.type === 'task-done' && c.sessionId === 's1')).toBe(true)
+    const { deps: d2, calls: c2, rows: r2 } = makeDeps()
+    const b2 = createBridge(d2)
+    r2.set('s2', { completed: true })
+    b2.start()
+    expect(c2.some((c) => c.type === 'task-done' && c.sessionId === 's2')).toBe(true)
+  })
+
+  it('todo 未完成时子代理（origin=subagent）仍不通知（双条件叠加）', () => {
+    const { deps, calls, rows } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('sa', { completed: true, origin: 'subagent', todos: [todo('干活', 'pending')] })
+    bridge.start()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+  })
+
+  it('抑制期间 todo 更新为全完成 → 立即补发正常 task-done', () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { running: true, todos: [todo('修复登录', 'pending')] })
+    bridge.start()
+    rows.set('s1', { running: false, todos: [todo('修复登录', 'pending')] })
+    emitChange()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+    // DeepSeek 补写 todo：全完成
+    rows.set('s1', { running: false, todos: [todo('修复登录', 'completed')] })
+    emitChange()
+    expect(calls.some((c) => c.type === 'task-done' && c.sessionId === 's1')).toBe(true)
+  })
+
+  it('抑制期间会话重新 running → 清除抑制，下次真完成再判', () => {
+    const { deps, calls, rows, emitChange } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { running: true, todos: [todo('修复登录', 'pending')] })
+    bridge.start()
+    rows.set('s1', { running: false, todos: [todo('修复登录', 'pending')] })
+    emitChange()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+    // 新一轮工作开始：running 重新为 true
+    rows.set('s1', { running: true, todos: [todo('修复登录', 'pending')] })
+    emitChange()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+    // 新一轮完成且 todo 仍开着 → 重新抑制（不通知）；todo 全完成 → 通知
+    rows.set('s1', { running: false, todos: [todo('修复登录', 'completed')] })
+    emitChange()
+    expect(calls.some((c) => c.type === 'task-done' && c.sessionId === 's1')).toBe(true)
+  })
+
+  it('宽限到期 todo 仍未关且 idle → 降级提醒（正文含剩余计数）', () => {
+    const { deps, calls, rows, emitChange, timers, fireTimer } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { running: true, todos: [todo('A', 'pending'), todo('B', 'completed')] })
+    bridge.start()
+    rows.set('s1', { running: false, todos: [todo('A', 'pending'), todo('B', 'completed')] })
+    emitChange()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+    expect(timers.length).toBe(1)
+    fireTimer()
+    const done = calls.filter((c) => c.type === 'task-done')
+    expect(done).toHaveLength(1)
+    expect(done[0].body).toContain('"count":"1"')
+  })
+
+  it('宽限到期 todo 已全完成 → 正常补发 task-done', () => {
+    const { deps, calls, rows, emitChange, fireTimer } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { running: true, todos: [todo('A', 'pending')] })
+    bridge.start()
+    rows.set('s1', { running: false, todos: [todo('A', 'pending')] })
+    emitChange()
+    // 宽限期间 todo 补全（但未触发 list 变化？模拟直接到期）
+    rows.set('s1', { running: false, todos: [todo('A', 'completed')] })
+    fireTimer()
+    const done = calls.filter((c) => c.type === 'task-done')
+    expect(done).toHaveLength(1)
+    expect(done[0].body).toContain('notif.taskDoneBody')
+  })
+
+  it('宽限到期会话仍 running → 保留抑制不通知，并重排宽限（二次到期再判）', () => {
+    const { deps, calls, rows, emitChange, timers, fireTimer } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { running: true, todos: [todo('A', 'pending')] })
+    bridge.start()
+    rows.set('s1', { running: false, todos: [todo('A', 'pending')] })
+    emitChange()
+    expect(timers.length).toBe(1)
+    // 新一轮又开始了（list 发布），宽限到期：running → 保留抑制并重排
+    rows.set('s1', { running: true, todos: [todo('A', 'pending')] })
+    fireTimer()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
+    expect(timers.length).toBe(2)
+    // 第二次宽限到期：本轮完成（idle）且 todo 仍未关 → 降级提醒
+    rows.set('s1', { running: false, todos: [todo('A', 'pending')] })
+    fireTimer(1)
+    const done = calls.filter((c) => c.type === 'task-done')
+    expect(done).toHaveLength(1)
+    expect(done[0].body).toContain('"count":"1"')
+  })
+
+  it('_reset 清空抑制状态与宽限计时器', () => {
+    const { deps, calls, rows, emitChange, timers } = makeDeps()
+    const bridge = createBridge(deps)
+    rows.set('s1', { running: true, todos: [todo('A', 'pending')] })
+    bridge.start()
+    rows.set('s1', { running: false, todos: [todo('A', 'pending')] })
+    emitChange()
+    expect(timers.length).toBe(1)
+    bridge._reset()
+    expect(timers[0].cancelled).toBe(true)
+    // 清理后重新 start：已完成会话不通知（seen 清空，基线 pass）
+    rows.set('s1', { running: false, todos: [todo('A', 'pending')] })
+    bridge.start()
+    expect(calls.filter((c) => c.type === 'task-done')).toHaveLength(0)
   })
 })
