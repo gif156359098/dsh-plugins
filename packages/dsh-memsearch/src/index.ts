@@ -311,7 +311,12 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
   }
 
   const processTurn = async (
-    session: { id: string; header?: { cwd?: string }; events: unknown[] },
+    session: {
+      id: string
+      header?: { cwd?: string }
+      // 0.1.2-alpha.4：Session.events 已移除，改为按需快照读取（见 capture.ts 的 SessionLike）
+      snapshotEvents?: () => readonly unknown[]
+    },
     turnEndEvent: { data: { turn: number } },
   ): Promise<void> => {
     const projectDir = projectDirFor(session)

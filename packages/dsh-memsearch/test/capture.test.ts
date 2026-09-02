@@ -20,9 +20,9 @@ afterEach(() => {
   }
 })
 
-/** 构造最小 session 事件流。 */
+/** 构造最小 session 事件流（0.1.2-alpha.4：Session.events → snapshotEvents()）。 */
 function makeSession(events: unknown[]): Parameters<typeof renderTurn>[0] {
-  return { id: 'sess-1', events } as Parameters<typeof renderTurn>[0]
+  return { id: 'sess-1', snapshotEvents: () => events } as Parameters<typeof renderTurn>[0]
 }
 
 describe('renderTurn', () => {

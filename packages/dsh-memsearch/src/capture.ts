@@ -15,10 +15,15 @@ export interface SessionEventLike {
   data?: Record<string, unknown>
 }
 
+/**
+ * Session 的最小结构化接口（来自 dsh-session，duck-typing）。
+ * 0.1.2-alpha.4 起 `Session.events` 已被按需读取 API 取代：全量读取走
+ * `snapshotEvents()`（返回不可变数组，与新 `events` 语义等价）。
+ */
 export interface SessionLike {
   id: string
   header?: { cwd?: string }
-  events: SessionEventLike[]
+  snapshotEvents(): readonly SessionEventLike[]
 }
 
 /** `[User]`/`[Assistant]` 文本：取 content 里全部 text 块拼接。 */
@@ -48,6 +53,11 @@ export function hhmmStr(): string {
   return `${pad(now.getHours())}:${pad(now.getMinutes())}`
 }
 
+/** 读取会话当前全部事件（alpha.4 起的按需快照读取，旧 events 已移除）。 */
+function sessionEvents(session: SessionLike): readonly SessionEventLike[] {
+  return session.snapshotEvents()
+}
+
 /**
  * 渲染一轮 turn 为共享 transcript 格式（`[User]`/`[Assistant]`/`[Tool call]`）。
  * 无真实用户消息返回 null。
@@ -57,7 +67,7 @@ export function renderTurn(
   turnEndEvent: { data: { turn: number } },
 ): string | null {
   const turn = turnEndEvent.data.turn
-  const events = session.events
+  const events = sessionEvents(session)
   const startIndex = events.findIndex(
     (event) => event.type === 'turn/start' && event.data?.turn === turn,
   )

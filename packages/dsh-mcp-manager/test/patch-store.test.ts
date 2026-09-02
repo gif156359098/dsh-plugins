@@ -507,11 +507,10 @@ describe('防回归：接管/保存后文件可被 dsh loader 正常加载（无
     // 空文件（js-yaml load 返回 undefined/null）视为空 patch 列表
     const patches = (load(content) ?? []) as unknown[]
     const { composed, warnings } = applyEntryPatches([], patches)
-    // loader 语义：未标记 disabled 的条目默认启用（renderBlock 只对禁用条目写标记行）
-    for (const e of composed) {
-      const o = e as Record<string, unknown>
-      if (o.disabled === undefined) o.disabled = false
-    }
+    // 0.1.2-alpha.2 起 loader 语义：未标记 disabled 的条目不写入该字段（undefined
+    // 即默认启用；仅显式 `- id: x + disabled` patch 行才写入）——与下方
+    // "insert 子项无 disabled 标记时 loader 不设置该字段"断言一致，
+    // 不再做 false 兜底填充（旧 rc.2 时代的兜底与此断言矛盾，见 4904f68 适配）。
     assertNoDuplicate(composed)
     return { composed, warnings }
   }

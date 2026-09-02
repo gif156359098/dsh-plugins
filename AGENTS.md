@@ -223,3 +223,26 @@ var(--dsw-alias-button-info-fill)`
      launcher.json 的 server.url，壳"复用已有服务"分支导航同一地址）。排查特征：
      壳/浏览器页面出现 "dsh web authentication required; reopen the URL printed
      by dsh web"（dsh-client-connection 的 401 文案）。
+- **2026-09-01（dsh 0.1.2-alpha.4 适配——一次小扫描，一次真破坏）**：alpha.2 → alpha.4
+  对插件 API 的破坏面很小，全仓库只有两处需要改代码：
+  1. **`Session.events` 已移除**（dsh-session）——被按需读取 API 取代：
+     `seq`（getter，下一个事件序号 = 日志长度）、`eventAt(seq)`（单事件）、
+     `snapshotEvents(from?, to?)`（不可变数组快照，全量读取语义等价旧 `events`）、
+     `ownEvents()`/`isOwnSeq()`（fork 继承分割）。dsh-memsearch 的
+     `capture.ts` 直接用 `session.events` 会**运行时 TypeError**（类型层因 duck-typing
+     不报错，重灾区）。修复：duck-typed `SessionLike` 改为
+     `snapshotEvents(): readonly SessionEventLike[]`。
+  2. **`SessionSeq` / `SessionLogOffset` 强类型区分**：`SessionEvent.seq` 从 `number`
+     变为 `BrandedNumber<'SessionSeq'>`，`Session` 的 `seq` getter /
+     `snapshotEvents` 边界 / `ProjectionDefinition.init` 第二参数都是
+     `SessionLogOffset`。**读取兼容（branded 可赋给 number），但测试里构造
+     SessionEvent mock 字面量必须 `SessionSeq(n)` 包装**（dsh-usage-stats 的
+     recorder.test.ts 即中招，typecheck 报 `Type 'number' is not assignable to type
+'SessionSeq'`）。
+     其余面（dsh-agent pre-step/PreStepDecision、dsh-skill SkillRegistry、
+     dsh-llm createUserMessage/GenerateOptions、dsh-settings installSection、
+     dsh-home-paths resolveDshHome、全部 client 包导出）经 tag 级 .d.ts 对比无变化；
+     alpha.3 移除 SQLite 持久化后端后 `ctx.sessionPersistence` service 仍在
+     （JSONL 后端为默认，`locate(header)` 保留，memsearch 的 duck-typing 路径无感）。
+     **升级流程：10 个插件 package.json 统一版本号 → 根 `pnpm install` →
+     `pnpm typecheck`（品牌类型变化只有编译器能抓全）+ `pnpm build`。**

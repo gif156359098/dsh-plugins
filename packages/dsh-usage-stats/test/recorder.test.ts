@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Recorder, usageToRow } from '../src/recorder'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
 
 const ev = (type: string, data: unknown, time = 1000): SessionEvent => ({
   type: type as SessionEvent['type'],
-  seq: 1,
+  // 0.1.2-alpha.4：SessionEvent.seq 从 number 变为 SessionSeq 品牌类型（强类型区分）
+  seq: SessionSeq(1),
   time,
   data: data as never,
 })
