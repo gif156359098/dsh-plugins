@@ -1,0 +1,96 @@
+/* dsh-usage-stats AI 同步价格表弹窗：官方 dialog 样式语义（同 turn-status
+   dialog.module.css 的镜像），类名无前缀；按钮复用 usage-card 的 save/discard。 */
+.dialogOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+.dialog {
+  width: min(560px, calc(100vw - 48px));
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialogTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dialogLoading {
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dialogTextarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 180px;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  font-family: inherit;
+}
+.dialogTextarea:focus-visible {
+  border-color: var(--dsw-alias-brand-primary);
+  outline: none;
+}
+.dialogHint {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dialogSources {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dialogSourceList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dialogSourceItem {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialogSourceLink {
+  color: var(--dsw-alias-label-secondary);
+  text-decoration: none;
+}
+.dialogSourceLink:hover {
+  color: var(--dsw-alias-label-primary);
+  text-decoration: underline;
+}
+.dialogError {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-error);
+}
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dialogActions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -1,4 +1,11 @@
-import { costOf, isPeakTime, type HourWindow, type PriceRow, type UsageRecord } from './pricing'
+import {
+  costOf,
+  isPeakTime,
+  matchPriceAt,
+  type HourWindow,
+  type PriceRule,
+  type UsageRecord,
+} from './pricing'
 
 export type Range = 'today' | '7d' | '30d' | 'all'
 
@@ -80,8 +87,13 @@ function dayKeyAt(time: number, daysBack: number): string {
   return d.getFullYear() + '-' + mm + '-' + dd
 }
 
-function priceFor(model: string, prices: PriceRow[]) {
-  return prices.find((p) => p.model === model)
+/**
+ * v2：单价由「规则匹配」（matchPriceAt：星期 × 时段最具体命中）决定，
+ * 不再依赖每条记录的 peak/off 双档与全局窗口；isPeakTime 仅用于
+ * costPeak/costOff 的「高峰/闲时」分类标签（与单价解耦）。
+ */
+function priceFor(model: string, time: number, prices: PriceRule[]) {
+  return matchPriceAt(model, time, prices)
 }
 
 export function summarize(
@@ -89,7 +101,7 @@ export function summarize(
   opts: {
     range: Range
     now: number
-    prices: PriceRow[]
+    prices: PriceRule[]
     windows: HourWindow[]
     enabled: boolean
     corruptedCount: number
@@ -143,17 +155,15 @@ export function summarize(
   }
 
   for (const r of filtered) {
-    const price = priceFor(r.model, opts.prices)
+    const price = priceFor(r.model, r.time, opts.prices)
     if (price === undefined) unPriced.add(r.model)
     const hour = new Date(r.time).getHours()
-    // 官方规则：工作日高峰窗口内为高峰，周六/周日全天闲时（isPeakTime）
+    // 单价由规则匹配决定；isPeakTime 仅分类高峰/闲时（展示标签）
     const peak = isPeakTime(r.time, opts.windows)
     const p =
       price === undefined
         ? { hit: 0, miss: 0, out: 0 }
-        : peak
-          ? { hit: price.peakHit, miss: price.peakMiss, out: price.peakOut }
-          : { hit: price.offHit, miss: price.offMiss, out: price.offOut }
+        : { hit: price.hit, miss: price.miss, out: price.out }
     const cost = costOf(r, p)
     // dsh-llm TokenUsage：inputTokens 为纯未命中，命中在 cacheReadTokens
     const missInput = r.input

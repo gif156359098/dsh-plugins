@@ -1,6 +1,7 @@
 import { memo, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent } from 'react'
 import type { CardModel } from './card-model'
+import { SyncPriceDialog } from './sync-dialog'
 import styles from './usage-card.module.css'
 
 export interface UsageCardProps {
@@ -13,6 +14,7 @@ export interface UsageCardProps {
 export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Element {
   const { t, model } = props
   const [open, setOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
   const snap = useSyncExternalStore(
     (l) => model.subscribe(l),
     () => model.getSnapshot(),
@@ -95,6 +97,14 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
           <div className={styles.field}>
             <div className={styles.labelRow}>
               <label className={styles.label}>{t('usage-stats.prices')}</label>
+              <button
+                type="button"
+                className={styles.syncButton}
+                disabled={!snap.ready}
+                onClick={() => setSyncOpen(true)}
+              >
+                {t('usage-stats.card.syncPrice')}
+              </button>
               <button type="button" className={styles.reset} onClick={() => model.resetPrices()}>
                 {t('usage-stats.reset')}
               </button>
@@ -161,6 +171,15 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
             </button>
           </div>
         </div>
+      )}
+      {syncOpen && (
+        <SyncPriceDialog
+          t={t}
+          onUse={(text) => {
+            void model.replacePrices(text)
+          }}
+          onClose={() => setSyncOpen(false)}
+        />
       )}
     </li>
   )

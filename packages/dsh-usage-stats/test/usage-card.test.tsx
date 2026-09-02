@@ -75,7 +75,7 @@ describe('UsageCard', () => {
     await settle()
     const textarea = host.querySelector('textarea') as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
-    setter.call(textarea, 'm1 1 2 3 4 5 6')
+    setter.call(textarea, 'm1 daily 1 2 3')
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
     await vi.waitFor(() => {
       expect((host.querySelector('.' + styles.save) as HTMLButtonElement).disabled).toBe(false)

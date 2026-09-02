@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import type { Range, Summary } from '../src/aggregate'
 import { DEFAULT_CONFIG } from '../src/config-store'
-import { routeConfig, routeSummary, type UsageRoutes } from '../src/routes'
+import { routeConfig, routeSummary, routeSyncPrices, type UsageRoutes } from '../src/routes'
+import type { SyncPriceOutcome } from '../src/sync-prices'
 
 const summary = (over: Partial<Summary> = {}): Summary => ({
   totals: {
@@ -75,6 +76,7 @@ function routes(over: Partial<UsageRoutes> = {}): UsageRoutes {
       }),
     getConfig: () => DEFAULT_CONFIG,
     setConfig: async () => true,
+    // syncPrices 缺省 undefined → routeSyncPrices 返回 internal（测试覆盖）
     ...over,
   }
 }
@@ -221,5 +223,70 @@ describe('routeConfig', () => {
     const body = JSON.parse(res.body)
     expect(body.value.enabled).toBe(true)
     expect(body.value.refreshSeconds).toBe(30)
+  })
+})
+
+describe('routeSyncPrices', () => {
+  const okOutcome: SyncPriceOutcome = {
+    ok: true,
+    value: {
+      prices: [{ model: 'glm-4.5', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+      sources: [{ url: 'https://example.com/a', title: '官方定价' }],
+    },
+  }
+  it('POSTs to the sync pipeline and returns the envelope', async () => {
+    const seen: Array<{ models?: string[] }> = []
+    const h = routeSyncPrices(
+      routes({
+        syncPrices: async (req) => {
+          seen.push(req)
+          return okOutcome
+        },
+      }),
+    )
+    const res = await call(h, fakeReq('POST', JSON.stringify({ models: ['glm-4.5'] })))
+    expect(res.status).toBe(200)
+    const body = JSON.parse(res.body)
+    expect(body).toEqual(okOutcome)
+    expect(seen[0].models).toEqual(['glm-4.5'])
+  })
+  it('omits models when absent (host collects defaults)', async () => {
+    const seen: Array<{ models?: string[] }> = []
+    const h = routeSyncPrices(
+      routes({
+        syncPrices: async (req) => {
+          seen.push(req)
+          return okOutcome
+        },
+      }),
+    )
+    await call(h, fakeReq('POST', '{}'))
+    expect(seen[0].models).toBeUndefined()
+  })
+  it('returns internal error envelope when the sync service is missing', async () => {
+    const h = routeSyncPrices(routes())
+    const res = await call(h, fakeReq('POST', '{}'))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(false)
+    expect(body.error.code).toBe('internal')
+  })
+  it('wraps pipeline exceptions in an internal envelope', async () => {
+    const h = routeSyncPrices(
+      routes({
+        syncPrices: async () => {
+          throw new Error('boom')
+        },
+      }),
+    )
+    const res = await call(h, fakeReq('POST', '{}'))
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(false)
+    expect(body.error.code).toBe('internal')
+    expect(body.error.message).toContain('boom')
+  })
+  it('answers 405 for non-POST methods', async () => {
+    const h = routeSyncPrices(routes({ syncPrices: async () => okOutcome }))
+    const res = await call(h, fakeReq('GET'))
+    expect(res.status).toBe(405)
   })
 })

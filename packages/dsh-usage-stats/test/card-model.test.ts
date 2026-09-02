@@ -25,35 +25,75 @@ function backend(initial: UsageStatsConfigLike = {}): ConfigBackend & { saved: u
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('parsePriceLines', () => {
-  it('parses official lines', () => {
-    const lines =
-      'deepseek-v4-flash 0.10 3.0 9.0 0.05 1.5 4.5\ndeepseek-v4-pro 0.30 9.0 27.0 0.15 4.5 13.5'
+  it('parses v2 rules (3/4/5 token forms)', () => {
+    const lines = [
+      'deepseek-v4-flash weekday 9-12,14-18 0.10 3.0 9.0',
+      'deepseek-v4-flash daily 0.05 1.5 4.5',
+      'glm-4.5 5.0 2.0 20.0',
+      'gpt-4.1 mon-fri,sat 8-10 1 2 3',
+    ].join('\n')
     const r = parsePriceLines(lines)
-    expect(r).toHaveLength(2)
+    expect(r).toHaveLength(4)
     expect(r![0]).toEqual({
       model: 'deepseek-v4-flash',
-      peakHit: 0.1,
-      peakMiss: 3,
-      peakOut: 9,
-      offHit: 0.05,
-      offMiss: 1.5,
-      offOut: 4.5,
+      days: 'weekday',
+      hours: '9-12,14-18',
+      hit: 0.1,
+      miss: 3,
+      out: 9,
+    })
+    expect(r![1]).toEqual({
+      model: 'deepseek-v4-flash',
+      days: 'daily',
+      hours: '',
+      hit: 0.05,
+      miss: 1.5,
+      out: 4.5,
+    })
+    // 3-token：缺省 daily + 全天
+    expect(r![2]).toEqual({ model: 'glm-4.5', days: 'daily', hours: '', hit: 5, miss: 2, out: 20 })
+    // 组合天 + 时段，canonical 归一（mon-fri,sat = mon-sat 连续；8-10 排序）
+    expect(r![3]).toEqual({
+      model: 'gpt-4.1',
+      days: 'mon-sat',
+      hours: '8-10',
+      hit: 1,
+      miss: 2,
+      out: 3,
     })
   })
+  it('normalizes day aliases to canonical text', () => {
+    const r = parsePriceLines('m1 mon-fri 9-12 1 2 3')
+    expect(r![0].days).toBe('weekday')
+    expect(parsePriceLines('m2 weekend 1 2 3')![0].days).toBe('weekend')
+    // 连续天自动合并为区间
+    expect(parsePriceLines('m3 mon,tue,fri 1 2 3')![0].days).toBe('mon-tue,fri')
+  })
   it('rejects malformed lines', () => {
-    expect(parsePriceLines('deepseek-v4-flash 0.10 3.0 9.0 0.05 1.5')).toBeNull()
-    expect(parsePriceLines('deepseek-v4-flash 0.10 3.0 9.0 0.05 1.5 -1')).toBeNull()
-    expect(parsePriceLines('a 1 2 3 4 5 6\nb 1 2 3 4 5 6')).toBeNull()
+    expect(parsePriceLines('m1 daily 1 2')).toBeNull() // 数字不足
+    expect(parsePriceLines('m1 daily 9-12 1 2 3 4')).toBeNull() // 多余 token
+    expect(parsePriceLines('m1 nope 1 2 3')).toBeNull() // 非法星期
+    expect(parsePriceLines('m1 daily 9-12,14 1 2 3')).toBeNull() // 非法时段
+    expect(parsePriceLines('m1 daily 1 2 -1')).toBeNull() // 负数
+    expect(parsePriceLines('a daily 1 2 3\nb daily 1 2 3')).toBeNull() // 模型名太短
   })
   it('accepts empty text as empty list', () => {
     expect(parsePriceLines('')).toEqual([])
   })
+  it('allows the same model on multiple lines', () => {
+    const r = parsePriceLines('m1 weekday 9-12 1 2 3\nm1 daily 4 5 6')
+    expect(r).toHaveLength(2)
+  })
 })
 
 describe('serializePriceLines', () => {
-  it('round-trips', () => {
-    const r = parsePriceLines('m1 1 2 3 4 5 6')
-    expect(serializePriceLines(r!)).toBe('m1 1 2 3 4 5 6')
+  it('round-trips v2 rules', () => {
+    const r = parsePriceLines('m1 weekday 9-12,14-18 1 2 3\nm1 daily 4 5 6')
+    expect(serializePriceLines(r!)).toBe('m1 weekday 9-12,14-18 1 2 3\nm1 daily 4 5 6')
+  })
+  it('serializes 3-token default without hours', () => {
+    const r = parsePriceLines('m1 daily 4 5 6')
+    expect(serializePriceLines(r!)).toBe('m1 daily 4 5 6')
   })
 })
 
@@ -76,9 +116,7 @@ describe('createCardModel', () => {
       enabled: false,
       sidebarCost: false,
       peakWindows: '9-12,14-18',
-      prices: [
-        { model: 'm1', peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 },
-      ],
+      prices: [{ model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
       retentionDays: 7,
       refreshSeconds: 8,
     })
@@ -86,7 +124,7 @@ describe('createCardModel', () => {
     await settle()
     expect(m.getSnapshot().ready).toBe(true)
     expect(m.getSnapshot().enabled).toBe(false)
-    expect(m.getSnapshot().pricesText).toBe('m1 1 2 3 4 5 6')
+    expect(m.getSnapshot().pricesText).toBe('m1 daily 1 2 3')
     expect(m.getSnapshot().retentionText).toBe('7')
     expect(m.getSnapshot().dirty).toBe(false)
     expect(m.getSnapshot().refreshSeconds).toBe(8)
@@ -104,11 +142,11 @@ describe('createCardModel', () => {
     await m.save()
     expect(m.getSnapshot().failed).toBe(true)
   })
-  it('save sends ONE full config and normalizes windows order', async () => {
+  it('save sends ONE full config with v2 rules and normalizes windows order', async () => {
     const b = backend({})
     const m = createCardModel(b)
     await settle()
-    m.setPricesText('m1 1 2 3 4 5 6')
+    m.setPricesText('m1 weekday 9-12,14-18 1 2 3\nm1 daily 4 5 6')
     m.setWindowsText('14-18,9-12')
     m.setRetentionText('30')
     m.setRefreshText('10')
@@ -120,7 +158,8 @@ describe('createCardModel', () => {
       sidebarCost: true,
       peakWindows: '9-12,14-18',
       prices: [
-        { model: 'm1', peakHit: 1, peakMiss: 2, peakOut: 3, offHit: 4, offMiss: 5, offOut: 6 },
+        { model: 'm1', days: 'weekday', hours: '9-12,14-18', hit: 1, miss: 2, out: 3 },
+        { model: 'm1', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
       ],
       retentionDays: 30,
       refreshSeconds: 10,
@@ -198,5 +237,48 @@ describe('createCardModel', () => {
     expect(m.getSnapshot().loadFailed).toBe(false)
     expect(m.getSnapshot().ready).toBe(true)
     expect(m.getSnapshot().enabled).toBe(false)
+  })
+})
+
+describe('createCardModel.replacePrices', () => {
+  it('replaces prices and saves when other fields are valid', async () => {
+    const b = backend({})
+    const m = createCardModel(b)
+    await settle()
+    const outcome = await m.replacePrices('glm-4.5 daily 5 2 20')
+    expect(outcome).toBe('saved')
+    expect(m.getSnapshot().pricesText).toBe('glm-4.5 daily 5 2 20')
+    expect(m.getSnapshot().dirty).toBe(false)
+    expect(b.saved).toHaveLength(1)
+    expect((b.saved[0] as { prices: unknown[] }).prices).toEqual([
+      { model: 'glm-4.5', days: 'daily', hours: '', hit: 5, miss: 2, out: 20 },
+    ])
+  })
+  it('stages only (no save) when other fields are invalid', async () => {
+    const b = backend({})
+    const m = createCardModel(b)
+    await settle()
+    m.setWindowsText('bad')
+    const outcome = await m.replacePrices('glm-4.5 daily 5 2 20')
+    expect(outcome).toBe('staged')
+    expect(b.saved).toHaveLength(0)
+    expect(m.getSnapshot().pricesText).toBe('glm-4.5 daily 5 2 20')
+    expect(m.getSnapshot().dirty).toBe(true)
+  })
+  it('reports failed when the text is invalid', async () => {
+    const b = backend({})
+    const m = createCardModel(b)
+    await settle()
+    const outcome = await m.replacePrices('glm-4.5 daily 5 2')
+    expect(outcome).toBe('failed')
+    expect(b.saved).toHaveLength(0)
+  })
+  it('reports failed when persist fails', async () => {
+    const b: ConfigBackend = { get: async () => ({}), set: async () => false }
+    const m = createCardModel(b)
+    await settle()
+    const outcome = await m.replacePrices('glm-4.5 daily 5 2 20')
+    expect(outcome).toBe('failed')
+    expect(m.getSnapshot().pricesText).toBe('glm-4.5 daily 5 2 20')
   })
 })

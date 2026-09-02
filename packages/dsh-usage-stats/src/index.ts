@@ -7,7 +7,8 @@ import { Ledger } from './ledger'
 import { parsePeakWindows } from './pricing'
 import { Recorder } from './recorder'
 import { ConfigStore, normalizeConfig, type UsageStatsConfig } from './config-store'
-import { routeConfig, routeSummary, type UsageRoutes } from './routes'
+import { routeConfig, routeSummary, routeSyncPrices, type UsageRoutes } from './routes'
+import { createSyncPriceRoutes } from './sync-wiring'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 
 export const name = 'dsh-usage-stats'
@@ -135,6 +136,21 @@ export async function apply(ctx: Context): Promise<void> {
       return ok
     },
   }
+  // AI 同步价格表：优先检索的模型清单 = 账本中实际出现过的模型 +
+  // 价格表已配置的模型（去重、最多 20 个）。
+  const collectModels = async (): Promise<string[]> => {
+    const seen = new Set<string>()
+    try {
+      const { rows } = await ledger.readAll()
+      for (const row of rows) seen.add(row.model)
+    } catch {
+      /* ledger 读取失败不阻断同步（仍可用价格表模型） */
+    }
+    for (const p of config.prices) seen.add(p.model)
+    return [...seen].slice(0, 20)
+  }
+  const syncRoutes = createSyncPriceRoutes((name) => ctx.get(name), collectModels)
+
   const webServer = ctx.get('webServer') as WebServerLike | undefined
   if (webServer !== undefined && typeof webServer.register === 'function') {
     webServer.register({
@@ -143,6 +159,11 @@ export async function apply(ctx: Context): Promise<void> {
       handler: routeSummary(routes),
     })
     webServer.register({ kind: 'exact', path: '/usage-stats/config', handler: routeConfig(routes) })
+    webServer.register({
+      kind: 'exact',
+      path: '/usage-stats/sync-prices',
+      handler: routeSyncPrices({ ...routes, syncPrices: syncRoutes.syncPrices }),
+    })
   } else {
     console.warn('[dsh-usage-stats] webServer service missing — HTTP routes not registered')
   }

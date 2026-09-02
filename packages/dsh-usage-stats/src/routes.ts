@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Range, Summary } from './aggregate'
 import { normalizeConfig, type UsageStatsConfig } from './config-store'
+import type { SyncPriceOutcome, SyncPriceRequest, SyncPriceRoutes } from './sync-prices'
 
 /**
  * Official webserver route contract (dsh-host-webserver): exact routes are
@@ -12,6 +13,8 @@ export interface UsageRoutes {
   summary(range: Range): Promise<Summary>
   getConfig(): UsageStatsConfig
   setConfig(config: UsageStatsConfig): Promise<boolean>
+  /** AI 同步价格表（见 sync-prices.ts）；底层经由 SyncPriceRoutes 实现。 */
+  syncPrices?: SyncPriceRoutes['syncPrices']
 }
 
 const MAX_BODY_BYTES = 1 << 20
@@ -83,6 +86,40 @@ export function routeSummary(routes: UsageRoutes) {
       const value = await routes.summary(range as Range)
       sendJson(res, { ok: true, value })
     } catch (err) {
+      sendJson(res, {
+        ok: false,
+        error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
+      })
+    }
+  }
+}
+
+export function routeSyncPrices(routes: UsageRoutes) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'POST') return sendMethodNotAllowed(res)
+    const body = await parseBody(req, res)
+    if (body === undefined) return
+    const sync = routes.syncPrices
+    if (sync === undefined) {
+      sendJson(res, {
+        ok: false,
+        error: { code: 'internal', message: 'sync-prices service unavailable' },
+      })
+      return
+    }
+    const models =
+      typeof body === 'object' &&
+      body !== null &&
+      Array.isArray((body as { models?: unknown }).models)
+        ? ((body as { models: unknown[] }).models.filter(
+            (m): m is string => typeof m === 'string',
+          ) as string[])
+        : undefined
+    try {
+      const outcome: SyncPriceOutcome = await sync({ models } as SyncPriceRequest)
+      sendJson(res, outcome)
+    } catch (err) {
+      // 兜底：管线异常也必须回信封，避免客户端弹窗永久停在 loading
       sendJson(res, {
         ok: false,
         error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
