@@ -116,7 +116,8 @@ function levelOf(value: number, max: number): number {
 }
 
 export interface HeatmapProps {
-  t: (key: string) => string
+  /** 与 client/index.ts 的 bound t 一致：支持 {params} 插值（heatmap.summary 使用）。 */
+  t: (key: string, params?: Record<string, unknown>) => string
   daily: UsageDayRow[]
   metric: ChartMetric
   unit: TokenUnit
@@ -139,22 +140,46 @@ export const Heatmap = memo(function Heatmap(props: HeatmapProps): JSX.Element {
     const { y, m } = parseKey(label + '-01')
     return new Date(y, m - 1, 1).toLocaleString(undefined, { month: 'short' })
   }
+  // 图例数值化：颜色档对应窗口内 0 ~ 峰值 的数值范围（max=0 时显示 '0'）
+  const rangeText =
+    data.max > 0 ? `0–${metric === 'cost' ? formatYuan(data.max) : fmtTokens(data.max, unit)}` : '0'
+  // 单一焦点 + 读屏摘要：182 格逐个可聚焦/逐格朗读是噪音，容器承载整块语义
+  const cells = data.weeks.flat()
+  let firstIn: string | undefined
+  let lastIn: string | undefined
+  for (const c of cells) {
+    if (!c.inWindow) continue
+    firstIn = firstIn ?? c.date
+    lastIn = c.date
+  }
+  const sumLabel = t('usage-stats.heatmap.summary', {
+    from: firstIn ?? '',
+    to: lastIn ?? '',
+    max: metric === 'cost' ? formatYuan(data.max) : fmtTokens(data.max, unit),
+  })
 
   return (
     <section className={styles.heatmap}>
       <div className={styles.heatmapHead}>
         <h2 className={styles.heatmapTitle}>{t('usage-stats.heatmap.title')}</h2>
-        <div className={styles.legend}>
+        {data.max === 0 && (
+          <span className={styles.heatmapEmpty}>{t('usage-stats.heatmap.empty')}</span>
+        )}
+        <div className={styles.legend} aria-hidden={true}>
           <span>{t('usage-stats.heatmap.less')}</span>
           <i className={`${styles.legendCell} ${styles.l1}`} />
           <i className={`${styles.legendCell} ${styles.l2}`} />
           <i className={`${styles.legendCell} ${styles.l3}`} />
           <i className={`${styles.legendCell} ${styles.l4}`} />
           <span>{t('usage-stats.heatmap.more')}</span>
+          <span className={styles.legendRange}>{rangeText}</span>
         </div>
       </div>
       <div
         className={styles.heatmapGrid}
+        role="group"
+        tabIndex={0}
+        aria-label={sumLabel}
         style={{
           // 列宽 minmax(12px, 1fr)：铺满网格，由 CSS max-width 封顶（约 22px/格）；
           // 窄窗口下列自动收缩，最小 12px
@@ -194,7 +219,7 @@ export const Heatmap = memo(function Heatmap(props: HeatmapProps): JSX.Element {
               }
               style={{ gridColumn: ci + 2, gridRow: ri + 2 }}
               title={cell.inWindow ? tip(cell) : undefined}
-              aria-label={cell.inWindow ? tip(cell) : undefined}
+              aria-current={cell.today ? 'date' : undefined}
             />
           )),
         )}

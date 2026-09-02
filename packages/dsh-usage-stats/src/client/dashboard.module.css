@@ -23,6 +23,8 @@
   --ust-grid: rgb(0 0 0 / 0.06);
   --ust-axis: rgb(0 0 0 / 0.1);
   --ust-tick: rgb(129 133 140);
+  /* 热力图格子悬停提亮（叠加在 l0~l4 底色上；暗色联动只改此变量） */
+  --ust-heat-hover-tint: rgb(255 255 255 / 0.14);
 }
 .head {
   display: flex;
@@ -385,6 +387,15 @@
   border-radius: 3px;
   display: inline-block;
 }
+.legendRange {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+}
+.heatmapEmpty {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
 /* 列宽 minmax(12px, 1fr)：铺满网格但以 max-width 封顶（约 22px/格，
    介于全宽巨块与 12px 过小之间）；网格在卡片内居中；格子 aspect-ratio 1 保持正方形 */
 .heatmapGrid {
@@ -395,6 +406,12 @@
   max-width: 700px;
   margin: 0 auto;
   align-items: center;
+  /* 键盘焦点（单一可聚焦单元：栅格焦点承载整块语义） */
+  border-radius: 6px;
+}
+.heatmapGrid:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 4px;
 }
 .monthLabel {
   font-size: 11px;
@@ -418,7 +435,9 @@
   transition: box-shadow 0.1s;
 }
 .cell:hover {
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-label-dimmed);
+  box-shadow:
+    inset 0 0 0 1px var(--dsw-alias-label-dimmed),
+    inset 0 0 0 999px var(--ust-heat-hover-tint);
 }
 /* 无记录日：浅灰底（interactive-bg-hover 与背景有色差，GitHub 同款形态） */
 .l0 {

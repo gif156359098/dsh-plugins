@@ -122,9 +122,9 @@ describe('deriveWindowsText', () => {
     ).toBe('9-13,14-18') // 10-13 与 9-12 衔接合并为 9-13
   })
   it('returns empty when no rule carries hours (third-party flat pricing)', () => {
-    expect(deriveWindowsText([{ model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }])).toBe(
-      '',
-    )
+    expect(
+      deriveWindowsText([{ model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }]),
+    ).toBe('')
     expect(deriveWindowsText([])).toBe('')
   })
 })

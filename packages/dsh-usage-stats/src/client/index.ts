@@ -108,7 +108,8 @@ export function apply(ctx: {
           prefs: prefsStore,
           // 24h 高峰高亮窗口从价格表规则推导（无带时段规则 = 不高亮）
           windows: () =>
-            parseWindowsText(model.getSnapshot().priceWindowsText) ?? ([] as Array<[number, number]>),
+            parseWindowsText(model.getSnapshot().priceWindowsText) ??
+            ([] as Array<[number, number]>),
         }),
       },
       Dashboard,

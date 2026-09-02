@@ -5,7 +5,16 @@ import { buildHeatmap, Heatmap, HEATMAP_WINDOW_DAYS } from '../src/client/heatma
 import type { UsageDayRow } from '../src/client/usage-api'
 import styles from '../src/client/dashboard.module.css'
 
-const t = (k: string) => k
+// 与 bound t 一致：{param} 插值（heatmap.summary 依赖）；summary 键提供真实模板
+const t = (k: string, p?: Record<string, unknown>): string => {
+  if (k === 'usage-stats.heatmap.summary' && p) {
+    return '最近 26 周用量热力图：{from} ~ {to}，峰值 {max}/日'.replace(
+      /\{(\w+)\}/g,
+      (_, n: string) => String(p[n]),
+    )
+  }
+  return p ? k : k
+}
 
 // 2026-08-14（周五）10:00 本地时间
 const NOW = new Date(2026, 7, 14, 10).getTime()
@@ -176,6 +185,59 @@ describe('Heatmap', () => {
       return el as HTMLElement
     })
     expect(today.title).toBe('2026-08-14 · 345K')
+    root.unmount()
+  })
+
+  it('legend shows the numeric 0–max range (cost)', async () => {
+    const { host, root } = renderHeatmap(
+      thirtyDays({ '2026-08-14': { costPeak: 3, costOff: 1.5 } }),
+    )
+    const range = await vi.waitFor(() => {
+      const el = host.querySelector('.' + styles.legendRange)
+      expect(el).toBeTruthy()
+      return el as HTMLElement
+    })
+    expect(range.textContent).toBe('0–¥4.50')
+    root.unmount()
+  })
+
+  it('legend shows 0 and an empty-state hint when the window has no records', async () => {
+    const { host, root } = renderHeatmap([])
+    const range = await vi.waitFor(() => {
+      const el = host.querySelector('.' + styles.legendRange)
+      expect(el).toBeTruthy()
+      return el as HTMLElement
+    })
+    expect(range.textContent).toBe('0')
+    expect(host.textContent).toContain('usage-stats.heatmap.empty')
+    root.unmount()
+  })
+
+  it('grid is one keyboard-focusable group with a screen-reader summary', async () => {
+    const { host, root } = renderHeatmap([])
+    const grid = await vi.waitFor(() => {
+      const el = host.querySelector('.' + styles.heatmapGrid)
+      expect(el).toBeTruthy()
+      return el as HTMLElement
+    })
+    expect(grid.getAttribute('role')).toBe('group')
+    expect(grid.getAttribute('tabindex')).toBe('0')
+    expect(grid.getAttribute('aria-label')).toContain('2026-02-14')
+    expect(grid.getAttribute('aria-label')).toContain('2026-08-14')
+    root.unmount()
+  })
+
+  it('marks today with aria-current and drops per-cell aria labels', async () => {
+    const { host, root } = renderHeatmap(
+      thirtyDays({ '2026-08-14': { costPeak: 3, costOff: 1.5 } }),
+    )
+    const today = await vi.waitFor(() => {
+      const el = host.querySelector('.' + styles.today)
+      expect(el).toBeTruthy()
+      return el as HTMLElement
+    })
+    expect(today.getAttribute('aria-current')).toBe('date')
+    expect(today.hasAttribute('aria-label')).toBe(false)
     root.unmount()
   })
 

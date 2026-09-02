@@ -37,7 +37,7 @@ describe('UsageStatsService.summary', () => {
     await ledger.append(row())
     const config = () => ({
       enabled: true,
-            prices: [
+      prices: [
         {
           model: 'deepseek-v4-flash',
           days: 'weekday',
@@ -90,7 +90,7 @@ describe('UsageStatsService.summary', () => {
     const svc = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-                prices: [],
+        prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
       }),
@@ -109,7 +109,7 @@ describe('UsageStatsService.summary', () => {
     const svc = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-                prices: [],
+        prices: [],
         retentionDays: 1,
         refreshSeconds: 15,
       }),
@@ -126,7 +126,7 @@ describe('UsageStatsService.summary', () => {
     const svc = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-                prices: [],
+        prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
       }),
@@ -139,7 +139,7 @@ describe('UsageStatsService.summary', () => {
     const svc0 = new UsageStatsService(fakeCtx, {
       config: () => ({
         enabled: true,
-                prices: [],
+        prices: [],
         retentionDays: 0,
         refreshSeconds: 15,
       }),
