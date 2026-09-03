@@ -28,21 +28,21 @@
       "platform": "web"
     },
     "retired": {
-      "since": "0.1.2-alpha.4",
+      "since": "0.1.2-rc.1",
       "reason": "官方 0.1.2 起默认折叠过程内容与 System prompt，默认场景不再需要"
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.0.1",
-    "@deepseek-ai/dsh-client-locale": "0.1.2-alpha.4",
-    "@deepseek-ai/dsh-api-session-controller": "0.1.2-alpha.4",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.1.2-alpha.4",
-    "@deepseek-ai/dsh-client-ui-settings": "0.1.2-alpha.4",
-    "@deepseek-ai/dsh-client-ui-settings-plugins": "0.1.2-alpha.4",
-    "@deepseek-ai/dsh-client-ui-slots": "0.1.2-alpha.4",
-    "@deepseek-ai/dsh-settings": "0.1.2-alpha.4",
-    "@deepseek-ai/dsh-web": "0.1.2-alpha.4",
-    "@deepseek-ai/schemastery": "3.18.1",
+    "@deepseek-ai/cordis": "4.0.2",
+    "@deepseek-ai/dsh-client-locale": "0.1.2-rc.1",
+    "@deepseek-ai/dsh-api-session-controller": "0.1.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.1.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.1.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings-plugins": "0.1.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.1.2-rc.1",
+    "@deepseek-ai/dsh-settings": "0.1.2-rc.1",
+    "@deepseek-ai/dsh-web": "0.1.2-rc.1",
+    "@deepseek-ai/schemastery": "3.18.2",
     "@types/node": "^22",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.1",
