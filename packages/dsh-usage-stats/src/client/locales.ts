@@ -70,6 +70,7 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'sync.previewHint':
         '可编辑后直接确认；确认后自动填入并保存（若其他字段未通过校验则仅填入待保存）',
       'sync.sources': '参考来源 {count} 个',
+      'sync.fallbackHint': '已通过 MCP 直连检索（exa 等搜索类服务器 + 默认模型）',
       'sync.regenerate': '重新生成',
       'sync.cancel': '取消',
       'sync.use': '确认使用',
@@ -164,6 +165,8 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'sync.previewHint':
         'Editable before confirming; confirm fills the form and saves (stages only if other fields fail validation)',
       'sync.sources': '{count} source(s)',
+      'sync.fallbackHint':
+        'Searched via direct MCP connection (search-capable server + default model)',
       'sync.regenerate': 'Regenerate',
       'sync.cancel': 'Cancel',
       'sync.use': 'Use',

@@ -8,6 +8,8 @@ export interface SyncPriceSource {
 export interface SyncPriceResult {
   prices: PriceRow[]
   sources: SyncPriceSource[]
+  /** true = 官方 web search 不可用，已降级子代理检索（结果仍有效）。 */
+  syncFallback?: boolean
 }
 
 export type SyncPriceApiResult =

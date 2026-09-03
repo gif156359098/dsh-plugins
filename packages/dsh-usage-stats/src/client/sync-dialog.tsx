@@ -86,6 +86,9 @@ export function SyncPriceDialog({ t, onUse, onClose }: SyncPriceDialogProps) {
               spellCheck={false}
             />
             <div className={dialogStyles.dialogHint}>{t('sync.previewHint')}</div>
+            {result.syncFallback === true && (
+              <div className={dialogStyles.dialogFallback}>{t('sync.fallbackHint')}</div>
+            )}
             {sourcesCount > 0 && (
               <div className={dialogStyles.dialogSources}>
                 <div>{t('sync.sources').replace('{count}', String(sourcesCount))}</div>

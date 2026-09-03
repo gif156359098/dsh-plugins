@@ -8,6 +8,11 @@ const FENCE = TICK.repeat(3)
  * AI 同步价格表管线（纯逻辑，与 dsh-turn-status 的 generate.ts 同构）：
  * 联网检索（deps.search）→ LLM 生成 JSON 规则数组（deps.complete）→
  * 解析校验 → 规范化 PriceRule[] + 来源。
+ *
+ * 数据源预选（search-algorithm.ts）：点击时算法选择最佳搜索源——exa/MCP
+ * 直连优先（通用搜索类 MCP 识别，不硬编码 exa），官方 ctx.web 兜底。
+ * search 依赖由 wiring 装配层注入（预选结果或 ctx.web），管线本身不感知
+ * 数据源类型；syncFallback 标记由装配层在非官方 web search 路径置位。
  */
 
 export interface SyncPriceSource {
@@ -23,6 +28,8 @@ export interface SyncPriceRequest {
 export interface SyncPriceResult {
   prices: PriceRule[]
   sources: SyncPriceSource[]
+  /** true = 通过子代理回退路径生成（官方 web search 不可用时降级）。 */
+  syncFallback?: boolean
 }
 
 export type SyncPriceErrorCode =

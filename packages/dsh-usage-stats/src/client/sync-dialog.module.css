@@ -52,6 +52,15 @@
   font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
 }
+.dialogFallback {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: 999px;
+  padding: 2px 10px;
+  align-self: flex-start;
+}
 .dialogSources {
   display: flex;
   flex-direction: column;

@@ -50,7 +50,8 @@
     "react-is": "18.3.1",
     "recharts": "3.10.1",
     "typescript": "^5.6.0",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "@gif156359098/dsh-search-lib": "file:../dsh-search-lib"
   },
   "description": "Token & cost stats with DeepSeek peak pricing and a fullscreen dashboard (token/花费统计：每日/每周/每月、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘)",
   "repository": {
