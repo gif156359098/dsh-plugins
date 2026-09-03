@@ -4,9 +4,8 @@ import type { OpenStore } from './open-store'
 import type { Range, UsageApiResult } from './usage-api'
 import styles from './trigger.module.css'
 
-// 用户指定的柱状图图标（Ant Design bar-chart 风格，1024 viewBox，自带内边距）
-const ICON_BAR_CHART =
-  'M888 792H200V168c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v688c0 4.4 3.6 8 8 8h752c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm-600-80h56c4.4 0 8-3.6 8-8V560c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v144c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V384c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v320c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V462c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v242c0 4.4 3.6 8 8 8zm152 0h56c4.4 0 8-3.6 8-8V304c0-4.4-3.6-8-8-8h-56c-4.4 0-8 3.6-8 8v400c0 4.4 3.6 8 8 8z'
+// 16 viewBox 线型柱状图（1.5 描边，与仪表盘统计卡图标同风格）：基线 + 三根高低柱
+const ICON_BAR_CHART = 'M2.5 13.5h11 M5 13.5v-2.5 M8 13.5v-7 M11 13.5v-4.5'
 
 export interface UsageTriggerProps {
   t: (key: string, params?: Record<string, unknown>) => string
@@ -67,11 +66,17 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
       className={styles.triggerIcon}
       width={16}
       height={16}
-      viewBox="0 0 1024 1024"
+      viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
     >
-      <path fillRule="evenodd" clipRule="evenodd" d={ICON_BAR_CHART} fill="currentColor" />
+      <path
+        d={ICON_BAR_CHART}
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
   const open = (): void => store.toggle()

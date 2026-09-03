@@ -2,6 +2,7 @@
    设置卡片（UsageCard）样式：官方 PluginCard/fields.module.css 同款 design token，
    由 card-styles.ts 字符串迁移而来（规则体/值/顺序逐字保留，类名去 ust- 前缀）。 */
 .card {
+  list-style: none;
   box-sizing: border-box;
   background: var(--dsw-alias-bg-layer-3);
   border: 1px solid var(--dsw-alias-border-l2);
@@ -19,6 +20,7 @@
   border-color: var(--dsw-alias-label-dimmed);
 }
 .cardHead {
+  appearance: none;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -26,10 +28,15 @@
   padding: 14px 16px;
   background: none;
   border: none;
+  border-radius: 12px;
   cursor: pointer;
   font: inherit;
   color: var(--dsw-alias-label-primary);
   text-align: left;
+}
+.cardHead:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
 }
 .cardTitle {
   display: flex;
@@ -80,7 +87,6 @@
   flex-direction: column;
   gap: 6px;
   padding: 12px 0;
-  margin: 0 16px;
 }
 .field + .field {
   border-top: 1px solid var(--dsw-alias-border-l2);
@@ -95,6 +101,7 @@
   min-width: 0;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.5;
   color: var(--dsw-alias-label-primary);
 }
 .checkRow {
@@ -104,7 +111,9 @@
   cursor: pointer;
 }
 .checkRow input {
-  accent-color: var(--dsw-alias-brand-primary);
+  accent-color: var(--dsw-alias-button-info-fill);
+  margin: 0;
+  cursor: pointer;
 }
 .checkLabel {
   flex: 1;
@@ -135,7 +144,7 @@
   cursor: default;
 }
 .inputInvalid {
-  border-color: var(--dsw-alias-label-error) !important;
+  border-color: var(--dsw-alias-label-error);
 }
 .textarea {
   box-sizing: border-box;
@@ -151,8 +160,13 @@
   resize: vertical;
   font-family: inherit;
 }
+.textarea:focus-visible {
+  border-color: var(--dsw-alias-brand-primary);
+  outline: none;
+}
 .hint {
   font-size: 12px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-tertiary);
 }
 .error {
@@ -173,9 +187,10 @@
 }
 /* AI 同步价格表按钮：胶囊式操作（与 unsaved 徽标同风格），hover 变色 */
 .syncButton {
+  appearance: none;
   background: var(--dsw-alias-bg-module-platform);
   color: var(--dsw-alias-label-secondary);
-  border: none;
+  border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
   padding: 1px 10px;
   font-size: 11px;
@@ -188,7 +203,7 @@
   color: var(--dsw-alias-label-primary);
 }
 .syncButton:disabled {
-  opacity: 0.4;
+  opacity: 0.5;
   cursor: default;
 }
 .syncButton:focus-visible {
@@ -204,6 +219,7 @@
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 .discard {
+  appearance: none;
   border: 1px solid var(--dsw-alias-border-l2);
   background: transparent;
   cursor: pointer;
@@ -214,11 +230,16 @@
   border-radius: 8px;
   padding: 5px 14px;
 }
+.discard:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
 .discard:hover:not(:disabled) {
   color: var(--dsw-alias-label-primary);
   border-color: var(--dsw-alias-label-dimmed);
 }
 .save {
+  appearance: none;
   border: 1px solid transparent;
   border-radius: 8px;
   padding: 5px 14px;
@@ -236,4 +257,14 @@
 .save:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
+}
+
+/* prefers-reduced-motion：关闭卡片全部过渡（模板同款） */
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .cardHead,
+  .cardChevron,
+  .cardOpen .cardChevron {
+    transition: none;
+  }
 }

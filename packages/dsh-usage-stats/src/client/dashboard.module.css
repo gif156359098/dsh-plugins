@@ -11,11 +11,12 @@
   flex-direction: column;
   color: var(--dsw-alias-label-primary);
   overflow: hidden;
-  /* 图表/热力图/徽标共用的蓝色基准（浅色主题值；后续暗色联动只改此处） */
+  /* 图表/热力图/徽标共用的蓝色基准（浅色主题值；暗色见文件尾部
+     [data-ds-dark-theme] 覆盖块；charts.tsx 同源引用此处变量） */
   --ust-peak: rgb(65 118 230);
   --ust-off: rgb(65 118 230 / 0.35);
   --ust-peak-soft: rgb(65 118 230 / 0.12);
-  --ust-peak-faint: rgb(65 118 230 / 0.08);
+  --ust-peak-strip: rgb(65 118 230 / 0.07);
   --ust-heat-1: rgb(65 118 230 / 0.18);
   --ust-heat-2: rgb(65 118 230 / 0.36);
   --ust-heat-3: rgb(65 118 230 / 0.58);
@@ -23,6 +24,8 @@
   --ust-grid: rgb(0 0 0 / 0.06);
   --ust-axis: rgb(0 0 0 / 0.1);
   --ust-tick: rgb(129 133 140);
+  --ust-cursor: rgb(0 0 0 / 0.04);
+  --ust-cursor-line: rgb(0 0 0 / 0.15);
   /* 热力图格子悬停提亮（叠加在 l0~l4 底色上；暗色联动只改此变量） */
   --ust-heat-hover-tint: rgb(255 255 255 / 0.14);
 }
@@ -230,8 +233,8 @@
   color: var(--ust-peak);
 }
 .pillOff {
-  background: var(--ust-peak-faint);
-  color: var(--ust-peak);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
 }
 .cards {
   display: grid;
@@ -298,6 +301,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  /* 9 列 nowrap 在窄视口溢出时横向滚动，避免撑破卡片 */
+  overflow-x: auto;
 }
 .tableTitle {
   font-size: 14px;
@@ -457,6 +462,25 @@
 }
 .today {
   box-shadow: inset 0 0 0 1px var(--dsw-alias-label-primary);
+}
+
+/* 暗色主题：官方经 body[data-ds-dark-theme] 切换（dsh-client-ui-theme），
+   此处仅覆盖自有的 --ust-* 变量：蓝色提亮、网格/轴/刻度反白。 */
+:global(body[data-ds-dark-theme]) .dashboard {
+  --ust-peak: rgb(93 139 235);
+  --ust-off: rgb(93 139 235 / 0.4);
+  --ust-peak-soft: rgb(93 139 235 / 0.18);
+  --ust-peak-strip: rgb(93 139 235 / 0.1);
+  --ust-heat-1: rgb(93 139 235 / 0.22);
+  --ust-heat-2: rgb(93 139 235 / 0.42);
+  --ust-heat-3: rgb(93 139 235 / 0.62);
+  --ust-heat-4: rgb(93 139 235 / 0.88);
+  --ust-grid: rgb(255 255 255 / 0.08);
+  --ust-axis: rgb(255 255 255 / 0.14);
+  --ust-tick: rgb(255 255 255 / 0.55);
+  --ust-cursor: rgb(255 255 255 / 0.06);
+  --ust-cursor-line: rgb(255 255 255 / 0.18);
+  --ust-heat-hover-tint: rgb(255 255 255 / 0.2);
 }
 
 /* prefers-reduced-motion：关闭全部过渡与动画 */

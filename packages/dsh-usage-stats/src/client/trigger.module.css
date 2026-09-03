@@ -87,14 +87,8 @@
   padding: 1px 6px;
   margin: -1px -6px;
   border-radius: 6px;
-  transition:
-    background 0.16s,
-    color 0.16s;
 }
-.sidebarCost:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
+/* 金额区块为只读展示：不加自身 hover 交互（点击反馈统一由整行按钮 .triggerRow:hover 提供） */
 .sidebarCostIcon {
   flex: none;
 }

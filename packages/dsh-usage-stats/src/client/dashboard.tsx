@@ -71,6 +71,7 @@ const Header = memo(function Header(props: {
           <button
             key={r}
             type="button"
+            aria-pressed={r === range}
             className={`${styles.segItem}${r === range ? ' ' + styles.segActive : ''}`}
             onClick={() => onRange(r)}
           >
@@ -107,10 +108,13 @@ const Header = memo(function Header(props: {
         aria-label={t('usage-stats.close')}
         onClick={onClose}
       >
-        <svg width={16} height={16} viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
+        <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path
-            fillRule="evenodd"
-            d="M799.855 166.312c.023.007.043.018.084.059l57.69 57.69c.041.041.052.06.059.084a.118.118 0 0 1 0 .069c-.007.023-.018.042-.059.083L569.926 512l287.703 287.703c.041.04.052.06.059.083a.118.118 0 0 1 0 .07c-.007.022-.018.042-.059.083l-57.69 57.69c-.041.041-.06.052-.084.059a.118.118 0 0 1-.069 0c-.023-.007-.042-.018-.083-.059L512 569.926 224.297 857.629c-.04.041-.06.052-.083.059a.118.118 0 0 1-.07 0c-.022-.007-.042-.018-.083-.059l-57.69-57.69c-.041-.041-.052-.06-.059-.084a.118.118 0 0 1 0-.069c.007-.023.018-.042.059-.083L454.073 512 166.371 224.297c-.041-.04-.052-.06-.059-.083a.118.118 0 0 1 0-.07c.007-.022.018-.042.059-.083l57.69-57.69c.041-.041.06-.052.084-.059a.118.118 0 0 1 .069 0c.023.007.042.018.083.059L512 454.073l287.703-287.702c.04-.041.06-.052.083-.059a.118.118 0 0 1 .07 0Z"
+            d="M4 4l8 8 M12 4l-8 8"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
         </svg>
       </button>
@@ -411,6 +415,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                   <button
                     key={m}
                     type="button"
+                    aria-pressed={m === prefsSnap.metric}
                     className={`${styles.segItem}${m === prefsSnap.metric ? ' ' + styles.segActive : ''}`}
                     onClick={() => prefs.setMetric(m)}
                   >
@@ -423,6 +428,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                   <button
                     key={c}
                     type="button"
+                    aria-pressed={c === prefsSnap.chart}
                     className={`${styles.segItem}${c === prefsSnap.chart ? ' ' + styles.segActive : ''}`}
                     onClick={() => prefs.setChart(c)}
                   >
@@ -436,6 +442,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                   <button
                     key={u}
                     type="button"
+                    aria-pressed={u === prefsSnap.unit}
                     className={`${styles.segItem}${u === prefsSnap.unit ? ' ' + styles.segActive : ''}`}
                     onClick={() => prefs.setUnit(u)}
                   >

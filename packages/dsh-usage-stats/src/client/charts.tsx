@@ -58,13 +58,14 @@ export function fmtTokens(n: number, unit: TokenUnit): string {
   return unit === 'cn' ? formatTokensCn(n) : formatTokens(n)
 }
 
-// 官方 design tokens（浅色基准；与既有图表一致，主题联动留作已知后续项）
-const PEAK_FILL = 'rgb(65,118,230)'
-const OFF_FILL = 'rgba(65,118,230,0.35)'
-const PEAK_STRIP = 'rgba(65,118,230,0.07)'
-const TICK_FILL = 'rgb(129,133,140)'
-const GRID_STROKE = 'rgba(0,0,0,0.06)'
-const AXIS_STROKE = 'rgba(0,0,0,0.1)'
+// 颜色统一收敛到 dashboard 的 --ust-* 变量（浅色基准 + body[data-ds-dark-theme]
+// 暗色覆盖均只在 dashboard.module.css 定义），图表/胶囊/热力图/网格同源同改。
+const PEAK_FILL = 'var(--ust-peak)'
+const OFF_FILL = 'var(--ust-off)'
+const PEAK_STRIP = 'var(--ust-peak-strip)'
+const TICK_FILL = 'var(--ust-tick)'
+const GRID_STROKE = 'var(--ust-grid)'
+const AXIS_STROKE = 'var(--ust-axis)'
 
 interface CostTipRow {
   dataKey?: string | number
@@ -194,7 +195,7 @@ export function HourlyBars(props: {
             axisLine={{ stroke: AXIS_STROKE }}
             tick={{ fontSize: 11, fill: TICK_FILL }}
             tickFormatter={(h: number) => h + ':00'}
-            interval={0}
+            interval="preserveStartEnd"
           />
           <YAxis
             tickLine={false}
@@ -203,7 +204,10 @@ export function HourlyBars(props: {
             tick={{ fontSize: 11, fill: TICK_FILL }}
             tickFormatter={yFmt}
           />
-          <Tooltip content={renderTooltip(t, metric, unit)} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
+          <Tooltip
+            content={renderTooltip(t, metric, unit)}
+            cursor={{ fill: 'var(--ust-cursor)' }}
+          />
           <Bar
             dataKey={metric === 'tokens' ? 'tokenPeak' : 'costPeak'}
             stackId="cost"
@@ -259,7 +263,10 @@ export function DailyBars(props: {
             tick={{ fontSize: 11, fill: TICK_FILL }}
             tickFormatter={yFmt}
           />
-          <Tooltip content={renderTooltip(t, metric, unit)} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
+          <Tooltip
+            content={renderTooltip(t, metric, unit)}
+            cursor={{ fill: 'var(--ust-cursor)' }}
+          />
           <Bar
             dataKey={metric === 'tokens' ? 'tokenPeak' : 'costPeak'}
             stackId="cost"
@@ -317,7 +324,7 @@ export function HourlyLines(props: {
             axisLine={{ stroke: AXIS_STROKE }}
             tick={{ fontSize: 11, fill: TICK_FILL }}
             tickFormatter={(h: number) => h + ':00'}
-            interval={0}
+            interval="preserveStartEnd"
           />
           <YAxis
             tickLine={false}
@@ -328,7 +335,7 @@ export function HourlyLines(props: {
           />
           <Tooltip
             content={renderTooltip(t, metric, unit)}
-            cursor={{ stroke: 'rgba(0,0,0,0.15)' }}
+            cursor={{ stroke: 'var(--ust-cursor-line)' }}
           />
           <Line
             type="monotone"
@@ -390,7 +397,7 @@ export function DailyLines(props: {
           />
           <Tooltip
             content={renderTooltip(t, metric, unit)}
-            cursor={{ stroke: 'rgba(0,0,0,0.15)' }}
+            cursor={{ stroke: 'var(--ust-cursor-line)' }}
           />
           <Line
             type="monotone"
