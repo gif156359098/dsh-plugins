@@ -118,6 +118,22 @@ macOS 下按钮由系统交通灯接管，均不渲染窗口按钮（不重复�
 > `tauri.windows.conf.json` 中的 `app.windows` 必须保持主配置 `tauri.conf.json` `windows[0]`
 > 的完整副本（+ 平台差异字段）。修改主配置窗口共享字段时，必须同步两个平台文件。
 
+官方 HTML5 拖拽兼容（官方工作区/会话**拖拽自动排序**依赖原生 HTML5 DnD，两条路径
+都必须关闭 Tauri 的拖放 handler，缺一不可）：
+
+1. 三份配置的 `windows[0]` 都显式设置 `dragDropEnabled: false`——该字段**只作用于从配置
+   创建的 webview**（`WebviewAttributes::from(config)` 才读取它），即 main 标题栏 webview。
+2. **内容 webview 是 `WebviewBuilder::new` 手建、不读窗口配置**，其
+   `drag_drop_handler_enabled` 缺省 `true`——必须在 builder 链上显式
+   `.disable_drag_drop_handler()`（lib.rs 内容 webview 构建处）。
+
+Tauri 2 拖放 handler 开启时，wry 为接收 `tauri://drag-drop` 文件拖放事件在 WebView2
+下把 webview 注册为 OLE drop target，吞掉页面内的 `dragstart`/`dragover`/`drop`——
+官方排序在客户端拖不动（拖拽时光标显示禁止拖拽），浏览器正常。壳自身没有任何文件
+拖放功能，禁用零成本；上述两项不可改回/删除，回归由 `cargo test` 的
+`config_drag_drop_tests`（配置 + 源码两级断言）兜底（官方 schema 原文：_Disabling it
+is required to use HTML5 drag and drop on the frontend on Windows_）。
+
 ## launcher.json 契约
 
 壳唯一耦合点：`~/.dsh/plugins/dsh-desktop/launcher.json`（`$DSH_HOME` 存在时替换

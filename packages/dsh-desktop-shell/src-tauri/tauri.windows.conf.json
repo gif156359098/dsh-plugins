@@ -10,6 +10,7 @@
         "minHeight": 320,
         "decorations": false,
         "center": true,
+        "dragDropEnabled": false,
         "url": "about:blank",
         "backgroundColor": "#151517"
       }

@@ -3,11 +3,15 @@ import {
   caretAtFirstLine,
   caretAtLastLine,
   deriveEntries,
+  deriveOutlineEntries,
+  leadingGrowth,
+  mergeOutlineWithWindow,
   navInterrupt,
   navReset,
   navStep,
   type HistoryNodeLike,
   type NavState,
+  type OutlineStateLike,
 } from '../src/client/history.js'
 
 const n = (kind: string, ...texts: (string | null)[]): HistoryNodeLike => ({
@@ -37,6 +41,82 @@ describe('deriveEntries', () => {
       n('assistant', 'asst'),
     ]
     expect(deriveEntries(nodes)).toEqual(['steer', 'usr'])
+  })
+})
+
+describe('deriveOutlineEntries', () => {
+  const entry = (
+    turn: number,
+    prompt: string,
+    response = '',
+  ): OutlineStateLike['turns'][number] => ({
+    turn,
+    seq: turn,
+    prompt,
+    response,
+  })
+  it('按 turn 顺序提取非空 prompt，旧→新', () => {
+    const outline: OutlineStateLike = {
+      turns: [entry(1, '第一条'), entry(2, '第二条'), entry(3, '第三条')],
+    }
+    expect(deriveOutlineEntries(outline)).toEqual(['第一条', '第二条', '第三条'])
+  })
+  it('空 prompt（无输入锚点）跳过', () => {
+    const outline: OutlineStateLike = {
+      turns: [entry(1, ''), entry(2, '  '), entry(3, '有效')],
+    }
+    expect(deriveOutlineEntries(outline)).toEqual(['有效'])
+  })
+  it('连续重复去重（同文案再次输入仅保留一次）', () => {
+    const outline: OutlineStateLike = {
+      turns: [entry(1, 'hi'), entry(2, 'hi'), entry(3, 'yo'), entry(4, 'hi')],
+    }
+    expect(deriveOutlineEntries(outline)).toEqual(['hi', 'yo', 'hi'])
+  })
+  it('undefined 或空 turns → 空数组', () => {
+    expect(deriveOutlineEntries(undefined)).toEqual([])
+    expect(deriveOutlineEntries({ turns: [] })).toEqual([])
+  })
+})
+
+describe('mergeOutlineWithWindow', () => {
+  it('窗口内匹配（outline 是完整文本前缀）→ 用完整版替换', () => {
+    const merged = mergeOutlineWithWindow(
+      ['早期输入', '短预览…'],
+      ['早期输入完整版很长', '短预览完整版'],
+    )
+    // '早期输入' 是 '早期输入完整版很长' 的前缀 → 替换；'短预览…' 不是
+    // '短预览完整版' 的前缀（内容不同）→ 保留预览
+    expect(merged).toEqual(['早期输入完整版很长', '短预览…'])
+  })
+  it('窗口外条目保留预览（不替换）', () => {
+    const merged = mergeOutlineWithWindow(['第一条'], [])
+    expect(merged).toEqual(['第一条'])
+  })
+  it('窗口条目按前缀依次匹配（每个窗口条目只使用一次）', () => {
+    // 两个 outline 相同 'a'，窗口有 'a完整' 与 'a细节'：首个 'a' 匹配 'a完整'，
+    // 第二个 'a' 匹配 'a细节'（都用上）；'b' 无窗口条目 → 保留预览
+    const merged = mergeOutlineWithWindow(['a', 'a', 'b'], ['a完整', 'a细节'])
+    expect(merged).toEqual(['a完整', 'a细节', 'b'])
+  })
+  it('outline 空 → 空数组', () => {
+    expect(mergeOutlineWithWindow([], ['x'])).toEqual([])
+  })
+})
+
+describe('leadingGrowth', () => {
+  it('头部扩展 n 条 → 返回 n', () => {
+    expect(leadingGrowth(['z', 'a', 'b'], ['a', 'b'])).toBe(1)
+    expect(leadingGrowth(['z', 'y', 'a', 'b'], ['a', 'b'])).toBe(2)
+  })
+  it('同项前 preview→完整文本（前缀）仍视为一致', () => {
+    expect(leadingGrowth(['z', '短预览', 'b'], ['短预览完整版...', 'b'])).toBe(1)
+  })
+  it('内容变化（非头部扩展）→ 0', () => {
+    expect(leadingGrowth(['a', 'x'], ['a', 'b'])).toBe(0)
+  })
+  it('fresh 短于 base → 0', () => {
+    expect(leadingGrowth(['a'], ['a', 'b', 'c'])).toBe(0)
   })
 })
 
@@ -150,6 +230,32 @@ describe('navStep', () => {
     const c = navStep(b.state, 'down', b.draft!, entries)
     expect(c.draft).toBe('typing')
     expect(c.state).toEqual(IDLE)
+  })
+  it('头部扩展（投影 seed 补早）→ 导航不重置，cursor 正确偏移', () => {
+    // 激活后投影渐进 seed 补入更早 turn：fresh 头部新增条目，旧条目在尾部。
+    // 导航必须保持激活（不允许 reset 回最新），cursor 随头部增量移动。
+    const a = navStep(IDLE, 'up', 'typing', entries) // cursor=2 ('third')
+    const fresh = ['zero0', 'first', 'second', 'third'] // 头部 +1
+    const b = navStep(a.state, 'up', a.draft!, fresh)
+    expect(b.draft).toBe('second') // 正常上移，而非 reset 到 fresh 末尾
+    expect(b.state.cursor).toBe(2) // fresh[2] = 'second'
+    expect(b.state.entries).toEqual(fresh)
+  })
+  it('头部多条目扩展 → cursor 偏移 2', () => {
+    const a = navStep(IDLE, 'up', 'typing', entries)
+    const fresh = ['z0', 'z1', 'first', 'second', 'third'] // 头部 +2
+    const b = navStep(a.state, 'up', a.draft!, fresh)
+    expect(b.draft).toBe('second')
+    expect(b.state.cursor).toBe(3) // fresh[3] = 'second'
+    expect(b.state.entries).toEqual(fresh)
+  })
+  it('尾部扩展（发送新消息）→ 仍按会话变更重置（旧行为保留）', () => {
+    const a = navStep(IDLE, 'up', 'typing', entries)
+    const fresh = [...entries, 'zero'] // 新消息在末尾（最新）
+    const r = navStep(a.state, 'up', a.draft!, fresh)
+    // 非头部扩展（leadingGrowth=0）→ changed → 重置后按新列表激活（最末）
+    expect(r.draft).toBe('zero')
+    expect(r.state.cursor).toBe(fresh.length - 1)
   })
 })
 

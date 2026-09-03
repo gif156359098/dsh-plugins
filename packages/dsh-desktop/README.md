@@ -133,4 +133,8 @@ rc.7 运行时 register() 白名单仍丢弃 `immersive` 字段、layout 无聚�
 7. 点击通知 → 壳窗口聚焦
 8. `dsh plugin --profile web remove @gif156359098/dsh-desktop` → 包与壳二进制移除；
    按上方「卸载」手动清理快捷方式与数据文件（卸载命令不会加载插件，无法自动清理）
-9. 官方功能全程无影响（浏览器版正常）
+9. 官方功能全程无影响（浏览器版正常）：工作区/会话**拖拽自动排序**可用（壳侧需
+   配置 `dragDropEnabled: false` + 内容 webview builder 显式
+   `.disable_drag_drop_handler()`，回归项——Tauri 缺省会把 webview 注册为 OLE drop
+   target 吞掉页面内原生 HTML5 DnD 的 dragstart，导致客户端里拖不动、光标显示
+   禁止拖拽、浏览器正常）

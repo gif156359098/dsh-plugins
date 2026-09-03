@@ -85,19 +85,79 @@ export function apply(ctx: ClientContext): void {
     ),
   )
 
-  // ── 当前会话跟踪 ──────────────────────────────────────────────
+  // ── 当前会话跟踪 + 后台扩窗 ─────────────────────────────────
+  // 会话切换（list current 变化）→ 重置导航 + 触发扩窗（窗口从 tail page 补全）。
+  // 冷开窗口仅 1 页（官方窗口化裁切）：主动 loadOlder 扩窗后 chat 快照
+  // legacy.nodes 含全部用户输入，freshEntries 不必依赖投影（turnOutline 在
+  // 冷开时无值——其 seed 依赖 replace 窗口基线，loadOlder 走 prepend 不携带）。
   let current: SessionId | undefined
+
+  // 扩窗上限：官方每页 ~50 条；上限防超长会话无限翻页（远超则降级窗口条目）。
+  const MAX_PRELOAD_PAGES = 40
+  let preloadOff: Promise<void> | undefined
+
+  /** 当前 chat 窗口可见的用户输入条数（legacy.nodes 派生，用于扩窗停止判断）。 */
+  function windowEntryCount(): number {
+    try {
+      if (current === undefined) return 0
+      const snapshot = ctx.uiConversation.binding(current).target('chat').getSnapshot()
+      return deriveEntries(snapshot?.legacy?.nodes ?? []).length
+    } catch {
+      return 0
+    }
+  }
+
+  /**
+   * 后台扩窗（锁防并发；上限 MAX_PRELOAD_PAGES 页）。冷开窗口仅 1 页时循环
+   * loadOlder()（官方每页 prepend ~50 条）→ chat 快照 legacy.nodes 随窗口扩展
+   * 含全部用户输入 → freshEntries 完整。
+   * 停止条件：窗口条数不再增长（hasMore=false 或扩不动）或达到上限。
+   */
+  function schedulePreload(face: { loadOlder?: () => Promise<void> } | undefined): void {
+    const loadOlder = face?.loadOlder
+    if (loadOlder === undefined || preloadOff !== undefined) return
+    let pages = 0
+    preloadOff = (async () => {
+      try {
+        while (pages < MAX_PRELOAD_PAGES) {
+          const before = windowEntryCount()
+          await loadOlder()
+          if (windowEntryCount() <= before) break // 不再增长：扩到底或失败
+          pages += 1
+        }
+      } catch {
+        /* 扩窗失败不阻断（按键仍用当前窗口条目） */
+      } finally {
+        preloadOff = undefined
+      }
+    })()
+  }
+
+  // 会话切换/首次解析：更新 current + 触发扩窗（单一 list 订阅）
   ctx.effect(() => {
     const off = ctx.sessions.list.subscribe(() => {
       const id = ctx.sessions.list.getSnapshot().current
       if (id !== current) {
         current = id
         nav.reset()
+        triggerPreload()
       }
     })
     current = ctx.sessions.list.getSnapshot().current
+    triggerPreload()
     return off
   }, 'dsh-input-history: session tracking')
+
+  function triggerPreload(): void {
+    try {
+      if (current === undefined) return
+      const actx = ctx.sessions.scope(current)
+      const face = actx !== undefined ? ctx.sessions.sessionOf(actx) : undefined
+      schedulePreload(face)
+    } catch {
+      /* 忽略 */
+    }
+  }
 
   // ── 服务解析（每次按键现取，容错）──────────────────────────────
   function currentInput(): SessionInputLike | undefined {
@@ -123,14 +183,12 @@ export function apply(ctx: ClientContext): void {
     }
   }
 
-  /** 每次按键实时派生历史条目（内存快照线性扫描；发送后自然纳入）。 */
+  /** 每次按键实时派生历史条目（chat 快照窗口；扩窗后含全部），按可加载窗口读取。 */
   function freshEntries(): readonly string[] {
     try {
       if (current === undefined) return []
-      // 0.1.2 重构后 SessionSnapshot 不再携带 nodes（会话数据迁移到
-      // dsh-client-ui-conversation 的 view assembly）；消息节点经由 chat 视图
-      // 快照的 legacy 兼容投影读取（官方 StatsLine 同源）。target('chat')
-      // 未激活或快照未发布时为 undefined，按无历史降级（不破坏官方输入）。
+      // chat 视图快照 legacy.nodes（官方 StatsLine 同源；窗口由扩窗加载器补全，
+      // 覆盖全部历史后即全量）。
       const snapshot = ctx.uiConversation.binding(current).target('chat').getSnapshot()
       return deriveEntries(snapshot?.legacy?.nodes ?? [])
     } catch {
@@ -235,8 +293,10 @@ export function apply(ctx: ClientContext): void {
       } finally {
         programmatic = false
       }
-      // 光标移到末尾（下一帧，等官方同步 textarea value / contenteditable 文本）
-      requestAnimationFrame(() => surface.setCaretToEnd())
+      // 光标定位交给官方 setDraft 自带语义（Lexical root.selectEnd()——
+      // "the caret lands at the end"；textarea 表面同理 setSelectionRange 末尾）。
+      // 此前在 rAF 里额外 setCaretToEnd：rAF 与官方编辑器 DOM 同步竞争，
+      // 光标可能落在中间（用户实测）。
     } catch {
       /* 插件异常绝不吞官方输入行为：放行 */
     }

@@ -1737,6 +1737,16 @@ pub fn run() {
             // 管不到合成帧。background_color 映射 WebView2 DefaultBackgroundColor，
             // 首帧前背景即封面色，同时兜住远程导航的二次白屏。
             .background_color(tauri::webview::Color(21, 21, 23, 255))
+            // 官方 HTML5 DnD 兼容（工作区/会话拖拽排序修复）：内容 webview 是
+            // WebviewBuilder::new 手建、不读窗口配置（tauri.conf.json 的
+            // dragDropEnabled 只对从配置创建的 webview 生效），
+            // drag_drop_handler_enabled 缺省 true——WebView2 下 wry 会注册 OLE
+            // drop target 以接收 tauri://drag-drop 文件拖放事件，吞掉页面内的
+            // dragstart/dragover/drop（官方排序拖不动、光标显示禁止拖拽）。
+            // 壳无任何文件拖放功能，禁用零成本；官方 API 文档：Disabling is
+            // required to use HTML5 drag and drop APIs on the frontend on Windows。
+            // 回归由 config_drag_drop_tests 源码断言兜底。
+            .disable_drag_drop_handler()
             .initialization_script(BRIDGE_SCRIPT)
             .initialization_script(THEME_SYNC_SCRIPT)
             .initialization_script(CONTEXT_MENU_SCRIPT);
@@ -2730,5 +2740,59 @@ mod restore_goal_tests {
             RESTORE_TOL_PX,
             RESTORE_MAXIMIZE_TOL_PX
         ));
+    }
+}
+
+// ---- 窗口配置 dragDropEnabled 回归单测（官方工作区/会话拖拽排序修复）----
+// 官方 Web UI 的工作区/会话拖拽排序用原生 HTML5 DnD（draggable/dragstart）。
+// Tauri 2 的拖放 handler 缺省开启：WebView2 下 wry 把 webview 注册为 OLE drop
+// target 以接收 tauri://drag-drop 文件拖放事件，会吞掉页面内的
+// dragstart/dragover/drop——官方排序在客户端"拖拽不了"（浏览器正常）。
+// 壳自身无任何文件拖放功能（无 on_drag_drop_event/WebviewEvent::DragDrop 使用）。
+// 两条路径都必须关闭：
+//  ① tauri.conf.json 的 dragDropEnabled 只作用于「从配置创建」的 main webview
+//     （WebviewAttributes::from(config) 才读该字段）；
+//  ② 内容 webview 是 WebviewBuilder::new 手建、不走配置，drag_drop_handler_enabled
+//     缺省 true——必须显式 .disable_drag_drop_handler()（tauri-runtime 源码：
+//     WebviewAttributes::new 缺省 true；官方 API 文档：Disabling is required to
+//     use HTML5 drag and drop APIs on the frontend on Windows）。
+// 平台配置文件对数组整体替换（README 维护约束），三份配置的 windows[0] 都必须
+// 显式 false，任一缺失/被改回 true 即失败。
+#[cfg(test)]
+mod config_drag_drop_tests {
+    #[test]
+    fn all_platform_configs_disable_tauri_drag_drop() {
+        let base = concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.conf.json");
+        for path in [
+            base,
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.windows.conf.json"),
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.macos.conf.json"),
+        ] {
+            let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let json: serde_json::Value =
+                serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let enabled = json
+                .get("app")
+                .and_then(|a| a.get("windows"))
+                .and_then(|w| w.get(0))
+                .and_then(|w| w.get("dragDropEnabled"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or_else(|| panic!("{path}: app.windows[0].dragDropEnabled 缺失"));
+            assert!(!enabled, "{path}: dragDropEnabled 必须为 false（官方拖拽排序依赖原生 HTML5 DnD）");
+        }
+    }
+
+    #[test]
+    fn content_webview_builder_disables_drag_drop_handler() {
+        // 内容 webview 由 WebviewBuilder::new 手建、不读窗口配置（dragDropEnabled
+        // 仅对从配置创建的 webview 生效）；缺失此调用时 Windows 下 OLE drop target
+        // 仍注册，官方 HTML5 DnD 拖拽排序继续失效。源码级断言兜底防误删。
+        // 断言 builder 链上的具体调用形态（紧随 BRIDGE_SCRIPT 注入之前），避免
+        // 与本测试自身的报错文案自匹配。
+        let src = include_str!("lib.rs");
+        assert!(
+            src.contains(".disable_drag_drop_handler()\n            .initialization_script(BRIDGE_SCRIPT)"),
+            "内容 webview 必须显式 .disable_drag_drop_handler()（配置 dragDropEnabled 对手建 webview 无效）"
+        );
     }
 }
