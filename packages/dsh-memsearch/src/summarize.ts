@@ -43,8 +43,6 @@ export interface LlmLike {
     system?: string
     messages: unknown[]
     signal?: AbortSignal
-    /** 推理档位（per-request 覆盖）：摘要压缩任务默认 off，避免 thinking 空转。 */
-    reasoningEffort?: string
   }): AsyncIterable<{ type: string; text?: string; [key: string]: unknown }>
   listProviders?(): LlmProviderLike[]
   listModels?(provider: string): Promise<readonly LlmModelLike[]>
@@ -423,6 +421,13 @@ function summarizeRetryDelay(error: unknown, attempt: number): number {
  * summarize.txt 提示词模板。不再起子 agent——apiKey/baseURL/推理档位
  * 全部继承 DSH 官方 provider 配置（llm-deepseek / llm-pi-ai 等）。
  *
+ * 不传 reasoningEffort：dsh-llm 对显式档位是硬校验而非忽略——模型能力
+ * 元数据未声明推理档位（如 llm-pi-ai 的 openai-completions 模型未配置
+ * reasoningEfforts）时，传任何档位（含摘要压缩想用的 'off'）都抛
+ * UNSUPPORTED_REASONING_EFFORT 直接失败。摘要压缩是「看 transcript →
+ * 提炼要点」任务，无需指定档位：走模型/provider 默认（thinking 模型
+ * 由用户自定义 provider 配置控制），彻底规避校验失败。
+ *
  * 有限重试：DSH 的 llm-retry 只是在 agent/request-error 上对 agent 循环内
  * 请求生效，本文路径（agent 外直连 stream）享受不到，因此对瞬态失败
  * （RATE_LIMIT/SERVER/TIMEOUT/TRANSPORT/EMPTY_RESPONSE，或消息启发式命中
@@ -462,14 +467,11 @@ function summarizeDshModel(
     try {
       const chunks: string[] = []
       try {
-        // reasoningEffort: 'off'（per-request，只影响本次摘要调用）：摘要压缩是
-        // 「看 transcript → 提炼要点」任务，无需深度思考；若用户模型是 thinking
-        // 档（如默认 max），off 能避免数十秒空转。标准模型（AMD 无 thinking
-        // 档）下 adapter 会忽略该字段（openai-completions 无 effort 概念）。
+        // 不传 reasoningEffort：无档位能力声明的模型（openai-completions 等）
+        // 传任何档位都会触发 dsh-llm 硬校验抛 UNSUPPORTED_REASONING_EFFORT。
         for await (const chunk of llm.stream({
           provider,
           model,
-          reasoningEffort: 'off',
           system: systemPrompt,
           messages: [
             {
@@ -500,10 +502,14 @@ function summarizeDshModel(
         }
         return chunks.join('').trim()
       } catch (error) {
-        // 迭代中抛出的错误（网络/超时等）也归一为带码失败形态
+        // 迭代中抛出的错误（网络/超时等）也归一为带码失败形态；LlmError 的
+        // code（如 TRANSPORT / RATE_LIMIT）透传供瞬态重试判定使用，
+        // 无码时保持消息启发式。
         const e = error instanceof Error ? error : new Error(String(error))
         if (error instanceof SummarizeLlmError) throw error
-        throw new SummarizeLlmError(e.message)
+        const rawCode = (error as { code?: unknown } | null | undefined)?.code
+        const code = typeof rawCode === 'string' ? rawCode : undefined
+        throw new SummarizeLlmError(e.message, code)
       }
     } finally {
       clearTimeout(timer)

@@ -142,7 +142,8 @@ describe('summarizeTurn 进程内直连（dsh-model）', () => {
     const llm: LlmLike = {
       stream: async function* (options) {
         capturedSystem = options.system ?? ''
-        capturedEffort = options.reasoningEffort
+        // 摘要压缩不传推理档位（无档位能力声明的模型传档位会被 dsh-llm 硬校验拒绝）
+        capturedEffort = (options as { reasoningEffort?: string }).reasoningEffort
         for (const c of chunks) yield c
       },
     }
@@ -159,8 +160,8 @@ describe('summarizeTurn 进程内直连（dsh-model）', () => {
       '[User] 帮我总结一下这段对话\n[Assistant] 好的',
     )
     expect(out).toBe('- 第一条\n- 第二条')
-    // 摘要压缩任务强制 off（per-request），避免 thinking 模型空转
-    expect(capturedEffort).toBe('off')
+    // 摘要压缩任务不指定推理档位：避免无档位能力模型触发 UNSUPPORTED_REASONING_EFFORT
+    expect(capturedEffort).toBeUndefined()
     expect(capturedSystem).toContain('Mandatory language rule')
     expect(capturedSystem).toContain('IMPORTANT: the [User] text is in Simplified Chinese')
     expect(capturedSystem).toContain('Never write in English')
