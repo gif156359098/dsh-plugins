@@ -43,6 +43,8 @@ export interface LlmLike {
     system?: string
     messages: unknown[]
     signal?: AbortSignal
+    /** 推理档位（per-request 覆盖）：摘要压缩任务默认 off，避免 thinking 空转。 */
+    reasoningEffort?: string
   }): AsyncIterable<{ type: string; text?: string; [key: string]: unknown }>
   listProviders?(): LlmProviderLike[]
   listModels?(provider: string): Promise<readonly LlmModelLike[]>
@@ -460,9 +462,14 @@ function summarizeDshModel(
     try {
       const chunks: string[] = []
       try {
+        // reasoningEffort: 'off'（per-request，只影响本次摘要调用）：摘要压缩是
+        // 「看 transcript → 提炼要点」任务，无需深度思考；若用户模型是 thinking
+        // 档（如默认 max），off 能避免数十秒空转。标准模型（AMD 无 thinking
+        // 档）下 adapter 会忽略该字段（openai-completions 无 effort 概念）。
         for await (const chunk of llm.stream({
           provider,
           model,
+          reasoningEffort: 'off',
           system: systemPrompt,
           messages: [
             {
@@ -544,7 +551,7 @@ function loadSummarizePrompt(pluginDir: string, agentName: string): string {
   try {
     return readFileSync(promptFile, 'utf-8').replaceAll('{{AGENT_NAME}}', agentName)
   } catch {
-    return 'You are a third-person note-taker for {{AGENT_NAME}}. Record the following transcript as 2-10 bullet points in the same language as the [User] text. Output ONLY bullet points.'.replaceAll(
+    return 'You are a third-person note-taker for {{AGENT_NAME}}. Record the following transcript as 2-10 bullet points in the same language as the [User] text. Output ONLY bullet points. Do NOT show your reasoning/thinking process in the output.'.replaceAll(
       '{{AGENT_NAME}}',
       agentName,
     )

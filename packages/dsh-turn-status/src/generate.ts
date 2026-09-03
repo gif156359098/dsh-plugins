@@ -59,11 +59,27 @@ export function clampCount(count: number): number {
   return Math.min(MAX_COUNT, Math.max(1, Math.trunc(count)))
 }
 
-/** Collect text-delta chunks from an llm stream into one string. */
+/**
+ * 收集 LLM 流文本（memsearch 同款）：text-delta 拼接；终止 finish 的
+ * error/aborted 视为失败并抛错（否则错误流会静默产出空文本，被上层误报为
+ * "empty model output"）。
+ */
 export async function collectText(stream: AsyncIterable<StreamChunk>): Promise<string> {
   let text = ''
   for await (const chunk of stream) {
     if (chunk.type === 'text-delta') text += chunk.text
+    if (chunk.type === 'finish') {
+      const reason = chunk.reason as {
+        kind?: string
+        failure?: { message?: string; code?: string }
+      }
+      if (reason?.kind === 'error' || reason?.kind === 'aborted') {
+        throw new Error(
+          (reason.failure?.message ?? 'dsh model stream ' + reason?.kind) +
+            (reason.failure?.code ? ' [' + reason.failure.code + ']' : ''),
+        )
+      }
+    }
   }
   return text
 }
