@@ -40,20 +40,33 @@ pnpm test         # 纯函数核心单测
 
 ## 已知限制
 
-- **数据源（v0.1.2-alpha.4 修复）**：DSH 0.1.2 官方对早期对话做窗口化隐藏
-  （需点「加载更早」）后，chat 快照 `legacy.nodes` 只含已加载窗口，键盘 ↑
-  翻不到窗口外输入。本插件改为**后台主动扩窗**：会话打开后循环调用官方
-  `ISession.loadOlder()`（每页 ~50 条，直至窗口条目不再增长，上限 40 页）
-  → chat 窗口含全部用户输入 → `freshEntries` 完整。**无需用户点「加载更早」
-  （扩展的是数据窗口，不影响对话区 UI 的显示裁剪）**。
-  - 备选数据面 `turnOutline` 投影（host 全量 fold，右侧 timeline 同源）在
-    冷开时**不 seed**（其种子依赖 `replace` 窗口基线；`loadOlder` 走
-    `prepend` 路径不带投影），故不作主路径；纯函数
-    `deriveOutlineEntries`/`mergeOutlineWithWindow` 保留（测试锁定，
-    未来投影可靠时可作增强：窗口外预览补全）。
-  - 导航状态机容忍**头部扩展**（扩窗在旧→新序下于头部新增更早条目）：同项
-    内容不变或预览→完整文本前缀关系时保持激活、cursor 随头部增量偏移；
-    尾部扩展（新发消息）仍按会话变更重置（原行为）。
+- **数据源（v0.1.2-rc.1 主数据面 = turnOutline 投影 + 窗口完整文本合并）**：
+  DSH 0.1.2 官方对早期对话做窗口化隐藏（需点「加载更早」）后，chat 快照
+  `legacy.nodes` 只含已加载窗口。**主数据面改为官方 `turnOutline` 投影**
+  ——host 全量 fold（每 turn 一条 prompt 预览），与右侧 timeline 同源，rc.1
+  起随 tail page 的 `projections` 块冷开即 seed（不再依赖「加载更早」窗口，
+  见 dsh web bundle 的 `session-turn-outline` 行 + Session Controller
+  `installWindow → projections.seed`）。`freshEntries` 经
+  `buildHistoryEntries` 合并投影与窗口：窗口内 turn 用 `legacy.nodes`
+  完整文本（含 steering），窗口外 turn 用投影 prompt 预览——**无需点击
+  「加载更早」即翻得到全部历史**（窗口外条目是 50 字符有界预览，悬停
+  timeline 可见同源信息）。
+  - **后台扩窗（v0.1.2-rc.1 修复）**保留为完整文本层：会话打开后等待
+    `openState === 'open'` 再调用官方 **`loadThrough(0)`**（turn rail
+    「加载并跳转」同源跳页加载器：每页 200 条、内部 while(hasMore) 循环、
+    **无页数上限**）一步把窗口拉到会话最早 → `legacy.nodes` 全量 →
+    历史条数与「点击加载更早」完全一致；loadThrough 缺席/静默失败时回退
+    `loadOlder()` 循环（50 条/页、40 页上限）。修复了三个点：① rc.1
+    的 `loadOlder` 在窗口打开前静默 no-op（旧实现立即调用导致循环首轮
+    break）；② 40 页 × 50 条 = 2000 条硬上限，长会话翻不到头；③
+    timeline（turnOutline）本身不是完整输入——每个 turn 只记录**第一条**
+    human prompt 的 50 字符预览，turn 内后续输入/steering 被官方折叠，
+    因此 **turnOutline 只作扩窗期间的「翻得到」兜底，不是条数判据**。
+  - 导航状态机容忍**头部扩展**（扩窗/投影演进在旧→新序下头部新增更早条目）
+    与**内容演进**（等长且逐项同源：预览→完整文本不重置导航，cursor 保持；
+    尾部扩展（发送新消息）/内容实质变化仍按会话变更重置。旧行为）。
+  - 投影缺席（未注册的组件/数据未到）时退化为窗口条目（原行为），
+    纯函数 `deriveOutlineEntries`/`mergeOutlineWithWindow` 保留。
 - 回忆为纯文本，不重建 chip
 - 无设置项
 - 输入表面兼容：`<textarea>`（官方 ≤0.1.1-rc.2）与 contenteditable（官方

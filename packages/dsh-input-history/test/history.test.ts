@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildHistoryEntries,
   caretAtFirstLine,
   caretAtLastLine,
   deriveEntries,
@@ -12,6 +13,7 @@ import {
   type HistoryNodeLike,
   type NavState,
   type OutlineStateLike,
+  type OutlineEntryLike,
 } from '../src/client/history.js'
 
 const n = (kind: string, ...texts: (string | null)[]): HistoryNodeLike => ({
@@ -269,5 +271,87 @@ describe('navInterrupt / navReset', () => {
   })
   it('reset returns a fresh idle state', () => {
     expect(navReset()).toEqual(IDLE)
+  })
+})
+
+// ── dsh 0.1.2-rc.1：turnOutline 投影主数据面（全量、不受窗口裁切）──
+// 官方 rc.1 起 tail page 的 projections 块冷开即 seed turnOutline（host 全量 fold），
+// 与右侧 timeline 同源；键盘历史改经 buildHistoryEntries 合并：
+//   窗口内 turn → legacy.nodes 完整文本；窗口外 turn → turnOutline 预览。
+describe('buildHistoryEntries (turnOutline 主数据面)', () => {
+  const o = (turn: number, seq: number, prompt: string): OutlineEntryLike => ({
+    turn,
+    seq: seq as never, // SessionSeq 品牌由调用方处理；纯函数只读数值
+    prompt,
+    response: '',
+  })
+  const ns = (kind: string, seq: number, ...texts: string[]): HistoryNodeLike => ({
+    kind,
+    ...(Number.isFinite(seq) ? { seq } : {}),
+    content: texts.map((text) => ({ type: 'text', text })),
+  })
+
+  it('窗口外 turn 保留预览，窗口内 turn 用完整文本（顺序按 turn 递增）', () => {
+    const outline = [o(1, 10, '早期输入预览'), o(2, 20, '窗口内输入'), o(3, 30, '最新输入')]
+    const nodes = [ns('user', 21, '窗口内输入完整版'), ns('user', 31, '最新输入完整版')]
+    expect(buildHistoryEntries(outline, nodes)).toEqual([
+      '早期输入预览', // 窗口外：turn1 无窗口节点 → 预览
+      '窗口内输入完整版',
+      '最新输入完整版',
+    ])
+  })
+  it('窗口内 turn 多节点（user + steering）全部收录，按 seq 顺序', () => {
+    const outline = [o(1, 10, 'prompt 预览')]
+    const nodes = [ns('steering', 12, 'steer'), ns('user', 11, 'prompt 完整版')]
+    expect(buildHistoryEntries(outline, nodes)).toEqual(['prompt 完整版', 'steer'])
+  })
+  it('窗口节点 seq 早于 outline 首个 turn（会话起始窗口段）→ 归入首个 turn 完整文本', () => {
+    const outline = [o(5, 50, 'turn5 预览'), o(6, 60, 'turn6 预览')]
+    // 窗口起点位于列表最前（seq < 第一个 turn/start）：该节点按首个 turn 收录
+    const nodes = [
+      ns('user', 48, '早期完整'),
+      ns('user', 52, 'turn5 完整'),
+      ns('user', 61, 'turn6 完整'),
+    ]
+    expect(buildHistoryEntries(outline, nodes)).toEqual(['早期完整', 'turn5 完整', 'turn6 完整'])
+  })
+  it('窗口节点落在 turn 区间（冷开窗口起始于可见 turn 中段）→ 该 turn 用完整文本', () => {
+    const outline = [o(5, 50, 'turn5 预览'), o(6, 60, 'turn6 预览')]
+    const nodes = [ns('user', 52, 'turn5 完整'), ns('user', 61, 'turn6 完整')]
+    expect(buildHistoryEntries(outline, nodes)).toEqual(['turn5 完整', 'turn6 完整'])
+  })
+  it('outline undefined / 空 → 退化为窗口条目（向后兼容）', () => {
+    const nodes = [ns('user', 1, 'a'), ns('user', 2, 'b')]
+    expect(buildHistoryEntries(undefined, nodes)).toEqual(['a', 'b'])
+    expect(buildHistoryEntries([], nodes)).toEqual(['a', 'b'])
+  })
+  it('空 prompt 跳过（如纯图片 turn）；连续重复去重', () => {
+    const outline = [o(1, 10, ''), o(2, 20, 'hi'), o(3, 30, 'hi')]
+    expect(buildHistoryEntries(outline, [])).toEqual(['hi'])
+  })
+  it('窗口节点完全覆盖时输出窗口完整文本（不倒灌预览）', () => {
+    const outline = [o(1, 10, 'a 预览'), o(2, 20, 'b 预览'), o(3, 30, 'c 预览')]
+    const nodes = [ns('user', 11, 'a 完整'), ns('user', 21, 'b 完整'), ns('user', 31, 'c 完整')]
+    expect(buildHistoryEntries(outline, nodes)).toEqual(['a 完整', 'b 完整', 'c 完整'])
+  })
+})
+
+describe('navStep 内容演进（预览→完整文本 不进位重置）', () => {
+  const entries = ['预览一', '预览二', '预览三']
+  it('同长度且逐项同源（完整文本以预览开头）时保持 cursor', () => {
+    const a = navStep(IDLE, 'up', 'typing', entries) // cursor=2 ('预览三')
+    const fresh = ['预览一完整', '预览二完整', '预览三完整']
+    const b = navStep(a.state, 'up', a.draft!, fresh)
+    // 内容演进不算会话变更：cursor 保持 2 → 上移一格到 1
+    expect(b.draft).toBe('预览二完整')
+    expect(b.state.cursor).toBe(1)
+    expect(b.state.entries).toEqual(fresh)
+  })
+  it('长度变化（会话发送）仍按会话变更重置', () => {
+    const a = navStep(IDLE, 'up', 'typing', entries)
+    const fresh = ['预览一完整', '预览二完整', '预览三完整', '新消息']
+    const r = navStep(a.state, 'up', a.draft!, fresh)
+    expect(r.state.cursor).toBe(fresh.length - 1) // 重置后从未激活按最新激活
+    expect(r.draft).toBe('新消息')
   })
 })

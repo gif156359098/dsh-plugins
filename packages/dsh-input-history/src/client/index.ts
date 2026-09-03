@@ -19,12 +19,13 @@ import { NS, en, zh } from './locales.js'
 import { NavStore } from './navStore.js'
 import { HistoryBadge } from './HistoryBadge.js'
 import {
+  buildHistoryEntries,
   caretAtFirstLine,
   caretAtLastLine,
-  deriveEntries,
   navInterrupt,
   navStep,
   type HistoryNodeLike,
+  type OutlineEntryLike,
 } from './history.js'
 
 /**
@@ -85,50 +86,86 @@ export function apply(ctx: ClientContext): void {
     ),
   )
 
-  // ── 当前会话跟踪 + 后台扩窗 ─────────────────────────────────
-  // 会话切换（list current 变化）→ 重置导航 + 触发扩窗（窗口从 tail page 补全）。
-  // 冷开窗口仅 1 页（官方窗口化裁切）：主动 loadOlder 扩窗后 chat 快照
-  // legacy.nodes 含全部用户输入，freshEntries 不必依赖投影（turnOutline 在
-  // 冷开时无值——其 seed 依赖 replace 窗口基线，loadOlder 走 prepend 不携带）。
+  // ── 当前会话跟踪 + 后台扩窗（完整文本优于预览的增强层）──
+  // 主数据面 = turnOutline 投影（host 全量 fold，右侧 timeline 同源，冷开即随
+  // tail page 的 projections 块 seed，不受「加载更早」窗口裁切）+ chat 窗口
+  // 完整文本合并（buildHistoryEntries）。扩窗是增强层：窗口扩展到全量后，
+  // 窗口内 turn 的完整文本替换投影预览，键盘回忆文本更完整。
   let current: SessionId | undefined
 
-  // 扩窗上限：官方每页 ~50 条；上限防超长会话无限翻页（远超则降级窗口条目）。
+  // 扩窗上限：官方每页 ~50 条；上限防超长会话无限翻页（远超则保留投影预览）。
   const MAX_PRELOAD_PAGES = 40
   let preloadOff: Promise<void> | undefined
 
-  /** 当前 chat 窗口可见的用户输入条数（legacy.nodes 派生，用于扩窗停止判断）。 */
-  function windowEntryCount(): number {
+  /** 当前会话的 Session 快照（openState/hasMore 等生命周期信号）。 */
+  function currentSnapshot(): { openState?: string; hasMore?: boolean } | undefined {
     try {
-      if (current === undefined) return 0
-      const snapshot = ctx.uiConversation.binding(current).target('chat').getSnapshot()
-      return deriveEntries(snapshot?.legacy?.nodes ?? []).length
+      if (current === undefined) return undefined
+      const actx = ctx.sessions.scope(current)
+      if (actx === undefined) return undefined
+      const face = ctx.sessions.sessionOf(actx)
+      if (face === undefined) return undefined
+      return face.getSnapshot()
     } catch {
-      return 0
+      return undefined
     }
   }
 
   /**
-   * 后台扩窗（锁防并发；上限 MAX_PRELOAD_PAGES 页）。冷开窗口仅 1 页时循环
-   * loadOlder()（官方每页 prepend ~50 条）→ chat 快照 legacy.nodes 随窗口扩展
-   * 含全部用户输入 → freshEntries 完整。
-   * 停止条件：窗口条数不再增长（hasMore=false 或扩不动）或达到上限。
+   * 后台扩窗（锁防并发）。主路径：loadThrough(0) 一步拉到会话最早——turn rail
+   * 「加载并跳转」同源的跳页加载器（每页 200 条、内部 while(hasMore) 循环、无页数
+   * 上限），成功后退化兜底的 turnOutline 预览被窗口完整文本替换（条数与「点击
+   * 加载更早」一致）；loadThrough 缺席/静默失败时回退 loadOlder 循环（50 条/页、
+   * 40 页上限）。扩窗期间 keyboard 历史由 turnOutline 投影兜底（每 turn 一条）。
+   * 会话切换时旧任务立即退出，并在锁释放后对新会话重新调度。
    */
-  function schedulePreload(face: { loadOlder?: () => Promise<void> } | undefined): void {
+  function schedulePreload(
+    face:
+      | {
+          loadOlder?: () => Promise<void>
+          loadThrough?: (seq: number) => Promise<void>
+        }
+      | undefined,
+  ): void {
     const loadOlder = face?.loadOlder
-    if (loadOlder === undefined || preloadOff !== undefined) return
+    const loadThrough = face?.loadThrough
+    if ((loadOlder === undefined && loadThrough === undefined) || preloadOff !== undefined) {
+      return
+    }
+    const sessionId = current
     let pages = 0
     preloadOff = (async () => {
       try {
-        while (pages < MAX_PRELOAD_PAGES) {
-          const before = windowEntryCount()
-          await loadOlder()
-          if (windowEntryCount() <= before) break // 不再增长：扩到底或失败
-          pages += 1
+        // 等待会话窗口打开（loadOlder/loadThrough 在 open 前静默 no-op；轮询至多 10s）
+        for (let waited = 0; waited < 100; waited += 1) {
+          if (current !== sessionId) return
+          if (currentSnapshot()?.openState === 'open') break
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        if (current !== sessionId) return
+        if (loadThrough !== undefined) {
+          // 主路径：一步拉到 seq 0（turn rail「加载并跳转」同源跳页加载器；
+          // 每页 200 条、内部 while(hasMore) 循环，无页数上限；hasMore=false 时立即完成）
+          await loadThrough(0)
+          if (current !== sessionId) return
+        }
+        // 回退/补齐（loadThrough 缺席或静默失败后仍有历史）：按官方 hasMore 信号循环
+        if (loadOlder !== undefined) {
+          while (
+            current === sessionId &&
+            pages < MAX_PRELOAD_PAGES &&
+            currentSnapshot()?.hasMore === true
+          ) {
+            await loadOlder()
+            pages += 1
+          }
         }
       } catch {
-        /* 扩窗失败不阻断（按键仍用当前窗口条目） */
+        /* 扩窗失败不阻断（投影预览兜底） */
       } finally {
         preloadOff = undefined
+        // 扩窗期间用户切走/切回：锁释放后为当前会话重新调度（新会话错过旧锁时）
+        if (current !== sessionId) triggerPreload()
       }
     })()
   }
@@ -183,17 +220,40 @@ export function apply(ctx: ClientContext): void {
     }
   }
 
-  /** 每次按键实时派生历史条目（chat 快照窗口；扩窗后含全部），按可加载窗口读取。 */
+  /**
+   * 每次按键实时派生历史条目（旧→新）。
+   *
+   * 主数据面（dsh 0.1.2-rc.1）：turnOutline 投影——host 全量 fold，与右侧
+   * timeline 同源，冷开即随 tail page 的 projections 块 seed，不受「加载更早」
+   * 窗口裁切。窗口（chat 快照 legacy.nodes）提供窗口内 turn 的完整文本
+   * （含 steering），经 buildHistoryEntries 按 turn 区间合并：
+   * 窗口内 turn 用完整文本，窗口外 turn 用投影预览——保证「翻得到」。
+   * 投影缺席（未注册的旧组件/数据未到）时退化为窗口条目（原行为）。
+   */
   function freshEntries(): readonly string[] {
     try {
       if (current === undefined) return []
-      // chat 视图快照 legacy.nodes（官方 StatsLine 同源；窗口由扩窗加载器补全，
-      // 覆盖全部历史后即全量）。
-      const snapshot = ctx.uiConversation.binding(current).target('chat').getSnapshot()
-      return deriveEntries(snapshot?.legacy?.nodes ?? [])
+      const nodes = chatWindowNodes()
+      return buildHistoryEntries(currentTurnOutline(), nodes)
     } catch {
       return []
     }
+  }
+
+  /** chat 视图快照 legacy.nodes（官方 StatsLine 同源；窗口由扩窗加载器补全）。 */
+  function chatWindowNodes(): readonly HistoryNodeLike[] {
+    const snapshot = ctx.uiConversation.binding(current!).target('chat').getSnapshot()
+    return snapshot?.legacy?.nodes ?? []
+  }
+
+  /** turnOutline 投影当前值（wire 数组；未 seed/缺席 → undefined）。 */
+  function currentTurnOutline(): readonly OutlineEntryLike[] | undefined {
+    const actx = ctx.sessions.scope(current!)
+    if (actx === undefined) return undefined
+    const face = ctx.sessions.sessionOf(actx)
+    if (face === undefined) return undefined
+    const raw: unknown = face.projections?.faceOf?.('turnOutline').getSnapshot()
+    return Array.isArray(raw) ? (raw as readonly OutlineEntryLike[]) : undefined
   }
 
   /**
