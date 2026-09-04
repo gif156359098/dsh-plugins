@@ -13,6 +13,13 @@ export interface LlmProviderEntry {
   models: { id: string; name: string }[]
 }
 
+/** 模型元数据声明的推理档位（reasoning.efforts 面；空 efforts = 无档位能力）。 */
+export interface LlmReasoningInfo {
+  efforts: { id: string; name: string; description?: string }[]
+  /** adapter 配置的默认档位（用户配置的思考级别）；缺失 = 无，走 provider 默认。 */
+  defaultEffort?: string
+}
+
 export interface MemsearchApi {
   listCandidates(sessionId: string, dir?: string): Promise<Candidate[]>
   review(sessionId: string, name: string): Promise<{ ok: boolean; error?: string }>
@@ -30,6 +37,8 @@ export interface MemsearchApi {
   }>
   /** 枚举 DSH 设置中心已配置的 LLM provider + 模型（摘要后端下拉用）。 */
   listModels(): Promise<LlmProviderEntry[]>
+  /** 解析所选模型声明的推理档位（思考档位下拉用）；null = 无声明/查询失败。 */
+  modelInfo(provider: string, model: string): Promise<LlmReasoningInfo | null>
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
@@ -112,6 +121,16 @@ export function createMemsearchApi(fetchImpl: FetchLike = fetch.bind(globalThis)
         '/memsearch-dsh/models',
       )
       return Array.isArray(data.providers) ? data.providers : []
+    },
+    async modelInfo(provider, model) {
+      const data = await json<{ reasoning?: LlmReasoningInfo | null }>(
+        fetchImpl,
+        '/memsearch-dsh/model-info?provider=' +
+          encodeURIComponent(provider) +
+          '&model=' +
+          encodeURIComponent(model),
+      )
+      return data.reasoning ?? null
     },
   }
 }

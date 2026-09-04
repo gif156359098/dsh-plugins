@@ -49,6 +49,17 @@ export interface RouteContext {
    * llm 服务缺席（未装 provider 插件）时返回空数组，由调用方降级。
    */
   listModels?: () => Promise<{ id: string; name: string; models: { id: string; name: string }[] }[]>
+  /**
+   * 解析所选模型的能力元数据（reasoning 面：模型声明的档位 efforts + adapter
+   * 默认档位）。返回 null = 无档位能力声明或查询失败（client 不渲染思考档位行）。
+   */
+  modelInfo?: (
+    provider: string,
+    model: string,
+  ) => Promise<null | {
+    efforts: readonly { id: string; name: string; description?: string }[]
+    defaultEffort?: string
+  }>
 }
 
 export interface SkillCandidate {
@@ -224,6 +235,26 @@ export function registerSkillReviewRoutes(
         .catch((error: Error) => {
           ctx.logger.warn?.(`[memsearch] listModels failed: ${error.message}`)
           sendJson(res, 200, { providers: [] })
+        })
+    },
+  })
+
+  // 设置中心「思考档位」下拉：懒加载所选模型声明的推理档位（reasoning efforts）。
+  webServer.register({
+    kind: 'exact',
+    path: '/memsearch-dsh/model-info',
+    handler: (req, res) => {
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' })
+      const url = new URL(req.url ?? '', 'http://localhost')
+      const provider = url.searchParams.get('provider') ?? ''
+      const model = url.searchParams.get('model') ?? ''
+      if (!ctx.modelInfo || !provider || !model) return sendJson(res, 200, { reasoning: null })
+      ctx
+        .modelInfo(provider, model)
+        .then((reasoning) => sendJson(res, 200, { reasoning }))
+        .catch((error: Error) => {
+          ctx.logger.warn?.('[memsearch] modelInfo failed: ' + error.message)
+          sendJson(res, 200, { reasoning: null })
         })
     },
   })

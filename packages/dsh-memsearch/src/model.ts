@@ -4,6 +4,9 @@ import type {} from '@deepseek-ai/dsh-settings'
 /** 设置命名空间（设置中心「记忆中心」页与 host 共享）。 */
 export const NS = 'memsearch'
 
+/** dsh-model 摘要 LLM 调用默认总尝试次数（含首次）；配置中心 summarizeMaxAttempts 的默认值。 */
+export const MAX_SUMMARIZE_ATTEMPTS = 3
+
 /**
  * 记忆中心配置 schema：capture/inject/summarize 总开关 + summarizeMode。
  * summarizeMode 含旧值（auto / dsh-headless / custom-llm）仅为兼容读取，
@@ -28,6 +31,14 @@ export const Config = z.object({
   summarizeProvider: z.string().default(''),
   /** dsh-model 时的模型 id（如 deepseek-v4-pro）；其余模式忽略。 */
   summarizeModel: z.string().default(''),
+  /**
+   * dsh-model 直连时传给 llm.stream 的推理档位 id（必须是所选模型元数据声明的
+   * efforts 之一）；空串 = 不传参，跟随模型/adapter 默认档位。
+   */
+  summarizeReasoningEffort: z.string().default(''),
+  /** dsh-model 摘要 LLM 调用总尝试次数（含首次，1~10）；仅 dsh-model 直连路径生效。 */
+  // schemastery 无 .int()：范围约束 1~10（整数性由设置 UI 输入与运行期 clamp 保证）。
+  summarizeMaxAttempts: z.number().min(1).max(10).default(MAX_SUMMARIZE_ATTEMPTS),
 })
 
 /** 解析后的配置形态（schemastery 3.18.1 无 z.infer，结构镜像 Config）。 */
@@ -38,6 +49,8 @@ export interface MemsearchConfig {
   summarizeMode: SummarizeMode
   summarizeProvider: string
   summarizeModel: string
+  summarizeReasoningEffort: string
+  summarizeMaxAttempts: number
 }
 
 /** 有效摘要后端：memsearch 本地 LLM / 跟随 DSH 默认模型 / 显式 DSH 模型。 */
@@ -66,8 +79,6 @@ export const MEMSEARCH_MARKER = '[memsearch] Memory available.'
 export const SEARCH_TOP_K = 3
 export const SEARCH_TIMEOUT_MS = 15000
 export const SUMMARIZE_TIMEOUT_MS = 30000
-/** dsh-model 后端对瞬态失败（限速/服务端/网络/超时）的有限重试次数上限。 */
-export const MAX_SUMMARIZE_ATTEMPTS = 3
 export const CAPTURE_MAX_CHARS = 6000
 /** summarizer 输入上限：摘要子代理请求只发前 N 字符，降低低命中请求体积。 */
 export const SUMMARIZE_INPUT_CHARS = 3000

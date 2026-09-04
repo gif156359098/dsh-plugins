@@ -101,6 +101,8 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
         opts.summarizeMode = resolved.mode
         if (resolved.provider) opts.summarizeProvider = resolved.provider
         if (resolved.model) opts.summarizeModel = resolved.model
+        opts.summarizeReasoningEffort = source().summarizeReasoningEffort || undefined
+        opts.summarizeMaxAttempts = source().summarizeMaxAttempts || undefined
       },
     })
   })
@@ -111,6 +113,8 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
     summarizeMode: source().summarizeMode as SummarizeMode,
     summarizeProvider: source().summarizeProvider || undefined,
     summarizeModel: source().summarizeModel || undefined,
+    summarizeReasoningEffort: source().summarizeReasoningEffort || undefined,
+    summarizeMaxAttempts: source().summarizeMaxAttempts || undefined,
     // dsh-model 后端：进程内直连 DSH LLM 服务（inject 已声明 'llm'，此处结构对齐 LlmLike）。
     llm: ctx.llm as SummarizeOptions['llm'] | undefined,
     agentName: DEFAULT_AGENT_NAME,
@@ -441,6 +445,9 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
             }
           },
           // 设置中心「摘要后端」下拉：枚举 DSH 已配置模型（deepseek-official / 第三方 API）。
+          // llmMeta 面（listProviders/listModels/resolveModelInfo，对齐 dsh-llm
+          // LlmRuntime，duck-typed）：listModels 供摘要后端下拉，resolveModelInfo
+          // 供思考档位下拉（modelInfo）。
           listModels: async () => {
             const llm = opts.llm as
               | {
@@ -448,6 +455,15 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
                   listModels?: (
                     provider: string,
                   ) => Promise<readonly { id: string; name: string }[]>
+                  resolveModelInfo?: (
+                    provider: string,
+                    model: string,
+                  ) => Promise<{
+                    reasoning?: {
+                      efforts: readonly { id: string; name: string; description?: string }[]
+                      defaultEffort?: string
+                    }
+                  } | null>
                 }
               | undefined
             if (!llm || typeof llm.listProviders !== 'function') return []
@@ -462,6 +478,38 @@ export function apply(ctx: Context, config: MemsearchConfig): void {
               })
             }
             return out
+          },
+          // 设置中心「思考档位」下拉：解析所选模型声明的推理档位能力（reasoning efforts）；
+          // 查询失败/无声明返回 null，client 不渲染该行。
+          modelInfo: async (provider: string, model: string) => {
+            const llm = opts.llm as
+              | {
+                  resolveModelInfo?: (
+                    provider: string,
+                    model: string,
+                  ) => Promise<{
+                    reasoning?: {
+                      efforts: readonly { id: string; name: string; description?: string }[]
+                      defaultEffort?: string
+                    }
+                  } | null>
+                }
+              | undefined
+            if (!llm || typeof llm.resolveModelInfo !== 'function') return null
+            try {
+              const info = await llm.resolveModelInfo(provider, model)
+              return info?.reasoning ?? null
+            } catch (error) {
+              ctx.logger.warn?.(
+                '[memsearch] resolveModelInfo failed (' +
+                  provider +
+                  '/' +
+                  model +
+                  '): ' +
+                  String(error instanceof Error ? error.message : error),
+              )
+              return null
+            }
           },
         },
         webServer as never,

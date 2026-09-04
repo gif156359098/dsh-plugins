@@ -169,3 +169,96 @@ describe('models 路由', () => {
     expect(body.error).toBe('method not allowed')
   })
 })
+
+describe('model-info 路由', () => {
+  interface CapturedRoute {
+    path: string
+    handler: (req: unknown, res: unknown) => void
+  }
+
+  function captureModelInfoRoute(ctx: RouteContext): {
+    call: (req?: unknown) => Promise<unknown>
+  } {
+    const routes: CapturedRoute[] = []
+    const webServer: WebServerLike = {
+      register(route) {
+        routes.push({
+          path: route.path,
+          handler: route.handler as (req: unknown, res: unknown) => void,
+        })
+      },
+    }
+    registerSkillReviewRoutes(ctx, webServer, 'memsearch')
+    const handler = routes.find((r) => r.path === '/memsearch-dsh/model-info')!.handler
+    const call = (
+      req: unknown = {
+        method: 'GET',
+        url: '/memsearch-dsh/model-info?provider=deepseek-official&model=deepseek-v4-pro',
+      },
+    ): Promise<unknown> =>
+      new Promise((resolve) => {
+        const res = {
+          writeHead(): unknown {
+            return undefined
+          },
+          end(payload: string): unknown {
+            resolve(JSON.parse(payload) as unknown)
+            return undefined
+          },
+        }
+        handler(req, res)
+      })
+    return { call }
+  }
+
+  const baseCtx = (): RouteContext => ({
+    envProbe: () => ({ cliOk: true, dir: '', projects: [], globalDirs: [] }),
+    logger: {},
+  })
+
+  it('无 modelInfo 回调或缺参时返回 reasoning null', async () => {
+    const { call } = captureModelInfoRoute(baseCtx())
+    expect(await call()).toEqual({ reasoning: null })
+    expect(await call({ method: 'GET', url: '/memsearch-dsh/model-info?provider=x' })).toEqual({
+      reasoning: null,
+    })
+  })
+
+  it('解析模型声明的推理档位（efforts + 默认档位）', async () => {
+    const ctx = baseCtx()
+    ctx.modelInfo = async () => ({
+      efforts: [
+        { id: 'low', name: 'Low' },
+        { id: 'high', name: 'High' },
+      ],
+      defaultEffort: 'high',
+    })
+    const { call } = captureModelInfoRoute(ctx)
+    expect(await call()).toEqual({
+      reasoning: {
+        efforts: [
+          { id: 'low', name: 'Low' },
+          { id: 'high', name: 'High' },
+        ],
+        defaultEffort: 'high',
+      },
+    })
+  })
+
+  it('resolveModelInfo 抛错时降级为 reasoning null', async () => {
+    const ctx = baseCtx()
+    ctx.modelInfo = async () => {
+      throw new Error('adapter unavailable')
+    }
+    const { call } = captureModelInfoRoute(ctx)
+    expect(await call()).toEqual({ reasoning: null })
+  })
+
+  it('非 GET 返回 405', async () => {
+    const { call } = captureModelInfoRoute(baseCtx())
+    const body = (await call({ method: 'POST', url: '/memsearch-dsh/model-info' })) as {
+      error?: string
+    }
+    expect(body.error).toBe('method not allowed')
+  })
+})

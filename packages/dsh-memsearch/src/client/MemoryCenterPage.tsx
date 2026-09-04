@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Menu, IconChevronDownOutline14 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { LlmProviderEntry, MemsearchApi } from './api.js'
+import type { LlmProviderEntry, LlmReasoningInfo, MemsearchApi } from './api.js'
 import { CandidateList } from './CandidateList.js'
 import { MemoryBrowser } from './MemoryBrowser.js'
 import type { Candidate } from './types.js'
@@ -227,10 +227,16 @@ function ConfigCard({
     summarizeMode: Mode
     summarizeProvider: string
     summarizeModel: string
+    summarizeReasoningEffort: string
+    summarizeMaxAttempts: number
   } | null>(null)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [modeOpen, setModeOpen] = useState(false)
+  const [effortOpen, setEffortOpen] = useState(false)
+  // 思考档位元数据：null = 无声明/查询失败/未选模型；Map 缓存避免重复解析。
+  const [reasoning, setReasoning] = useState<LlmReasoningInfo | null>(null)
+  const reasoningCache = useRef(new Map<string, LlmReasoningInfo | null>())
   // DSH 已配置模型（host 枚举 ctx.llm；null = 加载中，[] = llm 缺席/无模型）。
   const [providers, setProviders] = useState<LlmProviderEntry[] | null>(null)
 
@@ -256,6 +262,8 @@ function ConfigCard({
     summarizeMode?: unknown
     summarizeProvider?: string
     summarizeModel?: string
+    summarizeReasoningEffort?: string
+    summarizeMaxAttempts?: number
   }
   const effective = draft ?? {
     captureEnabled: value.captureEnabled !== false,
@@ -264,7 +272,43 @@ function ConfigCard({
     summarizeMode: normalizeMode(value.summarizeMode),
     summarizeProvider: value.summarizeProvider ?? '',
     summarizeModel: value.summarizeModel ?? '',
+    summarizeReasoningEffort: value.summarizeReasoningEffort ?? '',
+    summarizeMaxAttempts:
+      typeof value.summarizeMaxAttempts === 'number' && value.summarizeMaxAttempts >= 1
+        ? Math.min(10, Math.round(value.summarizeMaxAttempts))
+        : 3,
   }
+  // 思考档位：选中 dsh-model 模型后懒加载其声明（切换模型重置已选档位）。
+  const reasoningProvider =
+    effective.summarizeMode === 'dsh-model' ? effective.summarizeProvider : ''
+  const reasoningModel = effective.summarizeMode === 'dsh-model' ? effective.summarizeModel : ''
+  useEffect(() => {
+    if (!reasoningProvider || !reasoningModel) {
+      setReasoning(null)
+      return
+    }
+    const key = reasoningProvider + '/' + reasoningModel
+    const cached = reasoningCache.current.get(key)
+    if (cached !== undefined) {
+      setReasoning(cached)
+      return
+    }
+    let cancelled = false
+    setReasoning(null)
+    api
+      .modelInfo(reasoningProvider, reasoningModel)
+      .then((info) => {
+        reasoningCache.current.set(key, info)
+        if (!cancelled) setReasoning(info)
+      })
+      .catch(() => {
+        reasoningCache.current.set(key, null)
+        if (!cancelled) setReasoning(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, reasoningProvider, reasoningModel])
   const dirty = draft !== null
   const set = (patch: Partial<typeof effective>): void => {
     setDraft((prev) => ({ ...(prev ?? effective), ...patch }))
@@ -281,6 +325,11 @@ function ConfigCard({
       await scope.set('summarizeMode', effective.summarizeMode)
       await scope.set('summarizeProvider', effective.summarizeProvider)
       await scope.set('summarizeModel', effective.summarizeModel)
+      await scope.set('summarizeReasoningEffort', effective.summarizeReasoningEffort)
+      await scope.set(
+        'summarizeMaxAttempts',
+        Math.max(1, Math.min(10, Math.round(effective.summarizeMaxAttempts))),
+      )
       setDraft(null)
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err))
@@ -298,11 +347,25 @@ function ConfigCard({
       : effective.summarizeMode
   const selectMode = (raw: string): void => {
     if (raw === 'memsearch-local' || raw === 'dsh-default') {
-      set({ summarizeMode: raw, summarizeProvider: '', summarizeModel: '' })
+      set({
+        summarizeMode: raw,
+        summarizeProvider: '',
+        summarizeModel: '',
+        summarizeReasoningEffort: '',
+      })
       return
     }
     const m = /^dsh-model:(.+)\/(.+)$/.exec(raw)
-    if (m) set({ summarizeMode: 'dsh-model', summarizeProvider: m[1], summarizeModel: m[2] })
+    if (m) {
+      // 切换模型：不同模型的档位集合不通用，重置已选档位（重选同一模型不重置）。
+      const changed = effective.summarizeProvider !== m[1] || effective.summarizeModel !== m[2]
+      set({
+        summarizeMode: 'dsh-model',
+        summarizeProvider: m[1],
+        summarizeModel: m[2],
+        ...(changed ? { summarizeReasoningEffort: '' } : {}),
+      })
+    }
   }
   // 已保存的 dsh-model 若不在当前枚举中（provider 后删），补一个选项保证可见。
   const savedModelMissing =
@@ -337,6 +400,29 @@ function ConfigCard({
   const modeLabel =
     (modelItems.find((e) => !('type' in e) && e.id === modeValue) as { label?: string } | undefined)
       ?.label ?? modeValue
+
+  // 思考档位下拉：仅当所选模型声明了 efforts 时渲染；默认项标注 adapter 配置的默认档位名。
+  const defaultEffortName =
+    reasoning && reasoning.defaultEffort
+      ? (reasoning.efforts.find((e) => e.id === reasoning.defaultEffort)?.name ??
+        reasoning.defaultEffort)
+      : ''
+  const effortItems: MenuEntry[] = [
+    {
+      id: '',
+      label: defaultEffortName
+        ? t('config.effortDefaultNamed', { name: defaultEffortName })
+        : t('config.effortDefault'),
+    },
+    ...(reasoning?.efforts ?? []).map((e) => ({ id: e.id, label: e.name })),
+  ]
+  const effortLabel =
+    effective.summarizeReasoningEffort !== ''
+      ? ((
+          effortItems.find((e) => !('type' in e) && e.id === effective.summarizeReasoningEffort) as
+            { label?: string } | undefined
+        )?.label ?? effective.summarizeReasoningEffort)
+      : ((effortItems[0] as { label?: string } | undefined)?.label ?? '')
 
   return (
     <div className={styles.card}>
@@ -423,6 +509,64 @@ function ConfigCard({
         <p className={styles.hint + ' ' + styles.modeHint}>
           {t(modeHintKey(effective.summarizeMode))}
         </p>
+        {/* 思考档位行：仅所选模型声明了 reasoning efforts 时显示（无声明 = 不传参、
+            跟随模型默认，规避 UNSUPPORTED_REASONING_EFFORT）。 */}
+        {effective.summarizeMode === 'dsh-model' &&
+          reasoning !== null &&
+          reasoning.efforts.length > 0 && (
+            <div className={styles.fieldRow}>
+              <div className={styles.fieldRowText}>
+                <span className={styles.fieldRowTitle}>{t('config.effort')}</span>
+              </div>
+              <Menu
+                open={effortOpen}
+                portal
+                align="end"
+                items={effortItems}
+                selectedId={effective.summarizeReasoningEffort}
+                onSelect={(id) => {
+                  set({ summarizeReasoningEffort: id })
+                  setEffortOpen(false)
+                }}
+                onClose={() => setEffortOpen(false)}
+                anchor={
+                  <button
+                    type="button"
+                    className={styles.selector}
+                    data-open={effortOpen}
+                    aria-haspopup="menu"
+                    aria-expanded={effortOpen}
+                    onClick={() => setEffortOpen((v) => !v)}
+                  >
+                    <span className={styles.selectorLabel}>{effortLabel}</span>
+                    <IconChevronDownOutline14 size={14} />
+                  </button>
+                }
+              />
+            </div>
+          )}
+        {reasoning !== null && reasoning.efforts.length > 0 && (
+          <p className={styles.hint + ' ' + styles.modeHint}>{t('config.effortHint')}</p>
+        )}
+        {/* 摘要尝试次数：仅 dsh-model 直连路径生效（dsh-default 由 DSH 循环内
+            llm-retry 负责，默认重试 5 次）。 */}
+        <div className={styles.fieldRow}>
+          <div className={styles.fieldRowText}>
+            <span className={styles.fieldRowTitle}>{t('config.attempts')}</span>
+          </div>
+          <input
+            type="number"
+            min={1}
+            max={10}
+            className={styles.numberInput}
+            value={effective.summarizeMaxAttempts}
+            onChange={(e) => {
+              const v = parseInt(e.target.value, 10)
+              set({ summarizeMaxAttempts: Number.isFinite(v) ? Math.max(1, Math.min(10, v)) : 1 })
+            }}
+          />
+        </div>
+        <p className={styles.hint + ' ' + styles.modeHint}>{t('config.attemptsHint')}</p>
         <div className={styles.footer}>
           {failed !== null && (
             <p className={styles.failed} role="status">

@@ -163,6 +163,24 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 摘要尝试次数数字输入：与 selector 同族的胶囊输入（36h/18r，控件右列）。 */
+.numberInput {
+  width: 72px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 18px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: center;
+}
+.numberInput:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
 .badge {
   white-space: nowrap;
   background: var(--dsw-alias-bg-module-platform);

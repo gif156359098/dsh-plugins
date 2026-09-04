@@ -167,6 +167,35 @@ describe('summarizeTurn 进程内直连（dsh-model）', () => {
     expect(capturedSystem).toContain('Never write in English')
   })
 
+  it('配置了模型声明的推理档位时透传给 stream；空串/缺省不传（无声明模型不触发硬校验）', async () => {
+    const captured: string[] = []
+    const llm: LlmLike = {
+      stream: async function* (options) {
+        captured.push((options as { reasoningEffort?: string }).reasoningEffort ?? '')
+        yield { type: 'text-delta', index: 0, text: '- 带档位的摘要' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+    const baseOpts = {
+      ...base,
+      summarizeMode: 'dsh-model' as const,
+      summarizeProvider: 'deepseek-official',
+      summarizeModel: 'deepseek-v4-pro',
+      llm,
+    }
+    const out = await summarizeTurn(
+      {},
+      { ...baseOpts, summarizeReasoningEffort: 'high' },
+      PLUGIN_DIR,
+      'transcript',
+    )
+    expect(out).toBe('- 带档位的摘要')
+    expect(captured).toEqual(['high'])
+    // 空串（跟随模型默认）不传参
+    await summarizeTurn({}, { ...baseOpts, summarizeReasoningEffort: '' }, PLUGIN_DIR, 'transcript')
+    expect(captured).toEqual(['high', ''])
+  })
+
   it('error finish 抛错（调用方写 unavailable note）；非瞬态 AUTH 不重试', async () => {
     let calls = 0
     const llm: LlmLike = {
@@ -255,6 +284,42 @@ describe('summarizeTurn 进程内直连（dsh-model）', () => {
       ),
     ).rejects.toThrow(/amd-cloud\/DeepSeek-V4-Flash.*3 attempt\(s\)/)
     expect(calls).toBe(3)
+  })
+
+  it('summarizeMaxAttempts 可配：持续限速按配置次数耗尽（provider 建议延迟优先）', async () => {
+    let calls = 0
+    const llm: LlmLike = {
+      stream: async function* () {
+        calls += 1
+        yield {
+          type: 'finish',
+          reason: {
+            kind: 'error',
+            failure: {
+              message: '429 status code (no body)',
+              code: 'RATE_LIMIT',
+              providerRetryAfterMs: 1,
+            },
+          },
+        }
+      },
+    }
+    await expect(
+      summarizeTurn(
+        {},
+        {
+          ...base,
+          summarizeMode: 'dsh-model',
+          summarizeProvider: 'amd-cloud',
+          summarizeModel: 'DeepSeek-V4-Flash',
+          summarizeMaxAttempts: 5,
+          llm,
+        },
+        PLUGIN_DIR,
+        'transcript',
+      ),
+    ).rejects.toThrow(/amd-cloud\/DeepSeek-V4-Flash.*5 attempt\(s\)/)
+    expect(calls).toBe(5)
   })
 
   it('QUOTA（余额不足）非瞬态：不重试', async () => {

@@ -15,6 +15,14 @@ export interface SummarizeOptions {
   summarizeProvider?: string
   summarizeModel?: string
   /**
+   * dsh-model 直连时传给 llm.stream 的推理档位 id（必须是所选模型元数据声明的
+   * efforts 之一）；空/缺省 = 不传参（跟随模型/adapter 默认）。
+   * 仅 dsh-model 直连路径生效，其余模式忽略。
+   */
+  summarizeReasoningEffort?: string
+  /** dsh-model 摘要 LLM 调用总尝试次数（含首次，1~10）；缺省 MAX_SUMMARIZE_ATTEMPTS。 */
+  summarizeMaxAttempts?: number
+  /**
    * 进程内直连的 llm 服务最小接口（dsh-model 后端用；由 host 注入 ctx.llm，
    * duck-typed，测试可注入 fake 流）。
    */
@@ -40,12 +48,28 @@ export interface LlmLike {
   stream(options: {
     provider: string
     model: string
+    /** 显式推理档位（模型元数据声明的 efforts 之一）；不传 = 跟随模型/adapter 默认。 */
+    reasoningEffort?: string
     system?: string
     messages: unknown[]
     signal?: AbortSignal
   }): AsyncIterable<{ type: string; text?: string; [key: string]: unknown }>
   listProviders?(): LlmProviderLike[]
   listModels?(provider: string): Promise<readonly LlmModelLike[]>
+  /**
+   * 解析模型能力元数据（对齐 LlmRuntime.resolveModelInfo 的 reasoning 面）；
+   * 缺失表示该模型无档位能力声明（openai-completions 类适配器常见），
+   * 此时调用方不得传任何档位（dsh-llm 硬校验会抛 UNSUPPORTED_REASONING_EFFORT）。
+   */
+  resolveModelInfo?(
+    provider: string,
+    model: string,
+  ): Promise<{
+    reasoning?: {
+      efforts: readonly { id: string; name: string; description?: string }[]
+      defaultEffort?: string
+    }
+  } | null>
 }
 
 export interface SummarizeLogger {
@@ -409,11 +433,17 @@ function summarizeFailureRetryAfter(error: unknown): number | undefined {
   return error instanceof SummarizeLlmError ? error.providerRetryAfterMs : undefined
 }
 
-/** 有限重试的等待：优先 provider 建议延迟，否则指数退避 500ms*2^n（带 0~25% 抖动）。 */
+/** 本地指数退避封顶（对齐 DSH RetryPolicy 默认 maxDelayMs=10000）。 */
+const MAX_RETRY_DELAY_MS = 10000
+
+/**
+ * 有限重试的等待：优先 provider 建议延迟（尊重服务端限速建议，如免费 API
+ * 的 429 retryAfter），否则指数退避 500ms*2^n（带 0~25% 抖动，封顶 10s）。
+ */
 function summarizeRetryDelay(error: unknown, attempt: number): number {
   const server = summarizeFailureRetryAfter(error)
   if (server !== undefined && Number.isFinite(server) && server > 0) return server
-  return 500 * 2 ** (attempt - 1) * (1 - Math.random() * 0.25)
+  return Math.min(500 * 2 ** (attempt - 1) * (1 - Math.random() * 0.25), MAX_RETRY_DELAY_MS)
 }
 
 /**
@@ -421,20 +451,20 @@ function summarizeRetryDelay(error: unknown, attempt: number): number {
  * summarize.txt 提示词模板。不再起子 agent——apiKey/baseURL/推理档位
  * 全部继承 DSH 官方 provider 配置（llm-deepseek / llm-pi-ai 等）。
  *
- * 不传 reasoningEffort：dsh-llm 对显式档位是硬校验而非忽略——模型能力
- * 元数据未声明推理档位（如 llm-pi-ai 的 openai-completions 模型未配置
- * reasoningEfforts）时，传任何档位（含摘要压缩想用的 'off'）都抛
- * UNSUPPORTED_REASONING_EFFORT 直接失败。摘要压缩是「看 transcript →
- * 提炼要点」任务，无需指定档位：走模型/provider 默认（thinking 模型
- * 由用户自定义 provider 配置控制），彻底规避校验失败。
+ * 推理档位：默认不传（跟随模型/adapter 默认——无档位能力声明的模型传任何
+ * 档位都会触发 dsh-llm 硬校验抛 UNSUPPORTED_REASONING_EFFORT）；仅当配置了
+ * summarizeReasoningEffort（值来自设置中心读取的所选模型元数据 efforts）时
+ * 显式传递。
  *
  * 有限重试：DSH 的 llm-retry 只是在 agent/request-error 上对 agent 循环内
  * 请求生效，本文路径（agent 外直连 stream）享受不到，因此对瞬态失败
  * （RATE_LIMIT/SERVER/TIMEOUT/TRANSPORT/EMPTY_RESPONSE，或消息启发式命中
- * 限速/网络）自行退避重试最多 MAX_SUMMARIZE_ATTEMPTS 次；重试总耗时受
- * SUMMARIZE_TIMEOUT_MS 预算约束（单次尝试超时=剩余预算，退避超出预算不再
- * 重试）。AUTH/QUOTA/CONTEXT_WINDOW 等非瞬态或不满足预算时立即失败。
- * 最终错误消息带 provider/model 与尝试次数（调用方写 unavailable note）。
+ * 限速/网络）自行退避重试最多 summarizeMaxAttempts 次（缺省 3，含首次）；
+ * 每次尝试有完整 SUMMARIZE_TIMEOUT_MS 预算，退避优先 provider 建议、
+ * 否则指数退避封顶 10s；不再设全局预算——限速场景 provider 建议常 ≥10s，
+ * 全局 30s 预算会让「调大重试次数」形同虚设。AUTH/QUOTA/CONTEXT_WINDOW 等
+ * 非瞬态错误立即失败。最终错误消息带 provider/model 与尝试次数
+ * （调用方写 unavailable note）。
  */
 function summarizeDshModel(
   opts: SummarizeOptions,
@@ -455,23 +485,28 @@ function summarizeDshModel(
   const systemPrompt =
     loadSummarizePrompt(pluginDir, opts.agentName) + languageDirective(detectUserLanguage(render))
   const transcript = trimForSummary(render)
-  const deadline = Date.now() + SUMMARIZE_TIMEOUT_MS
+  // 总尝试次数（含首次，1~10）：配置中心范围约束 + 运行期兜底钳制。
+  const maxAttempts = Math.max(
+    1,
+    Math.min(10, Math.round(opts.summarizeMaxAttempts ?? MAX_SUMMARIZE_ATTEMPTS)),
+  )
+  const reasoningEffort = opts.summarizeReasoningEffort?.trim() || ''
 
-  /** 单次尝试：剩余预算内超时；失败抛 SummarizeLlmError（含稳定错误码）。 */
+  /** 单次尝试：完整 SUMMARIZE_TIMEOUT_MS 预算内超时；失败抛 SummarizeLlmError（含稳定错误码）。 */
   const attempt = async (): Promise<string> => {
-    const remaining = deadline - Date.now()
-    if (remaining <= 0) throw new SummarizeLlmError('summarization timed out', 'TIMEOUT')
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), remaining)
+    const timer = setTimeout(() => controller.abort(), SUMMARIZE_TIMEOUT_MS)
     timer.unref?.()
     try {
       const chunks: string[] = []
       try {
-        // 不传 reasoningEffort：无档位能力声明的模型（openai-completions 等）
-        // 传任何档位都会触发 dsh-llm 硬校验抛 UNSUPPORTED_REASONING_EFFORT。
+        // 仅当配置了档位（且来自所选模型声明的 efforts）才显式传递；空串/缺省
+        // 不传——无档位能力声明的模型（openai-completions 等）传任何档位都会
+        // 触发 dsh-llm 硬校验抛 UNSUPPORTED_REASONING_EFFORT。
         for await (const chunk of llm.stream({
           provider,
           model,
+          ...(reasoningEffort ? { reasoningEffort } : {}),
           system: systemPrompt,
           messages: [
             {
@@ -534,20 +569,20 @@ function summarizeDshModel(
 
   return (async () => {
     let lastError: unknown
-    for (let attemptNo = 1; attemptNo <= MAX_SUMMARIZE_ATTEMPTS; attemptNo++) {
+    for (let attemptNo = 1; attemptNo <= maxAttempts; attemptNo++) {
       try {
         return await attempt()
       } catch (error) {
         lastError = error
-        if (attemptNo >= MAX_SUMMARIZE_ATTEMPTS || !isRetryableSummarizeFailure(error)) {
+        if (attemptNo >= maxAttempts || !isRetryableSummarizeFailure(error)) {
           throw fail(error, attemptNo)
         }
-        const delay = summarizeRetryDelay(error, attemptNo)
-        if (Date.now() + delay >= deadline) throw fail(error, attemptNo)
-        await sleep(delay)
+        // 退避优先 provider 建议（免费 API 限速常给 ≥10s 的建议）；无建议时
+        // 本地指数退避（封顶 10s）。不再受全局预算约束。
+        await sleep(summarizeRetryDelay(error, attemptNo))
       }
     }
-    throw fail(lastError, MAX_SUMMARIZE_ATTEMPTS)
+    throw fail(lastError, maxAttempts)
   })()
 }
 

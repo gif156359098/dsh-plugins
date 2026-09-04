@@ -28,6 +28,14 @@ export const en: Record<string, string> = {
   'config.mode.noModels':
     'No models configured — add one in Settings → Models to pick a specific model.',
   'config.mode.savedModel': '{model} (no longer configured)',
+  'config.effort': 'Thinking level',
+  'config.effortDefault': 'Follow model default',
+  'config.effortDefaultNamed': 'Follow model default ({name})',
+  'config.effortHint':
+    'Only shown when the selected model declares reasoning levels; unset follows the model/default.',
+  'config.attempts': 'Summary attempts',
+  'config.attemptsHint':
+    'Total attempts including the first (1-10). Applies to the direct-model backend only; dsh-default uses DSH in-loop llm-retry (5 retries by default).',
   'card.discard': 'Discard',
   'card.save': 'Save',
   'card.saving': 'Saving…',
@@ -82,6 +90,13 @@ export const zh: Record<string, string> = {
   'config.mode.modelsDivider': '已配置模型',
   'config.mode.noModels': '未配置模型——请到「设置 → 模型」添加后即可选择具体模型。',
   'config.mode.savedModel': '{model}（已不在配置中）',
+  'config.effort': '思考档位',
+  'config.effortDefault': '跟随模型默认',
+  'config.effortDefaultNamed': '跟随模型默认（{name}）',
+  'config.effortHint': '仅当所选模型声明了推理档位时显示；不选则跟随模型/Provider 默认。',
+  'config.attempts': '摘要尝试次数',
+  'config.attemptsHint':
+    '含首次的总尝试次数（1~10），仅「已配置模型」直连生效；dsh-default 由 DSH 循环内 llm-retry 负责（默认重试 5 次）。',
   'card.discard': '放弃',
   'card.save': '保存',
   'card.saving': '保存中…',
