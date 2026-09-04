@@ -25,35 +25,36 @@ export function McpTestDialog({ serverName, result, t, onClose }: McpTestDialogP
       onClose={onClose}
     >
       <p className={styles.testTarget}>{serverName}</p>
-      {result === undefined ? (
-        <p className={styles.testPending} role="status">
-          {t('test.pending')}
-        </p>
-      ) : result.ok ? (
-        <>
-          <p className={styles.testSummary}>
-            {t('test.okSummary', { n: String(result.tools?.length ?? 0) })}
-          </p>
-          {result.tools !== undefined && result.tools.length > 0 && (
-            <ul className={styles.toolChips}>
-              {result.tools.map((tool) => (
-                <li key={tool} className={styles.toolChip}>
-                  {tool}
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      ) : (
-        <>
-          <p className={styles.testSummary + ' ' + styles.testSummaryError}>
-            {t('test.failSummary')}
-          </p>
-          {result.error !== undefined && result.error !== '' && (
-            <p className={styles.testError}>{result.error}</p>
-          )}
-        </>
-      )}
+      {/* 常驻 live region：pending → 成功/失败 原地切换时屏幕阅读器可持续播报 */}
+      <div role="status">
+        {result === undefined ? (
+          <p className={styles.testPending}>{t('test.pending')}</p>
+        ) : result.ok ? (
+          <>
+            <p className={styles.testSummary}>
+              {t('test.okSummary', { n: String(result.tools?.length ?? 0) })}
+            </p>
+            {result.tools !== undefined && result.tools.length > 0 && (
+              <ul className={styles.toolChips}>
+                {result.tools.map((tool) => (
+                  <li key={tool} className={styles.toolChip}>
+                    {tool}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <>
+            <p className={styles.testSummary + ' ' + styles.testSummaryError}>
+              {t('test.failSummary')}
+            </p>
+            {result.error !== undefined && result.error !== '' && (
+              <p className={styles.testError}>{result.error}</p>
+            )}
+          </>
+        )}
+      </div>
     </McpEntryModal>
   )
 }

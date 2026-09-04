@@ -78,28 +78,33 @@
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
-/* -- 弹窗（dialogOverlay/dialog 之上扩展头部与底部）-- */
+/* -- 弹窗（dialogOverlay/dialog 之上扩展头部与底部）--
+   头部布局对齐官方 primitives Modal.module.css 的 .header：
+   SPACE_BETWEEN —— title 左、close 按钮右（figma Title row）。 */
 .dialogHead {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   margin: 0 0 4px;
 }
 .dialogClose {
   appearance: none;
   font: inherit;
-  font-size: 18px;
-  line-height: 1;
   cursor: pointer;
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  padding: 4px 8px;
+  color: var(--dsw-alias-label-secondary);
   flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .dialogClose:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 .dialogClose:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);

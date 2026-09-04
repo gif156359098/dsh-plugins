@@ -349,12 +349,35 @@
   list-style: none;
   display: inline-flex;
   align-items: center;
+  gap: 4px;
 }
 .advancedSummary::-webkit-details-marker {
   display: none;
 }
 .advancedSummary:hover {
   color: var(--dsw-alias-label-primary);
+}
+.advancedChevron {
+  display: block;
+  color: var(--dsw-alias-label-tertiary);
+  flex: none;
+  transition: transform 0.16s;
+}
+.advanced[open] .advancedChevron {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .advancedChevron {
+    transition: none;
+  }
+}
+/* -- 弹窗顶部错误区（保存失败等，role=alert）-- */
+.errorSummary {
+  margin: 0;
+  color: var(--dsw-alias-label-error);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
 }
 /* -- 弹窗扩展底部（dialogOverlay/dialog 之上扩展头部与底部）-- */
 .dialogFoot {

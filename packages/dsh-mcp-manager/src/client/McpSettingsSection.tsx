@@ -54,7 +54,8 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
   )
   const model = useMemo(() => createListModel(api), [api])
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot)
-  const [exportedId, setExportedId] = useState<string | null>(null)
+  /** 导出反馈（成功/失败），2s 后自动清除；行内以 status 提示 */
+  const [exportNotice, setExportNotice] = useState<{ id: string; ok: boolean } | null>(null)
   const [testingId, setTestingId] = useState<string | null>(null)
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const exportedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -81,6 +82,8 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
   const readOnly = snapshot.fileError !== undefined
   const entries = snapshot.entries
   const editing = snapshot.editing
+  // 任一弹窗打开时行内操作全部挂起（行按钮在遮罩下，禁用以防键盘逃逸/弹窗叠加）
+  const suspended = editing !== null || testingId !== null
   const testingEntry = testingId === null ? undefined : entries.find((e) => e.id === testingId)
   const testResult =
     snapshot.testResult !== undefined && snapshot.testResult.id === testingId
@@ -119,7 +122,9 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
             busy={snapshot.busy}
             readOnly={readOnly}
             t={t}
-            exported={exportedId === entry.id}
+            exported={exportNotice !== null && exportNotice.id === entry.id && exportNotice.ok}
+            exportFailed={exportNotice !== null && exportNotice.id === entry.id && !exportNotice.ok}
+            suspended={suspended}
             confirming={confirmingId === entry.id}
             onToggle={() => void model.save({ ...entry, disabled: !entry.disabled })}
             onEdit={() => model.beginEdit(entry)}
@@ -128,11 +133,11 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
               void model.test(entry)
             }}
             onExport={() => {
+              // 导出成功/失败均给出可见反馈（clipboard 被拒时用户能明白原因）
               void copyEntry(entry).then((ok) => {
-                if (!ok) return
-                setExportedId(entry.id)
+                setExportNotice({ id: entry.id, ok })
                 if (exportedTimer.current !== undefined) clearTimeout(exportedTimer.current)
-                exportedTimer.current = setTimeout(() => setExportedId(null), 2000)
+                exportedTimer.current = setTimeout(() => setExportNotice(null), 2000)
               })
             }}
             onStartDelete={() => setConfirmingId(entry.id)}
@@ -158,6 +163,7 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
             t={t}
             busy={snapshot.busy}
             locale={locale}
+            errorMessage={snapshot.errorMessage}
             onSave={(e) => void model.save(e)}
             onCancel={model.cancelEdit}
             onTest={async (entry) => {
@@ -177,8 +183,8 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
           onClose={() => setTestingId(null)}
         />
       )}
-      {snapshot.errorMessage !== undefined && (
-        <p className={styles.failed} role="status">
+      {snapshot.errorMessage !== undefined && editing === null && (
+        <p className={styles.failed} role="alert">
           {t('card.saveFailed', { message: snapshot.errorMessage })}
         </p>
       )}

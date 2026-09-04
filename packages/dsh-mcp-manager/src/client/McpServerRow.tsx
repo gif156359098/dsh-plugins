@@ -18,6 +18,10 @@ export interface McpServerRowProps {
   t: (key: string, params?: Record<string, string>) => string
   /** 导出成功提示（短暂展示，由父组件控制超时） */
   exported: boolean
+  /** 导出失败提示（剪贴板不可用/拒绝），与 exported 互斥 */
+  exportFailed: boolean
+  /** 弹窗（编辑/测试）打开时禁用行内全部操作，防止弹窗叠加与未保存输入丢失 */
+  suspended: boolean
   confirming: boolean
   onToggle(): void
   onEdit(): void
@@ -43,6 +47,8 @@ export function McpServerRow({
   readOnly,
   t,
   exported,
+  exportFailed,
+  suspended,
   confirming,
   onToggle,
   onEdit,
@@ -69,12 +75,17 @@ export function McpServerRow({
             checked={!entry.disabled}
             aria-label={entry.disabled ? t('row.enable') : t('row.disable')}
             title={entry.disabled ? t('row.enable') : t('row.disable')}
-            disabled={busy}
+            disabled={busy || suspended}
             onChange={onToggle}
           />
         )}
         {editable && (
-          <button type="button" className={styles.action} onClick={onEdit} disabled={busy}>
+          <button
+            type="button"
+            className={styles.action}
+            onClick={onEdit}
+            disabled={busy || suspended}
+          >
             {t('card.edit')}
           </button>
         )}
@@ -82,13 +93,18 @@ export function McpServerRow({
         <button
           type="button"
           className={styles.action + ' dmm-test'}
-          disabled={busy}
+          disabled={busy || suspended}
           onClick={onTest}
         >
           {t('card.test')}
         </button>
         {editable && (
-          <button type="button" className={styles.action} onClick={onExport} disabled={busy}>
+          <button
+            type="button"
+            className={styles.action}
+            onClick={onExport}
+            disabled={busy || suspended}
+          >
             {t('card.export')}
           </button>
         )}
@@ -100,7 +116,7 @@ export function McpServerRow({
                 type="button"
                 className={styles.action + ' ' + styles.danger}
                 onClick={onConfirmDelete}
-                disabled={busy}
+                disabled={busy || suspended}
               >
                 {busy ? t('row.deleting') : t('card.delete')}
               </button>
@@ -108,7 +124,7 @@ export function McpServerRow({
                 type="button"
                 className={styles.action}
                 onClick={onCancelDelete}
-                disabled={busy}
+                disabled={busy || suspended}
               >
                 {t('row.cancelDelete')}
               </button>
@@ -118,15 +134,15 @@ export function McpServerRow({
               type="button"
               className={styles.action + ' ' + styles.danger}
               onClick={onStartDelete}
-              disabled={busy}
+              disabled={busy || suspended}
             >
               {t('card.delete')}
             </button>
           ))}
       </span>
-      {exported && (
-        <span className={styles.exported} role="status">
-          {t('card.exported')}
+      {(exported || exportFailed) && (
+        <span className={exportFailed ? styles.exportFailed : styles.exported} role="status">
+          {exportFailed ? t('card.exportFailed') : t('card.exported')}
         </span>
       )}
     </div>

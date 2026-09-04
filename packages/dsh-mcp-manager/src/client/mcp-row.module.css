@@ -156,6 +156,12 @@
   line-height: 1.5;
   flex: none;
 }
+.exportFailed {
+  color: var(--dsw-alias-label-error);
+  font-size: 12px;
+  line-height: 1.5;
+  flex: none;
+}
 /* 屏幕阅读器专用文本：视觉隐藏、可访问树保留 */
 .srOnly {
   position: absolute;

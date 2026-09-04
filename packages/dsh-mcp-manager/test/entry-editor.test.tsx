@@ -266,4 +266,17 @@ describe('EntryEditor', () => {
     root.unmount()
     host.remove()
   })
+  it('errorMessage → 弹窗顶部 role=alert 错误摘要（保存失败可见）', async () => {
+    const { host, root } = render(null, { errorMessage: 'disk full' })
+    const alert = host.querySelector('.' + editorStyles.editor + ' [role="alert"]')
+    expect(alert).toBeTruthy()
+    expect(alert?.textContent).toBe('editor.saveFailed')
+    // 无 errorMessage 时不渲染
+    const { host: h2, root: r2 } = render(null, {})
+    expect(h2.querySelector('.' + editorStyles.editor + ' [role="alert"]')).toBeNull()
+    root.unmount()
+    host.remove()
+    r2.unmount()
+    h2.remove()
+  })
 })

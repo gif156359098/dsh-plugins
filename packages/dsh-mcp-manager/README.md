@@ -11,8 +11,8 @@ DSH web：MCP 服务器管理设置卡片（管理 MCP 服务器配置，设置 
   从模型工具列表移除；重新启用即恢复
 - **测试连接**：独立 SDK 建连（`@modelcontextprotocol/sdk`，stdio / streamable-http），
   15s 超时，成功后列出服务器 `tools/list` 返回的工具名
-- **状态展示**：online / offline / invalid / unknown 四态 + 工具数；订阅 host 工具注册表
-  的 `tools/change` 事件，卡片每 5s 轮询刷新
+- **状态展示**：online / offline / invalid / unknown 四态；订阅 host 工具注册表
+  的 `tools/change` 事件，卡片每 5s 轮询刷新；测试连接成功时列出工具名与数量
 - **密钥掩码**：env / headers 值默认以密码框掩码显示，可切换明文（显示/隐藏）
 - **导出**：一键复制当前条目格式化 JSON（`JSON.stringify(entry, null, 2)`）到剪贴板
 

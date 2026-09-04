@@ -38,6 +38,7 @@
   background: var(--dsw-alias-label-primary);
   color: var(--dsw-alias-bg-layer-3);
   flex: none;
+  transition: opacity 0.16s;
 }
 .primaryBtn:hover:not(:disabled) {
   opacity: 0.9;

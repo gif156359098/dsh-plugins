@@ -360,4 +360,87 @@ describe('McpSettingsSection', () => {
     root.unmount()
     host.remove()
   })
+  it('弹窗打开 → 行内操作全部挂起（防弹窗叠加/输入丢失）', async () => {
+    const { host, root } = renderSection(listFetch())
+    await waitRows(host)
+    // 打开编辑弹窗
+    ;(
+      host.querySelectorAll('.' + rowStyles.row)[0].querySelectorAll('button')[0] as HTMLElement
+    ).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+    })
+    const rows = host.querySelectorAll('.' + rowStyles.row)
+    for (const row of Array.from(rows)) {
+      const btns = Array.from(row.querySelectorAll('button'))
+      for (const b of btns) {
+        expect((b as HTMLButtonElement).disabled, '弹窗打开时行按钮应禁用').toBe(true)
+      }
+      const sw = row.querySelector('.' + rowStyles.switch) as HTMLInputElement
+      expect(sw.disabled).toBe(true)
+    }
+    // 行内测试按钮同样挂起
+    expect((host.querySelector('.dmm-test') as HTMLButtonElement).disabled).toBe(true)
+    // Esc 关闭后恢复可操作
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
+    })
+    await vi.waitFor(() => {
+      expect((host.querySelector('.dmm-test') as HTMLButtonElement).disabled).toBe(false)
+    })
+    root.unmount()
+    host.remove()
+  })
+  it('保存失败 → 错误显示在弹窗内（role=alert），关闭后无底部残留', async () => {
+    const fetchImpl = vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: false, error: { code: 'save', message: 'disk full' } }),
+        } as Response
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, value: listValue }),
+      } as Response
+    })
+    const { host, root } = renderSection(fetchImpl)
+    await waitRows(host)
+    const setValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set
+      setter?.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    // 打开新增弹窗，填 serverName / id / command（stdio 必填）后保存（PUT 失败）
+    ;(host.querySelector('.' + sectionStyles.primaryBtn) as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+    })
+    setValue(host.querySelector('#dmm-serverName') as HTMLInputElement, 'newsvc')
+    setValue(host.querySelector('#dmm-id') as HTMLInputElement, 'mcp-newsvc')
+    setValue(host.querySelector('#dmm-command') as HTMLInputElement, 'npx')
+    ;(host.querySelector('.' + editorStyles.save) as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      // 错误在弹窗内（editor 顶部 role=alert），而非被遮罩遮挡的列表底部
+      const alertInModal = host.querySelector('.' + modalStyles.dialog + ' [role="alert"]')
+      expect(alertInModal).toBeTruthy()
+      expect(alertInModal?.textContent).toBe('editor.saveFailed')
+    })
+    // 弹窗仍打开（保留用户输入）
+    expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+    // 关闭弹窗 → 错误随弹窗清除，底部无残留
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
+    })
+    expect(host.querySelector('.' + sectionStyles.failed)).toBeNull()
+    root.unmount()
+    host.remove()
+  })
 })

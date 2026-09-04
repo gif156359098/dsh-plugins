@@ -22,6 +22,8 @@ export interface EntryEditorProps {
   existingServerNames: string[]
   t: (key: string, params?: Record<string, string>) => string
   busy: boolean
+  /** 服务端/存储层错误（保存失败等），弹窗顶部以 alert 显示（遮罩外不可见的旧位置移除） */
+  errorMessage?: string
   /** 工具列表分隔符（zh 顿号 / en 逗号）；缺省按 zh */
   locale?: 'zh' | 'en'
   /** 只读模式（详情查看）：字段全部禁用，无保存/测试/增删行，底部仅「关闭」。
@@ -113,6 +115,7 @@ export function EntryEditor({
   existingServerNames,
   t,
   busy,
+  errorMessage,
   locale = 'zh',
   readOnly = false,
   onSave,
@@ -345,6 +348,11 @@ export function EntryEditor({
 
   return (
     <div className={styles.editor}>
+      {errorMessage !== undefined && errorMessage !== '' && (
+        <p className={styles.errorSummary} role="alert">
+          {t('editor.saveFailed', { message: errorMessage })}
+        </p>
+      )}
       <div className={styles.field}>
         <label className={styles.label} htmlFor="dmm-id">
           {t('form.id')}
@@ -359,10 +367,12 @@ export function EntryEditor({
           aria-invalid={errors.id !== undefined}
           aria-describedby={errors.id !== undefined ? 'dmm-id-error' : undefined}
         />
-        {errors.id !== undefined && (
+        {errors.id !== undefined ? (
           <p id="dmm-id-error" className={styles.invalid}>
             {errors.id}
           </p>
+        ) : (
+          <p className={styles.hint}>{t('form.idHint')}</p>
         )}
       </div>
       <div className={styles.field}>
@@ -378,10 +388,12 @@ export function EntryEditor({
           aria-invalid={errors.serverName !== undefined}
           aria-describedby={errors.serverName !== undefined ? 'dmm-serverName-error' : undefined}
         />
-        {errors.serverName !== undefined && (
+        {errors.serverName !== undefined ? (
           <p id="dmm-serverName-error" className={styles.invalid}>
             {errors.serverName}
           </p>
+        ) : (
+          <p className={styles.hint}>{t('form.serverNameHint')}</p>
         )}
       </div>
       <div className={styles.field}>
@@ -522,7 +534,25 @@ export function EntryEditor({
         </>
       )}
       <details ref={advancedRef} className={styles.advanced}>
-        <summary className={styles.advancedSummary}>{t('form.advanced')}</summary>
+        {/* ic_ds_chevron_down_outline_14 — pixel-identical to the official
+            IconChevronDownOutline14, inlined; 展开态旋转 180° 提供折叠 affordance */}
+        <summary className={styles.advancedSummary}>
+          {t('form.advanced')}
+          <svg
+            className={styles.advancedChevron}
+            width={14}
+            height={14}
+            viewBox="0 0 14 14"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <path
+              d="M11.8486 5.5L11.4238 5.92383L8.69727 8.65137C8.44157 8.90706 8.21562 9.13382 8.01172 9.29785C7.79912 9.46883 7.55595 9.61756 7.25 9.66602C7.08435 9.69222 6.91565 9.69222 6.75 9.66602C6.44405 9.61756 6.20088 9.46883 5.98828 9.29785C5.78438 9.13382 5.55843 8.90706 5.30273 8.65137L2.57617 5.92383L2.15137 5.5L3 4.65137L3.42383 5.07617L6.15137 7.80273C6.42595 8.07732 6.59876 8.24849 6.74023 8.3623C6.87291 8.46904 6.92272 8.47813 6.9375 8.48047C6.97895 8.48703 7.02105 8.48703 7.0625 8.48047C7.07728 8.47813 7.12709 8.46904 7.25977 8.3623C7.40124 8.24849 7.57405 8.07732 7.84863 7.80273L10.5762 5.07617L11 4.65137L11.8486 5.5Z"
+              fill="currentColor"
+            />
+          </svg>
+        </summary>
         <div className={styles.field}>
           <label className={styles.label} htmlFor="dmm-timeout">
             {t('form.toolCallTimeoutMs')}

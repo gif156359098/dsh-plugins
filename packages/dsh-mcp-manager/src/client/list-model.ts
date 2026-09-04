@@ -91,7 +91,8 @@ export function createListModel(
       emit()
     },
     cancelEdit() {
-      snapshot = { ...snapshot, editing: null }
+      // 弹窗内错误（保存失败等）随弹窗关闭一并清除，避免列表底部残留过时提示
+      snapshot = { ...snapshot, editing: null, errorMessage: undefined }
       emit()
     },
     async save(entry) {
