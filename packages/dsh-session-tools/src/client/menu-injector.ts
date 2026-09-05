@@ -103,6 +103,9 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
   /** 向已打开的菜单列表注入对应菜单项；成功返回 true。 */
   function injectInto(menu: HTMLElement): boolean {
     if (anchor === null || menu.querySelector('[data-dst-injected]') !== null) return false
+    // 残留锚定兜底：官方复用行 DOM 时锚定按钮可能已断连（onMutations 的 removedNodes
+    // 只清 role=menu 本体移除），菜单节点仍在/被复用时会带着断连锚定走到注入——放弃注入。
+    if (anchor.anchor !== null && !anchor.anchor.isConnected) return false
     const viewport = menu.querySelector('[role="presentation"]')
     if (viewport === null) return false
     if (viewport.querySelector('button[role="menuitem"]') === null) return false

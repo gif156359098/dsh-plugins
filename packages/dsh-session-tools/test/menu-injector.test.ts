@@ -259,4 +259,25 @@ describe('createMenuInjector', () => {
     await settle()
     expect(menu.querySelector('[data-dst-injected]')).toBeNull()
   })
+
+  it('锚定按钮断连（从 DOM 移除）后打开的菜单不注入（残留锚定兜底）', async () => {
+    const rowA = makeRow('session', '唯一标题')
+    const menuA = openMenuFor(rowA)
+    await settle()
+    expect(menuA.querySelectorAll('[data-dst-injected]').length).toBe(1)
+    // 官方复用行 DOM：锚定按钮被移除而锚定残留（removedNodes 失效逻辑只清 role=menu 本体移除）
+    rowA.btn.remove()
+    // 复用/新开的官方菜单（含官方 menuitem，结构校验会通过）→ 断连锚定不得注入
+    const menuB = document.createElement('div')
+    menuB.setAttribute('role', 'menu')
+    const viewport = document.createElement('div')
+    viewport.setAttribute('role', 'presentation')
+    const official = document.createElement('button')
+    official.setAttribute('role', 'menuitem')
+    viewport.appendChild(official)
+    menuB.appendChild(viewport)
+    document.body.appendChild(menuB)
+    await settle()
+    expect(menuB.querySelector('[data-dst-injected]')).toBeNull()
+  })
 })

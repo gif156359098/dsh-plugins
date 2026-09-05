@@ -53,6 +53,22 @@ function send(res: ResLike, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload))
 }
 
+/**
+ * readSession 失败分类：仅「会话不存在」类错误映射 404，其余一律视为内部读错误（500）。
+ * 会话不存在的真实形态：dsh-session-query 抛 SessionQueryError（code
+ * SESSION_QUERY_SESSION_NOT_FOUND、消息 `session "…" not found`），持久化底层
+ * 缺日志文件时为 ENOENT（消息与 errno code 均含 ENOENT）。宿主服务版本不定（duck-typing），
+ * 按消息/errno 特征保守判断——命中任一特征即视为会话不存在，无特征就是内部错误。
+ */
+function isSessionNotFoundError(error: unknown): boolean {
+  if (error instanceof Error) {
+    if (/not found|not exist|不存在|ENOENT/i.test(error.message)) return true
+    const code = (error as { code?: unknown }).code
+    if (typeof code === 'string' && code === 'ENOENT') return true
+  }
+  return false
+}
+
 interface SessionQueryLike {
   readSession(
     sessionId: string,
@@ -76,6 +92,11 @@ interface LlmLike {
 /** 构造 /dsh-session-tools/ai-rename 的 handler（独立导出便于测试）。 */
 export function createAiRenameHandler(ctx: Context) {
   return async (req: ReqLike, res: ResLike): Promise<void> => {
+    // ── 路由方法守卫：非 POST 一律 405，不落入业务逻辑（GET/HEAD 探测等）──
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'method-not-allowed' })
+      return
+    }
     // ── 客户端请求面：body 读取/解析/形状错误一律 400 bad-request 并提前返回，
     // 不落入下方外层 catch（外层 500 只保留给真正的服务端异常）──
     let raw: string
@@ -121,10 +142,19 @@ export function createAiRenameHandler(ctx: Context) {
         const snapshot = await sessionQuery.readSession(sessionId)
         events = snapshot.events
       } catch (error) {
-        send(res, 404, {
-          error: 'not-found',
-          message: '读取会话失败：' + (error instanceof Error ? error.message : String(error)),
-        })
+        if (isSessionNotFoundError(error)) {
+          send(res, 404, {
+            error: 'not-found',
+            message: '读取会话失败：' + (error instanceof Error ? error.message : String(error)),
+          })
+        } else {
+          // 内部读错误（持久化/校验/IO 等，无「会话不存在」特征）→ 500，与外层语义一致
+          ctx.logger?.warn?.('[dsh-session-tools] readSession failed: ' + String(error))
+          send(res, 500, {
+            error: 'internal-read',
+            message: error instanceof Error ? error.message : String(error),
+          })
+        }
         return
       }
       const title = await generateTitleInSession({

@@ -48,11 +48,16 @@ function makeCtx(overrides: Record<string, unknown> = {}) {
     get(id: string) {
       if (id === 'sessionQuery') {
         return {
-          readSession: async (sessionId: string) => ({
-            session: { id: sessionId },
-            inheritedEventCount: 0,
-            events: overrides.events ?? [userEvent(1, 'hi'), contextEvent(2)],
-          }),
+          readSession: async (sessionId: string) => {
+            if (overrides.readSessionError !== undefined) {
+              throw overrides.readSessionError
+            }
+            return {
+              session: { id: sessionId },
+              inheritedEventCount: 0,
+              events: overrides.events ?? [userEvent(1, 'hi'), contextEvent(2)],
+            }
+          },
         }
       }
       if (id === 'webServer') return { register: () => {} }
@@ -153,5 +158,41 @@ describe('createAiRenameHandler', () => {
     await handler(makeReq({ sessionId: 'session-1' }) as never, res as never)
     expect(res.status).toBe(500)
     expect(JSON.parse(res.body).error).toBe('unknown')
+  })
+
+  it('readSession 抛「会话不存在」错误（not found 消息）→ 404 not-found', async () => {
+    const handler = createAiRenameHandler(
+      makeCtx({ readSessionError: new Error('session "gone-1" not found') }) as never,
+    )
+    const res = new FakeRes()
+    await handler(makeReq({ sessionId: 'session-1' }) as never, res as never)
+    expect(res.status).toBe(404)
+    expect(JSON.parse(res.body).error).toBe('not-found')
+  })
+
+  it('readSession 抛「文件缺失」错误（ENOENT）→ 404 not-found', async () => {
+    const fsError = new Error("ENOENT: no such file or directory, open 'C:/sessions/gone-1.jsonl'")
+    ;(fsError as { code?: string }).code = 'ENOENT'
+    const handler = createAiRenameHandler(makeCtx({ readSessionError: fsError }) as never)
+    const res = new FakeRes()
+    await handler(makeReq({ sessionId: 'session-1' }) as never, res as never)
+    expect(res.status).toBe(404)
+    expect(JSON.parse(res.body).error).toBe('not-found')
+  })
+
+  it('readSession 抛普通内部错误 → 500 internal-read（不再一律 404）', async () => {
+    const handler = createAiRenameHandler(makeCtx({ readSessionError: new Error('boom') }) as never)
+    const res = new FakeRes()
+    await handler(makeReq({ sessionId: 'session-1' }) as never, res as never)
+    expect(res.status).toBe(500)
+    expect(JSON.parse(res.body).error).toBe('internal-read')
+  })
+
+  it('GET 到该路径 → 405 method-not-allowed', async () => {
+    const handler = createAiRenameHandler(makeCtx() as never)
+    const res = new FakeRes()
+    await handler({ method: 'GET', on() {} } as never, res as never)
+    expect(res.status).toBe(405)
+    expect(JSON.parse(res.body).error).toBe('method-not-allowed')
   })
 })
