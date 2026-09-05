@@ -17,8 +17,10 @@ function contextEvent(seq: number, provider: string, model: string) {
 function textDelta(index: number, text: string) {
   return { type: 'text-delta', index, text }
 }
-function finish(reason: string) {
-  return { type: 'finish', reason }
+function finish(kind: string, failure?: { message?: string; code?: string }) {
+  return failure === undefined
+    ? { type: 'finish', reason: { kind } }
+    : { type: 'finish', reason: { kind, failure } }
 }
 
 describe('extractUserMessages', () => {
@@ -37,7 +39,9 @@ describe('extractUserMessages', () => {
   })
 
   it('跳过无文本块的 user/message（图片等）', () => {
-    const evs = [{ type: 'user/message', seq: 1, data: { content: [{ type: 'image', image: {} }] } }]
+    const evs = [
+      { type: 'user/message', seq: 1, data: { content: [{ type: 'image', image: {} }] } },
+    ]
     expect(extractUserMessages(evs)).toEqual([])
   })
 })
@@ -114,7 +118,9 @@ describe('generateTitleInSession', () => {
   })
 
   it('无路由抛 no-route', async () => {
-    await expect(generateTitleInSession(makeDeps({ route: undefined }) as never)).rejects.toMatchObject({
+    await expect(
+      generateTitleInSession(makeDeps({ route: undefined }) as never),
+    ).rejects.toMatchObject({
       code: 'no-route',
     })
   })
@@ -122,7 +128,9 @@ describe('generateTitleInSession', () => {
   it('LLM max-tokens 抛 llm-failed', async () => {
     await expect(
       generateTitleInSession(
-        makeDeps({ llm: { stream: makeLlm([textDelta(0, 'a'), finish('max-tokens')]) } as never }) as never,
+        makeDeps({
+          llm: { stream: makeLlm([textDelta(0, 'a'), finish('max-tokens')]) } as never,
+        }) as never,
       ),
     ).rejects.toMatchObject({ code: 'llm-failed' })
   })
@@ -131,11 +139,33 @@ describe('generateTitleInSession', () => {
     const err = await generateTitleInSession(
       makeDeps({
         llm: {
-          stream: makeLlm([{ type: 'finish', reason: 'error', failure: { message: 'boom', code: 'X' } }]),
+          stream: makeLlm([finish('error', { message: 'boom', code: 'X' })]),
         } as never,
       }) as never,
     ).catch((e: TitleGenerationError) => e)
     expect(err).toBeInstanceOf(TitleGenerationError)
     if (err instanceof TitleGenerationError) expect(err.message).toContain('boom')
+  })
+
+  it('LLM tool-calls 抛 llm-failed', async () => {
+    await expect(
+      generateTitleInSession(
+        makeDeps({ llm: { stream: makeLlm([finish('tool-calls')]) } as never }) as never,
+      ),
+    ).rejects.toMatchObject({ code: 'llm-failed' })
+  })
+
+  it('LLM 卡死超过 timeoutMs 抛 timeout（code: timeout）', async () => {
+    async function* hangingStream() {
+      // 不响应 signal 且 3s 后才产出的假流：远晚于 timeoutMs=50ms 超时窗口，
+      // 仅能由 generateTitleInSession 的超时门闩终止。
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+    await expect(
+      generateTitleInSession(
+        makeDeps({ llm: { stream: hangingStream } as never, timeoutMs: 50 }) as never,
+      ),
+    ).rejects.toMatchObject({ code: 'timeout' })
   })
 })

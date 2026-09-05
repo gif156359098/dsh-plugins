@@ -14,7 +14,8 @@ export interface SessionEventLike {
   readonly data: unknown
 }
 
-export type TitleGenerationErrorCode = 'empty-session' | 'no-route' | 'llm-failed' | 'timeout' | 'unknown'
+export type TitleGenerationErrorCode =
+  'empty-session' | 'no-route' | 'llm-failed' | 'timeout' | 'unknown'
 
 export class TitleGenerationError extends Error {
   readonly code: TitleGenerationErrorCode
@@ -87,7 +88,11 @@ export function titleSystemPrompt(targetWords: number, targetCjkCharacters: numb
     'Create a concise title for an AI coding-assistant session from the supplied human messages.',
     'Return only the title on one line, **in plain text of natural language**, with no quotes, prefix, explanation, Markdown, XML, or terminal control codes. No code is allowed.',
     'Use the language of the messages.',
-    'Aim for about ' + targetWords + ' words in non-CJK languages or ' + targetCjkCharacters + ' CJK characters.',
+    'Aim for about ' +
+      targetWords +
+      ' words in non-CJK languages or ' +
+      targetCjkCharacters +
+      ' CJK characters.',
   ].join('\n')
 }
 
@@ -102,7 +107,11 @@ export interface LlmStreamLike {
     sessionId?: unknown
     purpose?: 'session-title'
     signal?: AbortSignal
-  }): AsyncIterable<{ type: string; text?: string; reason?: string; failure?: { message?: string } }>
+  }): AsyncIterable<{
+    type: string
+    text?: string
+    reason?: { kind?: string; failure?: { message?: string } }
+  }>
 }
 
 export interface GenerateTitleInput {
@@ -145,11 +154,31 @@ export async function generateTitleInSession(input: GenerateTitleInput): Promise
   const userPrompt = buildTitlePrompt(selected)
   const system = titleSystemPrompt(targetWords, targetCjkCharacters)
 
-  // 组合超时与外部取消：手动桥接 deadline 信号。
+  // 组合超时与外部取消：手动桥接 deadline 信号。超时以携带
+  // TitleGenerationError('timeout') 为 reason 的方式 abort，供 catch 识别 'timeout' code。
   const controller = new AbortController()
-  const deadline = setTimeout(() => controller.abort(), timeoutMs)
+  const deadline = setTimeout(
+    () => controller.abort(new TitleGenerationError('timeout', '标题生成超时')),
+    timeoutMs,
+  )
   const onAbort = () => controller.abort()
   signal?.addEventListener('abort', onAbort, { once: true })
+
+  // 中止门闩：controller.signal 一触发 abort 即拒绝（底层 llm 流未必响应 abort，
+  // 超时/取消语义必须由本函数自身兜底）。超时 reason 为 TitleGenerationError；
+  // 外部取消不带 reason（AbortError）→ 抛 'unknown'。
+  const abortGate = new Promise<never>((_, reject) => {
+    const rejectAbort = () => {
+      const reason = controller.signal.reason
+      reject(
+        reason instanceof TitleGenerationError
+          ? reason
+          : new TitleGenerationError('unknown', '请求已取消'),
+      )
+    }
+    if (controller.signal.aborted) rejectAbort()
+    else controller.signal.addEventListener('abort', rejectAbort, { once: true })
+  })
 
   try {
     const userMessage = createUserMessage({
@@ -168,24 +197,31 @@ export async function generateTitleInSession(input: GenerateTitleInput): Promise
     })
 
     let text = ''
-    let finished = false
-    for await (const chunk of stream) {
-      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-      if (chunk.type === 'finish') {
-        finished = true
-        if (chunk.reason === 'stop') break
-        if (chunk.reason === 'max-tokens') {
+    // 消费流：finish chunk 的 reason 为官方对象形态（FinishReason），逐 kind 判定。
+    const consume = (async () => {
+      for await (const chunk of stream) {
+        if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+        if (chunk.type !== 'finish') continue
+        const kind = chunk.reason?.kind
+        if (kind === 'stop') return
+        if (kind === 'max-tokens') {
           throw new TitleGenerationError('llm-failed', '标题输出超过 maxOutputTokens 限制')
         }
-        throw new TitleGenerationError(
-          'llm-failed',
-          '标题生成失败：' + ((chunk.failure as { message?: string } | undefined)?.message ?? String(chunk.reason)),
-        )
+        if (kind === 'tool-calls') {
+          throw new TitleGenerationError('llm-failed', '模型请求了工具，无法生成标题')
+        }
+        if (kind === 'error' || kind === 'aborted') {
+          throw new TitleGenerationError(
+            'llm-failed',
+            '标题生成失败：' + (chunk.reason?.failure?.message ?? kind),
+          )
+        }
+        throw new TitleGenerationError('llm-failed', '标题生成失败：未知完成原因 ' + String(kind))
       }
-    }
-    if (!finished) {
       throw new TitleGenerationError('llm-failed', '标题生成未收到完成事件')
-    }
+    })()
+
+    await Promise.race([consume, abortGate])
 
     const title = normalizeSessionTitle(text, Number.MAX_SAFE_INTEGER).trim()
     if (title.length === 0) {
@@ -193,9 +229,17 @@ export async function generateTitleInSession(input: GenerateTitleInput): Promise
     }
     return title
   } catch (error) {
+    // 超时（或任何携带 TitleGenerationError reason 的中止）优先原样上抛，保住 'timeout' code。
+    if (controller.signal.aborted && controller.signal.reason instanceof TitleGenerationError) {
+      throw controller.signal.reason
+    }
     if (error instanceof TitleGenerationError) throw error
+    // 外部取消（abort 无 reason）与其余未知错误 → 'unknown' 分支保留。
     if (signal?.aborted) throw new TitleGenerationError('unknown', '请求已取消')
-    throw new TitleGenerationError('unknown', error instanceof Error ? error.message : String(error))
+    throw new TitleGenerationError(
+      'unknown',
+      error instanceof Error ? error.message : String(error),
+    )
   } finally {
     clearTimeout(deadline)
     signal?.removeEventListener('abort', onAbort)
