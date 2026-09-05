@@ -44,7 +44,8 @@ const TRASH_SVG =
  *
  * 工作机制（设计文档 §3.2/§4.1）：
  * 1. pointerdown 捕获锚定：记录最近点击的官方行菜单按钮（按 aria-label 官方字典值识别）
- *    与显示名；
+ *    与显示名；锚定所开菜单的 role=menu 节点被移除（React 关闭菜单）时锚定即失效，
+ *    键盘路径（Tab+Enter，无 pointerdown）打开的其他行菜单不会拿到残留锚定（防跨行误注入）；
  * 2. MutationObserver 等 portal 列表（div[role=menu]）出现，rAF 后向 viewport 注入
  *    本插件菜单项（原生 button[role=menuitem]，样式镜像官方）；
  * 3. 点击走原生事件（官方 React onSelect 白名单不感知），动作后冒充 Escape 关闭菜单；
@@ -53,6 +54,8 @@ const TRASH_SVG =
 export function createMenuInjector(deps: MenuInjectorDeps) {
   const { root } = deps
   let anchor: AnchorState | null = null
+  /** 当前锚定下最近打开（rAF 注入目标）的菜单节点：仅当该节点本体被移除才清锚定。 */
+  let openMenu: HTMLElement | null = null
   let observer: MutationObserver | null = null
   let started = false
   let disposed = false
@@ -168,21 +171,50 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
     const label = btn.getAttribute('aria-label') as string
     if (deps.localeHelpers.isSessionAria(label)) {
       anchor = { kind: 'session', name: deps.localeHelpers.sessionNameOf(label), anchor: btn }
+      openMenu = null // 新锚定：旧菜单的移除不再影响本锚定
     } else if (deps.localeHelpers.isWorkspaceAria(label)) {
       anchor = { kind: 'workspace', name: deps.localeHelpers.workspaceNameOf(label), anchor: btn }
+      openMenu = null
     }
   }
 
+  /** rAF 后执行注入尝试（回调时再校验 disposed，anchor 由 injectInto 复查）。 */
+  function scheduleInject(menu: HTMLElement): void {
+    requestAnimationFrame(() => {
+      if (!disposed) injectInto(menu)
+    })
+  }
+
   function onMutations(mutations: MutationRecord[]): void {
-    if (disposed || anchor === null) return
+    if (disposed) return
+    // 第一遍：role=menu 节点本体被移除（React 关闭菜单/卸载 portal）→ 锚定失效，防止键盘
+    // 路径打开下一行菜单时把上一行的「AI 重命名」/「清空会话」误注入到错误目标。
+    // 仅当被移除的是当前锚定下打开的那个菜单（openMenu）才清：同一菜单打开期间的其他
+    // childList 变更（官方项渲染/内部增删）不清；pointerdown 已换锚到新行后，旧菜单的
+    // 迟到移除也不得误杀新锚定（React 批量提交时 A 关 B 开同批到达的场景）。
+    for (const m of mutations) {
+      m.removedNodes.forEach((node) => {
+        if (!(node instanceof HTMLElement) || node.getAttribute('role') !== 'menu') return
+        if (node === openMenu) {
+          anchor = null
+          openMenu = null
+        }
+      })
+    }
+    if (anchor === null) return
     for (const m of mutations) {
       // NodeList 无 [Symbol.iterator]（lib 缺 DOM.Iterable）：用声明的 forEach
       m.addedNodes.forEach((node) => {
         if (!(node instanceof HTMLElement) || node.getAttribute('role') !== 'menu') return
-        requestAnimationFrame(() => {
-          if (!disposed) injectInto(node)
-        })
+        openMenu = node
+        scheduleInject(node)
       })
+      // 已打开菜单的内部 childList 变更同样触发一次注入尝试：官方项晚渲染时可补注，
+      // 已注入菜单的二次变更由 data-dst-injected 守卫去重。
+      const target = m.target
+      if (target instanceof HTMLElement && target.getAttribute('role') === 'menu') {
+        scheduleInject(target)
+      }
     }
   }
 
@@ -201,6 +233,7 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
       observer?.disconnect()
       observer = null
       anchor = null
+      openMenu = null
     },
   }
 }

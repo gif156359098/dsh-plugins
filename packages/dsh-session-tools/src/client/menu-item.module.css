@@ -40,11 +40,11 @@
   white-space: nowrap;
 }
 .danger {
-  color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-error);
 }
 .danger .icon {
-  color: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-error);
 }
 .danger:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover-danger);
+  background: var(--dsw-alias-interactive-bg-hover);
 }

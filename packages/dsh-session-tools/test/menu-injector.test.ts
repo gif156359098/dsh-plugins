@@ -51,7 +51,7 @@ function makeDeps(overrides: Partial<MenuInjectorDeps> = {}): MenuInjectorDeps {
   }
 }
 
-function openMenuFor(row: ReturnType<typeof makeRow>) {
+function openMenuFor(row: ReturnType<typeof makeRow>, options: { pointerdown?: boolean } = {}) {
   const { btn } = row
   document.body.appendChild(row.row)
   const menu = document.createElement('div')
@@ -66,7 +66,10 @@ function openMenuFor(row: ReturnType<typeof makeRow>) {
   menu.appendChild(viewport)
   document.body.appendChild(menu)
   // jsdom 26 未实现 PointerEvent 构造器：以 MouseEvent('pointerdown') 派发（事件名不变，锚定语义等价）。
-  btn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+  // pointerdown: false 模拟键盘（Tab+Enter）打开菜单——无 pointerdown 锚定。
+  if (options.pointerdown !== false) {
+    btn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+  }
   return menu
 }
 
@@ -173,6 +176,77 @@ describe('createMenuInjector', () => {
     const menu = openMenuFor(row)
     await settle()
     expect(menu.querySelectorAll('[data-dst-injected]').length).toBe(1)
+    // 同一已注入菜单上再 append 子节点：构造第二条 childList mutation，触发 onMutations
+    // 再次 rAF 注入尝试；若 data-dst-injected 守卫被删除，本用例会因第二次注入而失败
+    // （该 mutation 的 target 即 role=menu 节点本体，正是实现里重试注入的入口）。
+    const extra = document.createElement('div')
+    menu.appendChild(extra)
+    await settle()
+    expect(menu.querySelectorAll('[data-dst-injected]').length).toBe(1)
+  })
+
+  it('菜单节点移除后锚定失效：键盘打开的下一行菜单不注入', async () => {
+    const rowA = makeRow('session', '唯一标题')
+    const menuA = openMenuFor(rowA)
+    await settle()
+    expect(menuA.querySelectorAll('[data-dst-injected]').length).toBe(1)
+    // 模拟 React 关闭 A 菜单：role=menu 节点本体从 body 移除 → 锚定应失效
+    menuA.remove()
+    // 键盘（Tab+Enter）打开 B 行菜单：无 pointerdown；若锚定残留会把 A 行的项注入 B
+    const rowB = makeRow('session', '唯一标题')
+    document.body.appendChild(rowB.row)
+    const menuB = openMenuFor(rowB, { pointerdown: false })
+    await settle()
+    expect(menuB.querySelectorAll('[data-dst-injected]').length).toBe(0)
+    // 对照组：pointerdown 重新锚定后打开的菜单仍正常注入（未注入源于锚定失效而非注入器损坏）
+    const rowC = makeRow('session', '唯一标题')
+    const menuC = openMenuFor(rowC)
+    await settle()
+    expect(menuC.querySelectorAll('[data-dst-injected]').length).toBe(1)
+  })
+
+  it('换行 pointerdown 刷新锚定：注入新行目标并点击回调到正确会话', async () => {
+    injector.dispose()
+    const deps = makeDeps({
+      sessions: {
+        getSnapshot: () =>
+          ({
+            byId: {
+              'session-1': {
+                id: 'session-1',
+                displayTitle: '会话甲',
+                running: false,
+                blank: false,
+              },
+              'session-2': {
+                id: 'session-2',
+                displayTitle: '会话乙',
+                running: false,
+                blank: false,
+              },
+            },
+          }) as never,
+      },
+    })
+    injector = createMenuInjector(deps)
+    injector.start()
+    // A 行（会话甲）：pointerdown 打开并注入
+    const rowA = makeRow('session', '会话甲')
+    const menuA = openMenuFor(rowA)
+    await settle()
+    expect(menuA.querySelectorAll('[data-dst-injected]').length).toBe(1)
+    // A 菜单关闭与 B 菜单打开同批提交：旧菜单的移除不得误杀已 pointerdown 换锚到 B 行的新锚定
+    menuA.remove()
+    const rowB = makeRow('session', '会话乙')
+    const menuB = openMenuFor(rowB)
+    await settle()
+    const item = menuB.querySelector('[data-dst-injected]') as HTMLButtonElement | null
+    expect(item).not.toBeNull()
+    expect(item?.textContent).toContain('AI 重命名')
+    item?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    const calls = (deps.onAiRename as unknown as { mock: { calls: unknown[][] } }).mock.calls
+    expect(calls).toHaveLength(1)
+    expect(calls[0][0]).toBe('session-2')
   })
 
   it('非官方菜单（无 menuitem）不注入', async () => {
