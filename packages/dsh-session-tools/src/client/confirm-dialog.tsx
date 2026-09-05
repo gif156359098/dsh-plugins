@@ -71,12 +71,19 @@ export function mountConfirmDialog(root: Document, opts: ConfirmDialogOptions): 
             </p>
           )}
           <div className={styles.footer}>
-            <button type="button" className={styles.button + ' ' + styles.outline} disabled={busy} onClick={close}>
+            <button
+              type="button"
+              className={styles.button + ' ' + styles.outline}
+              disabled={busy}
+              onClick={close}
+            >
               {opts.cancelLabel}
             </button>
             <button
               type="button"
-              className={styles.button + ' ' + (opts.danger === true ? styles.danger : styles.primary)}
+              className={
+                styles.button + ' ' + (opts.danger === true ? styles.danger : styles.primary)
+              }
               disabled={busy}
               onClick={() => void confirm()}
             >
