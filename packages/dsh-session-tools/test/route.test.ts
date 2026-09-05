@@ -25,15 +25,20 @@ class FakeRes {
   }
 }
 
+// 单发假流：仅在订阅 data 时投递一次 body；其余事件订阅（error/aborted）不得清空
+// 待发内容——真实 Node 流按订阅同步注册、事件异步推送，注册顺序无关。
 function makeReq(body: object) {
   let sent = JSON.stringify(body)
   return {
     method: 'POST',
     url: '/dsh-session-tools/ai-rename',
     on(event: string, cb: (chunk: string) => void) {
-      if (event === 'data' && sent !== '') cb(sent)
+      if (event === 'data' && sent !== '') {
+        const payload = sent
+        sent = ''
+        cb(payload)
+      }
       if (event === 'end') cb('')
-      sent = ''
     },
   }
 }
@@ -103,5 +108,50 @@ describe('createAiRenameHandler', () => {
     await handler(makeReq({ sessionId: 'session-1' }) as never, res as never)
     expect(res.status).toBe(502)
     expect(JSON.parse(res.body).error).toBe('llm-failed')
+  })
+
+  it('无效 JSON body（如 {）→ 400 bad-request', async () => {
+    const handler = createAiRenameHandler(makeCtx() as never)
+    const res = new FakeRes()
+    const req = {
+      method: 'POST',
+      url: '/dsh-session-tools/ai-rename',
+      on(event: string, cb: (...args: unknown[]) => void) {
+        if (event === 'data') cb('{')
+        if (event === 'end') cb()
+      },
+    }
+    await handler(req as never, res as never)
+    expect(res.status).toBe(400)
+    expect(JSON.parse(res.body).error).toBe('bad-request')
+  })
+
+  it('请求流 error 事件 → 400 bad-request', async () => {
+    const handler = createAiRenameHandler(makeCtx() as never)
+    const res = new FakeRes()
+    const req = {
+      method: 'POST',
+      url: '/dsh-session-tools/ai-rename',
+      on(event: string, cb: (...args: unknown[]) => void) {
+        if (event === 'error') cb(new Error('ECONNRESET'))
+        if (event === 'end') cb()
+      },
+    }
+    await handler(req as never, res as never)
+    expect(res.status).toBe(400)
+    expect(JSON.parse(res.body).error).toBe('bad-request')
+  })
+
+  it('LLM 未知异常 → 500 unknown（TGE unknown 不再落 502）', async () => {
+    const llm = {
+      stream() {
+        throw new Error('boom')
+      },
+    }
+    const handler = createAiRenameHandler(makeCtx({ llm } as never) as never)
+    const res = new FakeRes()
+    await handler(makeReq({ sessionId: 'session-1' }) as never, res as never)
+    expect(res.status).toBe(500)
+    expect(JSON.parse(res.body).error).toBe('unknown')
   })
 })

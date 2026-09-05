@@ -24,10 +24,18 @@ export interface ResLike {
 
 const MAX_BODY_BYTES = 64 * 1024
 
+/**
+ * 读取请求体（上限 64KB）。请求流异常（ECONNRESET 等）/客户端提前中止都必须显式
+ * 监听并 reject 收尾：无 'error' 监听时 Node 会以未捕获异常击穿宿主进程；不监听
+ * 'aborted' 则 Promise 永不落定、handler 悬挂。与 dsh-memsearch 的 readJsonBody
+ * 对齐（memsearch 按空 body 收尾落 400，此处 reject 交由调用方映射 400 bad-request）。
+ */
 function readBody(req: ReqLike): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0
     let buf = ''
+    req.on('error', () => reject(new Error('request stream error')))
+    req.on('aborted', () => reject(new Error('request aborted by client')))
     req.on('data', (chunk: string) => {
       size += Buffer.byteLength(chunk, 'utf8')
       if (size > MAX_BODY_BYTES) {
@@ -37,7 +45,6 @@ function readBody(req: ReqLike): Promise<string> {
       buf += chunk
     })
     req.on('end', () => resolve(buf))
-    // req.on('error') 由调用方兜底
   })
 }
 
@@ -57,20 +64,47 @@ interface SessionQueryLike {
   }>
 }
 interface LlmLike {
-  stream(
-    options: unknown,
-  ): AsyncIterable<{ type: string; text?: string; reason?: string; failure?: { message?: string } }>
+  stream(options: unknown): AsyncIterable<{
+    type: string
+    text?: string
+    // 与 title.ts LlmStreamLike 对齐：finish chunk 的 reason 是官方对象形态
+    // { kind, failure? }，不是字符串。
+    reason?: { kind?: string; failure?: { message?: string } }
+  }>
 }
 
 /** 构造 /dsh-session-tools/ai-rename 的 handler（独立导出便于测试）。 */
 export function createAiRenameHandler(ctx: Context) {
   return async (req: ReqLike, res: ResLike): Promise<void> => {
+    // ── 客户端请求面：body 读取/解析/形状错误一律 400 bad-request 并提前返回，
+    // 不落入下方外层 catch（外层 500 只保留给真正的服务端异常）──
+    let raw: string
     try {
-      const body = JSON.parse(await readBody(req)) as { sessionId?: unknown }
-      if (typeof body.sessionId !== 'string' || body.sessionId === '') {
-        send(res, 400, { error: 'bad-request', message: 'sessionId is required' })
-        return
-      }
+      raw = await readBody(req)
+    } catch (error) {
+      send(res, 400, {
+        error: 'bad-request',
+        message: error instanceof Error ? error.message : String(error),
+      })
+      return
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      send(res, 400, { error: 'bad-request', message: 'request body is not valid JSON' })
+      return
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      send(res, 400, { error: 'bad-request', message: 'request body must be a JSON object' })
+      return
+    }
+    const body = parsed as { sessionId?: unknown }
+    if (typeof body.sessionId !== 'string' || body.sessionId === '') {
+      send(res, 400, { error: 'bad-request', message: 'sessionId is required' })
+      return
+    }
+    try {
       const ctxAny = ctx as unknown as { get(id: string): unknown; llm?: LlmLike }
       const sessionQuery = ctxAny.get('sessionQuery') as SessionQueryLike | undefined
       const llm = ctxAny.llm
@@ -103,12 +137,27 @@ export function createAiRenameHandler(ctx: Context) {
       send(res, 200, { title })
     } catch (error) {
       if (error instanceof TitleGenerationError) {
-        const status =
-          error.code === 'empty-session' || error.code === 'no-route'
-            ? 400
-            : error.code === 'timeout'
-              ? 504
-              : 502
+        // 契约映射：empty-session/no-route → 400、timeout → 504、llm-failed → 502、
+        // unknown → 500（unknown 是 TGE 包装的服务端异常，502 仅 llm-failed）。
+        let status: number
+        switch (error.code) {
+          case 'empty-session':
+          case 'no-route':
+            status = 400
+            break
+          case 'llm-failed':
+            status = 502
+            break
+          case 'timeout':
+            status = 504
+            break
+          case 'unknown':
+            status = 500
+            break
+          default:
+            status = 500
+            break
+        }
         send(res, status, { error: error.code, message: error.message })
         return
       }
@@ -121,7 +170,7 @@ export function createAiRenameHandler(ctx: Context) {
   }
 }
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context): () => void {
   // webServer 服务就绪后注册（1s unref 重试，memsearch 同款模式）。
   let attempted = false
   const tryRegister = (): void => {
@@ -150,4 +199,10 @@ export function apply(ctx: Context): void {
   tryRegister()
   const timer = setInterval(tryRegister, 1000)
   timer.unref?.()
+  // timer 清理：cordis 4.x 没有 'dispose' 事件可订阅（lib/types/events.d.ts 的
+  // Events 接口无此事件，宿主也无处 emit——dsh-desktop src/index.ts:208-226 探索
+  // 注释同款结论），插件卸载钩子是 apply 返回值：被收集为 fiber disposer，在插件
+  // fiber 卸载（宿主停用/热重载）时执行。返回 clearInterval 防止长期运行的宿主
+  // 重载插件后残留空转 timer（attempted=true 后 1s no-op）。
+  return () => clearInterval(timer)
 }
