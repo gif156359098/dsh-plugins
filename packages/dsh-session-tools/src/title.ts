@@ -1,0 +1,203 @@
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { normalizeSessionTitle } from '@deepseek-ai/dsh-session-title'
+
+/** 一条可作标题输入的会话用户消息。 */
+export interface TitleUserMessage {
+  readonly seq: number
+  readonly text: string
+}
+
+/** 最小会话事件视图（duck-typed，便于测试与隔离 dsh-session 类型）。 */
+export interface SessionEventLike {
+  readonly type: string
+  readonly seq: number
+  readonly data: unknown
+}
+
+export type TitleGenerationErrorCode = 'empty-session' | 'no-route' | 'llm-failed' | 'timeout' | 'unknown'
+
+export class TitleGenerationError extends Error {
+  readonly code: TitleGenerationErrorCode
+  constructor(code: TitleGenerationErrorCode, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+/** 提取全部 user/message 事件的可读文本（text 块拼接；无文本块跳过）。 */
+export function extractUserMessages(events: readonly SessionEventLike[]): TitleUserMessage[] {
+  const out: TitleUserMessage[] = []
+  for (const ev of events) {
+    if (ev.type !== 'user/message') continue
+    const data = ev.data as { content?: readonly { type?: string; text?: string }[] }
+    const text = (data.content ?? [])
+      .filter((c) => c.type === 'text' && typeof c.text === 'string')
+      .map((c) => c.text as string)
+      .join('')
+    if (text.length > 0) out.push({ seq: ev.seq, text })
+  }
+  return out
+}
+
+/** 折叠最后一条 request/context 事件的模型路由。 */
+export function foldRoute(
+  events: readonly SessionEventLike[],
+): { provider: string; model: string } | undefined {
+  let route: { provider: string; model: string } | undefined
+  for (const ev of events) {
+    if (ev.type !== 'request/context') continue
+    const data = ev.data as { provider?: string; model?: string }
+    if (typeof data.provider === 'string' && typeof data.model === 'string') {
+      route = { provider: data.provider, model: data.model }
+    }
+  }
+  return route
+}
+
+/**
+ * 标题输入预算截断：从最新往旧累计直到估算字节接近 maxInputBytes，
+ * 返回时间顺序（旧→新）子集；始终保留最新消息。
+ */
+export function truncateMessages(
+  messages: readonly TitleUserMessage[],
+  maxInputBytes: number,
+): TitleUserMessage[] {
+  if (messages.length === 0) return []
+  const budget = Math.max(256, Math.floor(maxInputBytes * 0.8))
+  const picked: TitleUserMessage[] = []
+  let used = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const est = Math.ceil(encodeURIComponent(messages[i].text).length * 1.1) + 24
+    if (picked.length > 0 && used + est > budget) break
+    picked.push(messages[i])
+    used += est
+  }
+  return picked.reverse()
+}
+
+/** 官方 JSON framing 用户消息包（防用户文本破坏结构定界）。 */
+export function buildTitlePrompt(messages: readonly TitleUserMessage[]): string {
+  const framed = JSON.stringify(messages.map(({ seq, text }) => ({ seq, text })))
+  return 'Generate the session title from this JSON array of human messages:\n' + framed
+}
+
+/** 官方同款 system 指令（与 dsh-session-title-llm 一致，参数可配）。 */
+export function titleSystemPrompt(targetWords: number, targetCjkCharacters: number): string {
+  return [
+    'Create a concise title for an AI coding-assistant session from the supplied human messages.',
+    'Return only the title on one line, **in plain text of natural language**, with no quotes, prefix, explanation, Markdown, XML, or terminal control codes. No code is allowed.',
+    'Use the language of the messages.',
+    'Aim for about ' + targetWords + ' words in non-CJK languages or ' + targetCjkCharacters + ' CJK characters.',
+  ].join('\n')
+}
+
+/** llm.stream 最小接口（duck-typed，测试可注入 fake 流）。 */
+export interface LlmStreamLike {
+  stream(options: {
+    provider: string
+    model: string
+    messages: unknown[]
+    system?: string
+    maxTokens?: number
+    sessionId?: unknown
+    purpose?: 'session-title'
+    signal?: AbortSignal
+  }): AsyncIterable<{ type: string; text?: string; reason?: string; failure?: { message?: string } }>
+}
+
+export interface GenerateTitleInput {
+  readonly events: readonly SessionEventLike[]
+  readonly route: { provider: string; model: string } | undefined
+  readonly llm: LlmStreamLike
+  readonly sessionId: string
+  readonly signal?: AbortSignal
+  readonly targetWords?: number
+  readonly targetCjkCharacters?: number
+  readonly maxInputBytes?: number
+  readonly maxOutputTokens?: number
+  readonly timeoutMs?: number
+}
+
+/** 会话内生成标题：提取消息 → 校验 → 截断 → LLM 流式调用（官方同款 prompt）→ normalize。 */
+export async function generateTitleInSession(input: GenerateTitleInput): Promise<string> {
+  const {
+    events,
+    route,
+    llm,
+    sessionId,
+    signal,
+    targetWords = 5,
+    targetCjkCharacters = 10,
+    maxInputBytes = 4096,
+    maxOutputTokens = 64,
+    timeoutMs = 60000,
+  } = input
+
+  const messages = extractUserMessages(events)
+  if (messages.length === 0) {
+    throw new TitleGenerationError('empty-session', '会话没有可用的人类消息，无法生成标题')
+  }
+  if (route === undefined) {
+    throw new TitleGenerationError('no-route', '会话没有记录模型路由，无法生成标题')
+  }
+
+  const selected = truncateMessages(messages, maxInputBytes)
+  const userPrompt = buildTitlePrompt(selected)
+  const system = titleSystemPrompt(targetWords, targetCjkCharacters)
+
+  // 组合超时与外部取消：手动桥接 deadline 信号。
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), timeoutMs)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort, { once: true })
+
+  try {
+    const userMessage = createUserMessage({
+      content: [{ type: 'text', text: userPrompt }],
+      source: { kind: 'plugin', plugin: 'dsh-session-tools' },
+    })
+    const stream = llm.stream({
+      provider: route.provider,
+      model: route.model,
+      messages: [userMessage],
+      system,
+      maxTokens: maxOutputTokens,
+      sessionId,
+      purpose: 'session-title',
+      signal: controller.signal,
+    })
+
+    let text = ''
+    let finished = false
+    for await (const chunk of stream) {
+      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+      if (chunk.type === 'finish') {
+        finished = true
+        if (chunk.reason === 'stop') break
+        if (chunk.reason === 'max-tokens') {
+          throw new TitleGenerationError('llm-failed', '标题输出超过 maxOutputTokens 限制')
+        }
+        throw new TitleGenerationError(
+          'llm-failed',
+          '标题生成失败：' + ((chunk.failure as { message?: string } | undefined)?.message ?? String(chunk.reason)),
+        )
+      }
+    }
+    if (!finished) {
+      throw new TitleGenerationError('llm-failed', '标题生成未收到完成事件')
+    }
+
+    const title = normalizeSessionTitle(text, Number.MAX_SAFE_INTEGER).trim()
+    if (title.length === 0) {
+      throw new TitleGenerationError('llm-failed', '模型未生成标题文本')
+    }
+    return title
+  } catch (error) {
+    if (error instanceof TitleGenerationError) throw error
+    if (signal?.aborted) throw new TitleGenerationError('unknown', '请求已取消')
+    throw new TitleGenerationError('unknown', error instanceof Error ? error.message : String(error))
+  } finally {
+    clearTimeout(deadline)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
