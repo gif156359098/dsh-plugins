@@ -62,6 +62,8 @@ function ariaNameOf(patterns: readonly RegExp[], value: string): string {
 }
 
 export function apply(ctx: ClientContext): void {
+  // 运行时自检标记（诊断用）：apply 正常进入即置位
+  document.documentElement?.setAttribute('data-dst-loaded', '1')
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-session-tools: dictionaries')
   // 本插件命名空间 t；官方 workspace 命名空间 wLocale（行菜单 aria/相对时间文本读取，
   // 官方字典缺席时 bind 返回键本身，由调用点兜底）。
@@ -192,6 +194,8 @@ export function apply(ctx: ClientContext): void {
       onClearWorkspace,
     })
     injector.start()
+    // 运行时自检标记（诊断用）：注入器已启动
+    document.documentElement?.setAttribute('data-dst-injector', '1')
     return () => injector.dispose()
   }, 'dsh-session-tools: menu injector')
 }

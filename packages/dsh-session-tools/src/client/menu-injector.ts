@@ -163,6 +163,7 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
       })
     }
     viewport.appendChild(button)
+    console.info('[dsh-session-tools] 菜单注入成功:', anchor.kind, anchor.name)
     return true
   }
 
@@ -174,9 +175,11 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
     const label = btn.getAttribute('aria-label') as string
     if (deps.localeHelpers.isSessionAria(label)) {
       anchor = { kind: 'session', name: deps.localeHelpers.sessionNameOf(label), anchor: btn }
+      console.info('[dsh-session-tools] 锚定会话行:', anchor.name)
       openMenu = null // 新锚定：旧菜单的移除不再影响本锚定
     } else if (deps.localeHelpers.isWorkspaceAria(label)) {
       anchor = { kind: 'workspace', name: deps.localeHelpers.workspaceNameOf(label), anchor: btn }
+      console.info('[dsh-session-tools] 锚定工作区行:', anchor.name)
       openMenu = null
     }
   }

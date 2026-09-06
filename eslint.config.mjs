@@ -13,6 +13,7 @@ export default tseslint.config(
       'docs/**',
       '**/*.min.js',
       '.superpowers/**',
+      '.tmp-apidiff/**',
     ],
   },
   js.configs.recommended,

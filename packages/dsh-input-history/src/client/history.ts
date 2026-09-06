@@ -36,6 +36,34 @@ export function deriveEntries(nodes: readonly HistoryNodeLike[]): readonly strin
   return out
 }
 
+/** 投影条目最小视图（host「dshInputHistory」投影 wire 形状；类型对齐 projection-types）。 */
+export interface ProjectionEntryLike {
+  readonly seq: number
+  readonly time: number
+  readonly turn: number
+  readonly kind: string
+  readonly text: string
+}
+
+/**
+ * 从投影条目（旧→新）派生历史输入字符串列表：保序、trim 空跳过、连续重复去重
+ * （与 deriveEntries 同规则）。投影条目已由 host 保证完整非空（仅用户来源），
+ * 此处保留防御性过滤；输入为数组（投影 wire 视图）或 undefined（能力缺席）。
+ */
+export function deriveProjectionEntries(
+  entries: readonly ProjectionEntryLike[] | undefined,
+): readonly string[] {
+  const out: string[] = []
+  let prev: string | null = null
+  for (const entry of entries ?? []) {
+    const text = entry.text
+    if (text.trim() === '') continue
+    if (text === prev) continue
+    out.push(text)
+    prev = text
+  }
+  return out
+}
 /** turnOutline 投影条目（值子集；官方 @deepseek-ai/dsh-session-turn-outline）。 */
 export interface OutlineEntryLike {
   readonly turn: number

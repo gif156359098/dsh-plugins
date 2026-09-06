@@ -5,6 +5,7 @@ import {
   caretAtLastLine,
   deriveEntries,
   deriveOutlineEntries,
+  deriveProjectionEntries,
   leadingGrowth,
   mergeOutlineWithWindow,
   navInterrupt,
@@ -14,6 +15,7 @@ import {
   type NavState,
   type OutlineStateLike,
   type OutlineEntryLike,
+  type ProjectionEntryLike,
 } from '../src/client/history.js'
 
 const n = (kind: string, ...texts: (string | null)[]): HistoryNodeLike => ({
@@ -353,5 +355,40 @@ describe('navStep 内容演进（预览→完整文本 不进位重置）', () =
     const r = navStep(a.state, 'up', a.draft!, fresh)
     expect(r.state.cursor).toBe(fresh.length - 1) // 重置后从未激活按最新激活
     expect(r.draft).toBe('新消息')
+  })
+})
+
+// ── 投影主数据面派生（dshInputHistory wire = 条目数组，旧→新）──
+describe('deriveProjectionEntries', () => {
+  const e = (seq: number, text: string): ProjectionEntryLike => ({
+    seq,
+    time: seq,
+    turn: 1,
+    kind: 'user',
+    text,
+  })
+
+  it('保序输出条目文本，旧→新', () => {
+    expect(deriveProjectionEntries([e(1, '第一条'), e(2, '第二条')])).toEqual(['第一条', '第二条'])
+  })
+
+  it('空文本/纯空白条目跳过', () => {
+    expect(deriveProjectionEntries([e(1, ''), e(2, '   '), e(3, '有效')])).toEqual(['有效'])
+  })
+
+  it('连续重复去重（非相邻重复保留）', () => {
+    expect(deriveProjectionEntries([e(1, 'hi'), e(2, 'hi'), e(3, 'yo'), e(4, 'hi')])).toEqual([
+      'hi',
+      'yo',
+      'hi',
+    ])
+  })
+
+  it('undefined（投影缺席）→ 空数组', () => {
+    expect(deriveProjectionEntries(undefined)).toEqual([])
+  })
+
+  it('多行文本原样保留（host 完整文本不截断）', () => {
+    expect(deriveProjectionEntries([e(1, '第一行\n代码')])).toEqual(['第一行\n代码'])
   })
 })

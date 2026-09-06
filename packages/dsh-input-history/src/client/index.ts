@@ -16,16 +16,19 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // 同上：ctx.sessions 声明由 dsh-api-session-controller/client 提供
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { NS, en, zh } from './locales.js'
+import { PROJECTION_KEY } from './projection-types.js'
 import { NavStore } from './navStore.js'
 import { HistoryBadge } from './HistoryBadge.js'
 import {
   buildHistoryEntries,
   caretAtFirstLine,
   caretAtLastLine,
+  deriveProjectionEntries,
   navInterrupt,
   navStep,
   type HistoryNodeLike,
   type OutlineEntryLike,
+  type ProjectionEntryLike,
 } from './history.js'
 
 /**
@@ -220,19 +223,33 @@ export function apply(ctx: ClientContext): void {
     }
   }
 
+  /** 数据面来源（design D6：跨面切换显式重置导航）。 */
+  let lastHistorySource: 'projection' | 'legacy' | undefined = undefined
+
   /**
    * 每次按键实时派生历史条目（旧→新）。
    *
-   * 主数据面（dsh 0.1.2-rc.1）：turnOutline 投影——host 全量 fold，与右侧
-   * timeline 同源，冷开即随 tail page 的 projections 块 seed，不受「加载更早」
-   * 窗口裁切。窗口（chat 快照 legacy.nodes）提供窗口内 turn 的完整文本
-   * （含 steering），经 buildHistoryEntries 按 turn 区间合并：
-   * 窗口内 turn 用完整文本，窗口外 turn 用投影预览——保证「翻得到」。
-   * 投影缺席（未注册的旧组件/数据未到）时退化为窗口条目（原行为）。
+   * 主数据面（本插件 dshInputHistory 投影）：host 全量 fold 完整文本（含窗口外
+   * 更早历史，不受「加载更早」窗口裁切），冷开随 tail page 的 projections 块 seed
+   * + 控制流帧 higher-seq-wins 更新，经 deriveProjectionEntries 派生（去重/空过滤）。
+   * 降级面（投影缺席/未 seed）：turnOutline 投影 + chat 窗口 legacy.nodes 合并
+   *（buildHistoryEntries）——窗口内完整、窗口外 50 字符预览（原行为，向后兼容）。
+   * 数据面来源切换显式重置导航（见 lastHistorySource 注释/design D6）。
    */
   function freshEntries(): readonly string[] {
     try {
       if (current === undefined) return []
+      const projection = currentInputHistory()
+      // 数据面来源跟踪：投影（完整文本、窗口无关）↔ 降级面（turnOutline 预览 + 窗口
+      // 完整文本合并）。navStep 的 leadingGrowth 启发式只适配「同面头部扩展」；跨面
+      // 切换时条目集合不同源，可能被误判——此处来源变化即显式重置导航（与发送新消息
+      // 同语义），不依赖 navStep 判定（design D6）。
+      const source: 'projection' | 'legacy' = projection === undefined ? 'legacy' : 'projection'
+      if (source !== lastHistorySource) {
+        lastHistorySource = source
+        nav.reset()
+      }
+      if (projection !== undefined) return deriveProjectionEntries(projection)
       const nodes = chatWindowNodes()
       return buildHistoryEntries(currentTurnOutline(), nodes)
     } catch {
@@ -256,6 +273,19 @@ export function apply(ctx: ClientContext): void {
     return Array.isArray(raw) ? (raw as readonly OutlineEntryLike[]) : undefined
   }
 
+  /**
+   * dshInputHistory 投影当前值（wire = 条目数组，旧→新；未 seed/缺席 → undefined）。
+   * host 全量 fold 的完整文本（含窗口外更早历史），冷开随 tail page 的 projections
+   * 块 seed——主数据面；投射缺席时由 freshEntries 降级到既有 turnOutline+窗口合并。
+   */
+  function currentInputHistory(): readonly ProjectionEntryLike[] | undefined {
+    const actx = ctx.sessions.scope(current!)
+    if (actx === undefined) return undefined
+    const face = ctx.sessions.sessionOf(actx)
+    if (face === undefined) return undefined
+    const raw: unknown = face.projections?.faceOf?.(PROJECTION_KEY).getSnapshot()
+    return Array.isArray(raw) ? (raw as readonly ProjectionEntryLike[]) : undefined
+  }
   /**
    * 官方 composer 输入表面：≤0.1.1-rc.2 为 <textarea>；官方后续版本已迁移为
    * Lexical contenteditable（deepseek-harness main 实测）。两种表面统一抽象为
