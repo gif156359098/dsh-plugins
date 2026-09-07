@@ -186,7 +186,7 @@ export function apply(ctx: ClientContext): void {
       if (recs.length > 0) {
         recs.sort((a, b) => a.seq - b.seq)
         cache.applyTail(recs)
-        console.log('[dih] incr', recs.map((r) => r.seq + ':' + r.text.slice(0, 12)).join(','), '-> total', cache.records().length)
+        // console.log('[dih] incr', recs.map((r) => r.seq + ':' + r.text.slice(0, 12)).join(','), '-> total', cache.records().length)
       }
     }
     sync()
@@ -252,15 +252,29 @@ export function apply(ctx: ClientContext): void {
    * 主数据面：host 索引查询结果缓存（complete 文本、窗口无关、有限容量）。
    * 降级面：查询失败且缓存无数据 → chat 窗口节点派生（现状行为兜底）。
    */
-  function debugNav(tag: string): void {
-    const snap = cache.snapshot()
-    console.log('[dih] ' + tag, JSON.stringify({
-      nav: { cursor: nav.get().cursor, len: nav.get().entries.length },
-      cache: { session: String(snap.sessionId), total: snap.total, entries: snap.loading ? 'loading' : cache.records().length, error: snap.error },
-      texts: (() => { try { return cache.texts().length } catch { return -1 } })(),
-      navEntries: nav.get().entries.slice(0, 5),
-    }))
-  }
+  // function debugNav(tag: string): void {
+  //   const snap = cache.snapshot()
+  //   console.log(
+  //     '[dih] ' + tag,
+  //     JSON.stringify({
+  //       nav: { cursor: nav.get().cursor, len: nav.get().entries.length },
+  //       cache: {
+  //         session: String(snap.sessionId),
+  //         total: snap.total,
+  //         entries: snap.loading ? 'loading' : cache.records().length,
+  //         error: snap.error,
+  //       },
+  //       texts: (() => {
+  //         try {
+  //           return cache.texts().length
+  //         } catch {
+  //           return -1
+  //         }
+  //       })(),
+  //       navEntries: nav.get().entries.slice(0, 5),
+  //     }),
+  //   )
+  // }
   function freshEntries(): readonly string[] {
     try {
       const snap = cache.snapshot()
@@ -363,10 +377,12 @@ export function apply(ctx: ClientContext): void {
 
       const input = currentInput()
       if (!input) return
-      debugNav('pre-' + dir)
+      // debugNav('pre-' + dir)
 
       const result = navStep(nav.get(), dir, surface.getDraft(), freshEntries())
-      debugNav('post-' + dir + ' draft=' + (result.draft === null ? 'null' : JSON.stringify(result.draft)))
+      // debugNav(
+      //   'post-' + dir + ' draft=' + (result.draft === null ? 'null' : JSON.stringify(result.draft)),
+      // )
       if (result.draft === null) return
 
       e.preventDefault()
