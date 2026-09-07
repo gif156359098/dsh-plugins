@@ -31,11 +31,13 @@ function turnStart(seq: number, turn: number): SessionEvent {
   } as unknown as SessionEvent
 }
 function other(seq: number): SessionEvent {
+  // v0.1.3（Session format v2）：assistant/chunk 已移除；无关事件样例用
+  // v2 的 assistant/attempt（stream 载体，非 surface 事件）。
   return {
-    type: 'assistant/chunk',
+    type: 'assistant/attempt',
     seq: SessionSeq(seq),
     time: seq * 1000,
-    data: { turn: 1, text: 'x' },
+    data: { turn: 1, step: 1, stream: [] },
   } as unknown as SessionEvent
 }
 

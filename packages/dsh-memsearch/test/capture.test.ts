@@ -36,7 +36,8 @@ describe('renderTurn', () => {
       { type: 'tool/call', data: { name: 'web_search' } },
       {
         type: 'assistant/message',
-        data: { message: { content: [{ type: 'text', text: '已搜索' }] } },
+        // v0.1.3（Session format v2）：assistant/message 必填嵌入流字段。
+        data: { message: { content: [{ type: 'text', text: '已搜索' }] }, stream: [] },
       },
       { type: 'turn/end', data: { turn: 3 } },
     ])
@@ -50,7 +51,7 @@ describe('renderTurn', () => {
   it('无真实用户消息返回 null', () => {
     const session = makeSession([
       { type: 'turn/start', data: { turn: 1 } },
-      { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'x' }] } } },
+      { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'x' }] }, stream: [] } },
       { type: 'turn/end', data: { turn: 1 } },
     ])
     expect(renderTurn(session, { data: { turn: 1 } })).toBeNull()

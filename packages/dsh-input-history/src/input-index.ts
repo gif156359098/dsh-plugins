@@ -57,7 +57,8 @@ export function emptyIndex(): SessionInputIndex {
  * 单事件 fold（纯函数，供增量与 cold 构建复用）：
  * - `turn/start`：更新当前 turn 属主（指向更新）——不产生条目；
  * - append-origin `user/message` + `source.kind === 'user'`：追加完整文本条目；
- * - `assistant/message` 的 surface replace（rewind/compaction）：
+ * - `user/message` / `assistant/message` 的 surface replace（v2 官方 compaction
+ *   checkpoint 为 user/message 形态；v1 为 assistant/message 形态）：
  *   不修改任何已收录条目（保留语义）；
  * - 其余事件：返回同一 state 引用。
  */

@@ -16,6 +16,8 @@ const usageMsg = ev('assistant/message', {
   turn: 1,
   step: 1,
   message: { role: 'assistant', content: [] },
+  // v0.1.3（Session format v2）：assistant/message 必填嵌入流字段。
+  stream: [],
   usage: { inputTokens: 100, outputTokens: 50, cacheReadTokens: 20, reasoningTokens: 5 },
 })
 
@@ -123,7 +125,12 @@ describe('Recorder', () => {
     r.handleEvent(session as never, ev('user/message', { role: 'user', content: [] }))
     r.handleEvent(
       session as never,
-      ev('assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: [] } }),
+      ev('assistant/message', {
+        turn: 1,
+        step: 1,
+        message: { role: 'assistant', content: [] },
+        stream: [],
+      }),
     )
     expect(rows).toHaveLength(0)
   })

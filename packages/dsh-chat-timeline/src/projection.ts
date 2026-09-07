@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { isReplacementSurfaceEvent, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import {
   PROJECTION_KEY,
@@ -26,19 +26,28 @@ export function textOf(content: unknown): string {
 }
 
 /**
- * surface replace 会把一段 surface 节点从模型可见上下文剪掉（dsh-rewind
- * 的空 marker 就是这样干的）。时间线应同步丢掉落在 sourceEventSeqs 里的
- * 用户消息，否则回退后侧栏仍显示已撤回内容。压缩（compaction）不 shadow
- * 用户消息（marker 只替换中间过程节点），走不到删除分支。
+ * surface replace 会把一段 surface 节点从模型可见上下文剪掉。时间线应同步
+ * 丢掉落在 sourceEventSeqs 里的用户消息，否则回退后侧栏仍显示已撤回内容。
+ *
+ * 载体随 DSH 版本演进（本投影兼容两代）：
+ * - v0.1.2（0.1.2-rc.1）：rewind 空 marker 由 assistant/message 的 replace
+ *   承载（sourceEventSeqs = 被 shadow 的节点 seq）；
+ * - v0.1.3（0.1.3-alpha.2，Session format v2）：assistant/message 内嵌
+ *   provider stream 后禁止携带 sourceEventSeqs（SurfaceIntent 类型为 never
+ *   且运行时 throw），replace 改由其他 surface 事件承载——官方 compaction
+ *   checkpoint = user/message 的 replace（source.kind=plugin，
+ *   sourceEventSeqs = [summarySeq, start, end]）。v1 日志加载时亦按 v2 迁移。
+ * 因此这里对任意 surface 事件的 replace 一律处理（官方 isReplacementSurfaceEvent
+ * 守卫：type 在 surface 事件集内且 surfaceOp 为 replace 变体），sourceEventSeqs
+ * 的语义两代一致（被 shadow 的节点 seq）。
  */
 export function dropShadowedMessages(
   state: TimelineProjection,
   event: SessionEvent,
 ): TimelineProjection {
-  // surfaceOp/sourceEventSeqs 只存在于 surface 事件变体上：先收窄类型
-  if (event.type !== 'assistant/message') return state
-  const op = event.surfaceOp
-  if (op === null || typeof op !== 'object' || op.op !== 'replace') return state
+  // 官方守卫收窄：任意 surface 事件的 replace 变体（含 user/message 的
+  // compaction checkpoint 与 v1 遗留的 assistant/message 空 marker）。
+  if (!isReplacementSurfaceEvent(event)) return state
   const shadowed = event.sourceEventSeqs
   if (!Array.isArray(shadowed) || shadowed.length === 0) return state
   const hide = new Set<number>()
@@ -69,6 +78,12 @@ export const timelineProjection = {
   stateSchema: projectionSchema,
   init: () => ({ messages: [] }),
   apply(state: TimelineProjection, event: SessionEvent) {
+    // v0.1.3（Session format v2）适配：surface replace 可由任意 surface 事件
+    // 承载——官方 compaction checkpoint 为 user/message + replace +
+    // source.kind=plugin，v1 则为 assistant/message + replace。统一先处理剪除
+    //（非 replace 事件返回同一引用，零下游工作），再做追加判定。
+    const dropped = dropShadowedMessages(state, event)
+    if (dropped !== state) return dropped
     if (event.type === 'user/message') {
       const data = event.data
       if (data.source === null || typeof data.source !== 'object' || data.source.kind !== 'user') {
@@ -81,10 +96,6 @@ export const timelineProjection = {
         ...(typeof data.id === 'string' ? { id: data.id } : {}),
       }
       return { messages: [...state.messages, entry] }
-    }
-    if (event.type === 'assistant/message') {
-      // 回退/其他 surface replace：从索引里移除被剪掉的用户消息
-      return dropShadowedMessages(state, event)
     }
     return state
   },

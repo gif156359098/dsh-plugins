@@ -25,7 +25,7 @@ function userEvent(
   } as unknown as SessionEvent
 }
 
-/** 构造 assistant/message 事件（带 surface replace，模拟回退剪除）。 */
+/** 构造 assistant/message 事件（v1 形态：带 surface replace，模拟回退剪除）。 */
 function replaceEvent(seq: number, shadowed: number[]): SessionEvent {
   return {
     type: 'assistant/message',
@@ -42,6 +42,25 @@ function replaceEvent(seq: number, shadowed: number[]): SessionEvent {
         content: [],
         source: { kind: 'model', provider: 'test', model: 'test' },
       },
+      // v0.1.3（Session format v2）起 assistant/message 必填嵌入流字段。
+      stream: [],
+    },
+  } as unknown as SessionEvent
+}
+
+/** 构造 v2 compaction checkpoint（user/message + replace + source.kind=plugin）。 */
+function compactCheckpointEvent(seq: number, summarySeq: number, start: number, end: number): SessionEvent {
+  return {
+    type: 'user/message',
+    seq,
+    time: seq * 1000,
+    surfaceOp: { op: 'replace', start, end },
+    sourceEventSeqs: [summarySeq, start, end],
+    data: {
+      id: `checkpoint-${seq}`,
+      role: 'user',
+      content: [{ type: 'text', text: '<context_checkpoint>' }],
+      source: { kind: 'plugin', plugin: 'compact' },
     },
   } as unknown as SessionEvent
 }
@@ -98,6 +117,27 @@ describe('timelineProjection.apply', () => {
     // 回退：replace 剪掉 seq 1、2 → 索引同步移除
     const after = timelineProjection.apply(withSecond, replaceEvent(9, [1, 2]))
     expect(after.messages).toEqual([])
+  })
+
+  it('v2 compaction checkpoint（user/message replace）移除被剪掉的用户消息', () => {
+    // v0.1.3（Session format v2）：assistant/message 不再承载 replace，
+    // 官方 compaction checkpoint 为 user/message + replace + source.kind=plugin。
+    const state = timelineProjection.apply(empty(), userEvent(1, 'a'))
+    const withSecond = timelineProjection.apply(state, userEvent(2, 'b'))
+    expect(withSecond.messages.map((m) => m.seq)).toEqual([1, 2])
+    // compaction：shadow seq 1、2（+ summary 事件 seq 5）→ 索引同步移除
+    const after = timelineProjection.apply(withSecond, compactCheckpointEvent(9, 5, 1, 2))
+    expect(after.messages).toEqual([])
+  })
+
+  it('v2 checkpoint 自身不追加（plugin 注入但被 replace 剪除）', () => {
+    const state = timelineProjection.apply(empty(), userEvent(1, 'a'))
+    const after = timelineProjection.apply(state, compactCheckpointEvent(9, 5, 1, 1))
+    expect(after.messages).toEqual([])
+    // 未命中 shadow 的 append 事件不受影响
+    const untouched = timelineProjection.apply(empty(), userEvent(1, 'a'))
+    const keep = timelineProjection.apply(untouched, compactCheckpointEvent(9, 5, 99, 99))
+    expect(keep.messages.map((m) => m.seq)).toEqual([1])
   })
 
   it('非 replace 的 assistant/message 不影响索引', () => {

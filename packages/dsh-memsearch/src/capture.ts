@@ -143,7 +143,17 @@ export function writeCapture(
   appendFileSync(file, entry, 'utf-8')
 }
 
-/** 经 sessionPersistence.locate 解析 session 日志路径（duck-typing，失败返回空串）。 */
+/**
+ * 经 sessionPersistence.locate 解析 session 日志路径（duck-typing）。
+ *
+ * 版本兼容（本插件未声明 dsh-session-persistence 依赖，访问全部走 duck-typing）：
+ * - v0.1.2（0.1.2-rc.1）：locate 是 SessionPersistence 抽象类的公开 API；
+ * - v0.1.3（0.1.3-alpha.2）：SessionPersistence 改为 SessionHandle 契约，抽象类
+ *   不再声明 locate（公开面只剩 create/open/flush/stat/list）；JSONL 后端仍保留
+ *   同名 private 方法（仅诊断用途，未列入公开契约）——duck-typing 在运行时
+ *   仍可调用并返回路径，但该途径不再受官方契约保障（不同后端可能不提供）。
+ * 失败或不可得时返回空串（调用方 anchor 的 db 字段留空，不影响记忆捕获/注入）。
+ */
 export function sessionLogPath(sessionPersistence: unknown, session: SessionLike): string {
   try {
     const locate = (
