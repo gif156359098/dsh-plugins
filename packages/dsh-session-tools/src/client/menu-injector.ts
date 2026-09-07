@@ -60,11 +60,19 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
   let started = false
   let disposed = false
 
+  /** 菜单节点宽松查找：新增节点可能是 portal wrapper（无 role），其内部才是 role=menu。 */
+  function findMenu(node: HTMLElement): HTMLElement | null {
+    if (node.getAttribute('role') === 'menu') return node
+    const inner = node.querySelector('[role="menu"]')
+    return inner instanceof HTMLElement ? inner : null
+  }
   /** 会话行 id 唯一性解析：displayTitle → 候选；>1 时用行内 time 文本辅助。 */
   function resolveSessionId(name: string, row: HTMLElement | null): string | undefined {
     const byId = deps.sessions.getSnapshot().byId
     const candidates = Object.values(byId).filter((s) => s.displayTitle === name)
-    if (candidates.length === 1) return candidates[0].id
+    if (candidates.length === 1) {
+      return candidates[0].id
+    }
     if (candidates.length > 1 && row !== null) {
       // tsconfig lib 不含 DOM.Iterable：NodeList 无 [Symbol.iterator]，用 Array.from 包装
       const nodes = Array.from(row.querySelectorAll<HTMLSpanElement>('span'))
@@ -93,6 +101,9 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
   function resolveWorkspaceId(name: string): string | undefined {
     const items = deps.workspaces.getSnapshot().items
     const candidates = items.filter((w) => w.title === name)
+    if (candidates.length === 1) {
+      return candidates[0].workspaceId
+    }
     if (candidates.length !== 1) {
       console.warn('[dsh-session-tools] 无法唯一解析工作区行目标，跳过菜单注入:', name)
       return undefined
@@ -163,36 +174,56 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
       })
     }
     viewport.appendChild(button)
-    console.info('[dsh-session-tools] 菜单注入成功:', anchor.kind, anchor.name)
     return true
+  }
+
+  /** 锚定尝试：pointerdown/click 共用（鼠标点击与键盘 Enter 均会派发 click；click 捕获先于 React 菜单提交）。 */
+  function tryAnchor(btn: HTMLElement | null): void {
+    if (btn === null) return
+    const label = btn.getAttribute('aria-label') as string | null
+    if (label === null) return
+    if (deps.localeHelpers.isSessionAria(label)) {
+      anchor = { kind: 'session', name: deps.localeHelpers.sessionNameOf(label), anchor: btn }
+      openMenu = null // 新锚定：旧菜单的移除不再影响本锚定
+    } else if (deps.localeHelpers.isWorkspaceAria(label)) {
+      anchor = { kind: 'workspace', name: deps.localeHelpers.workspaceNameOf(label), anchor: btn }
+      openMenu = null
+    }
   }
 
   function onPointerDown(e: Event): void {
     const target = e.target
     if (!(target instanceof HTMLElement)) return
-    const btn = target.closest('button')
-    if (btn === null || btn.getAttribute('aria-label') === null) return
-    const label = btn.getAttribute('aria-label') as string
-    if (deps.localeHelpers.isSessionAria(label)) {
-      anchor = { kind: 'session', name: deps.localeHelpers.sessionNameOf(label), anchor: btn }
-      console.info('[dsh-session-tools] 锚定会话行:', anchor.name)
-      openMenu = null // 新锚定：旧菜单的移除不再影响本锚定
-    } else if (deps.localeHelpers.isWorkspaceAria(label)) {
-      anchor = { kind: 'workspace', name: deps.localeHelpers.workspaceNameOf(label), anchor: btn }
-      console.info('[dsh-session-tools] 锚定工作区行:', anchor.name)
-      openMenu = null
-    }
+    tryAnchor(target.closest('button'))
   }
 
-  /** rAF 后执行注入尝试（回调时再校验 disposed，anchor 由 injectInto 复查）。 */
+  function onClick(e: Event): void {
+    const target = e.target
+    if (!(target instanceof HTMLElement)) return
+    tryAnchor(target.closest('button'))
+  }
+
+  /** rAF 后执行注入尝试；官方菜单打开动画期间结构未就绪时按 200/400/600ms 重试（最多 4 次）。
+   * 以 menu.isConnected 与注入成功作为停止条件；失败原因由 injectInto 打日志。 */
   function scheduleInject(menu: HTMLElement): void {
-    requestAnimationFrame(() => {
-      if (!disposed) injectInto(menu)
-    })
+    let tries = 0
+    const attempt = (): void => {
+      if (disposed) return
+      tries++
+      const ok = injectInto(menu)
+      if (!ok && tries < 4 && menu.isConnected) {
+        setTimeout(attempt, 200 * tries)
+      }
+    }
+    requestAnimationFrame(attempt)
   }
 
   function onMutations(mutations: MutationRecord[]): void {
     if (disposed) return
+    if (anchor === null) {
+      const act = root.activeElement
+      if (act instanceof HTMLElement) tryAnchor(act.closest('button'))
+    }
     // 第一遍：role=menu 节点本体被移除（React 关闭菜单/卸载 portal）→ 锚定失效，防止键盘
     // 路径打开下一行菜单时把上一行的「AI 重命名」/「清空会话」误注入到错误目标。
     // 仅当被移除的是当前锚定下打开的那个菜单（openMenu）才清：同一菜单打开期间的其他
@@ -211,15 +242,23 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
     for (const m of mutations) {
       // NodeList 无 [Symbol.iterator]（lib 缺 DOM.Iterable）：用声明的 forEach
       m.addedNodes.forEach((node) => {
-        if (!(node instanceof HTMLElement) || node.getAttribute('role') !== 'menu') return
-        openMenu = node
-        scheduleInject(node)
+        if (!(node instanceof HTMLElement)) return
+        const menu = findMenu(node)
+        if (menu === null) return
+        openMenu = menu
+        scheduleInject(menu)
       })
       // 已打开菜单的内部 childList 变更同样触发一次注入尝试：官方项晚渲染时可补注，
       // 已注入菜单的二次变更由 data-dst-injected 守卫去重。
       const target = m.target
-      if (target instanceof HTMLElement && target.getAttribute('role') === 'menu') {
-        scheduleInject(target)
+      if (target instanceof HTMLElement) {
+        const menu = findMenu(target)
+        if (menu !== null && menu !== openMenu) {
+          openMenu = menu
+          scheduleInject(menu)
+        } else if (menu !== null) {
+          scheduleInject(menu)
+        }
       }
     }
   }
@@ -229,6 +268,7 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
       if (started) return
       started = true
       root.addEventListener('pointerdown', onPointerDown, true)
+      root.addEventListener('click', onClick, true)
       observer = new MutationObserver(onMutations)
       observer.observe(root.body, { childList: true, subtree: true })
     },
@@ -236,6 +276,7 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
       if (disposed) return
       disposed = true
       root.removeEventListener('pointerdown', onPointerDown, true)
+      root.removeEventListener('click', onClick, true)
       observer?.disconnect()
       observer = null
       anchor = null
