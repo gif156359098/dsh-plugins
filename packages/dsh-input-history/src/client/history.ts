@@ -1,20 +1,36 @@
 /**
- * 纯函数历史导航核心：条目派生、光标行判定、导航状态机。
+ * 纯函数历史导航核心：条目派生、光标行判定（textarea 近似）、导航状态机。
  * 零依赖（无 cordis / React / DOM），供 vitest 直接单测。
+ *
+ * v2：删除 turnOutline 预览/窗口合并/扩窗相关函数（数据面改为 host 索引 +
+ * client 缓存）；保留导航状态机与既有派生/判定语义。
  */
 
 /** 节点结构的最小视图（与 ConversationNode 结构兼容，避免依赖 dsh-llm 类型）。 */
 export interface HistoryNodeLike {
   readonly kind: string
   readonly content: readonly { readonly type?: string; readonly text?: string }[]
-  /** 可选：事件 seq（官方窗口化后用于 turn 归属判定；缺失时按无区段兜底）。 */
+  /** 可选：事件 seq（官方窗口化后用于增量判定；缺失时按无区段兜底）。 */
   readonly seq?: number
+}
+
+/** 提取单个节点的完整文本（多 text 块以换行拼接；非 text/空块忽略）。 */
+export function nodeText(node: HistoryNodeLike): string {
+  let text = ''
+  for (const block of node.content) {
+    if (block.type !== 'text' || typeof block.text !== 'string') continue
+    if (block.text === '') continue
+    if (text !== '') text += '\n'
+    text += block.text
+  }
+  return text
 }
 
 /**
  * 从会话消息节点派生历史条目：user + steering 节点的 text 块拼接
  * （多块之间以换行分隔，避免文本+代码等组合回忆时粘连不可读）；
  * 空文本（含纯图片）跳过；连续重复去重；返回旧→新顺序。
+ * （v2 降级面：数据通道查询失败时的 chat 窗口节点派生。）
  */
 export function deriveEntries(nodes: readonly HistoryNodeLike[]): readonly string[] {
   const out: string[] = []
@@ -36,22 +52,20 @@ export function deriveEntries(nodes: readonly HistoryNodeLike[]): readonly strin
   return out
 }
 
-/** 投影条目最小视图（host「dshInputHistory」投影 wire 形状；类型对齐 projection-types）。 */
-export interface ProjectionEntryLike {
+/** 历史记录最小视图（host /api 响应条目形状）。 */
+export interface HistoryRecordLike {
   readonly seq: number
   readonly time: number
   readonly turn: number
-  readonly kind: string
   readonly text: string
 }
 
 /**
- * 从投影条目（旧→新）派生历史输入字符串列表：保序、trim 空跳过、连续重复去重
- * （与 deriveEntries 同规则）。投影条目已由 host 保证完整非空（仅用户来源），
- * 此处保留防御性过滤；输入为数组（投影 wire 视图）或 undefined（能力缺席）。
+ * 从历史记录（旧→新）派生历史输入字符串列表：保序、trim 空跳过、连续重复
+ * 去重（与 deriveEntries 同规则）。输入为数组或 undefined（能力缺席）。
  */
-export function deriveProjectionEntries(
-  entries: readonly ProjectionEntryLike[] | undefined,
+export function deriveHistoryTexts(
+  entries: readonly HistoryRecordLike[] | undefined,
 ): readonly string[] {
   const out: string[] = []
   let prev: string | null = null
@@ -64,142 +78,10 @@ export function deriveProjectionEntries(
   }
   return out
 }
-/** turnOutline 投影条目（值子集；官方 @deepseek-ai/dsh-session-turn-outline）。 */
-export interface OutlineEntryLike {
-  readonly turn: number
-  /** turn/start 事件 seq（线格式为 SessionSeq 品牌数值）。 */
-  readonly seq: number
-  readonly prompt: string
-  readonly response: string
-}
-
-/** turnOutline 投影值（host fold 状态形状；保留以兼容既有测试/调用）。 */
-export interface OutlineStateLike {
-  readonly turns: readonly OutlineEntryLike[]
-}
 
 /**
- * 从 turnOutline 投影派生用户输入历史（旧→新；空 prompt 跳过；连续重复去重）。
- * 数据源 = 官方右侧 timeline 锚点同源（host 全量 fold，不受「加载更早」裁剪）。
- * prompt 是有界预览（一行 rail-card），但覆盖每个 turn 的用户输入。
- * 接受客户端 wire 形状（数组）与 host 状态形状（{ turns }）两种输入。
- */
-export function deriveOutlineEntries(
-  outline: readonly OutlineEntryLike[] | OutlineStateLike | undefined,
-): readonly string[] {
-  const turns = Array.isArray(outline)
-    ? outline
-    : ((outline as OutlineStateLike | undefined)?.turns ?? [])
-  const out: string[] = []
-  let prev: string | null = null
-  for (const entry of turns) {
-    const text = entry.prompt.trim()
-    if (text === '') continue
-    if (text === prev) continue
-    out.push(text)
-    prev = text
-  }
-  return out
-}
-
-/**
- * 合并全量预览与窗口完整文本：outline 条目（全量、50 字符预览）在上，
- * window 条目（窗口内、完整）按内容前缀对齐——若某 outline 文本是窗口内
- * 某完整文本的前缀/开头，则用窗口完整文本替换（回忆更完整）；窗口外的
- * outline 条目保留预览。排序按 outline 顺序（全量序），输出旧→新。
- *
- * 目的：官方「加载更早」窗口裁剪后，outline 保证「翻得到」，窗口节点保证
- * 「翻到的文本完整」（窗口内 turn 用完整版，窗口外用预览）。
- */
-export function mergeOutlineWithWindow(
-  outline: readonly string[],
-  window: readonly string[],
-): readonly string[] {
-  const windowUsed = new Array<boolean>(window.length).fill(false)
-  const out: string[] = []
-  for (const text of outline) {
-    // 找窗口内以 outline 文本开头的完整条目（首个未用且 === 或 startsWith）
-    let replaced: string | null = null
-    for (let i = 0; i < window.length; i++) {
-      if (windowUsed[i]) continue
-      const full = window[i]
-      if (full === text) {
-        replaced = full
-        windowUsed[i] = true
-        break
-      }
-      if (full.startsWith(text)) {
-        replaced = full
-        windowUsed[i] = true
-        break
-      }
-    }
-    out.push(replaced ?? text)
-  }
-  return out
-}
-
-/**
- * 主数据面（dsh 0.1.2-rc.1）：turnOutline 全量骨架 + chat 窗口完整文本合并。
- *
- * 官方「折叠会话/长会话裁切」后 chat 快照 legacy.nodes 只含已加载窗口（tail page），
- * 更早的用户输入不在其中；而 turnOutline 投影是 host 全量 fold（右侧 timeline 同源），
- * 冷开即随 tail page 的 projections 块 seed，不受「加载更早」裁剪。本函数以
- * turnOutline 的 turn 序为骨架：窗口内 turn 用窗口节点完整文本（含 steering），
- * 窗口外 turn 用 outline 的 prompt 预览——保证「翻得到」且窗口内「翻到的文本完整」。
- *
- * 排序按 outline 的 turn 升序（旧→新）；窗口节点按 seq 归属 turn 区间
- * [turn.seq, nextTurn.seq)；无 outline（投影缺席/未到）时退化为窗口节点序列
- * （原 deriveEntries 语义），向后兼容。
- */
-export function buildHistoryEntries(
-  outline: readonly OutlineEntryLike[] | undefined,
-  nodes: readonly HistoryNodeLike[],
-): readonly string[] {
-  const turns = outline ?? []
-  const out: string[] = []
-  let prev: string | null = null
-  const push = (text: string) => {
-    if (text.trim() === '') return
-    if (text === prev) return
-    out.push(text)
-    prev = text
-  }
-  // 窗口节点按 seq 升序；无 seq 节点排最后（兜底追加）
-  const sorted = [...nodes].sort(
-    (a, b) => (a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER),
-  )
-  let cursor = 0
-  for (let i = 0; i < turns.length; i++) {
-    const turn = turns[i]
-    const end = i + 1 < turns.length ? turns[i + 1].seq : Number.POSITIVE_INFINITY
-    const group: HistoryNodeLike[] = []
-    // 无 seq 节点无法归属区间，留到兜底
-    while (
-      cursor < sorted.length &&
-      sorted[cursor].seq !== undefined &&
-      sorted[cursor].seq! < end
-    ) {
-      group.push(sorted[cursor])
-      cursor += 1
-    }
-    if (group.length > 0) {
-      for (const text of deriveEntries(group)) push(text)
-    } else {
-      push(turn.prompt)
-    }
-  }
-  // 兜底：无 seq 节点或全量节点都早于 outline（异常防御）→ 按窗口序追加
-  if (cursor < sorted.length) {
-    for (const text of deriveEntries(sorted.slice(cursor))) push(text)
-  }
-  return out
-}
-
-/**
- * 内容演进判定：等长且逐项「同源」（相等，或一方是另一方的前缀——完整文本
- * 以预览开头/预览以完整文本开头）。用于 turnOutline 预览 → 窗口完整文本替换
- * 时保持导航状态（不视为会话变更重置）。
+ * 内容演进判定：等长且逐项「同源」（相等，或一方是另一方的前缀）。
+ * 用于缓存内容更新（同条目文本被规范化/替换）时保持导航状态。
  */
 export function sameOrderEvolution(base: readonly string[], fresh: readonly string[]): boolean {
   if (base.length !== fresh.length) return false
@@ -214,16 +96,32 @@ export function sameOrderEvolution(base: readonly string[], fresh: readonly stri
   return true
 }
 
-/** 光标在第一行（光标前无换行）。单行恒真。 */
+/** 光标在第一行（光标前无换行）。单行恒真。textarea 近似判定。 */
 export function caretAtFirstLine(draft: string, caret: number): boolean {
   for (let i = 0; i < caret; i++) if (draft[i] === '\n') return false
   return true
 }
 
-/** 光标在最后一行（光标后无换行）。单行恒真。 */
+/** 光标在最后一行（光标后无换行）。单行恒真。textarea 近似判定。 */
 export function caretAtLastLine(draft: string, caret: number): boolean {
   for (let i = caret; i < draft.length; i++) if (draft[i] === '\n') return false
   return true
+}
+
+/**
+ * textarea 表面的视觉行近似（基于字符串换行；无 DOM 块模型，soft-wrap
+ * 属于已知近似）：'only' 单行、first/last 边界行、middle 中间行。
+ */
+export function visualLineFromText(
+  draft: string,
+  caret: number,
+): 'first' | 'last' | 'only' | 'middle' {
+  const first = caretAtFirstLine(draft, caret)
+  const last = caretAtLastLine(draft, caret)
+  if (first && last) return 'only'
+  if (first) return 'first'
+  if (last) return 'last'
+  return 'middle'
 }
 
 /**
@@ -251,9 +149,9 @@ function sameEntries(a: readonly string[], b: readonly string[]): boolean {
 
 /**
  * 增长容忍：fresh（新全量列表）是否由 base（旧激活列表）「头部扩展」而来。
- * 投影渐进 seed / 窗口扩窗时，更早条目出现在 fresh 头部（旧→新序），旧激活的
- * base 是 fresh 的**尾部**子序列；且同项允许「base 预览是 fresh 完整文本的
- * 前缀」（窗口补全替换）。返回 fresh 相对 base 的头部新增条数（0 = 无新增/
+ * 缓存渐进加载时，更早条目出现在 fresh 头部（旧→新序），旧激活的
+ * base 是 fresh 的**尾部**子序列；且同项允许「base 文本是 fresh 完整文本的
+ * 前缀」（内容补全替换）。返回 fresh 相对 base 的头部新增条数（0 = 无新增/
  * 纯内容变化，调用方按会话变更重置）。
  * @returns 头部新增条数；非扩展（内容实质变化或 fresh 短于 base）返回 0。
  */
@@ -283,7 +181,7 @@ export function navInterrupt(state: NavState): NavState {
 }
 
 /**
- * 导航步进。激活期间若 entries 与激活时不同（期间发生了发送），
+ * 导航步进。激活期间若 entries 与激活时不同（期间发生了发送/缓存增量），
  * 视为会话变更：先弃用旧状态（navReset），再按 freshEntries 从未激活处理本次按键。
  */
 export function navStep(
@@ -295,8 +193,7 @@ export function navStep(
   // 激活状态与输入框内容脱节（发送等程序化 setDraft 不触发 input 事件，onInput 未及中断）：
   // 视作导航已失效，先中断，本次按键按未激活处理（↑ 从最新重新开始）。
   // 越过最新的 sentinel（cursor === entries.length）时 entries[cursor] 无定义，跳过。
-  // 内容演进容忍：turnOutline 预览 → 窗口完整文本替换时 draft 与 entries[cursor]
-  // 互为前缀（draft 是旧预览/新完整文本），视为同步而非脱节。
+  // 内容演进容忍：缓存补全替换时 draft 与 entries[cursor] 互为前缀，视为同步。
   const current =
     state.cursor !== null && state.cursor < state.entries.length
       ? state.entries[state.cursor]
@@ -306,9 +203,9 @@ export function navStep(
     draft !== current &&
     !(draft !== '' && current !== '' && (draft.startsWith(current) || current.startsWith(draft)))
   const base = stale ? navInterrupt(state) : state
-  // entries 变化：若新增条目（旧→新序下新条目出现在头部，投影渐进 seed /
-  // 窗口"加载更早"扩窗）→ 容忍（保留 cursor 并偏移头部增量——导航不中断）；
-  // 等长逐项同源（预览→完整文本）→ 内容演进，更新 entries 保持 cursor；
+  // entries 变化：若新增条目（旧→新序下新条目出现在头部，缓存渐进加载/补全）
+  // → 容忍（保留 cursor 并偏移头部增量——导航不中断）；
+  // 等长逐项同源（内容替换）→ 内容演进，更新 entries 保持 cursor；
   // 内容实质变化（发送新消息）→ 会话变更，重置。
   const grew = base.cursor !== null ? leadingGrowth(freshEntries, base.entries) : 0
   const evolved =

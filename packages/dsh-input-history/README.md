@@ -1,33 +1,44 @@
 # @gif156359098/dsh-input-history
 
 DSH profile web 输入框的键盘历史导航插件：↑/↓ 切换当前会话的历史输入记录，
-与 @ 候选菜单、IME、多行光标移动互不冲突。
+与 @ 候选菜单、IME、多行光标移动互不冲突。数据模型复刻 Claude Code 的
+「会话输入历史」：**有限容量**（默认最近 256 条）、**窗口无关完整文本**、
+跨刷新持久（随会话日志）、navStayOpen 时 ↑ 一次抵达最新条目。
 
 ## 功能
 
 - ↑ 回忆上一条已发送输入；↓ 前进到更新一条；↓ 越过最新恢复正在编辑的草稿
 - 导航填入历史文本后**光标自动落末尾**（官方 setDraft 自带
   `root.selectEnd()` 语义；插件不额外干预，避免 rAF 与编辑器 DOM 同步
-  竞争导致光标卡在中间——v0.1.2-alpha.4 修复）
-- 历史仅限当前会话（消息日志派生，跨刷新保留，零存储）
-- 多行草稿边界规则：↑ 需光标在第一行、↓ 需光标在最后一行，否则正常移动光标
-- 工具行（权限下拉框右侧）显示「历史 n/m」徽标，仅导航中可见
-  - 徽标常驻占位（未激活时隐藏，不引起工具行布局跳动）
-  - `back === 0`（越过最新）表示再按 ↓ 将恢复草稿，hover 有提示
-  - `role="status"` 播报，屏幕阅读器可感知导航位置
-- 收录 user/steering 文本（含 slash 命令）；纯图片/空/连续重复跳过
-- 回忆为序列化纯文本（如 `@src/foo.ts`）；多 text 块（文本+代码）以换行分隔
+  竞争导致光标卡在中间）
+- 历史仅限当前会话，**完整文本、窗口无关**：数据源是 host 侧事件流
+  （append-only 会话日志）fold 出的用户输入索引，经官方认证通道
+  `/api/dsh-input-history` 按需拉取——不依赖客户端事件窗口、不依赖
+  渲染可见性（长会话进入分页裁切/「加载更早」后依旧完整回忆）
+- **视觉行守卫（Claude Code 语义）**：以当前**视觉行**判定边界——↑ 仅
+  光标位于首视觉行时拦截，↓ 仅末视觉行时拦截，中间行（含空行、跨块、
+  soft-wrap 的第二行）按官方默认行为移动光标；contenteditable 用 caret
+  rect 与首/末块 rect band 判定（修复旧实现 Range.toString() 跨 Lexical
+  多块不含换行导致「空行误判首行」的 bug）——**三行内容光标停在第二空行
+  按 ↑，光标正确移动到第一行而非触发历史**
+- 多行草稿边界规则（textarea 表面为字符串换行近似）
+- 工具行（权限下拉框右侧）显示「历史 n/m」徽标，仅导航中可见：`back === 0`
+  （越过最新）表示再按 ↓ 将恢复草稿，`role="status"` 播报
+- 收录 user/steering 文本（含 slash 命令）；纯图片/空/连续重复跳过；
+  **rewind/compaction 不删除已收录条目**（checkpoint 副本不收录、不污染）
+- 设置项：**历史容量上限（16–1024，默认 256）**，设置 → 插件配置 →
+  「输入历史」即时生效（已加载会话按新容量重新拉取）
 - Shift/Alt/Ctrl/Meta 修饰键组合一律放行（Shift+↑/↓ 保留文本选区扩展）
 
 ## 使用
 
-接入 profile：
+接入 profile（替换为你的仓库路径）：
 
 ```bash
-dsh plugin --profile web add link:F:/workspace/dsh-plugins/packages/dsh-input-history
+dsh plugin --profile web add link:E:/tester/projects/dsh-plugins/packages/dsh-input-history
 ```
 
-重启 `dsh web` 后生效；此后 client 侧改动走 HMR。
+重启 `dsh web` 后生效（host 改动需重启；仅 client 改动走 HMR）。
 
 ## 开发
 
@@ -35,44 +46,32 @@ dsh plugin --profile web add link:F:/workspace/dsh-plugins/packages/dsh-input-hi
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm typecheck
-pnpm test         # 纯函数核心单测
+pnpm test         # 纯函数核心单测（56 用例）
 ```
+
+## 架构（v2）
+
+| 层 | 职责 |
+| --- | --- |
+| host `src/input-index.ts` | 订阅 `session/event` firehose 增量 fold 每会话用户输入索引（完整文本、LRU 16 会话）；冷启动用 `session.snapshotEvents()` 全量补齐 |
+| host `src/api.ts` | `connection.fetch.register` 注册 `GET /api/dsh-input-history?sessionId=&limit=`（官方认证自动生效；log-export 同款扩展点），返回 `{entries, total, hasMore:false}` |
+| host `src/index.ts` | 组装：事件订阅（global）+ manifest 设置项 `input-history.maxEntries`（`ctx.inject(['settings'])` 官方异步注入） |
+| client `cache.ts` | 打开会话时拉取最近 `maxEntries` 条 + **chat 快照增量**（新发送消息在窗口尾部，同步追加） |
+| client `visual-line.ts` | 视觉行判定（pure `lineFromRects` + DOM 薄层 `resolveVisualLine`） |
+| client `settings-card.tsx` | 官方 PluginCard 同构设置卡片（CSS Modules + design token） |
+
+**降级**：`/api` 查询失败且缓存无数据 → chat 窗口节点派生（原行为兜底）；
+任何异常放行按键（不破坏官方输入。历史导航是增值能力，绝不让插件异常
+吞掉官方输入行为）。
 
 ## 已知限制
 
-- **数据源（v0.1.2-rc.1 主数据面 = turnOutline 投影 + 窗口完整文本合并）**：
-  DSH 0.1.2 官方对早期对话做窗口化隐藏（需点「加载更早」）后，chat 快照
-  `legacy.nodes` 只含已加载窗口。**主数据面改为官方 `turnOutline` 投影**
-  ——host 全量 fold（每 turn 一条 prompt 预览），与右侧 timeline 同源，rc.1
-  起随 tail page 的 `projections` 块冷开即 seed（不再依赖「加载更早」窗口，
-  见 dsh web bundle 的 `session-turn-outline` 行 + Session Controller
-  `installWindow → projections.seed`）。`freshEntries` 经
-  `buildHistoryEntries` 合并投影与窗口：窗口内 turn 用 `legacy.nodes`
-  完整文本（含 steering），窗口外 turn 用投影 prompt 预览——**无需点击
-  「加载更早」即翻得到全部历史**（窗口外条目是 50 字符有界预览，悬停
-  timeline 可见同源信息）。
-  - **后台扩窗（v0.1.2-rc.1 修复）**保留为完整文本层：会话打开后等待
-    `openState === 'open'` 再调用官方 **`loadThrough(0)`**（turn rail
-    「加载并跳转」同源跳页加载器：每页 200 条、内部 while(hasMore) 循环、
-    **无页数上限**）一步把窗口拉到会话最早 → `legacy.nodes` 全量 →
-    历史条数与「点击加载更早」完全一致；loadThrough 缺席/静默失败时回退
-    `loadOlder()` 循环（50 条/页、40 页上限）。修复了三个点：① rc.1
-    的 `loadOlder` 在窗口打开前静默 no-op（旧实现立即调用导致循环首轮
-    break）；② 40 页 × 50 条 = 2000 条硬上限，长会话翻不到头；③
-    timeline（turnOutline）本身不是完整输入——每个 turn 只记录**第一条**
-    human prompt 的 50 字符预览，turn 内后续输入/steering 被官方折叠，
-    因此 **turnOutline 只作扩窗期间的「翻得到」兜底，不是条数判据**。
-  - 导航状态机容忍**头部扩展**（扩窗/投影演进在旧→新序下头部新增更早条目）
-    与**内容演进**（等长且逐项同源：预览→完整文本不重置导航，cursor 保持；
-    尾部扩展（发送新消息）/内容实质变化仍按会话变更重置。旧行为）。
-  - 投影缺席（未注册的组件/数据未到）时退化为窗口条目（原行为），
-    纯函数 `deriveOutlineEntries`/`mergeOutlineWithWindow` 保留。
-- 回忆为纯文本，不重建 chip
-- 无设置项
+- 回忆为纯文本，不重建 chip（chip 属富文本输入，超出了「输入历史」的边界）
 - 输入表面兼容：`<textarea>`（官方 ≤0.1.1-rc.2）与 contenteditable（官方
-  后续版本，deepseek-harness main 已迁移 Lexical）均可识别；若官方后续
-  变更 input API（`setDraft` 等），插件按异常放行降级，不会破坏官方输入
-- 消息来源兼容：0.1.2 起会话快照不再携带 `nodes`（会话数据迁移至
-  dsh-client-ui-conversation 的 view assembly），历史条目改经 chat 视图
-  快照的 `legacy.nodes` 兼容投影读取（官方 StatsLine 同源）；chat 视图
-  未激活时降级为无历史（不破坏官方输入）
+  后续版本，deepseek-harness main 已迁移 Lexical）均可识别；官方后续变更
+  input API（`setDraft` 等）时按异常放行降级
+- 消息来源兼容：0.1.2 起会话快照不再携带 `nodes`，chat 视图快照的
+  `legacy.nodes` 兼容投影用于**增量收口**（新消息必在窗口尾部）；host
+  索引是完整来源
+- 容量语义：导航只能到达最近 `maxEntries` 条（**不再翻页加载更早**——
+  设计决策：有限容量 + 无分页，与 Claude Code 的会话内历史一致）
