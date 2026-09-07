@@ -62,7 +62,10 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
 
   /** 菜单节点宽松查找：新增节点可能是 portal wrapper（无 role），其内部才是 role=menu。 */
   function findMenu(node: HTMLElement): HTMLElement | null {
+    if (node.tagName !== 'DIV') return null // 菜单是 div；span/文本等无需扫描
     if (node.getAttribute('role') === 'menu') return node
+    // 仅当可能是 portal wrapper 时才查子树（className 含官方列表类名特征），避免无关节点扫描
+    if (!String(node.className).includes('_list_')) return null
     const inner = node.querySelector('[role="menu"]')
     return inner instanceof HTMLElement ? inner : null
   }
@@ -220,6 +223,20 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
 
   function onMutations(mutations: MutationRecord[]): void {
     if (disposed) return
+    // 快速路径：菜单 portal 挂载在 body 顶层（实测），菜单内部变更 target=menu。
+    // 其余变更（AI 流式输出等高频 DOM 增删）与本插件无关，零成本跳过，
+    // 避免 MutationObserver 回调里遍历/扫描巨大批次。
+    let relevant: MutationRecord[] | null = null
+    for (const m of mutations) {
+      if (m.target === root.body) {
+        ;(relevant ??= []).push(m)
+        continue
+      }
+      if (m.target instanceof HTMLElement && m.target.getAttribute('role') === 'menu') {
+        ;(relevant ??= []).push(m)
+      }
+    }
+    if (relevant === null || relevant.length === 0) return
     if (anchor === null) {
       const act = root.activeElement
       if (act instanceof HTMLElement) tryAnchor(act.closest('button'))
@@ -229,7 +246,7 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
     // 仅当被移除的是当前锚定下打开的那个菜单（openMenu）才清：同一菜单打开期间的其他
     // childList 变更（官方项渲染/内部增删）不清；pointerdown 已换锚到新行后，旧菜单的
     // 迟到移除也不得误杀新锚定（React 批量提交时 A 关 B 开同批到达的场景）。
-    for (const m of mutations) {
+    for (const m of relevant) {
       m.removedNodes.forEach((node) => {
         if (!(node instanceof HTMLElement) || node.getAttribute('role') !== 'menu') return
         if (node === openMenu) {
@@ -239,7 +256,7 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
       })
     }
     if (anchor === null) return
-    for (const m of mutations) {
+    for (const m of relevant) {
       // NodeList 无 [Symbol.iterator]（lib 缺 DOM.Iterable）：用声明的 forEach
       m.addedNodes.forEach((node) => {
         if (!(node instanceof HTMLElement)) return
