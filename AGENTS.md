@@ -21,6 +21,13 @@
   出正式稳定版后启动。开发期跨电脑同步用 `pnpm pack:local`（打包插件 + 壳平台包 →
   `dist-tgz/`，git-ignored）+ `pnpm install:local`（从 tarball 安装，同版本强制重装）；
   正式分发用 git 直装（`scripts/publish-git.mjs` → `release/<pkg>` 分支）与 link 直连。
+- **废弃插件一律归档到 `packages-archived/`**（`git mv` 保留历史）：官方功能已覆盖或已迁移
+  替代方案的插件不再留在 `packages/`——归档目录不纳入 pnpm workspace（根
+  install/build/typecheck/test 自动排除，DSH 内测期升级不再被废弃代码卡住）；package.json
+  仍保留 `dsh.retired` 标记（`scripts/lib/package-discovery.mjs` 令打包/安装/发布脚本
+  自动跳过，显式指定时警告后仍可执行）；归档目录已加入 `.prettierignore` 与 eslint
+  ignores。恢复维护：把目录移回 `packages/` + 根 `pnpm install`（归档后应删除
+  目录内的 node_modules/lib 等生成物）。
 
 ## 开发环境工具（根目录统一）
 
@@ -48,7 +55,7 @@
   （dsh-turn-status / dsh-at-file / dsh-settings-sync / dsh-mcp-manager /
   dsh-turn-fold / dsh-usage-stats）已于 2026-08-25 完成迁移；注入到**任意
   Document root** 的全局样式（如 dsh-turn-fold 的 fold-bar）走非 module `.css` +
-  `cssModules: false` 分支（类名不哈希、仅全局注入），见 `packages/dsh-turn-fold/src/client/fold-bar.css`。
+  `cssModules: false` 分支（类名不哈希、仅全局注入），见 `packages-archived/dsh-turn-fold/src/client/fold-bar.css`。
 
 ## UI 一致性（最高优先级，反复犯错项）
 
@@ -68,7 +75,7 @@
      `dsh-mcp-manager` 按组件拆 `mcp-section/mcp-row/mcp-editor/mcp-modal/mcp-test-dialog.module.css`；
      `dsh-usage-stats` 按组件拆 `usage-card/trigger/dashboard/charts.module.css`
      （recharts 第三方类用 `:global(...)` 包裹）
-   - 全局样式参考：`packages/dsh-turn-fold/src/client/fold-bar.css`（非 module，类名不哈希）
+   - 全局样式参考：`packages-archived/dsh-turn-fold/src/client/fold-bar.css`（非 module，类名不哈希）
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
    - 卡片容器：`--dsw-alias-border-l2`、`--dsw-alias-bg-layer-3`、展开态 `--dsw-alias-bg-layer-2`、
      hover 边框 `--dsw-alias-label-dimmed`、`border-radius: 12px`

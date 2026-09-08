@@ -6,6 +6,8 @@ dist-tgz/
 docs/
 .superpowers/
 .memsearch/
+# 废弃插件归档（不再维护，移出后不参与格式检查）
+packages-archived/
 pnpm-lock.yaml
 # tauri 构建生成的 schema（随 build 重新生成，格式不受 prettier 约束）
 packages/dsh-desktop-shell/src-tauri/gen/

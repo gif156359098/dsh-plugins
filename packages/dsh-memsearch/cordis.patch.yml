@@ -1,8 +1,0 @@
-# dsh-memsearch bundle patch：向 DSH profile 插件树插入 memsearch 行。
-# 配置项（captureEnabled/injectEnabled/summarizeEnabled/summarizeMode）由
-# 官方 settings 机制管理（设置 → 记忆中心，live 生效）；此处 config 留空兜底。
-
-- insert:
-    - id: memsearch
-      name: '@gif156359098/dsh-memsearch'
-      config: {}
