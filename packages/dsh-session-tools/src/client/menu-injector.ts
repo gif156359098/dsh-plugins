@@ -64,8 +64,9 @@ export function createMenuInjector(deps: MenuInjectorDeps) {
   function findMenu(node: HTMLElement): HTMLElement | null {
     if (node.tagName !== 'DIV') return null // 菜单是 div；span/文本等无需扫描
     if (node.getAttribute('role') === 'menu') return node
-    // 仅当可能是 portal wrapper 时才查子树（className 含官方列表类名特征），避免无关节点扫描
-    if (!String(node.className).includes('_list_')) return null
+    // 不依赖官方类名（不同版本 hash/结构不同）：仅当 wrapper 是短小容器时才查子树，
+    // 避免对大型子树（如对话区）做 querySelector 扫描
+    if (node.childElementCount > 3) return null
     const inner = node.querySelector('[role="menu"]')
     return inner instanceof HTMLElement ? inner : null
   }
