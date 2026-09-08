@@ -1,5 +1,8 @@
 # dsh-memsearch
 
+> [!WARNING]
+> **已废弃**：DSH 官方已提供「连接第三方记忆 MCP 服务」方案（Memorix），本插件功能已被取代，不再推荐使用。详见[官方文档](https://deepseek-harness.github.io/deepseek-harness/guide/mcp-memory#启用一个)。
+
 DSH 的持久跨 agent 记忆插件（基于 memsearch）：捕获完成轮次、每轮前注入相关记忆、
 memory-recall 技能、后台维护任务与技能候选评审面板。UI 位于 设置 → 记忆中心。
 
