@@ -26,6 +26,21 @@
 //      "Already up to date" 直接退出，内容不更新。add 前先删除该包在
 //      node_modules 下的顶层目录（含壳包目录），强制 pnpm 重新解析链接——
 //      版本号不变也能让改动生效（开发期频繁同步的核心）。
+//   4. lockfile 与本地 tarball 的 integrity 冲突（ERR_PNPM_TARBALL_INTEGRITY）：
+//      pnpm-lock.yaml 在 packages: 段为 file: 本地 tarball 记录
+//      resolution.integrity（SHA512）。pack-local 重新打包后文件名/版本不变但
+//      内容（SHA）变化，lockfile 里的旧 integrity 与磁盘 tarball 不一致 →
+//      pnpm add/install 报 "Failed to verify the integrity … Wanted=lockfile 旧值,
+//      Actual=磁盘新值"（pnpm 12.3.4 实测复现）。仅删 node_modules 包目录并不
+//      触发 pnpm 重读磁盘 tarball（内容不更新）；每次安装前移除 lockfile 中
+//      file: tarball 条目的 integrity（见 stripTarballIntegrity），pnpm 会重新
+//      读取磁盘 tarball（reused 0 / downloaded N），内容保证最新且不再校验失败，
+//      lockfile 的其余部分（registry 解析结果）原样保留。
+//      壳包例外：alignShellIntegrity 把壳包 integrity 与磁盘 SHA 对齐写回——
+//      未重建时 pnpm 以该 integrity 命中 store。注意 pnpm 在任何包更新时都会
+//      对全图包 swap 目录，运行中的 dsh-desktop-shell.exe 被 Windows 锁定无法
+//      替换（os error 32），此时请退出桌面壳后重跑（shellProcessRunning 检测
+//      并提示，脚本不阻断其余流程，非 Windows / 壳已退出时无此限制）。
 //
 // 用法：
 //   node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
@@ -37,6 +52,7 @@
 // 回退：dsh plugin --profile web remove <pkg>（逐个卸载）
 
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readdirSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { homedir } from 'node:os'
@@ -246,6 +262,126 @@ export function ensureStoreDirSetting(wsPath, storeRoot, dryRun) {
   console.log('  -> ' + wsPath)
 }
 
+// 移除 profile lockfile 中 file: tarball 条目的 integrity（防
+// ERR_PNPM_TARBALL_INTEGRITY，见文件头注释第 4 条）。对每个
+// resolution: {integrity: sha512-..., tarball: file:...} 行删除 integrity 字段，
+// 只匹配 tarball: file: 的本地 tarball，不动 registry 包条目。pnpm 12 实测：
+// integrity 缺失后每次 install/add 都重新读取磁盘 tarball（reused 0），
+// 且不会把 integrity 写回 lockfile——内容始终取自磁盘最新 tarball。
+// @param {string} profileDir - profile 目录。
+// @param {boolean} dryRun - 只打印不写入。
+// @returns {number} 移除的 integrity 数量。
+export function stripTarballIntegrity(profileDir, dryRun) {
+  const lockfilePath = join(profileDir, 'pnpm-lock.yaml')
+  if (!existsSync(lockfilePath)) return 0
+  const text = readFileSync(lockfilePath, 'utf8')
+  const re = /resolution: \{integrity: [^,]+, (tarball: file:)/g
+  const patched = text.replace(re, 'resolution: {$1')
+  const count = (patched !== text ? text.match(re) : null)?.length ?? 0
+  if (count === 0) return 0
+  if (dryRun) {
+    console.log(
+      `  [lockfile] 将解除 ${count} 个 file: tarball 的 integrity 锁定 -> ${lockfilePath}`,
+    )
+  } else {
+    writeFileSync(lockfilePath, patched)
+    console.log(
+      `  [lockfile] 已解除 ${count} 个 file: tarball 的 integrity（防 ERR_PNPM_TARBALL_INTEGRITY）`,
+    )
+  }
+  return count
+}
+
+// 检测桌面壳进程（dsh-desktop-shell.exe）是否正在运行——Windows 下运行中的
+// exe 被锁定，pnpm 无法 swap 壳包目录（os error 32 / EPERM），安装前给出提示。
+export function shellProcessRunning() {
+  if (process.platform !== 'win32') return false
+  const res = spawnSync(
+    'tasklist',
+    ['/FI', 'IMAGENAME eq dsh-desktop-shell.exe', '/FO', 'CSV', '/NH'],
+    { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' },
+  )
+  return res.status === 0 && /dsh-desktop-shell\.exe/i.test(res.stdout ?? '')
+}
+
+// 把壳包（dsh-desktop-shell-<platform>）的 integrity 与磁盘 tarball 的 sha512
+// 对齐后写回 lockfile（含"无 integrity → 补齐"）。设计理由（pnpm 12 实测）：
+//   - 避免 ERR_PNPM_TARBALL_INTEGRITY：integrity 始终等于磁盘 SHA，即使 pnpm
+//     重读/校验壳 tarball（reused 或 downloaded）也不会 "Wanted vs Actual
+//     不一致"；删掉壳包 integrity 反而让 pnpm 把它当新包对待。
+//   - 壳包 tarball 未重建（SHA 未变）且带完整 integrity 时，pnpm 可命中
+//     store 复用（实测 reused 1 / downloaded 7）。
+//   注意（实测）：pnpm 增量更新时会对全图包执行 swap（含壳包目录），运行中的
+//   dsh-desktop-shell.exe 被 Windows 锁定仍会报 os error 32——这不是 integrity
+//   问题，须先退出桌面壳再重跑（shellProcessRunning 会提前提示）。
+// pnpm 不会把缺失的 integrity 写回 lockfile，故每次安装前都执行本函数。
+// @param {string} profileDir - profile 目录。
+// @param {string} stageDir - dist-tgz 目录。
+// @param {string} shellTarball - 壳 tarball 文件名。
+// @param {boolean} dryRun - 只打印不写入。
+// @returns {boolean} 是否发生了写回。
+export function alignShellIntegrity(profileDir, stageDir, shellTarball, dryRun) {
+  if (!shellTarball) return false
+  const lockfilePath = join(profileDir, 'pnpm-lock.yaml')
+  if (!existsSync(lockfilePath)) return false
+  const text = readFileSync(lockfilePath, 'utf8')
+  const resLine = text
+    .split(/\r?\n/)
+    .find((line) => line.includes(shellTarball) && /resolution: \{/.test(line))
+  if (!resLine) return false
+  let sha
+  try {
+    sha = createHash('sha512')
+      .update(readFileSync(join(stageDir, shellTarball)))
+      .digest('base64')
+  } catch {
+    return false
+  }
+  const rest = 'sha512-' + sha
+  if (/sha512-/.test(resLine) && resLine.includes(rest)) return false // 已对齐
+  const patched = resLine.replace(/sha512-[A-Za-z0-9+/=]+/, rest) // 更新旧值
+  const patchedLine = patched.includes(rest)
+    ? patched
+    : resLine.replace(/\{tarball: file:/, '{integrity: ' + rest + ', tarball: file:') // 补齐
+  if (patchedLine === resLine) return false
+  if (dryRun) {
+    console.log(
+      `  [lockfile] 将对齐壳包 integrity 到磁盘 sha512 -> ${lockfilePath}（${shellTarball}）`,
+    )
+  } else {
+    writeFileSync(
+      lockfilePath,
+      text
+        .split(/\r?\n/)
+        .map((l) => (l === resLine ? patchedLine : l))
+        .join('\n'),
+    )
+    console.log(`  [lockfile] 壳包 integrity 已对齐磁盘 sha512（${shellTarball}）`)
+  }
+  return true
+}
+
+// 删除目录并打印清理日志。Windows 下目录若被运行中的进程占用（如桌面壳的
+// dsh-desktop-shell.exe、dsh web 本体），rmSync 会抛 EPERM——容错为警告并
+// 跳过，不中断整批安装（该包留待相关进程退出后重跑更新）。
+function removeDirIfExists(dir, label) {
+  if (!existsSync(dir)) return
+  try {
+    rmSync(dir, { recursive: true, force: true })
+    console.log('  [清理] 已删除 ' + dir + '（' + label + '）')
+  } catch (err) {
+    console.warn(
+      'install-local: 警告：无法删除 ' +
+        dir +
+        '（' +
+        label +
+        '）：' +
+        err.code +
+        ' —— 可能被运行中的进程占用（如 dsh web / 桌面壳），跳过本次删除；若该包内容未更新，退出相关进程后重试',
+    )
+  }
+}
+
 // 主流程只在作为脚本直接执行时运行（被 import 时不触发任何安装副作用）
 const isMain =
   process.argv[1] !== undefined &&
@@ -308,10 +444,11 @@ if (isMain) {
   const shellPlatform = SHELL_PLATFORMS[process.platform]
   const shellName = '@gif156359098/dsh-desktop-shell-' + shellPlatform
   const needsShell = targets.some((t) => t.includes('dsh-desktop')) || wanted.length === 0
-  const shellTarball =
-    needsShell && shellPlatform
-      ? tarballs.find((t) => t.startsWith('gif156359098-dsh-desktop-shell-' + shellPlatform))
-      : undefined
+  // shellTarball 只要平台 tarball 存在就解析：单包安装时 pnpm 仍处理全图
+  // importers（含壳），strip/align 必须始终覆盖壳包的 integrity。
+  const shellTarball = shellPlatform
+    ? tarballs.find((t) => t.startsWith('gif156359098-dsh-desktop-shell-' + shellPlatform))
+    : undefined
   const profileDir = join(homedir(), '.dsh', 'profiles', flags.profile)
   const wsPath = join(profileDir, 'pnpm-workspace.yaml')
   if (needsShell && shellPlatform) {
@@ -386,6 +523,26 @@ if (isMain) {
     )
   }
 
+  // ---- lockfile integrity 解锁：防 ERR_PNPM_TARBALL_INTEGRITY ----
+  // 必须先于第一次 dsh plugin add：lockfile 中 file: tarball 的旧 integrity
+  // 与磁盘新 tarball 不一致时，pnpm 会直接失败（见 stripTarballIntegrity）。
+  // 壳包单独对齐（见 alignShellIntegrity）：壳 tarball 未重建时保留完整
+  // integrity，pnpm 复用 store 中的现有壳安装，桌面壳运行中（exe 被 Windows
+  // 锁定，无法 swap 目录）其余包也能正常安装/更新。
+  stripTarballIntegrity(profileDir, flags.dryRun)
+  alignShellIntegrity(profileDir, stageDir, shellTarball, flags.dryRun)
+
+  // ---- 桌面壳运行检测：提示性（不阻断）----
+  // pnpm 在任何包需更新时都会对全图包执行 swap（含壳包目录），运行中的
+  // dsh-desktop-shell.exe 被 Windows 锁定，swap 必然失败（os error 32）。
+  if (!flags.dryRun && shellTarball && shellProcessRunning()) {
+    console.warn(
+      'install-local: 警告：检测到桌面壳进程 dsh-desktop-shell.exe 正在运行——' +
+        'Windows 锁定其文件，pnpm 无法替换壳包目录，安装 dsh-desktop 时可能失败。' +
+        '建议退出桌面壳后重新运行本脚本（其余插件更新会在重跑时一并生效）',
+    )
+  }
+
   // ---- 同版本重装保护：删旧包目录（含壳包目录），强制 pnpm 重新解析 ----
   const pkgByName = collectPackages(ROOT)
   if (needsShell && shellPlatform && shellTarball) {
@@ -397,9 +554,8 @@ if (isMain) {
     )
     if (flags.dryRun) {
       console.log('  [清理] 将删除 ' + shellPkgDir + '（壳包同版本重装保护）')
-    } else if (existsSync(shellPkgDir)) {
-      rmSync(shellPkgDir, { recursive: true, force: true })
-      console.log('  [清理] 已删除 ' + shellPkgDir + '（壳包同版本重装保护）')
+    } else {
+      removeDirIfExists(shellPkgDir, '壳包同版本重装保护')
     }
   }
 
@@ -412,8 +568,7 @@ if (isMain) {
       if (flags.dryRun) {
         console.log('  [清理] 将删除 ' + pkgDir + '（同版本 tarball 重装保护）')
       } else {
-        rmSync(pkgDir, { recursive: true, force: true })
-        console.log('  [清理] 已删除 ' + pkgDir + '（同版本 tarball 重装保护）')
+        removeDirIfExists(pkgDir, '同版本 tarball 重装保护')
       }
     }
     const cmdArgs = ['plugin', '--profile', flags.profile, 'add', spec]
@@ -424,6 +579,12 @@ if (isMain) {
     const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin })
     if (res.status !== 0) {
       console.error(`install-local: ${tarball} 安装失败（dsh plugin add 退出码 ${res.status}）`)
+      if (needsShell && shellPlatform) {
+        console.error(
+          'install-local: 提示：若上方 pnpm 错误为 "另一个程序正在使用此文件 / os error 32"，' +
+            '是桌面壳 dsh-desktop-shell 正在运行——退出壳后重新运行本脚本即可（其余包会自动继续更新）',
+        )
+      }
       process.exit(1)
     }
     console.log(`  ✓ ${tarball}`)
