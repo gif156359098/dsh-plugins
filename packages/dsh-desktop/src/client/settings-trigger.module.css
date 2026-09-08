@@ -1,0 +1,30 @@
+/* dsh-desktop
+   设置行触发内容（settings.trigger 覆盖组件，官方 SettingsRoot 保留行外框）：
+   官方图标 +「设置」label 内容宽靠左；版本徽标 margin-left:auto 贴行右端
+   （trigger 按钮 flex:1 撑满设置行）。注意 label 不可用 flex:1 撑满——<button>
+   的 UA text-align:center 会继承到撑满的 span，把「设置」文字居中（2026-09 实测
+   布局回归，官方 TriggerContent 的 label 同样只保内容宽）。 */
+.label {
+  flex: none;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.version {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.5;
+  font-family: var(--ds-font-family-code);
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+}
+.rail {
+  display: inline-flex;
+  align-items: center;
+}

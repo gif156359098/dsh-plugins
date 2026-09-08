@@ -47,6 +47,9 @@ export const zh = {
   'prompt.later': '暂不',
   'prompt.never': '不再询问',
   'prompt.close': '关闭',
+  // 设置行版本徽标（settings.trigger 覆盖：行内容 = 图标 + 「设置」 + 右侧版本号）
+  'version.trigger': '设置',
+  'version.title': 'DeepSeek Harness {value}',
   // 会话通知（bridge → 壳原生通知）
   'notif.approvalTitle': '需要授权',
   'notif.approvalBody': '会话「{title}」正在等待授权',
@@ -104,6 +107,9 @@ export const en = {
   'prompt.later': 'Later',
   'prompt.never': "Don't ask again",
   'prompt.close': 'Close',
+  // Settings-row version badge (settings.trigger override: icon + Settings + version)
+  'version.trigger': 'Settings',
+  'version.title': 'DeepSeek Harness {value}',
   // Session notifications (bridge → shell native notifications)
   'notif.approvalTitle': 'Approval needed',
   'notif.approvalBody': 'Session "{title}" is waiting for approval',

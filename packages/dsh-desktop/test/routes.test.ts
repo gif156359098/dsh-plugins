@@ -6,6 +6,7 @@ import {
   routeService,
   routeShortcut,
   routeStatus,
+  routeVersion,
   type DesktopRoutes,
 } from '../src/routes'
 import { DEFAULT_CONFIG, type DesktopConfig } from '../src/config-store'
@@ -19,11 +20,13 @@ describe('routeConfig', () => {
   let calls: string[]
   let statusValue: { created: boolean; paths: string[] }
   let serviceValue: ServiceStatus
+  let versionValue: string | null
   beforeAll(async () => {
     current = structuredClone(DEFAULT_CONFIG)
     calls = []
     statusValue = { created: false, paths: [] }
     serviceValue = { running: false }
+    versionValue = '0.1.3-alpha.2'
     const routes: DesktopRoutes = {
       getConfig: () => current,
       setConfig: async (next) => {
@@ -40,6 +43,7 @@ describe('routeConfig', () => {
         return { ok: true }
       },
       serviceStatus: async () => serviceValue,
+      version: async () => versionValue,
     }
     server = createServer((req, res) => {
       const path = (req.url ?? '/').split('?')[0]
@@ -50,7 +54,9 @@ describe('routeConfig', () => {
             ? routeShortcut(routes)
             : path === '/api/dsh-desktop/service'
               ? routeService(routes)
-              : routeConfig(routes)
+              : path === '/api/dsh-desktop/version'
+                ? routeVersion(routes)
+                : routeConfig(routes)
       route(req, res).catch(() => {
         res.writeHead(500)
         res.end()
@@ -183,6 +189,28 @@ describe('routeConfig', () => {
 
     it('非 POST/GET 返回 405', async () => {
       const res = await fetch(base + '/api/dsh-desktop/shortcut', { method: 'DELETE' })
+      expect(res.status).toBe(405)
+    })
+  })
+
+  describe('routeVersion', () => {
+    it('GET version 返回 {ok, value}', async () => {
+      versionValue = '0.1.3-alpha.2'
+      const res = await fetch(base + '/api/dsh-desktop/version')
+      const body = await res.json()
+      expect(body).toEqual({ ok: true, value: '0.1.3-alpha.2' })
+    })
+
+    it('版本不可确定（null）返回 version-unavailable', async () => {
+      versionValue = null
+      const res = await fetch(base + '/api/dsh-desktop/version')
+      const body = await res.json()
+      expect(body.ok).toBe(false)
+      expect(body.error.code).toBe('version-unavailable')
+    })
+
+    it('非 GET 返回 405', async () => {
+      const res = await fetch(base + '/api/dsh-desktop/version', { method: 'POST' })
       expect(res.status).toBe(405)
     })
   })

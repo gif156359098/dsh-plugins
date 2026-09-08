@@ -24,6 +24,20 @@ dsh plugin --profile web add <本目录路径或 npm 包名>
 安装后打开 Web 版，首次会询问是否创建桌面快捷方式；也可在
 设置 → 插件 → dsh-desktop 卡片中随时创建/移除。
 
+## 设置行版本徽标
+
+Web 版左侧边栏底部的**设置行**（「设置」按钮右侧）显示 DSH 安装版本
+（如 `v0.1.3-alpha.2`），数据来自宿主在运行进程中定位 dsh 主包
+（`@deepseek-ai/dsh` 的 `package.json.version`，与 `dsh --version` 同源），
+经 `/api/dsh-desktop/version` 提供给客户端；解析失败时仅显示官方
+「设置」行（无版本号）。侧边栏收起（窄轨）时设置行退化为图标，
+完整版本号在悬浮提示中。
+
+> 实现说明：官方 `sidebar.settings`（SettingsRoot）把设置行内容委托给
+> `settings.trigger` 单槽（`TriggerContent`：图标 +「设置」label）；本插件以
+> `priority: -1` 覆盖该槽内容并在行右端追加版本徽标，按钮点击打开设置
+> 面板、连接状态指示、窄轨形态均由官方 SettingsRoot 保留。
+
 ## 配置（设置卡片）
 
 | 分组     | 项                                                 | 默认    |
@@ -123,6 +137,7 @@ rc.7 运行时 register() 白名单仍丢弃 `immersive` 字段、layout 无聚�
 
 1. `dsh plugin --profile web add F:\workspace\dsh-plugins\packages\dsh-desktop`（安装）
 2. 重启 dsh web，刷新页面 → 首次弹窗出现 → [创建快捷方式]
+   2.5 侧边栏底部「设置」行右侧出现版本徽标（如 v0.1.3-alpha.2）；收起侧边栏后设置行仅图标，悬浮见版本
 3. 桌面出现"DeepSeek Harness"快捷方式（Windows .lnk）
 4. 双击快捷方式 → 壳窗口（标题栏 + 骨架 → 内容加载）
 5. 设置卡片：状态显示"已创建"；[移除] → 桌面快捷方式消失

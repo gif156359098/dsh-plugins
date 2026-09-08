@@ -6,7 +6,15 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { ConfigStore, normalizeConfig, type DesktopConfig } from './config-store'
-import { routeConfig, routeService, routeShortcut, routeStatus, type DesktopRoutes } from './routes'
+import {
+  routeConfig,
+  routeService,
+  routeShortcut,
+  routeStatus,
+  routeVersion,
+  type DesktopRoutes,
+} from './routes'
+import { resolveDshVersion } from './version'
 import {
   createShortcut,
   removeShortcut,
@@ -88,6 +96,8 @@ interface WebServerLike {
 }
 
 export async function apply(ctx: Context): Promise<() => Promise<void>> {
+  // 版本 memo（模块 apply 作用域）：同一进程内 DSH 版本不变，解析一次即可。
+  let versionPromise: Promise<string | null> | undefined
   const home = resolveDshHome()
   const dir = home + '/plugins/dsh-desktop'
   const store = new ConfigStore(dir + '/config.json')
@@ -137,6 +147,20 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
     removeShortcut: () => removeShortcut(config.shortcut.location),
     // 服务状态：壳落盘的 service.json（动态端口回写）+ 端口探活；缺失/未启动 → running=false。
     serviceStatus: () => serviceStatus(dir + '/service.json'),
+    // DSH 安装版本（侧边栏版本徽标数据源）：argv 定位 dsh 主包 → package.json.version；
+    // 解析不可达时回退 import.meta.resolve；进程生命周期内缓存（memo 一次解析）。
+    version: () =>
+      (versionPromise ??= resolveDshVersion({
+        argv: process.argv,
+        resolve: (specifier) => {
+          try {
+            const url = import.meta.resolve(specifier)
+            return typeof url === 'string' ? fileURLToPath(url) : null
+          } catch {
+            return null
+          }
+        },
+      })),
   }
   const webServer = ctx.get('webServer') as WebServerLike | undefined
   if (webServer !== undefined && typeof webServer.register === 'function') {
@@ -159,6 +183,11 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       kind: 'exact',
       path: '/api/dsh-desktop/shortcut',
       handler: routeShortcut(routes),
+    })
+    webServer.register({
+      kind: 'exact',
+      path: '/api/dsh-desktop/version',
+      handler: routeVersion(routes),
     })
   } else {
     console.warn('[dsh-desktop] webServer service missing — HTTP routes not registered')

@@ -25,6 +25,8 @@ import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import { createCardModel, CardView } from './card'
 import { getConfig, putConfig, shortcutStatus, shortcutAction, serviceStatus } from './config-api'
 import { NS, zh, en } from './locales'
+import { SettingsTriggerContent } from './settings-trigger'
+import { getDshVersion } from './version-api'
 import { createBridge } from './bridge'
 import type { NotifyPayload, SessionRow } from './bridge'
 import { watchOverlay } from './overlay-observer'
@@ -376,6 +378,36 @@ export function apply(ctx: ClientCtx): void {
     createShortcut: createShortcutImpl,
     render: (view) => promptStore.set(view),
   })
+
+  // ---- 设置行右侧的 DSH 安装版本徽标（覆盖官方 settings.trigger 内容）----
+  // 官方 SettingsRoot（sidebar.settings）把设置行内容委托给 settings.trigger 单槽
+  // （TriggerContent：图标 +「设置」label）；本插件以 priority -1 覆盖并追加版本
+  // 徽标到行右端（触发按钮 flex:1，徽标 margin-left:auto 贴右），按钮点击打开设置
+  // 面板/连接指示/窄轨形态全部由官方 SettingsRoot 保留。版本数据：宿主
+  // /api/dsh-desktop/version（argv 解析 dsh 主包 package.json.version）。
+  // 防御：settings.trigger 由官方 settings UI 声明（官方 client bundle 先于用户插件
+  // apply），但声明缺席时注册会抛错——捕获后静默跳过，仅无徽标、其余功能照常。
+  try {
+    ctx.slots.inject('settings.trigger', () =>
+      ctx.slots.register(
+        {
+          name: 'settings.trigger',
+          priority: -1,
+          locale: NS,
+          inject: () => ({
+            t,
+            version: async () => {
+              const r = await getDshVersion()
+              return r.ok ? (r.value ?? null) : null
+            },
+          }),
+        },
+        SettingsTriggerContent,
+      ),
+    )
+  } catch {
+    // settings.trigger 槽未声明（官方 settings UI 未加载）：跳过版本徽标注册
+  }
 
   ctx.slots.inject('shell.overlay', () =>
     ctx.slots.register(

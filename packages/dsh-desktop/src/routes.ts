@@ -12,6 +12,8 @@ export interface DesktopRoutes {
   removeShortcut(): Promise<ShortcutResult>
   /** 当前服务状态（壳落盘的 service.json + 端口探活；设置卡片显示服务地址）。 */
   serviceStatus(): Promise<ServiceStatus>
+  /** DSH 安装版本（如 '0.1.3-alpha.2'）；无法确定返回 null（侧边栏版本徽标）。 */
+  version(): Promise<string | null>
 }
 
 export function routeConfig(routes: DesktopRoutes) {
@@ -54,6 +56,22 @@ export function routeService(routes: DesktopRoutes) {
       return
     }
     sendJson(res, { ok: true, ...(await routes.serviceStatus()) })
+  }
+}
+
+export function routeVersion(routes: DesktopRoutes) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'GET') {
+      sendMethodNotAllowed(res)
+      return
+    }
+    const version = await routes.version()
+    sendJson(
+      res,
+      version === null
+        ? { ok: false, error: { code: 'version-unavailable', message: 'DSH version not detected' } }
+        : { ok: true, value: version },
+    )
   }
 }
 
