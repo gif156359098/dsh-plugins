@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { Recorder, usageToRow } from '../src/recorder'
 import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
 
-const ev = (type: string, data: unknown, time = 1000): SessionEvent => ({
-  type: type as SessionEvent['type'],
-  // 0.1.2-alpha.4：SessionEvent.seq 从 number 变为 SessionSeq 品牌类型（强类型区分）
-  seq: SessionSeq(1),
-  time,
-  data: data as never,
-})
+const ev = (type: string, data: unknown, time = 1000): SessionEvent =>
+  // 0.1.5：SessionEvent 为按 type 判定的精确 discriminant union，mock 整体断言（同 input-index.test.ts 约定）
+  ({
+    type: type as SessionEvent['type'],
+    // 0.1.2-alpha.4：SessionEvent.seq 从 number 变为 SessionSeq 品牌类型（强类型区分）
+    seq: SessionSeq(1),
+    time,
+    data,
+  }) as SessionEvent
 
 const session = { id: 'session-a' }
 

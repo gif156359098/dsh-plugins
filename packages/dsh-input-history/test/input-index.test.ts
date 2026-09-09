@@ -19,7 +19,9 @@ function userMsg(
     data,
     ...(surfaceOp === 'append'
       ? { surfaceOp: 'append' as const }
-      : { surfaceOp: { op: 'replace' as const, start: SessionSeq(0), end: SessionSeq(seq) } }),
+      : {
+          surfaceOp: { op: 'replace' as const, startSeq: SessionSeq(0), endSeq: SessionSeq(seq) },
+        }),
   } as unknown as SessionEvent
 }
 function turnStart(seq: number, turn: number): SessionEvent {
@@ -103,7 +105,7 @@ describe('foldInto 收录口径', () => {
       seq: SessionSeq(2),
       time: 2,
       data: { message: { content: [{ type: 'text', text: 'rewound' }] } },
-      surfaceOp: { op: 'replace', start: SessionSeq(1), end: SessionSeq(1) },
+      surfaceOp: { op: 'replace', startSeq: SessionSeq(1), endSeq: SessionSeq(1) },
     } as unknown as SessionEvent)
     expect(s.entries.map((e) => e.text)).toEqual(['keep'])
   })
