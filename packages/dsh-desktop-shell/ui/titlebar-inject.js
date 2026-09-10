@@ -101,6 +101,7 @@
     window.requestAnimationFrame(function () {
       padDirty = false
       applyTopBarPad()
+      applyStripChromePad()
     })
   }
 
@@ -120,6 +121,55 @@
     var gap = Math.max(0, vw - right)
     var pad = Math.max(0, TOP_BAR_PAD - gap)
     if (header.style.paddingRight !== pad + 'px') header.style.paddingRight = pad + 'px'
+  }
+
+  // ---- 右侧栏 tab 条末端避让（2026-09-10，0.1.5-alpha.2 适配）----
+  // 右侧栏（ui-sidebar-right）把面板的"分栏 / 全屏 / 收起"三控件渲染在 tab 条最右
+  // 端，即 dockkit 的 chrome 席位容器 [data-dockkit-strip-chrome]（dockkit 暴露的
+  // 稳定 data 属性，与哈希类名无关；其左侧由 [data-dockkit-strip-fill] 的 flex:1
+  // 顶到右端，条自身 padding-right 仅 6px）。面板贴视口右缘时这组控件落在窗口按钮
+  // 块（124×40）内——而此刻会话 header 右缘离视口右缘还有一整个右栏的间隙，
+  // applyTopBarPad 的避让量自然归零（对 header 而言正确），于是谁也管不到它，
+  // 控件与窗口按钮直接堆叠（截图现场：分栏/全屏/收起压在被盖住的右上角）。
+  //
+  // 手段是"预留位置"而非改内边距：只给 chrome 容器自己加 margin-right（写在一个
+  // flex:none 的席位容器上），把它连同左侧的分栏控件一并推离窗口按钮区；tab chip
+  // 不动、strip 的盒模型不变——dockkit 以 strip / strip-tabs / strip-fill 的实测
+  // 宽度做分栏与省略计算，动这三者的 padding 会污染它的读数。
+  // 避让量公式与主区 header 同构（gap 大 → 不避让），因此天然覆盖：右栏未贴右缘
+  // 的浮动面板、分栏后左下格的 chrome、收起动画中滑出视口的 chrome，都自动不触发。
+  var STRIP_CHROME_SELECTOR = '[data-dockkit-strip-chrome]'
+  var STRIP_BREATH = 8 // chrome 控件右缘与窗口按钮块左缘之间的呼吸间距
+
+  /** 本轮避让：先清旧值（写）→ 一次布局后测量并选目标（读）→ 写回。 */
+  function applyStripChromePad() {
+    var list = document.querySelectorAll(STRIP_CHROME_SELECTOR)
+    var i
+    // 1) 清掉上一轮写在任意候选上的 margin：margin 由我们写、会影响 rect，
+    //    不先归零直接测量会累积漂移。此处只写不读，不触发布局。
+    for (i = 0; i < list.length; i++) {
+      if (list[i].style.marginRight !== '') list[i].style.marginRight = ''
+    }
+    if (list.length === 0) return
+    // 2) 选出"贴在视口右上角"的那个 chrome（读 DOM，本轮唯一一次强制布局）：
+    //    可见 + 顶部 64px 内 + 右缘最靠右者胜出；滑出视口与左下格的候选被排除。
+    var vw = document.documentElement.clientWidth
+    var best = null
+    var bestRight = -Infinity
+    for (i = 0; i < list.length; i++) {
+      var r = list[i].getBoundingClientRect()
+      if (r.width <= 0 || r.height <= 0) continue
+      if (r.left >= vw || r.top >= 64) continue
+      if (r.right > bestRight) {
+        bestRight = r.right
+        best = list[i]
+      }
+    }
+    if (best === null) return
+    // 3) 避让量：chrome 右缘应落在窗口按钮块左缘外 STRIP_BREATH；缺口不足才补。
+    var gap = Math.max(0, vw - bestRight)
+    var pad = Math.max(0, BUTTONS_W + STRIP_BREATH - gap)
+    if (pad > 0) best.style.marginRight = pad + 'px'
   }
 
   function boot() {
@@ -246,12 +296,21 @@
       console.warn('[dsh-titlebar] 未找到主区顶部条 header，顶部条右缘避让未生效')
     }
     applyTopBarPad()
+    applyStripChromePad()
     window.addEventListener('resize', schedulePad)
     // 兜底：Web UI 为 SPA，导航/重渲染可能重建 header 节点——观察 body 子树
     // 变化（rAF 节流合并），变化时重新测量；header 被替换时 applyTopBarPad
     // 自动重新挂 ResizeObserver 目标。
     var bodyMo = new MutationObserver(schedulePad)
-    bodyMo.observe(document.body, { childList: true, subtree: true })
+    // attributes 过滤只盯右侧栏面板的两个稳定属性（开合 data-sidebar-right-open、
+    // 形态 data-sidebar-right-panel）——面板展开/全屏切换不产生 childList 变化，
+    // 必须靠属性变化触发避让重算；不观察 class/style（AI 流式输出期间太频繁）。
+    bodyMo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-sidebar-right-open', 'data-sidebar-right-panel'],
+    })
   }
 
   if (document.readyState === 'loading') {

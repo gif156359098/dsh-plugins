@@ -6,6 +6,7 @@ import { summarize, type Range, type Summary } from './aggregate'
 import { Ledger } from './ledger'
 import { Recorder } from './recorder'
 import { ConfigStore, normalizeConfig, type UsageStatsConfig } from './config-store'
+import { collectModelNames, type ModelLibraryLike } from './collect-models'
 import { routeConfig, routeSummary, routeSyncPrices, type UsageRoutes } from './routes'
 import { createSyncPriceRoutes } from './sync-wiring'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
@@ -130,19 +131,16 @@ export async function apply(ctx: Context): Promise<void> {
       return ok
     },
   }
-  // AI 同步价格表：优先检索的模型清单 = 账本中实际出现过的模型 +
-  // 价格表已配置的模型（去重、最多 20 个）。
-  const collectModels = async (): Promise<string[]> => {
-    const seen = new Set<string>()
-    try {
-      const { rows } = await ledger.readAll()
-      for (const row of rows) seen.add(row.model)
-    } catch {
-      /* ledger 读取失败不阻断同步（仍可用价格表模型） */
-    }
-    for (const p of config.prices) seen.add(p.model)
-    return [...seen].slice(0, 20)
-  }
+  // AI 同步价格表：优先检索的模型清单 = DSH 模型库（llm 服务的 provider
+  // 路由 + 各自模型，含从未使用过的）+ 账本中出现过的模型 + 价格表已配置
+  // 的模型（去重、最多 MAX_MODELS）。服务按请求解析：加载顺序无关，
+  // llm 缺席时自动回退账本 + 价格表。
+  const collectModels = (): Promise<string[]> =>
+    collectModelNames({
+      library: ctx.get('llm') as ModelLibraryLike | undefined,
+      ledgerModels: async () => (await ledger.readAll()).rows.map((row) => row.model),
+      priceModels: () => config.prices.map((p) => p.model),
+    })
   const syncRoutes = createSyncPriceRoutes((name) => ctx.get(name), collectModels)
 
   const webServer = ctx.get('webServer') as WebServerLike | undefined

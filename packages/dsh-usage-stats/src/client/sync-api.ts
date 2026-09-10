@@ -10,6 +10,10 @@ export interface SyncPriceResult {
   sources: SyncPriceSource[]
   /** true = 官方 web search 不可用，已降级子代理检索（结果仍有效）。 */
   syncFallback?: boolean
+  /** 本次检索的模型清单；空或缺省 = 未指定（按主流组合检索）。 */
+  requested?: string[]
+  /** 清单里没检索到价格的模型（已跳过）；缺省 = host 未提供。 */
+  skipped?: string[]
 }
 
 export type SyncPriceApiResult =

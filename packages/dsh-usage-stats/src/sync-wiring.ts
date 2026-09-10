@@ -77,8 +77,9 @@ async function detectSource(cache: SourceCache): Promise<McpSearchSource | undef
  * matter. Missing services surface as typed errors, never a crash.
  *
  * `collectModels` supplies the "prefer these models" list for the AI search
- * (defaults to the ledger's recorded models + the configured price table
- * models); it is only queried when the request doesn't name models.
+ * (defaults to the DSH model library + the ledger's recorded models + the
+ * configured price table models, see collect-models.ts); it is only queried
+ * when the request doesn't name models.
  *
  * 数据源预选（点击时算法选择）：优先 MCP 直连（exa / 通用搜索类 MCP，
  * 见 search-algorithm）；未命中或探测失败 → 官方 ctx.web.search 兜底。

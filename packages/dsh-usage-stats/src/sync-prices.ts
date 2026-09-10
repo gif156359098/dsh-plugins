@@ -30,6 +30,14 @@ export interface SyncPriceResult {
   sources: SyncPriceSource[]
   /** true = 通过子代理回退路径生成（官方 web search 不可用时降级）。 */
   syncFallback?: boolean
+  /** 本次优先检索的模型清单（去重去空白）；空数组 = 未指定，按主流组合检索。 */
+  requested?: string[]
+  /**
+   * 清单里**没有产出任何价格规则**的模型（按 id 精确匹配，与实际计价的匹配
+   * 口径一致）。弹窗据此提示"未检索到、已跳过"——清单外的模型（聚合页带来的
+   * 其他厂商）不算跳过。
+   */
+  skipped?: string[]
 }
 
 export type SyncPriceErrorCode =
@@ -92,16 +100,17 @@ export function parsePriceJson(output: string): PriceRule[] | null {
     if (!(typeof item === 'object' && item !== null)) continue
     const r = item as Record<string, unknown>
     if (typeof r.model !== 'string' || r.model.trim().length < 2) continue
-    if (typeof r.days !== 'string' || typeof r.hours !== 'string') continue
+    if (typeof r.days !== 'string') continue
     const dm = parseDays(r.days)
     if (dm === null) continue
-    if (r.hours !== '' && parsePeakWindows(r.hours) === null) continue
+    const hours = parseHoursField(r.hours)
+    if (hours === undefined) continue
     const nums = [r.hit, r.miss, r.out]
     if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) continue
     rules.push({
       model: r.model.trim(),
       days: canonicalDays(dm),
-      hours: r.hours === '' ? '' : canonicalizeHours(r.hours),
+      hours,
       hit: r.hit as number,
       miss: r.miss as number,
       out: r.out as number,
@@ -109,6 +118,28 @@ export function parsePriceJson(output: string): PriceRule[] | null {
     if (rules.length >= MAX_PRICE_RULES) break
   }
   return rules.length > 0 ? rules : null
+}
+
+/**
+ * hours 字段宽容解析；返回 undefined = 丢弃该条规则。
+ *
+ * - `null` / 缺失 / 空串 → 全天（`''`）：LLM 常把「全天」写成 null 或干脆省略
+ *   字段，旧实现按「hours 必须是字符串」把整条规则静默丢弃——这是价格表生成后
+ *   丢模型的第二个来源（2026-09）。
+ * - `9:00-12:00`、中文冒号 `9：00-12：00` → 归一化为整点区间 `9-12`。
+ * - 其余写法仍按 {@link parsePeakWindows} 严格校验，无法解析一律丢弃。
+ */
+function parseHoursField(raw: unknown): string | undefined {
+  if (raw === null || raw === undefined) return ''
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (trimmed === '') return ''
+  const normalized = trimmed
+    .replace(/：/g, ':')
+    .replace(/(\d{1,2}):\d{2}/g, '$1')
+    .replace(/\s+/g, '')
+  if (normalized === '' || parsePeakWindows(normalized) === null) return undefined
+  return canonicalizeHours(normalized)
 }
 
 function canonicalizeHours(text: string): string {
@@ -128,7 +159,8 @@ function systemPrompt(): string {
     '5. hours：为空字符串表示该规则全天适用；需要时段时用 9-12,14-18 这类小时区间（如 DeepSeek 官方：weekday 9-12,14-18 高峰价 + daily 全天闲时价两条规则）；' +
     '6. 全天价格一致的模型（如 GLM、GPT 的常见价）输出一条 days=daily、hours="" 的规则即可；' +
     '7. 数值必须是非负数；优先采用检索资料中真实出现的官方价格，无法确认的模型宁可省略，不要编造价格；' +
-    '8. 每个模型一行，同一模型可有多种时间规则。'
+    '8. 每个模型一行，同一模型可有多种时间规则；' +
+    '9. model 字段必须与用户清单中给出的模型名完全一致（含大小写与连字符），不要改写成官方展示名；清单中的模型只要检索资料里有价格就输出规则，找不到才省略。'
   )
 }
 
@@ -152,6 +184,27 @@ function buildUserMessage(
       s.url,
   )
   return modelLine + '\n\n请根据以下网络检索资料生成价格表：\n\n' + lines.join('\n')
+}
+
+/** 清单规范化：去重、去空白（requested/skipped 与实际检索清单口径一致）。 */
+function normalizeRequested(models: readonly string[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const model of models) {
+    if (typeof model !== 'string') continue
+    const trimmed = model.trim()
+    if (trimmed === '' || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    out.push(trimmed)
+  }
+  return out
+}
+
+/** 清单里没产出任何规则的模型（id 精确匹配，同 matchPriceAt 的匹配口径）。 */
+function skippedModels(requested: readonly string[], prices: readonly PriceRule[]): string[] {
+  if (requested.length === 0) return []
+  const covered = new Set(prices.map((p) => p.model))
+  return requested.filter((model) => !covered.has(model))
 }
 
 /** 管线主入口：校验 → 检索 → 生成 → 解析。 */
@@ -200,8 +253,14 @@ export async function syncPrices(
       error: { code: 'parse-failed', message: 'model output is not a valid price rule array' },
     }
   }
+  const requested = normalizeRequested(models)
   return {
     ok: true,
-    value: { prices, sources: sources.map((s) => ({ url: s.url, title: s.title })) },
+    value: {
+      prices,
+      sources: sources.map((s) => ({ url: s.url, title: s.title })),
+      requested,
+      skipped: skippedModels(requested, prices),
+    },
   }
 }

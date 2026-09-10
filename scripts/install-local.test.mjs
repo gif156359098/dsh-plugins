@@ -7,9 +7,16 @@
 //   4. ensureRootAddSetting —— profile pnpm-workspace.yaml 的 ignoreWorkspaceRootCheck
 //      行级幂等（添加 / 更新 false / 已就绪不动 / 插在 overrides 之前）；
 //   5. ensureStoreDirSetting —— storeDir 行级幂等（添加 / 已就绪不动 / 更新 /
-//      插在 overrides 之前）。
+//      插在 overrides 之前）；
+//   6. stripTarballIntegrity —— 解除 file: tarball 条目的 integrity
+//      （防 ERR_PNPM_TARBALL_INTEGRITY）；
+//   7. alignShellIntegrity —— 按「壳包自己的 packages key」对齐壳包 sha512。
+//      回归（2026-09-10 实测）：取「第一个含壳 tarball 的 resolution 行」会把
+//      壳包 sha512 写到同样带该路径的其他条目（如 @deepseek-ai/cosmokit@1.8.3）
+//      上，pnpm 随即报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，整个 profile 无法安装。
 // 全部在临时目录中进行。
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -19,6 +26,8 @@ import {
   ensureRootAddSetting,
   ensureStoreDirSetting,
   filterTargets,
+  stripTarballIntegrity,
+  alignShellIntegrity,
 } from './install-local.mjs'
 
 let failures = 0
@@ -167,6 +176,75 @@ try {
     old.targets.join(',') === 'x.tgz' && old.warnings.length === 1,
     JSON.stringify(old),
   )
+
+  // ---- stripTarballIntegrity / alignShellIntegrity -----------------------
+  // 回归（2026-09-10 实测）：早期 alignShellIntegrity 取「第一个含壳 tarball 的
+  // resolution 行」，一旦 lockfile 里另有条目（如 @deepseek-ai/cosmokit@1.8.3）
+  // 也带着壳 tarball 路径，就会把壳包 sha512 写到那个错误条目上，pnpm 随即报
+  // ERR_PNPM_RESOLUTION_SHAPE_MISMATCH。必须按「壳包自己的 packages key」定位。
+  const stage = join(dir, 'stage')
+  mkdirSync(stage, { recursive: true })
+  const shellTarball = 'gif156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz'
+  writeFileSync(join(stage, shellTarball), 'fake-shell-tarball-bytes')
+  const shellSha =
+    'sha512-' +
+    createHash('sha512')
+      .update(readFileSync(join(stage, shellTarball)))
+      .digest('base64')
+  const shellPath = 'file:E:/repo/dist-tgz/' + shellTarball
+
+  const lfDir = join(dir, 'prof-lockfile')
+  mkdirSync(lfDir, { recursive: true })
+  const lfPath = join(lfDir, 'pnpm-lock.yaml')
+  writeFileSync(
+    lfPath,
+    [
+      "lockfileVersion: '9.0'",
+      '',
+      'overrides:',
+      "  '@gif156359098/dsh-desktop-shell-win32-x64': " + shellPath,
+      '',
+      'packages:',
+      '',
+      "  '@deepseek-ai/cosmokit@1.8.3':",
+      '    resolution: {integrity: sha512-COSMOKITBROKEN, tarball: ' + shellPath + '}',
+      '    version: 0.1.0',
+      '',
+      "  '@gif156359098/dsh-desktop-shell-win32-x64@" + shellPath + "':",
+      '    resolution: {integrity: sha512-OLDSHELLSHA, tarball: ' + shellPath + '}',
+      '    version: 0.1.0',
+      '',
+    ].join('\n'),
+  )
+
+  const stripped = stripTarballIntegrity(lfDir, false)
+  const strippedLines = readFileSync(lfPath, 'utf8').split(/\r?\n/)
+  check('stripTarballIntegrity: 解除 file: tarball 的 integrity', stripped === 2, 'got ' + stripped)
+  check(
+    'stripTarballIntegrity: 只留下 tarball 字段',
+    strippedLines.some((l) => l === '    resolution: {tarball: ' + shellPath + '}'),
+    JSON.stringify(strippedLines.slice(6, 12)),
+  )
+
+  alignShellIntegrity(lfDir, stage, shellTarball, false)
+  const aligned = readFileSync(lfPath, 'utf8').split(/\r?\n/)
+  const cosmoKey = aligned.findIndex((l) => l.includes("'@deepseek-ai/cosmokit@1.8.3':"))
+  const cosmoRes = aligned[cosmoKey + 1]
+  const shellKeyIdx = aligned.findIndex(
+    (l) => l.startsWith('  ') && l.includes('@file:') && l.includes(shellTarball),
+  )
+  const shellRes = aligned[shellKeyIdx + 1]
+  check(
+    'alignShellIntegrity: 不碰其他也带壳 tarball 路径的条目',
+    !cosmoRes.includes(shellSha),
+    cosmoRes,
+  )
+  check('alignShellIntegrity: 壳包条目写入磁盘 sha512', shellRes.includes(shellSha), shellRes)
+
+  // 幂等：再跑一次内容不变
+  const before = readFileSync(lfPath, 'utf8')
+  alignShellIntegrity(lfDir, stage, shellTarball, false)
+  check('alignShellIntegrity: 幂等', readFileSync(lfPath, 'utf8') === before, '')
 
   // ---- ensureRootAddSetting（行级幂等，真实写盘验证） ---------------------
   const wsPath = join(dir, 'ws', 'pnpm-workspace.yaml')

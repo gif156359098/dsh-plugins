@@ -183,4 +183,49 @@ describe('searchTextToSources', () => {
     const sources = searchTextToSources(['plain text no url'])
     expect(sources[0].url).toBe('https://mcp-search.local')
   })
+  // exa 的 web_search_exa 一次 tools/call 返回「一段文本含多条结果」，
+  // 每条以 Title:/URL:/Highlights: 起头（真实报文形态，见 2026-09 实测）。
+  it('单段文本含多条结果时逐条切分（exa 形态）', () => {
+    const text = [
+      'Title: Models & Pricing - DeepSeek API Docs',
+      'URL: https://api-docs.deepseek.com/quick_start/pricing/',
+      'Published: N/A',
+      'Author: N/A',
+      'Highlights:',
+      '| MODEL | | deepseek-v4-flash | deepseek-v4-pro |',
+      '',
+      'Title: 大模型API真实成本拆解：GPT-5.6、Claude、DeepSeek定价对比',
+      'URL: https://example.com/cost',
+      'Published: N/A',
+      'Author: N/A',
+      'Highlights:',
+      '5.6-terra | 输入$2.5/M Token 输出$15/M Token',
+    ].join('\n')
+    const sources = searchTextToSources([text])
+    expect(sources).toHaveLength(2)
+    expect(sources[0].url).toBe('https://api-docs.deepseek.com/quick_start/pricing/')
+    expect(sources[0].title).toBe('Models & Pricing - DeepSeek API Docs')
+    expect(sources[1].url).toBe('https://example.com/cost')
+    expect(sources[1].title).toContain('GPT-5.6')
+    expect(sources[1].snippet).toContain('5.6-terra')
+  })
+  it('每条结果独立限长：前一条再长也不吞掉后续结果', () => {
+    const filler = 'z'.repeat(4000)
+    const text =
+      'Title: A\nURL: https://a.example/\nHighlights:\n' +
+      filler +
+      '\nTitle: B\nURL: https://b.example/\nHighlights:\nBODY-B'
+    const sources = searchTextToSources([text])
+    expect(sources).toHaveLength(2)
+    expect((sources[0].snippet ?? '').length).toBeLessThanOrEqual(2000)
+    expect(sources[1].snippet).toContain('BODY-B')
+    expect(sources[1].url).toBe('https://b.example/')
+  })
+  it('单条结果文本保持原行为（不切分）', () => {
+    const sources = searchTextToSources([
+      'Title: DeepSeek Pricing\nURL: https://api-docs.deepseek.com/pricing\nHighlights: ...',
+    ])
+    expect(sources).toHaveLength(1)
+    expect(sources[0].snippet).toContain('Highlights')
+  })
 })

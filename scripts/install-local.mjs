@@ -324,11 +324,27 @@ export function alignShellIntegrity(profileDir, stageDir, shellTarball, dryRun) 
   if (!shellTarball) return false
   const lockfilePath = join(profileDir, 'pnpm-lock.yaml')
   if (!existsSync(lockfilePath)) return false
-  const text = readFileSync(lockfilePath, 'utf8')
-  const resLine = text
-    .split(/\r?\n/)
-    .find((line) => line.includes(shellTarball) && /resolution: \{/.test(line))
-  if (!resLine) return false
+  const lines = readFileSync(lockfilePath, 'utf8').split(/\r?\n/)
+  // 按「壳包自己的 packages 条目 key」定位（key 形如
+  //   '@gif156359098/dsh-desktop-shell-win32-x64@file:<tarball>':）。
+  // 不能取「第一个含壳 tarball 路径的 resolution 行」——lockfile 里一旦另有条目
+  // 也带着该 tarball 路径，就会把壳包 sha512 写到那个错误条目上（2026-09-10
+  // 实测：@deepseek-ai/cosmokit@1.8.3 被写成壳包内容，pnpm 随即报
+  // ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，整个 profile 无法再安装）。
+  const keyIdx = lines.findIndex(
+    (line) => /^ {2}'?[^':]+@file:/.test(line) && line.includes(shellTarball),
+  )
+  if (keyIdx < 0) return false
+  let resIdx = -1
+  for (let i = keyIdx + 1; i < lines.length; i++) {
+    if (/^ {2}\S/.test(lines[i])) break // 下一个条目开始
+    if (/^\s+resolution: \{/.test(lines[i])) {
+      resIdx = i
+      break
+    }
+  }
+  if (resIdx < 0) return false
+  const resLine = lines[resIdx]
   let sha
   try {
     sha = createHash('sha512')
@@ -338,10 +354,9 @@ export function alignShellIntegrity(profileDir, stageDir, shellTarball, dryRun) 
     return false
   }
   const rest = 'sha512-' + sha
-  if (/sha512-/.test(resLine) && resLine.includes(rest)) return false // 已对齐
-  const patched = resLine.replace(/sha512-[A-Za-z0-9+/=]+/, rest) // 更新旧值
-  const patchedLine = patched.includes(rest)
-    ? patched
+  if (resLine.includes(rest)) return false // 已对齐
+  const patchedLine = /sha512-[A-Za-z0-9+/=]+/.test(resLine)
+    ? resLine.replace(/sha512-[A-Za-z0-9+/=]+/, rest) // 更新旧值
     : resLine.replace(/\{tarball: file:/, '{integrity: ' + rest + ', tarball: file:') // 补齐
   if (patchedLine === resLine) return false
   if (dryRun) {
@@ -349,13 +364,9 @@ export function alignShellIntegrity(profileDir, stageDir, shellTarball, dryRun) 
       `  [lockfile] 将对齐壳包 integrity 到磁盘 sha512 -> ${lockfilePath}（${shellTarball}）`,
     )
   } else {
-    writeFileSync(
-      lockfilePath,
-      text
-        .split(/\r?\n/)
-        .map((l) => (l === resLine ? patchedLine : l))
-        .join('\n'),
-    )
+    const next = [...lines]
+    next[resIdx] = patchedLine
+    writeFileSync(lockfilePath, next.join('\n'))
     console.log(`  [lockfile] 壳包 integrity 已对齐磁盘 sha512（${shellTarball}）`)
   }
   return true

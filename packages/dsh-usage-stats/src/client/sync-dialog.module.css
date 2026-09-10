@@ -61,6 +61,17 @@
   padding: 2px 10px;
   align-self: flex-start;
 }
+/* 覆盖率/跳过提示：与 .dialogFallback 同构的信息胶囊（官方 token，不自造颜色）。
+   有跳过时用户必须看得见——否则只会看到一个"少了几个模型"的价格表。 */
+.dialogSkipped {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: 999px;
+  padding: 2px 10px;
+  align-self: flex-start;
+}
 .dialogSources {
   display: flex;
   flex-direction: column;

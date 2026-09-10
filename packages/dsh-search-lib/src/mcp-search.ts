@@ -195,18 +195,86 @@ export function callSearchTool(
   })
 }
 
-/** 从搜索结果文本（可能多段）提取 sources：每段找 URL + Title + 摘要。 */
+/**
+ * 单条 source 的摘要上限（字符）。按「每条结果」独立计算：一条结果再长也不会
+ * 吃掉后续结果的预算（此前整段截断 2000 字符，exa 一次返回 10 条结果时后 8 条
+ * 全部被丢弃，实测 payload 16842 字符只送进 11.9%）。
+ */
+export const MAX_SNIPPET_CHARS = 2000
+
+/** 行级结果头：Title: / URL:（exa 等搜索工具每条结果以这两行起头）。 */
+const TITLE_LINE = /^\s*Title:\s*(.*)$/i
+const URL_LINE = /^\s*URL:\s*(\S+)/i
+/** 回退路径沿用旧的宽松匹配（整段视作一条 source）。 */
+const URL_ANY = /URL:\s*(https?:\/\/\S+)/i
+const TITLE_ANY = /Title:\s*(.+)/i
+
+interface ResultBlock {
+  title?: string
+  url?: string
+  body: string
+}
+
+/**
+ * 把一段搜索文本按结果块切分。搜索工具常把多条结果放进**同一段** content
+ * 文本（每条以 Title: 起头），只有一段一条结果时才返回空数组——调用方据此
+ * 回退到「整段一条 source」的旧行为。
+ */
+function splitResultBlocks(text: string): ResultBlock[] {
+  const lines = text.split(/\r?\n/)
+  const titleAt: number[] = []
+  const urlAt: number[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (TITLE_LINE.test(lines[i])) titleAt.push(i)
+    else if (URL_LINE.test(lines[i])) urlAt.push(i)
+  }
+  // 优先按 Title 行切分；工具不输出 Title 时退化为按 URL 行切分
+  const starts = titleAt.length > 1 ? titleAt : urlAt.length > 1 ? urlAt : []
+  if (starts.length <= 1) return []
+  const blocks: ResultBlock[] = []
+  for (let i = 0; i < starts.length; i++) {
+    const from = starts[i]
+    const to = i + 1 < starts.length ? starts[i + 1] : lines.length
+    const chunk = lines.slice(from, to)
+    const title = chunk
+      .map((l) => TITLE_LINE.exec(l))
+      .find((m) => m !== null)?.[1]
+      ?.trim()
+    const url = chunk.map((l) => URL_LINE.exec(l)).find((m) => m !== null)?.[1]
+    blocks.push({
+      title: title !== undefined && title !== '' ? title : undefined,
+      url,
+      body: chunk.join('\n').trim(),
+    })
+  }
+  return blocks
+}
+
+/**
+ * 从搜索结果文本提取 sources：单段文本含多条结果时**逐条切分**，每条独立限长
+ * （见 {@link MAX_SNIPPET_CHARS}）；单条结果或无结构文本保持「整段一条 source」。
+ */
 export function searchTextToSources(texts: readonly string[]): SearchResult[] {
   const sources: SearchResult[] = []
   for (const text of texts) {
-    // 整段作为一条 source（标题/URL 从文本解析），后续 LLM 从全文提炼
-    const urlMatch = /URL:\s*(https?:\/\/\S+)/i.exec(text)
-    const titleMatch = /Title:\s*(.+)/i.exec(text)
-    sources.push({
-      url: urlMatch?.[1] ?? 'https://mcp-search.local',
-      title: titleMatch?.[1]?.trim() ?? undefined,
-      snippet: text.slice(0, 2000),
-    })
+    const blocks = splitResultBlocks(text)
+    if (blocks.length === 0) {
+      const urlMatch = URL_ANY.exec(text)
+      const titleMatch = TITLE_ANY.exec(text)
+      sources.push({
+        url: urlMatch?.[1] ?? 'https://mcp-search.local',
+        title: titleMatch?.[1]?.trim() ?? undefined,
+        snippet: text.slice(0, MAX_SNIPPET_CHARS),
+      })
+      continue
+    }
+    for (const block of blocks) {
+      sources.push({
+        url: block.url ?? 'https://mcp-search.local',
+        title: block.title,
+        snippet: block.body.slice(0, MAX_SNIPPET_CHARS),
+      })
+    }
   }
   return sources
 }

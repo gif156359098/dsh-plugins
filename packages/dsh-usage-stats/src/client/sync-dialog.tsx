@@ -56,6 +56,10 @@ export function SyncPriceDialog({ t, onUse, onClose }: SyncPriceDialogProps) {
   const interpolate = (key: string): string => t(key).replace('{message}', error?.message ?? '')
 
   const sourcesCount = result !== null ? result.sources.length : 0
+  // 清单与跳过集合（旧版 host 不给这两个字段 → 空 → 整行不渲染）
+  const requested = result?.requested ?? []
+  const skipped = result?.skipped ?? []
+  const covered = requested.length - skipped.length
 
   return (
     <div
@@ -86,6 +90,16 @@ export function SyncPriceDialog({ t, onUse, onClose }: SyncPriceDialogProps) {
               spellCheck={false}
             />
             <div className={dialogStyles.dialogHint}>{t('sync.previewHint')}</div>
+            {requested.length > 0 && (
+              <div className={dialogStyles.dialogSkipped}>
+                {skipped.length > 0
+                  ? t('sync.covered')
+                      .replace('{covered}', String(covered))
+                      .replace('{total}', String(requested.length))
+                      .replace('{models}', skipped.join(', '))
+                  : t('sync.coveredAll').replace('{total}', String(requested.length))}
+              </div>
+            )}
             {result.syncFallback === true && (
               <div className={dialogStyles.dialogFallback}>{t('sync.fallbackHint')}</div>
             )}

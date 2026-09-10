@@ -3312,16 +3312,57 @@ function callSearchTool(deps, url, headers, toolName, query) {
     return texts;
   });
 }
+var MAX_SNIPPET_CHARS = 2e3;
+var TITLE_LINE = /^\s*Title:\s*(.*)$/i;
+var URL_LINE = /^\s*URL:\s*(\S+)/i;
+var URL_ANY = /URL:\s*(https?:\/\/\S+)/i;
+var TITLE_ANY = /Title:\s*(.+)/i;
+function splitResultBlocks(text) {
+  const lines = text.split(/\r?\n/);
+  const titleAt = [];
+  const urlAt = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (TITLE_LINE.test(lines[i])) titleAt.push(i);
+    else if (URL_LINE.test(lines[i])) urlAt.push(i);
+  }
+  const starts = titleAt.length > 1 ? titleAt : urlAt.length > 1 ? urlAt : [];
+  if (starts.length <= 1) return [];
+  const blocks = [];
+  for (let i = 0; i < starts.length; i++) {
+    const from = starts[i];
+    const to = i + 1 < starts.length ? starts[i + 1] : lines.length;
+    const chunk = lines.slice(from, to);
+    const title = chunk.map((l) => TITLE_LINE.exec(l)).find((m) => m !== null)?.[1]?.trim();
+    const url = chunk.map((l) => URL_LINE.exec(l)).find((m) => m !== null)?.[1];
+    blocks.push({
+      title: title !== void 0 && title !== "" ? title : void 0,
+      url,
+      body: chunk.join("\n").trim()
+    });
+  }
+  return blocks;
+}
 function searchTextToSources(texts) {
   const sources = [];
   for (const text of texts) {
-    const urlMatch = /URL:\s*(https?:\/\/\S+)/i.exec(text);
-    const titleMatch = /Title:\s*(.+)/i.exec(text);
-    sources.push({
-      url: urlMatch?.[1] ?? "https://mcp-search.local",
-      title: titleMatch?.[1]?.trim() ?? void 0,
-      snippet: text.slice(0, 2e3)
-    });
+    const blocks = splitResultBlocks(text);
+    if (blocks.length === 0) {
+      const urlMatch = URL_ANY.exec(text);
+      const titleMatch = TITLE_ANY.exec(text);
+      sources.push({
+        url: urlMatch?.[1] ?? "https://mcp-search.local",
+        title: titleMatch?.[1]?.trim() ?? void 0,
+        snippet: text.slice(0, MAX_SNIPPET_CHARS)
+      });
+      continue;
+    }
+    for (const block of blocks) {
+      sources.push({
+        url: block.url ?? "https://mcp-search.local",
+        title: block.title,
+        snippet: block.body.slice(0, MAX_SNIPPET_CHARS)
+      });
+    }
   }
   return sources;
 }
@@ -3330,6 +3371,7 @@ async function mcpSearch(deps, source, query) {
   return searchTextToSources(texts);
 }
 export {
+  MAX_SNIPPET_CHARS,
   MCP_CLIENT_NAME,
   MCP_MAX_BYTES,
   MCP_TIMEOUT_MS,

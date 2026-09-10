@@ -57,7 +57,16 @@ export declare function parseCallTexts(text: string): string[] | null;
  * 解析不出结构化字段时整段作为 snippet（LLM 仍可用）。
  */
 export declare function callSearchTool(deps: McpFetchDeps, url: string, headers: Record<string, string>, toolName: string, query: string): Promise<string[]>;
-/** 从搜索结果文本（可能多段）提取 sources：每段找 URL + Title + 摘要。 */
+/**
+ * 单条 source 的摘要上限（字符）。按「每条结果」独立计算：一条结果再长也不会
+ * 吃掉后续结果的预算（此前整段截断 2000 字符，exa 一次返回 10 条结果时后 8 条
+ * 全部被丢弃，实测 payload 16842 字符只送进 11.9%）。
+ */
+export declare const MAX_SNIPPET_CHARS = 2000;
+/**
+ * 从搜索结果文本提取 sources：单段文本含多条结果时**逐条切分**，每条独立限长
+ * （见 {@link MAX_SNIPPET_CHARS}）；单条结果或无结构文本保持「整段一条 source」。
+ */
 export declare function searchTextToSources(texts: readonly string[]): SearchResult[];
 /** 便捷入口：一次调用返回 sources（供 sync-prices 的 search 依赖）。 */
 export declare function mcpSearch(deps: McpFetchDeps, source: {

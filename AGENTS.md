@@ -253,3 +253,30 @@ var(--dsw-alias-button-info-fill)`
      （JSONL 后端为默认，`locate(header)` 保留，memsearch 的 duck-typing 路径无感）。
      **升级流程：10 个插件 package.json 统一版本号 → 根 `pnpm install` →
      `pnpm typecheck`（品牌类型变化只有编译器能抓全）+ `pnpm build`。**
+
+- **2026-09-10（dsh 0.1.5-alpha.2 上线右侧栏后，壳的窗口按钮避让静默失效）**：官方新增
+  右侧栏（`@deepseek-ai/dsh-client-ui-sidebar-right`）后，"分栏 / 全屏 / 收起"三控件被
+  渲染在面板 tab 条最右端（dockkit 的 chrome 席位），与桌面壳的窗口按钮块
+  （`titlebar-inject.js` 的 `#dsh-titlebar .dsh-tb-btns`，右上 124×40）直接堆叠。
+  **关键：现有避让不是"漏做"，而是判据天然归零**——`applyTopBarPad` 用
+  `gap = 视口宽 - 会话 header 右缘`、`pad = max(0, 140 - gap)`；右侧栏一展开，会话
+  header 右缘离视口右缘就有了一整个右栏的间隙 → `pad = 0`（对 header 而言这是**正确**
+  判断），但右上角的主人已经换成右栏 tab 条，壳不知道右栏存在。**避让逻辑只认一个容器
+  时，官方 UI 任何"右上角主人轮换"都会静默失效，且失效形态是没有报错的 pad=0。**
+  修复（`packages/dsh-desktop-shell/ui/titlebar-inject.js`）：新增 `applyStripChromePad`，
+  对 `[data-dockkit-strip-chrome]` 加 `margin-right`——即"给它右侧预留位置"而非改内边距。
+  dockkit 暴露的是**稳定 data 属性**（`data-dockkit-strip` / `-strip-tabs` /
+  `-strip-fill` / `-strip-chrome` / `-pane` / `-split-button`），与 CSS Modules 哈希
+  类名无关；**不要动 strip / strip-tabs / strip-fill 的 padding**：dockkit 以这三者的
+  `getBoundingClientRect().width` 与 `columnGap` 做分栏与省略计算，动 padding 会污染其
+  读数。量公式与 header 同构（gap 大则不避让），于是浮动面板、分栏后左下格、收起动画
+  滑出视口的 chrome 都自动不触发；**面板开合/形态切换只改属性
+  （`data-sidebar-right-open` / `data-sidebar-right-panel`）不改 childList**，body 的
+  MutationObserver 必须加 `attributeFilter`，否则展开后永远不重算。
+  **验证手段**：壳的 `ui/titlebar-inject.js` 是 `include_str!` 编译进二进制的，改完
+  **必须重编译壳**（`pnpm run dev:shell` / `pnpm run build:shell`）才生效；壳无测试设施，
+  用 jsdom + stub `getBoundingClientRect`/`clientWidth` 的临时脚本验证"选中哪个候选 +
+  避让量公式"（临时脚本不要提交）。**教训：窗口按钮避让要按"谁此刻占用右上角"选目标；
+  新官方 UI 出现右上角控件时，先去官方前端 bundle 里找它暴露的 `data-*` 契约
+  （`node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/index-*.js` 含 dockkit 全
+  部契约），不要靠猜哈希类名。**
