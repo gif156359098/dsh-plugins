@@ -274,9 +274,60 @@ var(--dsw-alias-button-info-fill)`
   （`data-sidebar-right-open` / `data-sidebar-right-panel`）不改 childList**，body 的
   MutationObserver 必须加 `attributeFilter`，否则展开后永远不重算。
   **验证手段**：壳的 `ui/titlebar-inject.js` 是 `include_str!` 编译进二进制的，改完
-  **必须重编译壳**（`pnpm run dev:shell` / `pnpm run build:shell`）才生效；壳无测试设施，
+  **必须重编译壳**（`pnpm run dev:shell` / `pnpm run build:shell:win`）才生效；壳无测试设施，
   用 jsdom + stub `getBoundingClientRect`/`clientWidth` 的临时脚本验证"选中哪个候选 +
   避让量公式"（临时脚本不要提交）。**教训：窗口按钮避让要按"谁此刻占用右上角"选目标；
   新官方 UI 出现右上角控件时，先去官方前端 bundle 里找它暴露的 `data-*` 契约
   （`node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/index-*.js` 含 dockkit 全
   部契约），不要靠猜哈希类名。**
+
+- **2026-09-10（右侧栏展开后会话 header 的右侧动作组跑到面板中间）**：右侧栏一展开，会话
+  header 右端的「文件夹下拉 / …」被推到面板中部（用户红框现场实测：会话面板 267..1857，
+  动作组落在 x≈1020，本该贴 1857）。根因是 `applyTopBarPad` 的避让量**符号写反**——
+  `pad = Math.max(0, TOP_BAR_PAD + gap + 10)`，而避让量应随间隙**递减**（`gap` 越大
+  说明 header 右缘离窗口按钮越远，越不该避让）。右侧栏上线前 `gap`（= 视口宽 − header
+  右缘）恒为 0，加减两种写法等价（都是 150），所以 2026-08-31 重做以来一直隐身；右栏展开后
+  gap = 右栏宽（实测 690）→ 避让量算成 840，正好把动作组推回面板中部。**签名级证据**：
+  同文件 `applyStripChromePad` 与第 74 行注释（"避让宽度 = 按钮块宽 + 边距 **−** header
+  右缘到视口右缘的间隙"）写的都是减号，只有这一行是加号。修复即 `TOP_BAR_PAD + 10 - gap`。
+  **教训：`max(0, 常量 ± gap)` 形式的避让公式，先问"gap 变大该多避让还是少避让"，再对照
+  同文件姊妹实现——写反时它在 gap 最大的场景（右栏展开、分栏）最离谱，在常态（gap=0）完全
+  隐身，肉眼回归根本看不见。验证手段沿用本文件既有做法：node:vm 装载真实
+  `ui/titlebar-inject.js` + 桩 `getBoundingClientRect`/`clientWidth` 跑三例
+  （gap=0 → 150 / gap=690 → 0 / gap=100 → 50），修前 2 例失败、修后全绿。**
+  **同一处的第二个坑（同日用户复查发现）**：符号修好后 `pad` 第一次真正取到 0，动作组
+  却仍不对——贴死了面板右缘（浏览器里「…」距面板右缘 28px，壳里 0px），3 个点按钮的
+  hover 背景与右侧点击区被右侧栏左边缘裁掉。根因是这行**把"无需避让"也写成了内联样式**
+  （`paddingRight = '0px'`）——`0px` 不是"不改"，它照样覆盖 header 自身的 CSS
+  `padding-right`（实测 28px）。此前 gap 恒为 0 之外的场景 pad 永远 > 0，所以这个"写 0"
+  一直没被触发。修复：`pad > 0` 才写，否则**清空**内联值（`paddingRight = ''`）让 header
+  自身的 CSS 生效——与 `applyStripChromePad` 的 `if (pad > 0)` 守卫同构。
+  **教训：用内联样式表达"我不管了"必须用空串删除，`0px`/`0` 是有效声明而非 no-op；
+  凡是"施加覆盖"的函数，都要单独覆盖"取消覆盖"这条路径，并测跨轮次切换
+  （收起→展开→半开→再展开）。**
+  **另注：重编译壳的根命令是 `pnpm run build:shell:win`（不是 `build:shell`）。**
+
+- **2026-09-10（pnpm 12 写回 lockfile 错位 → ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，本地
+  tarball 安装全挂）**：`pnpm install:local` 报 `ERR_PNPM_RESOLUTION_SHAPE_MISMATCH`
+  （`@deepseek-ai/cosmokit@1.8.3` "a registry-style dependency path is backed by a
+  non-registry resolution"），此后 profile 装不动任何包。根因**不是** install-local 把哪个
+  条目的行写错了（此前误判为 alignShellIntegrity 的定位 bug 并"修好"过一次），而是
+  **pnpm 12.3.4 自己**：lockfile 里只要有一批 `file:` 本地 tarball 条目需要「重新解析」，
+  pnpm 写回 lockfile 时就会错位——把新解析条目的内容写进**别的条目的行区间**（实测现场：
+  cosmokit 的条目被壳包条目整体覆盖，resolution 变成 `{integrity: <壳 SHA>, tarball:
+file:…壳.tgz}`、version/cpu/os 也变成壳包的，壳包自己的条目消失）。隔离目录（复制 profile
+  三件套 + tarball 到 %TEMP%）逐个复现：**删条目 integrity → `pnpm add` 失败；把 integrity
+  对齐成磁盘新 SHA → `pnpm add` / `pnpm install` / `--frozen-lockfile` 全失败；保留旧
+  integrity → 不报错但 pnpm 直接复用 store 里的旧内容（插件内容不更新）**。修复：
+  install-local 改为**整条摘除**（`detachStagedTarballs`）——安装前把 lockfile 中 importers
+  段指向 dist-tgz 的依赖引用、packages / snapshots 段对应条目全部删掉；pnpm 视其为待解析的
+  新依赖并走完整解析路径（内容取磁盘最新 tarball、integrity 正确、registry 条目原样保留、
+  无版本漂移）。实测：`pnpm install:local` 7 包全绿；把重打包后内容变化的 tarball 换进
+  dist-tgz 再装，profile 内文件确实更新（marker 验证），换回原 tarball 再装即回滚，8/8 包与
+  tarball 逐字节一致。**教训：pnpm 的 lockfile 是它自己管理的产物，禁止用文本正则去改它的
+  integrity 字段来绕校验（删掉、改成新值、留着不动都会踩坑：要么失败、要么静默不更新）；
+  要强制重装就整条摘除让它重新解析。另外脚本装了自愈兜底（`repairBrokenLockfile`）：检测到
+  「registry 风格 key + `tarball: file:` resolution」的条目即判定 lockfile 已被写坏，备份为
+  `pnpm-lock.yaml.corrupt-<时间戳>` 后整份删除重建（实测：损坏 lockfile → `pnpm install` 报
+  ERR_PNPM_RESOLUTION_SHAPE_MISMATCH；自愈后同一目录安装成功）。排查同类问题先做隔离复现
+  （复制 profile 三件套到临时目录），不要直接拿真实 profile 试。**

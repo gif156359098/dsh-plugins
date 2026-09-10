@@ -2,7 +2,7 @@
 // 与页面同文档：容器 pointer-events:none 让点击穿透到 Web 元素（侧边栏折叠按钮、
 // 顶部条按钮保持可点击），拖拽条/按钮 pointer-events:auto 独占输入。
 // 拖拽由 tauri 核心 drag.js 处理：data-tauri-drag-region="deep" + 双击最大化。
-;(function () {
+; (function () {
   'use strict'
 
   var UA = navigator.userAgent
@@ -119,8 +119,21 @@
     var right = header.getBoundingClientRect().right
     // header 右缘与视口右缘的间隙；右缘越靠左，所需避让越小
     var gap = Math.max(0, vw - right)
-    var pad = Math.max(0, TOP_BAR_PAD - gap)
-    if (header.style.paddingRight !== pad + 'px') header.style.paddingRight = pad + 'px'
+    // 2026-09-10 修正：原写作 TOP_BAR_PAD + gap + 10（符号写反），右侧栏未上线前
+    // gap 恒为 0、与正确式等价故未被发现；右侧栏展开后 gap = 右侧栏宽（实测 690），
+    // 避让量被算成 840 并把 header 右侧动作组（文件夹下拉 / …）从面板右缘推回面板
+    // 中部。避让量必须随间隙递减：gap ≥ TOP_BAR_PAD 时已经无需避让（面板右缘本身
+    // 就在窗口按钮块之外），与 applyStripChromePad 同构。
+    var pad = Math.max(0, TOP_BAR_PAD + 10 - gap)
+    // pad = 0 表示"此刻无需避让"，必须**清掉内联值**而不是写 0px——header 自身的 CSS
+    // padding-right（实测 28px）会被内联样式整体覆盖，动作组随即贴死面板右缘，3 个点
+    // 按钮的 hover 背景与右侧点击区被右侧栏左边缘裁掉（2026-09-10 用户现场对照：
+    // 浏览器里「…」距面板右缘 28px，壳里 0px）。与 applyStripChromePad 的 pad > 0 守卫同构。
+    if (pad > 0) {
+      if (header.style.paddingRight !== pad + 'px') header.style.paddingRight = pad + 'px'
+    } else if (header.style.paddingRight !== '') {
+      header.style.paddingRight = ''
+    }
   }
 
   // ---- 右侧栏 tab 条末端避让（2026-09-10，0.1.5-alpha.2 适配）----
@@ -168,7 +181,7 @@
     if (best === null) return
     // 3) 避让量：chrome 右缘应落在窗口按钮块左缘外 STRIP_BREATH；缺口不足才补。
     var gap = Math.max(0, vw - bestRight)
-    var pad = Math.max(0, BUTTONS_W + STRIP_BREATH - gap)
+    var pad = Math.max(0, BUTTONS_W + STRIP_BREATH - gap + 10)
     if (pad > 0) best.style.marginRight = pad + 'px'
   }
 
@@ -185,22 +198,22 @@
       '#dsh-titlebar[data-scheme="light"]{--dsh-tb-fg:#2c2d2d;--dsh-tb-hover:#e6e8e9;}',
       '#dsh-titlebar{position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:40px !important;z-index:2147483647 !important;pointer-events:none !important;user-select:none !important;font:13px/1 system-ui,sans-serif !important;margin:0 !important;padding:0 !important;box-sizing:border-box !important;background:transparent !important;}',
       '#dsh-titlebar .dsh-tb-strip{position:absolute !important;top:0 !important;left:' +
-        DRAG_LEFT +
-        'px !important;right:' +
-        DRAG_RIGHT +
-        'px !important;height:' +
-        DRAG_H +
-        'px !important;pointer-events:auto !important;margin:0 !important;}',
+      DRAG_LEFT +
+      'px !important;right:' +
+      DRAG_RIGHT +
+      'px !important;height:' +
+      DRAG_H +
+      'px !important;pointer-events:auto !important;margin:0 !important;}',
       '#dsh-titlebar .dsh-tb-btns{position:absolute !important;top:6px !important;right:0 !important;height:40px !important;display:flex !important;align-items:center !important;gap:' +
-        BTN_GAP +
-        'px !important;padding-right:' +
-        RIGHT_PAD +
-        'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
+      BTN_GAP +
+      'px !important;padding-right:' +
+      RIGHT_PAD +
+      'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
       '#dsh-titlebar .dsh-tb-btn{width:' +
-        BTN_W +
-        'px !important;height:' +
-        BTN_W +
-        'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;transition:background-color 100ms ease,color 100ms ease !important;}',
+      BTN_W +
+      'px !important;height:' +
+      BTN_W +
+      'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;transition:background-color 100ms ease,color 100ms ease !important;}',
       '#dsh-titlebar .dsh-tb-btn:hover{background:var(--dsh-tb-hover) !important;}',
       // 键盘焦点可见（P2-7）：品牌蓝 outline（与仓库 UI 一致性规范同款）
       '#dsh-titlebar .dsh-tb-btn:focus-visible{outline:2px solid #4d6bfe !important;outline-offset:-2px !important;}',
@@ -238,7 +251,7 @@
       b.addEventListener('click', function () {
         window.__TAURI_INTERNALS__
           .invoke('titlebar_action', { action: d.action })
-          .catch(function () {})
+          .catch(function () { })
       })
       btns.appendChild(b)
     })
@@ -256,7 +269,7 @@
         window.__TAURI_INTERNALS__
           .invoke('plugin:window|is_maximized', { label: 'main' })
           .then(swapIcon)
-          .catch(function () {})
+          .catch(function () { })
       }
       window.addEventListener('resize', updateMax)
       updateMax()

@@ -8,15 +8,23 @@
 //      行级幂等（添加 / 更新 false / 已就绪不动 / 插在 overrides 之前）；
 //   5. ensureStoreDirSetting —— storeDir 行级幂等（添加 / 已就绪不动 / 更新 /
 //      插在 overrides 之前）；
-//   6. stripTarballIntegrity —— 解除 file: tarball 条目的 integrity
-//      （防 ERR_PNPM_TARBALL_INTEGRITY）；
-//   7. alignShellIntegrity —— 按「壳包自己的 packages key」对齐壳包 sha512。
-//      回归（2026-09-10 实测）：取「第一个含壳 tarball 的 resolution 行」会把
-//      壳包 sha512 写到同样带该路径的其他条目（如 @deepseek-ai/cosmokit@1.8.3）
-//      上，pnpm 随即报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，整个 profile 无法安装。
+//   6. detachStagedTarballs —— 安装前摘除 lockfile 中指向 dist-tgz 的本地
+//      tarball 依赖（importers 引用 + packages / snapshots 条目）。
+//      回归（2026-09-10 实测）：pnpm 12.3.4 只要需要「重新解析 lockfile 里的
+//      部分本地 tarball 条目」（删 integrity、改 integrity 都算），写回时就会把
+//      新解析条目的内容写到别的条目行区间上——@deepseek-ai/cosmokit@1.8.3 被
+//      壳包条目整体覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后整个
+//      profile 装不动。整条摘除后 pnpm 视其为待解析的新依赖，走完整解析路径。
 // 全部在临时目录中进行。
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -26,8 +34,8 @@ import {
   ensureRootAddSetting,
   ensureStoreDirSetting,
   filterTargets,
-  stripTarballIntegrity,
-  alignShellIntegrity,
+  detachStagedTarballs,
+  repairBrokenLockfile,
 } from './install-local.mjs'
 
 let failures = 0
@@ -177,74 +185,189 @@ try {
     JSON.stringify(old),
   )
 
-  // ---- stripTarballIntegrity / alignShellIntegrity -----------------------
-  // 回归（2026-09-10 实测）：早期 alignShellIntegrity 取「第一个含壳 tarball 的
-  // resolution 行」，一旦 lockfile 里另有条目（如 @deepseek-ai/cosmokit@1.8.3）
-  // 也带着壳 tarball 路径，就会把壳包 sha512 写到那个错误条目上，pnpm 随即报
-  // ERR_PNPM_RESOLUTION_SHAPE_MISMATCH。必须按「壳包自己的 packages key」定位。
+  // ---- detachStagedTarballs ---------------------------------------------
+  // 回归（2026-09-10 实测）：pnpm 12.3.4 只要需要「重新解析 lockfile 里的部分
+  // 本地 tarball 条目」（删 integrity、改 integrity 都算），写回时就会把新解析
+  // 条目的内容写到别的条目行区间上——@deepseek-ai/cosmokit@1.8.3 被壳包条目整体
+  // 覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后整个 profile 装不动。
+  // 安装前把指向 dist-tgz 的依赖整条摘除（importers 引用 + packages / snapshots
+  // 条目）可绕开：pnpm 视其为待解析的新依赖并走完整解析路径。
   const stage = join(dir, 'stage')
   mkdirSync(stage, { recursive: true })
+  const stageSlash = stage.replace(/\\/g, '/')
   const shellTarball = 'gif156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz'
   writeFileSync(join(stage, shellTarball), 'fake-shell-tarball-bytes')
-  const shellSha =
-    'sha512-' +
-    createHash('sha512')
-      .update(readFileSync(join(stage, shellTarball)))
-      .digest('base64')
-  const shellPath = 'file:E:/repo/dist-tgz/' + shellTarball
+  const shellPath = 'file:' + stageSlash + '/' + shellTarball
+  const otherPath = 'file:E:/elsewhere/dsh-other-0.1.0.tgz'
 
   const lfDir = join(dir, 'prof-lockfile')
   mkdirSync(lfDir, { recursive: true })
   const lfPath = join(lfDir, 'pnpm-lock.yaml')
-  writeFileSync(
-    lfPath,
+  const lockfileText =
     [
       "lockfileVersion: '9.0'",
       '',
-      'overrides:',
-      "  '@gif156359098/dsh-desktop-shell-win32-x64': " + shellPath,
+      'importers:',
+      '',
+      '  .:',
+      '    dependencies:',
+      "      '@deepseek-ai/dsh-web-search-exa':",
+      '        specifier: 0.1.5-alpha.1',
+      '        version: 0.1.5-alpha.1',
+      "      '@gif156359098/dsh-desktop':",
+      '        specifier: ' + shellPath,
+      '        version: ' + shellPath,
+      "      '@someone-else/local-plugin':",
+      '        specifier: ' + otherPath,
+      '        version: ' + otherPath,
       '',
       'packages:',
       '',
       "  '@deepseek-ai/cosmokit@1.8.3':",
-      '    resolution: {integrity: sha512-COSMOKITBROKEN, tarball: ' + shellPath + '}',
-      '    version: 0.1.0',
+      '    resolution: {integrity: sha512-COSMOKIT}',
       '',
       "  '@gif156359098/dsh-desktop-shell-win32-x64@" + shellPath + "':",
       '    resolution: {integrity: sha512-OLDSHELLSHA, tarball: ' + shellPath + '}',
       '    version: 0.1.0',
+      '    cpu: [x64]',
+      '    os: [win32]',
       '',
-    ].join('\n'),
-  )
+      "  '@someone-else/local-plugin@" + otherPath + "':",
+      '    resolution: {tarball: ' + otherPath + '}',
+      '',
+      'snapshots:',
+      '',
+      "  '@deepseek-ai/cosmokit@1.8.3': {}",
+      '',
+      "  '@gif156359098/dsh-desktop-shell-win32-x64@" + shellPath + "':",
+      '    optional: true',
+      '',
+      "  '@someone-else/local-plugin@" + otherPath + "': {}",
+      '',
+    ].join('\n') + '\n'
+  writeFileSync(lfPath, lockfileText)
 
-  const stripped = stripTarballIntegrity(lfDir, false)
-  const strippedLines = readFileSync(lfPath, 'utf8').split(/\r?\n/)
-  check('stripTarballIntegrity: 解除 file: tarball 的 integrity', stripped === 2, 'got ' + stripped)
+  const detached = detachStagedTarballs(lfDir, stage, false)
+  const afterText = readFileSync(lfPath, 'utf8')
   check(
-    'stripTarballIntegrity: 只留下 tarball 字段',
-    strippedLines.some((l) => l === '    resolution: {tarball: ' + shellPath + '}'),
-    JSON.stringify(strippedLines.slice(6, 12)),
+    'detachStagedTarballs: 摘除 1 个引用 + 2 个条目（packages / snapshots）',
+    detached.importers === 1 && detached.entries === 2,
+    JSON.stringify(detached),
   )
-
-  alignShellIntegrity(lfDir, stage, shellTarball, false)
-  const aligned = readFileSync(lfPath, 'utf8').split(/\r?\n/)
-  const cosmoKey = aligned.findIndex((l) => l.includes("'@deepseek-ai/cosmokit@1.8.3':"))
-  const cosmoRes = aligned[cosmoKey + 1]
-  const shellKeyIdx = aligned.findIndex(
-    (l) => l.startsWith('  ') && l.includes('@file:') && l.includes(shellTarball),
-  )
-  const shellRes = aligned[shellKeyIdx + 1]
+  check('detachStagedTarballs: stage 路径整段消失', !afterText.includes(stageSlash), afterText)
+  const otherCount = afterText.split(otherPath).length - 1
   check(
-    'alignShellIntegrity: 不碰其他也带壳 tarball 路径的条目',
-    !cosmoRes.includes(shellSha),
-    cosmoRes,
+    'detachStagedTarballs: 别处的 file: 依赖原样保留',
+    otherCount === 5, // importers specifier / version + packages key / resolution + snapshots key
+    'occurrences ' + otherCount,
   )
-  check('alignShellIntegrity: 壳包条目写入磁盘 sha512', shellRes.includes(shellSha), shellRes)
+  check(
+    'detachStagedTarballs: registry 条目与 snapshots 保留',
+    afterText.includes(
+      "  '@deepseek-ai/cosmokit@1.8.3':\n    resolution: {integrity: sha512-COSMOKIT}",
+    ) && afterText.includes("  '@deepseek-ai/cosmokit@1.8.3': {}"),
+    afterText,
+  )
 
-  // 幂等：再跑一次内容不变
-  const before = readFileSync(lfPath, 'utf8')
-  alignShellIntegrity(lfDir, stage, shellTarball, false)
-  check('alignShellIntegrity: 幂等', readFileSync(lfPath, 'utf8') === before, '')
+  // 幂等：没有可摘除的条目时不再改写文件
+  const beforeDetach = readFileSync(lfPath, 'utf8')
+  const again = detachStagedTarballs(lfDir, stage, false)
+  check(
+    'detachStagedTarballs: 幂等',
+    again.importers === 0 && again.entries === 0 && readFileSync(lfPath, 'utf8') === beforeDetach,
+    JSON.stringify(again),
+  )
+
+  // dry-run 不写盘
+  writeFileSync(lfPath, lockfileText)
+  const dry = detachStagedTarballs(lfDir, stage, true)
+  check(
+    'detachStagedTarballs: dry-run 只统计不写盘',
+    dry.importers === 1 && dry.entries === 2 && readFileSync(lfPath, 'utf8') === lockfileText,
+    JSON.stringify(dry),
+  )
+
+  // 无 lockfile
+  const missing = detachStagedTarballs(join(dir, 'no-such-profile'), stage, false)
+  check(
+    'detachStagedTarballs: 无 lockfile 返回 0',
+    missing.importers === 0 && missing.entries === 0,
+    JSON.stringify(missing),
+  )
+
+  // ---- repairBrokenLockfile ----------------------------------------------
+  // 回归（2026-09-10 实测）：pnpm 写回错位会把壳包的解析结果盖到
+  // @deepseek-ai/cosmokit@1.8.3 这类 registry 风格条目上（key 是 registry 形态、
+  // resolution 却是 file: tarball），此后整个 profile 装不动。脚本检测到就整份删除重建。
+  const brokenPath = join(lfDir, 'pnpm-lock.yaml')
+  const brokenText =
+    [
+      "lockfileVersion: '9.0'",
+      '',
+      'packages:',
+      '',
+      "  '@deepseek-ai/cosmokit@1.8.3':",
+      '    resolution: {integrity: sha512-SHELLSHA, tarball: ' + shellPath + '}',
+      '    version: 0.1.0',
+      '    cpu: [x64]',
+      '',
+      "  '@someone-else/local-plugin@" + otherPath + "':",
+      '    resolution: {tarball: ' + otherPath + '}',
+      '',
+    ].join('\n') + '\n'
+  writeFileSync(brokenPath, brokenText)
+  const healed = repairBrokenLockfile(lfDir, false)
+  const backups = readdirSync(lfDir).filter((f) => f.startsWith('pnpm-lock.yaml.corrupt-'))
+  check(
+    'repairBrokenLockfile: 检测到损坏并删除 + 备份',
+    healed === true && !existsSync(brokenPath) && backups.length === 1,
+    JSON.stringify({ healed, backups }),
+  )
+  check(
+    'repairBrokenLockfile: 备份内容等于原损坏文件',
+    backups.length === 1 && readFileSync(join(lfDir, backups[0]), 'utf8') === brokenText,
+    '',
+  )
+
+  // 健康 lockfile（含合法 file: 依赖）与「损坏」形态的区别只在 key
+  writeFileSync(brokenPath, lockfileText)
+  check(
+    'repairBrokenLockfile: 健康 lockfile 不误判',
+    repairBrokenLockfile(lfDir, false) === false && existsSync(brokenPath),
+    '',
+  )
+  writeFileSync(
+    brokenPath,
+    [
+      "lockfileVersion: '9.0'",
+      '',
+      'packages:',
+      '',
+      "  '@deepseek-ai/cosmokit@1.8.3':",
+      '    resolution: {integrity: sha512-COSMOKIT}',
+      '',
+      "  '@someone-else/local-plugin@" + otherPath + "':",
+      '    resolution: {tarball: ' + otherPath + '}',
+      '',
+    ].join('\n') + '\n',
+  )
+  check(
+    'repairBrokenLockfile: 合法 file: 条目不算损坏',
+    repairBrokenLockfile(lfDir, false) === false,
+    '',
+  )
+  check(
+    'repairBrokenLockfile: 无 lockfile 返回 false',
+    repairBrokenLockfile(join(dir, 'no-such-profile'), false) === false,
+    '',
+  )
+  writeFileSync(brokenPath, brokenText)
+  check(
+    'repairBrokenLockfile: dry-run 只提示不删文件',
+    repairBrokenLockfile(lfDir, true) === true && existsSync(brokenPath),
+    '',
+  )
+  writeFileSync(brokenPath, lockfileText)
 
   // ---- ensureRootAddSetting（行级幂等，真实写盘验证） ---------------------
   const wsPath = join(dir, 'ws', 'pnpm-workspace.yaml')

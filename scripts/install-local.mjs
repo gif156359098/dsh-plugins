@@ -26,21 +26,22 @@
 //      "Already up to date" 直接退出，内容不更新。add 前先删除该包在
 //      node_modules 下的顶层目录（含壳包目录），强制 pnpm 重新解析链接——
 //      版本号不变也能让改动生效（开发期频繁同步的核心）。
-//   4. lockfile 与本地 tarball 的 integrity 冲突（ERR_PNPM_TARBALL_INTEGRITY）：
-//      pnpm-lock.yaml 在 packages: 段为 file: 本地 tarball 记录
-//      resolution.integrity（SHA512）。pack-local 重新打包后文件名/版本不变但
-//      内容（SHA）变化，lockfile 里的旧 integrity 与磁盘 tarball 不一致 →
-//      pnpm add/install 报 "Failed to verify the integrity … Wanted=lockfile 旧值,
-//      Actual=磁盘新值"（pnpm 12.3.4 实测复现）。仅删 node_modules 包目录并不
-//      触发 pnpm 重读磁盘 tarball（内容不更新）；每次安装前移除 lockfile 中
-//      file: tarball 条目的 integrity（见 stripTarballIntegrity），pnpm 会重新
-//      读取磁盘 tarball（reused 0 / downloaded N），内容保证最新且不再校验失败，
-//      lockfile 的其余部分（registry 解析结果）原样保留。
-//      壳包例外：alignShellIntegrity 把壳包 integrity 与磁盘 SHA 对齐写回——
-//      未重建时 pnpm 以该 integrity 命中 store。注意 pnpm 在任何包更新时都会
-//      对全图包 swap 目录，运行中的 dsh-desktop-shell.exe 被 Windows 锁定无法
-//      替换（os error 32），此时请退出桌面壳后重跑（shellProcessRunning 检测
-//      并提示，脚本不阻断其余流程，非 Windows / 壳已退出时无此限制）。
+//   4. lockfile 里的本地 tarball 条目（pnpm 12 写回错位，全流程最凶的坑）：
+//      pack-local 重新打包后文件名/版本不变、内容（SHA512）变化，lockfile 中
+//      file: 条目的 integrity 随即过期。只要 pnpm 需要「重新解析其中部分条目」，
+//      它写回 lockfile 时就会错位——把新解析条目的内容写到别的条目的行区间上
+//      （2026-09-10 隔离目录复现：@deepseek-ai/cosmokit@1.8.3 被壳包条目整体
+//      覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后整个 profile 装不动）。
+//      实测三种 integrity 处理全部踩坑：删 integrity → pnpm add 失败；对齐成磁盘
+//      新 SHA → add / install / --frozen-lockfile 全失败；保留旧值 → 不报错但 pnpm
+//      复用 store 里的旧内容，插件内容不更新。故改为「整条摘除」：安装前把 lockfile
+//      中指向 dist-tgz 的依赖引用与包条目全部删掉（见 detachStagedTarballs），pnpm
+//      视其为待解析的新依赖并走完整解析路径——内容取自磁盘最新 tarball、integrity
+//      正确、registry 解析结果原样保留（无版本漂移）、壳包经 overrides 照常解析。
+//      另注意 pnpm 在任何包更新时都会对全图包 swap 目录，运行中的
+//      dsh-desktop-shell.exe 被 Windows 锁定无法替换（os error 32），此时请退出
+//      桌面壳后重跑（shellProcessRunning 检测并提示，脚本不阻断其余流程，
+//      非 Windows / 壳已退出时无此限制）。
 //
 // 用法：
 //   node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
@@ -52,8 +53,7 @@
 // 回退：dsh plugin --profile web remove <pkg>（逐个卸载）
 
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { readdirSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { readdirSync, existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -262,34 +262,127 @@ export function ensureStoreDirSetting(wsPath, storeRoot, dryRun) {
   console.log('  -> ' + wsPath)
 }
 
-// 移除 profile lockfile 中 file: tarball 条目的 integrity（防
-// ERR_PNPM_TARBALL_INTEGRITY，见文件头注释第 4 条）。对每个
-// resolution: {integrity: sha512-..., tarball: file:...} 行删除 integrity 字段，
-// 只匹配 tarball: file: 的本地 tarball，不动 registry 包条目。pnpm 12 实测：
-// integrity 缺失后每次 install/add 都重新读取磁盘 tarball（reused 0），
-// 且不会把 integrity 写回 lockfile——内容始终取自磁盘最新 tarball。
+// 从 profile lockfile 中「整条摘除」指向 dist-tgz 的本地 tarball 依赖：
+//   ① importers 段的依赖引用（key / specifier / version 三行）；
+//   ② packages 段与 snapshots 段中 key 含 '@file:<dist-tgz>/…' 的条目。
+// 为什么必须整条摘除（2026-09-10 实测，隔离目录逐个复现）：pnpm 12.3.4 在
+// 「部分条目需要重新解析」时写回 lockfile 会错位——把新解析条目的内容写到
+// 其他条目的行区间上。三种曾用过的 integrity 处理全部踩坑：
+//   · 删掉 file: 条目的 integrity（想逼 pnpm 重读磁盘 tarball）→ pnpm add 失败；
+//   · 把 integrity 对齐成磁盘新 SHA → pnpm add / install / --frozen-lockfile
+//     全部失败；
+//   · 保留旧 integrity（stale）→ 不报错，但 pnpm 直接复用 store 里的旧内容，
+//     插件内容不更新（当初剥离 integrity 的动机仍然成立）。
+// 失败现场：'@deepseek-ai/cosmokit@1.8.3' 的条目被壳包内容整体覆盖（resolution
+// 变成 {integrity: <壳 SHA>, tarball: file:…壳.tgz}，version/cpu/os 也变成壳包的），
+// 壳包自己的条目消失，pnpm 随即报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH
+// （"a registry-style dependency path is backed by a non-registry resolution"），
+// 此后整个 profile 都装不动（该错误与脚本是否跑过无关，pnpm 自己就能写坏）。
+// 反过来：把这些本地 tarball 依赖整条摘除后，pnpm 视其为「待解析的新依赖」并
+// 走完整解析路径——读磁盘 tarball、写入正确 integrity、内容更新（实测用重打包
+// 标记验证），同时 registry 条目的解析结果原样保留（无版本漂移），壳包经
+// pnpm-workspace.yaml 的 overrides 照常解析到本地壳 tarball。
+// 只处理路径位于 stageDir（dist-tgz）下的条目：用户自己的其他 file: 依赖
+// （本地源码 link / 别的 tarball）保持原样不动。
 // @param {string} profileDir - profile 目录。
+// @param {string} stageDir - dist-tgz 目录（绝对路径）。
 // @param {boolean} dryRun - 只打印不写入。
-// @returns {number} 移除的 integrity 数量。
-export function stripTarballIntegrity(profileDir, dryRun) {
+// @returns {{ importers: number, entries: number }} 摘除的引用数与条目数。
+export function detachStagedTarballs(profileDir, stageDir, dryRun) {
   const lockfilePath = join(profileDir, 'pnpm-lock.yaml')
-  if (!existsSync(lockfilePath)) return 0
-  const text = readFileSync(lockfilePath, 'utf8')
-  const re = /resolution: \{integrity: [^,]+, (tarball: file:)/g
-  const patched = text.replace(re, 'resolution: {$1')
-  const count = (patched !== text ? text.match(re) : null)?.length ?? 0
-  if (count === 0) return 0
+  const none = { importers: 0, entries: 0 }
+  if (!existsSync(lockfilePath)) return none
+  const prefix = 'file:' + stageDir.replace(/\\/g, '/') + '/'
+  const lines = readFileSync(lockfilePath, 'utf8').split(/\r?\n/)
+  const kept = []
+  let section = ''
+  let importers = 0
+  let entries = 0
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (/^\S/.test(line)) section = line.trim() // 段头：packages: / snapshots: / importers: …
+    // ① importers 段的依赖引用：缩进 6 的 key 行 + specifier / version 两行
+    if (
+      section === 'importers:' &&
+      /^ {6}\S/.test(line) &&
+      /^ {8}specifier:/.test(lines[i + 1] ?? '') &&
+      (lines[i + 1] ?? '').includes(prefix)
+    ) {
+      i += 2
+      importers += 1
+      continue
+    }
+    // ② packages / snapshots 段中指向 dist-tgz 的本地 tarball 条目
+    if (
+      (section === 'packages:' || section === 'snapshots:') &&
+      /^ {2}\S/.test(line) &&
+      line.includes(prefix)
+    ) {
+      let j = i + 1
+      while (j < lines.length && !/^ {2}\S/.test(lines[j])) j++
+      i = j - 1 // 连带该条目的所有子行一起摘除
+      entries += 1
+      continue
+    }
+    kept.push(line)
+  }
+  if (importers === 0 && entries === 0) return none
   if (dryRun) {
     console.log(
-      `  [lockfile] 将解除 ${count} 个 file: tarball 的 integrity 锁定 -> ${lockfilePath}`,
+      `  [lockfile] 将摘除 ${importers} 个本地 tarball 依赖引用 + ${entries} 个包条目（pnpm 重新解析）`,
     )
   } else {
-    writeFileSync(lockfilePath, patched)
+    writeFileSync(lockfilePath, kept.join('\n'))
     console.log(
-      `  [lockfile] 已解除 ${count} 个 file: tarball 的 integrity（防 ERR_PNPM_TARBALL_INTEGRITY）`,
+      `  [lockfile] 已摘除 ${importers} 个本地 tarball 依赖引用 + ${entries} 个包条目（pnpm 重新解析，防 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH）`,
     )
   }
-  return count
+  return { importers, entries }
+}
+
+// 自愈：pnpm 12 的写回错位会把新解析条目的内容覆盖到 registry 风格条目上（见
+// detachStagedTarballs 注释）。被写坏的 lockfile 再也装不动任何包
+// （ERR_PNPM_RESOLUTION_SHAPE_MISMATCH），且 pnpm 自己不会自愈。
+// 判据：packages 段中 key 不含 '@file:' 的条目却带着 tarball: file: 的 resolution
+// ——合法的本地 tarball 条目 key 一定含 '@file:'（形如 name@file:F:/…），不会误判。
+// 处理：备份为 pnpm-lock.yaml.corrupt-<时间戳> 后删除，让 pnpm 从零重新解析
+// （实测无 lockfile 时 pnpm add 正常；profile 的 specifier 为精确版本，无漂移）。
+// @param {string} profileDir - profile 目录。
+// @param {boolean} dryRun - 只打印不写入。
+// @returns {boolean} 是否检测到损坏并处理。
+export function repairBrokenLockfile(profileDir, dryRun) {
+  const lockfilePath = join(profileDir, 'pnpm-lock.yaml')
+  if (!existsSync(lockfilePath)) return false
+  const lines = readFileSync(lockfilePath, 'utf8').split(/\r?\n/)
+  let section = ''
+  let broken = false
+  for (let i = 0; i < lines.length && !broken; i++) {
+    const line = lines[i]
+    if (/^\S/.test(line)) section = line.trim()
+    if (section !== 'packages:' || !/^ {2}\S/.test(line)) continue
+    // 非 registry 风格 key（file: / link: / https: / git+）跳过
+    if (/@(file|link|https?|git\+)/.test(line)) continue
+    for (let j = i + 1; j < lines.length && !/^ {2}\S/.test(lines[j]); j++) {
+      if (/tarball: file:/.test(lines[j])) {
+        broken = true
+        break
+      }
+    }
+  }
+  if (!broken) return false
+  const backup = lockfilePath + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-')
+  if (dryRun) {
+    console.log('  [lockfile] 将删除已损坏的 lockfile 并备份为 ' + backup + '（pnpm 写回错位）')
+    return true
+  }
+  renameSync(lockfilePath, backup)
+  console.warn(
+    'install-local: 警告：profile lockfile 已被 pnpm 写坏（registry 条目被非 registry 解析覆盖，' +
+      '继续安装必报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH）——已备份为 ' +
+      backup +
+      '，本轮 registry 依赖将重新解析',
+  )
+  return true
 }
 
 // 检测桌面壳进程（dsh-desktop-shell.exe）是否正在运行——Windows 下运行中的
@@ -302,74 +395,6 @@ export function shellProcessRunning() {
     { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' },
   )
   return res.status === 0 && /dsh-desktop-shell\.exe/i.test(res.stdout ?? '')
-}
-
-// 把壳包（dsh-desktop-shell-<platform>）的 integrity 与磁盘 tarball 的 sha512
-// 对齐后写回 lockfile（含"无 integrity → 补齐"）。设计理由（pnpm 12 实测）：
-//   - 避免 ERR_PNPM_TARBALL_INTEGRITY：integrity 始终等于磁盘 SHA，即使 pnpm
-//     重读/校验壳 tarball（reused 或 downloaded）也不会 "Wanted vs Actual
-//     不一致"；删掉壳包 integrity 反而让 pnpm 把它当新包对待。
-//   - 壳包 tarball 未重建（SHA 未变）且带完整 integrity 时，pnpm 可命中
-//     store 复用（实测 reused 1 / downloaded 7）。
-//   注意（实测）：pnpm 增量更新时会对全图包执行 swap（含壳包目录），运行中的
-//   dsh-desktop-shell.exe 被 Windows 锁定仍会报 os error 32——这不是 integrity
-//   问题，须先退出桌面壳再重跑（shellProcessRunning 会提前提示）。
-// pnpm 不会把缺失的 integrity 写回 lockfile，故每次安装前都执行本函数。
-// @param {string} profileDir - profile 目录。
-// @param {string} stageDir - dist-tgz 目录。
-// @param {string} shellTarball - 壳 tarball 文件名。
-// @param {boolean} dryRun - 只打印不写入。
-// @returns {boolean} 是否发生了写回。
-export function alignShellIntegrity(profileDir, stageDir, shellTarball, dryRun) {
-  if (!shellTarball) return false
-  const lockfilePath = join(profileDir, 'pnpm-lock.yaml')
-  if (!existsSync(lockfilePath)) return false
-  const lines = readFileSync(lockfilePath, 'utf8').split(/\r?\n/)
-  // 按「壳包自己的 packages 条目 key」定位（key 形如
-  //   '@gif156359098/dsh-desktop-shell-win32-x64@file:<tarball>':）。
-  // 不能取「第一个含壳 tarball 路径的 resolution 行」——lockfile 里一旦另有条目
-  // 也带着该 tarball 路径，就会把壳包 sha512 写到那个错误条目上（2026-09-10
-  // 实测：@deepseek-ai/cosmokit@1.8.3 被写成壳包内容，pnpm 随即报
-  // ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，整个 profile 无法再安装）。
-  const keyIdx = lines.findIndex(
-    (line) => /^ {2}'?[^':]+@file:/.test(line) && line.includes(shellTarball),
-  )
-  if (keyIdx < 0) return false
-  let resIdx = -1
-  for (let i = keyIdx + 1; i < lines.length; i++) {
-    if (/^ {2}\S/.test(lines[i])) break // 下一个条目开始
-    if (/^\s+resolution: \{/.test(lines[i])) {
-      resIdx = i
-      break
-    }
-  }
-  if (resIdx < 0) return false
-  const resLine = lines[resIdx]
-  let sha
-  try {
-    sha = createHash('sha512')
-      .update(readFileSync(join(stageDir, shellTarball)))
-      .digest('base64')
-  } catch {
-    return false
-  }
-  const rest = 'sha512-' + sha
-  if (resLine.includes(rest)) return false // 已对齐
-  const patchedLine = /sha512-[A-Za-z0-9+/=]+/.test(resLine)
-    ? resLine.replace(/sha512-[A-Za-z0-9+/=]+/, rest) // 更新旧值
-    : resLine.replace(/\{tarball: file:/, '{integrity: ' + rest + ', tarball: file:') // 补齐
-  if (patchedLine === resLine) return false
-  if (dryRun) {
-    console.log(
-      `  [lockfile] 将对齐壳包 integrity 到磁盘 sha512 -> ${lockfilePath}（${shellTarball}）`,
-    )
-  } else {
-    const next = [...lines]
-    next[resIdx] = patchedLine
-    writeFileSync(lockfilePath, next.join('\n'))
-    console.log(`  [lockfile] 壳包 integrity 已对齐磁盘 sha512（${shellTarball}）`)
-  }
-  return true
 }
 
 // 删除目录并打印清理日志。Windows 下目录若被运行中的进程占用（如桌面壳的
@@ -534,14 +559,14 @@ if (isMain) {
     )
   }
 
-  // ---- lockfile integrity 解锁：防 ERR_PNPM_TARBALL_INTEGRITY ----
-  // 必须先于第一次 dsh plugin add：lockfile 中 file: tarball 的旧 integrity
-  // 与磁盘新 tarball 不一致时，pnpm 会直接失败（见 stripTarballIntegrity）。
-  // 壳包单独对齐（见 alignShellIntegrity）：壳 tarball 未重建时保留完整
-  // integrity，pnpm 复用 store 中的现有壳安装，桌面壳运行中（exe 被 Windows
-  // 锁定，无法 swap 目录）其余包也能正常安装/更新。
-  stripTarballIntegrity(profileDir, flags.dryRun)
-  alignShellIntegrity(profileDir, stageDir, shellTarball, flags.dryRun)
+  // ---- lockfile 自愈 + 摘除本地 tarball 依赖：防 pnpm 写回错位 ----
+  // 自愈先行：若上次已被 pnpm 写坏（registry 条目被 file: 解析覆盖），整份删除重建，
+  // 否则后续 pnpm 命令必报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH（见 repairBrokenLockfile）。
+  // 摘除次之，且必须先于第一次 dsh plugin add：保留这些条目、或只改它们的 integrity，
+  // 都会让 pnpm 在「部分重写 lockfile」时写坏别的条目（见 detachStagedTarballs）；
+  // 整条摘除后 pnpm 重新解析它们：内容取磁盘最新 tarball，registry 条目不动。
+  repairBrokenLockfile(profileDir, flags.dryRun)
+  detachStagedTarballs(profileDir, stageDir, flags.dryRun)
 
   // ---- 桌面壳运行检测：提示性（不阻断）----
   // pnpm 在任何包需更新时都会对全图包执行 swap（含壳包目录），运行中的
