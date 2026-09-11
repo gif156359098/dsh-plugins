@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
+import { useState } from 'react'
 import { PricesTable } from '../src/client/prices-table'
 import styles from '../src/client/prices-table.module.css'
 import type { PriceRule } from '../src/shared/price-rules'
@@ -65,7 +66,7 @@ describe('PricesTable', () => {
     host.remove()
   })
 
-  it('添加行插入通配默认行', async () => {
+  it('添加行保留空模型草稿且不回调', async () => {
     const onChange = vi.fn()
     const { host, root } = renderTable(base, onChange)
     await settle()
@@ -73,10 +74,76 @@ describe('PricesTable', () => {
       (b) => b.textContent === 'prices.table.add',
     )!
     add.click()
+    await settle()
+    const cells = host.querySelectorAll('input')
+    expect(onChange).not.toHaveBeenCalled()
+    expect((cells[8] as HTMLInputElement).value).toBe('')
+    expect((cells[8] as HTMLInputElement).className).toBe(styles.invalid)
+    root.unmount()
+    host.remove()
+  })
+
+  it('填完新增行的合法模型后才回调规则', async () => {
+    const onChange = vi.fn()
+    const { host, root } = renderTable(base, onChange)
+    await settle()
+    Array.from(host.querySelectorAll('button'))
+      .find((b) => b.textContent === 'prices.table.add')!
+      .click()
+    await settle()
+    setInput(host.querySelectorAll('input')[8] as HTMLInputElement, 'new-model')
+    await settle()
     expect(onChange).toHaveBeenCalledWith([
       ...base,
-      { provider: '', model: '*', days: 'daily', hours: '', hit: 0, miss: 0, out: 0 },
+      { provider: '', model: 'new-model', days: 'daily', hours: '', hit: 0, miss: 0, out: 0 },
     ])
+    root.unmount()
+    host.remove()
+  })
+
+  it('清空数字单元格标红且不回调', async () => {
+    const onChange = vi.fn()
+    const { host, root } = renderTable(base, onChange)
+    await settle()
+    const hit = host.querySelectorAll('input')[4] as HTMLInputElement
+    setInput(hit, '')
+    await settle()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(hit.className).toBe(styles.invalid)
+    expect(hit.type).toBe('number')
+    expect(hit.min).toBe('0')
+    root.unmount()
+    host.remove()
+  })
+
+  it('提交 B 行时保留 A 行未提交草稿', async () => {
+    const initial: PriceRule[] = [
+      { provider: '', model: 'a', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+      { provider: '', model: 'b', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+    ]
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const ControlledTable = (): JSX.Element => {
+      const [rules, setRules] = useState(initial)
+      return (
+        <PricesTable
+          t={t}
+          rules={rules}
+          onChange={(next) => setRules(next.map((rule) => ({ ...rule })))}
+          providers={[]}
+          modelOptions={[]}
+        />
+      )
+    }
+    root.render(<ControlledTable />)
+    await settle()
+    const cells = host.querySelectorAll('input')
+    setInput(cells[1] as HTMLInputElement, 'a half')
+    await settle()
+    setInput(cells[8] as HTMLInputElement, 'b2')
+    await settle()
+    expect((host.querySelectorAll('input')[1] as HTMLInputElement).value).toBe('a half')
     root.unmount()
     host.remove()
   })

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatKey, parseDays, parsePeakWindows, type PriceRule } from '../shared/price-rules'
 import styles from './prices-table.module.css'
 
@@ -47,7 +47,7 @@ function validate(draft: Draft): { rule: PriceRule | null; bad: Set<keyof Draft>
   const nums = { hit: Number(draft.hit), miss: Number(draft.miss), out: Number(draft.out) }
   for (const key of ['hit', 'miss', 'out'] as const) {
     const n = nums[key]
-    if (!Number.isFinite(n) || n < 0) bad.add(key)
+    if (draft[key] === '' || !Number.isFinite(n) || n < 0) bad.add(key)
   }
   if (bad.size > 0) return { rule: null, bad }
   return {
@@ -72,11 +72,25 @@ function RowEditor(props: {
 }): JSX.Element {
   const { t, rule, onCommit, onRemove } = props
   const [draft, setDraft] = useState<Draft>(toDraft(rule))
-  const [bad, setBad] = useState<Set<keyof Draft>>(new Set())
+  const [bad, setBad] = useState<Set<keyof Draft>>(() => validate(toDraft(rule)).bad)
+  const external = useRef(toDraft(rule))
 
   useEffect(() => {
-    setDraft(toDraft(rule))
-    setBad(new Set())
+    const next = toDraft(rule)
+    const previous = external.current
+    if (
+      next.provider !== previous.provider ||
+      next.model !== previous.model ||
+      next.days !== previous.days ||
+      next.hours !== previous.hours ||
+      next.hit !== previous.hit ||
+      next.miss !== previous.miss ||
+      next.out !== previous.out
+    ) {
+      setDraft(next)
+      setBad(validate(next).bad)
+      external.current = next
+    }
   }, [rule])
 
   const commit = (): void => {
@@ -89,6 +103,9 @@ function RowEditor(props: {
     <input
       className={bad.has(key) ? styles.invalid : styles.cell}
       value={draft[key]}
+      type={key === 'hit' || key === 'miss' || key === 'out' ? 'number' : 'text'}
+      min={key === 'hit' || key === 'miss' || key === 'out' ? 0 : undefined}
+      step={key === 'hit' || key === 'miss' || key === 'out' ? 0.01 : undefined}
       list={listId}
       spellCheck={false}
       onChange={(e) => {
@@ -133,9 +150,15 @@ function RowEditor(props: {
 
 export function PricesTable(props: PricesTableProps): JSX.Element {
   const { t, rules, onChange, providers, modelOptions } = props
+  const [drafts, setDrafts] = useState<PriceRule[]>([])
 
   const replace = (index: number, rule: PriceRule): void => {
     onChange(rules.map((r, i) => (i === index ? rule : r)))
+  }
+
+  const commitDraft = (index: number, rule: PriceRule): void => {
+    setDrafts((current) => current.filter((_, i) => i !== index))
+    onChange([...rules, rule])
   }
 
   const sortRules = (): void => {
@@ -182,11 +205,20 @@ export function PricesTable(props: PricesTableProps): JSX.Element {
         <tbody>
           {rules.map((rule, index) => (
             <RowEditor
-              key={index + ':' + formatKey(rule) + ':' + rule.days + ':' + rule.hours}
+              key={index}
               t={t}
               rule={rule}
               onCommit={(next) => replace(index, next)}
               onRemove={() => onChange(rules.filter((_, i) => i !== index))}
+            />
+          ))}
+          {drafts.map((rule, index) => (
+            <RowEditor
+              key={'draft:' + index}
+              t={t}
+              rule={rule}
+              onCommit={(next) => commitDraft(index, next)}
+              onRemove={() => setDrafts((current) => current.filter((_, i) => i !== index))}
             />
           ))}
         </tbody>
@@ -196,9 +228,9 @@ export function PricesTable(props: PricesTableProps): JSX.Element {
           type="button"
           className={styles.add}
           onClick={() =>
-            onChange([
-              ...rules,
-              { provider: '', model: '*', days: 'daily', hours: '', hit: 0, miss: 0, out: 0 },
+            setDrafts((current) => [
+              ...current,
+              { provider: '', model: '', days: 'daily', hours: '', hit: 0, miss: 0, out: 0 },
             ])
           }
         >

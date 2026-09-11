@@ -207,7 +207,10 @@ describe('UsageCard', () => {
     const model = createCardModel(
       backend({
         enabled: true,
-        prices: [{ provider: '', model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        prices: [
+          { provider: '', model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+          { provider: '', model: 'm2', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
+        ],
         retentionDays: 0,
         refreshSeconds: 15,
       }),
@@ -220,14 +223,17 @@ describe('UsageCard', () => {
     await vi.waitFor(() => {
       expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
     })
-    const hit = host.querySelectorAll<HTMLInputElement>('.' + tableStyles.cell)[4]
-    // '1.' 序列化回文本仍是 'm1 daily 1 2 3'（文本未变）：
-    // 若 rules 每次渲染重新解析（新对象引用），RowEditor 的 useEffect([rule])
-    // 会把正在输入的草稿重置回 '1'，用户永远敲不出小数点
-    setValue(hit, '1.')
+    const cells = host.querySelectorAll<HTMLInputElement>('.' + tableStyles.cell)
+    const hit = cells[4]
+    // number input 不能保留 '1.' 这类中间态；清空值制造 A2 规定的非法本地草稿。
+    setValue(hit, '')
+    await settle()
+    // 提交另一行的合法模型变化，触发真正的 pricesText 变化。
+    setValue(cells[8], 'm2-updated')
     await settle()
     await settle()
-    expect(hit.value).toBe('1.')
+    // 若规则对象变化时无条件同步 RowEditor，A 行清空草稿会被重置为 1。
+    expect(hit.value).toBe('')
     root.unmount()
     host.remove()
   })
