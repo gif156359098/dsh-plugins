@@ -20,6 +20,13 @@ interface Draft {
   out: string
 }
 
+/**
+ * days 单元格的输入建议：全部是 shared parseDays 真正接受的写法——
+ * daily/weekday/weekend 别名、三日缩写区间（mon-wed）、三日缩写逗号列表（mon,wed,fri）；
+ * canonicalDays 的输出同样落在这些形式内，故手输与规范化结果都能被建议命中。
+ */
+const DAY_OPTIONS = ['daily', 'weekday', 'weekend', 'mon-wed', 'mon,wed,fri']
+
 const toDraft = (r: PriceRule): Draft => ({
   provider: r.provider,
   model: r.model,
@@ -152,6 +159,11 @@ export function PricesTable(props: PricesTableProps): JSX.Element {
       <datalist id="ust-models">
         {modelOptions.map((m) => (
           <option key={m} value={m} />
+        ))}
+      </datalist>
+      <datalist id="ust-days">
+        {DAY_OPTIONS.map((d) => (
+          <option key={d} value={d} />
         ))}
       </datalist>
       <table className={styles.table}>

@@ -80,4 +80,69 @@ describe('PricesTable', () => {
     root.unmount()
     host.remove()
   })
+
+  it('排序按钮按键→星期→时段重排后回传新数组', async () => {
+    const onChange = vi.fn()
+    const unsorted: PriceRule[] = [
+      { provider: '', model: 'z', days: 'daily', hours: '', hit: 1, miss: 1, out: 1 },
+      { provider: 'b', model: 'm', days: 'daily', hours: '', hit: 1, miss: 1, out: 1 },
+      { provider: '', model: 'a', days: 'weekend', hours: '', hit: 1, miss: 1, out: 1 },
+      { provider: '', model: 'a', days: 'daily', hours: '9-12', hit: 1, miss: 1, out: 1 },
+      { provider: '', model: 'a', days: 'daily', hours: '14-18', hit: 1, miss: 1, out: 1 },
+    ]
+    const { host, root } = renderTable(unsorted, onChange)
+    await settle()
+    const sort = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === 'prices.table.sort',
+    )!
+    sort.click()
+    // 排序语义：先 formatKey（'a' < 'b/m' < 'z'），同键再 days（'daily' < 'weekend'），
+    // 同键同星期最后按 hours 字符串序（'14-18' < '9-12'）
+    expect(onChange).toHaveBeenCalledWith([
+      { provider: '', model: 'a', days: 'daily', hours: '14-18', hit: 1, miss: 1, out: 1 },
+      { provider: '', model: 'a', days: 'daily', hours: '9-12', hit: 1, miss: 1, out: 1 },
+      { provider: '', model: 'a', days: 'weekend', hours: '', hit: 1, miss: 1, out: 1 },
+      { provider: 'b', model: 'm', days: 'daily', hours: '', hit: 1, miss: 1, out: 1 },
+      { provider: '', model: 'z', days: 'daily', hours: '', hit: 1, miss: 1, out: 1 },
+    ])
+    root.unmount()
+    host.remove()
+  })
+
+  it('Enter 提交单元格草稿（合法值即时提交之外，Enter 再走一次提交路径）', async () => {
+    const onChange = vi.fn()
+    const { host, root } = renderTable(base, onChange)
+    await settle()
+    const cells = host.querySelectorAll('input')
+    setInput(cells[1] as HTMLInputElement, 'm2')
+    await settle()
+    // 第一次来自 input 的即时校验提交
+    expect(onChange).toHaveBeenCalledTimes(1)
+    ;(cells[1] as HTMLInputElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    )
+    await settle()
+    // 第二次来自 Enter 的 commit()：没有 onKeyDown 接线时这里是 1
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenLastCalledWith([{ ...base[0], model: 'm2' }])
+    root.unmount()
+    host.remove()
+  })
+
+  it('渲染星期候选 datalist 并接线到 days 单元格', async () => {
+    const { host, root } = renderTable(base, vi.fn())
+    await settle()
+    const list = host.querySelector('datalist#ust-days')
+    expect(list).toBeTruthy()
+    const values = Array.from(list!.querySelectorAll('option')).map(
+      (o) => (o as HTMLOptionElement).value,
+    )
+    // 候选必须是 parseDays 真正接受的写法（别名 / 区间 / 逗号列表）
+    expect(values).toEqual(['daily', 'weekday', 'weekend', 'mon-wed', 'mon,wed,fri'])
+    expect((host.querySelectorAll('input')[2] as HTMLInputElement).getAttribute('list')).toBe(
+      'ust-days',
+    )
+    root.unmount()
+    host.remove()
+  })
 })
