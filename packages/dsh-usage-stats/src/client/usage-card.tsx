@@ -160,34 +160,42 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
   const backfill = async (): Promise<void> => {
     setBackfillBusy(true)
     setBackfillNote(null)
-    const result = await usage({ range: 'all' })
-    setBackfillBusy(false)
-    if (!result.ok) {
+    try {
+      const result = await usage({ range: 'all' })
+      if (!result.ok) {
+        setBackfillNote(t('prices.backfillFailed'))
+        return
+      }
+      const existing = new Set(rules.map((r) => formatKey(r)))
+      const added: PriceRule[] = []
+      let skipped = 0
+      for (const key of result.value.meta.unPricedModels) {
+        if (existing.has(key)) {
+          skipped += 1
+          continue
+        }
+        const parsedKey = parseKey(key)
+        if (parsedKey === null) {
+          skipped += 1
+          continue
+        }
+        added.push({ ...parsedKey, days: 'daily', hours: '', hit: 0, miss: 0, out: 0 })
+        existing.add(key)
+      }
+      if (added.length > 0) applyRules([...rules, ...added])
+      setBackfillNote(
+        t('prices.backfillResult')
+          .replace('{added}', String(added.length))
+          .replace('{skipped}', String(skipped)),
+      )
+    } catch {
+      // 取数抛异常（生产 transport 自带 catch-all，此处兜注入桩/未来契约变化）：
+      // 与 !ok 同款提示，绝不写价格表
       setBackfillNote(t('prices.backfillFailed'))
-      return
+    } finally {
+      // 异常安全：busy 必须归位，否则按钮永久 disabled（无卡死路径）
+      setBackfillBusy(false)
     }
-    const existing = new Set(rules.map((r) => formatKey(r)))
-    const added: PriceRule[] = []
-    let skipped = 0
-    for (const key of result.value.meta.unPricedModels) {
-      if (existing.has(key)) {
-        skipped += 1
-        continue
-      }
-      const parsedKey = parseKey(key)
-      if (parsedKey === null) {
-        skipped += 1
-        continue
-      }
-      added.push({ ...parsedKey, days: 'daily', hours: '', hit: 0, miss: 0, out: 0 })
-      existing.add(key)
-    }
-    if (added.length > 0) applyRules([...rules, ...added])
-    setBackfillNote(
-      t('prices.backfillResult')
-        .replace('{added}', String(added.length))
-        .replace('{skipped}', String(skipped)),
-    )
   }
   return (
     <li className={`${styles.card}${open ? ' ' + styles.cardOpen : ''}`}>

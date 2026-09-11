@@ -440,4 +440,54 @@ describe('UsageCard', () => {
     root.unmount()
     host.remove()
   })
+  it('从用量补全取数抛异常时按钮恢复可用且不改价格表', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'mm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    // 「挂起的 Promise + 手动 reject」控制时序：先确认进入 busy 态，再断言异常后归位
+    // （直接 reject 的异步桩不行：waitFor 的首次轮询早于 React flush，disabled===false 会假通过）
+    let rejectUsage: (err: Error) => void = () => {}
+    const usage = vi.fn(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectUsage = reject
+        }),
+    )
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
+    })
+    const backfillButton = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '从用量补全',
+    )
+    ;(backfillButton as HTMLButtonElement).click()
+    // 取数未返回 → 按钮确实处于 busy（disabled）态（同时证明 click 真的进了 backfill）
+    await vi.waitFor(() => {
+      expect((backfillButton as HTMLButtonElement).disabled).toBe(true)
+    })
+    // 取数 reject（而非 { ok: false }）：注入桩、未来重构或 summary 契约变化都可能走这条路
+    rejectUsage(new Error('boom'))
+    // 异常安全：busy 必须归位 —— 不存在「按钮永久 disabled」的卡死路径
+    await vi.waitFor(() => {
+      expect((backfillButton as HTMLButtonElement).disabled).toBe(false)
+    })
+    // 与 !ok 同款提示（复用同一文案键，不新增键）
+    expect(host.textContent).toContain('未定价列表获取失败')
+    expect(model.getSnapshot().pricesText).toBe('mm daily 1 2 3')
+    expect(model.getSnapshot().dirty).toBe(false)
+    root.unmount()
+    host.remove()
+  })
 })
