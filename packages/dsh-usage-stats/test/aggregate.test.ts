@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { summarize, localDayKey, type Range } from '../src/aggregate'
-import { DEFAULT_PRICES, type UsageRecord } from '../src/pricing'
+import { DEFAULT_PRICES, type PriceRule, type UsageRecord } from '../src/pricing'
 
 // now = 2026-08-14 15:00 local. Use a fixed Date so tests are tz-stable.
 const NOW = new Date(2026, 7, 14, 15, 0, 0).getTime()
@@ -136,8 +136,10 @@ describe('summarize', () => {
     ]
     const s = summarize(rows, opts)
     expect(s.byModel.map((m) => m.model)).toEqual(['deepseek-v4-flash', 'some-other-model'])
-    expect(s.meta.unPricedModels).toEqual(['some-other-model'])
+    // Task 5：未定价标识升级为复合键 provider/model（两个模型同属 deepseek 供应商）
+    expect(s.meta.unPricedModels).toEqual(['deepseek/some-other-model'])
     expect(s.byModel[1].cost).toBe(0)
+    expect(s.totals.providers).toBe(1)
   })
   it('passes meta through', () => {
     const s = summarize([], { ...opts, enabled: false, corruptedCount: 3 })
@@ -155,5 +157,57 @@ describe('summarize', () => {
     const s = summarize([], { ...opts, writeFailures: 4 })
     expect(s.meta.writeFailures).toBe(4)
     expect(summarize([], opts).meta.writeFailures).toBe(0)
+  })
+})
+
+// Task 5：provider 感知聚合。文件顶部的 rec/opts 是 deepseek 单供应商夹具，
+// 本组用例需要「同名模型跨供应商」与 uino 场景，故另立一组夹具（默认 uino / m）。
+const pRec = (over: Partial<UsageRecord>): UsageRecord => ({
+  time: new Date(2026, 8, 14, 10, 0, 0).getTime(),
+  session: 's',
+  provider: 'uino',
+  model: 'm',
+  input: 1_000_000,
+  cacheRead: 0,
+  output: 0,
+  reasoning: 0,
+  cacheWrite: 0,
+  ...over,
+})
+
+const pOpts = (prices: PriceRule[]) => ({
+  range: 'all' as const,
+  now: pRec({}).time,
+  prices,
+  enabled: true,
+  corruptedCount: 0,
+})
+
+describe('summarize (provider, model)', () => {
+  it('同名模型按 provider 分成两行', () => {
+    const s = summarize(
+      [pRec({ provider: 'a' }), pRec({ provider: 'b' })],
+      pOpts([{ provider: '', model: 'm', days: 'daily', hours: '', hit: 0, miss: 2, out: 0 }]),
+    )
+    expect(s.byModel).toHaveLength(2)
+    expect(s.byModel.map((m) => m.provider).sort()).toEqual(['a', 'b'])
+    expect(s.totals.providers).toBe(2)
+    expect(s.totals.models).toBe(2)
+  })
+
+  it('精确命中不记 fallback，兜底命中记录规则键', () => {
+    const prices: PriceRule[] = [
+      { provider: 'uino', model: 'm', days: 'daily', hours: '', hit: 0, miss: 1, out: 0 },
+      { provider: 'uino', model: '*', days: 'daily', hours: '', hit: 0, miss: 9, out: 0 },
+    ]
+    expect(summarize([pRec({})], pOpts(prices)).byModel[0].fallback).toBeUndefined()
+    expect(summarize([pRec({ model: 'other' })], pOpts(prices)).byModel[0].fallback).toEqual([
+      'uino/*',
+    ])
+  })
+
+  it('未定价模型用复合标识', () => {
+    const s = summarize([pRec({ provider: 'uino', model: 'nope' })], pOpts([]))
+    expect(s.meta.unPricedModels).toEqual(['uino/nope'])
   })
 })

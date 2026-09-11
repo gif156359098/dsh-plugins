@@ -17,6 +17,7 @@ const summary = (over: Partial<Summary> = {}): Summary => ({
     costOff: 0,
     cost: 0,
     models: 0,
+    providers: 0,
   },
   byModel: [],
   daily: [],

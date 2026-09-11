@@ -1,4 +1,4 @@
-import { costOf, matchPriceAt, type PriceRule, type UsageRecord } from './pricing'
+import { costOf, formatKey, matchPriceAt, type PriceRule, type UsageRecord } from './pricing'
 
 export type Range = 'today' | '7d' | '30d' | 'all'
 
@@ -11,10 +11,14 @@ export interface Totals {
   costPeak: number
   costOff: number
   cost: number
+  /** provider/model 组合数。 */
   models: number
+  /** 不同供应商数。 */
+  providers: number
 }
 
 export interface ModelAgg {
+  provider: string
   model: string
   requests: number
   inputHit: number
@@ -24,6 +28,8 @@ export interface ModelAgg {
   costPeak: number
   costOff: number
   cost: number
+  /** 用 2/3/4 级兜底规则计费时命中的规则键（去重、排序）。 */
+  fallback?: string[]
 }
 
 export interface DayAgg {
@@ -85,16 +91,10 @@ function dayKeyAt(time: number, daysBack: number): string {
  * 不再依赖每条记录的 peak/off 双档与全局窗口；「高峰/闲时」分类与单价
  * 同源——命中带时段（hours 非空）的规则 → 高峰，命中全天兜底规则（或
  * 未配置价格）→ 闲时，第三方全天同价模型因此天然归入闲时（无虚假高峰）。
+ *
+ * 聚合键为 (provider, model)：同名模型跨供应商分成两行；未定价记录按 0 计费
+ * 并计入 meta.unPricedModels（复合标识 provider/model）。
  */
-function priceFor(
-  provider: string,
-  model: string,
-  time: number,
-  prices: PriceRule[],
-): PriceRule | undefined {
-  return matchPriceAt(provider, model, time, prices)?.rule
-}
-
 export function summarize(
   records: UsageRecord[],
   opts: {
@@ -118,6 +118,7 @@ export function summarize(
       : startOfDay(opts.now) -
         (opts.range === 'today' ? 0 : opts.range === '7d' ? 6 : 29) * 86_400_000
   const filtered = records.filter((r) => r.time >= start)
+  const fallbackByKey = new Map<string, Set<string>>()
   const unPriced = new Set<string>()
 
   const totals: Totals = {
@@ -130,6 +131,7 @@ export function summarize(
     costOff: 0,
     cost: 0,
     models: 0,
+    providers: 0,
   }
   const byModel = new Map<string, ModelAgg>()
   const byDay = new Map<string, DayAgg>()
@@ -153,8 +155,16 @@ export function summarize(
   }
 
   for (const r of filtered) {
-    const price = priceFor(r.provider, r.model, r.time, opts.prices)
-    if (price === undefined) unPriced.add(r.model)
+    const key = r.provider + '\u0000' + r.model
+    const match = matchPriceAt(r.provider, r.model, r.time, opts.prices)
+    const price = match?.rule
+    if (price === undefined) {
+      unPriced.add(formatKey(r))
+    } else if (match !== undefined && match.tier > 1) {
+      const set = fallbackByKey.get(key) ?? new Set<string>()
+      set.add(formatKey(price))
+      fallbackByKey.set(key, set)
+    }
     const hour = new Date(r.time).getHours()
     // 分类与单价同源：命中带时段的规则 → 高峰；全天兜底/未配置 → 闲时
     const peak = price !== undefined && price.hours !== ''
@@ -174,9 +184,10 @@ export function summarize(
     if (peak) totals.costPeak += cost
     else totals.costOff += cost
 
-    let m = byModel.get(r.model)
+    let m = byModel.get(key)
     if (m === undefined) {
       m = {
+        provider: r.provider,
         model: r.model,
         requests: 0,
         inputHit: 0,
@@ -187,7 +198,7 @@ export function summarize(
         costOff: 0,
         cost: 0,
       }
-      byModel.set(r.model, m)
+      byModel.set(key, m)
     }
     m.requests += 1
     m.inputHit += r.cacheRead
@@ -225,8 +236,14 @@ export function summarize(
     }
   }
 
+  for (const [key, set] of fallbackByKey) {
+    const m = byModel.get(key)
+    if (m !== undefined && set.size > 0) m.fallback = [...set].sort()
+  }
+
   totals.cost = totals.costPeak + totals.costOff
   totals.models = byModel.size
+  totals.providers = new Set([...byModel.values()].map((m) => m.provider)).size
   const byModelList = [...byModel.values()].sort((a, b) => b.cost - a.cost)
   const daily = [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1))
   const hourly = [...byHour.values()].sort((a, b) => a.hour - b.hour)
