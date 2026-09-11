@@ -98,6 +98,8 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'sync.loading': '正在联网检索官方定价并生成价格表…',
       'sync.previewHint':
         '可编辑后直接确认；确认后自动填入并保存（若其他字段未通过校验则仅填入待保存）',
+      'sync.genericPriceHint':
+        '生成的规则不带供应商前缀（对所有供应商生效）；若某代理另有加价，请在表格模式里限定到该供应商',
       'sync.covered': '已生成 {covered}/{total} 个模型的价格；未检索到（已跳过）：{models}',
       'sync.coveredAll': '已生成 {total} 个模型的价格（清单全部覆盖）',
       'sync.sources': '参考来源 {count} 个',
@@ -225,6 +227,8 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'sync.loading': 'Searching official pricing and generating the price table…',
       'sync.previewHint':
         'Editable before confirming; confirm fills the form and saves (stages only if other fields fail validation)',
+      'sync.genericPriceHint':
+        'Generated rules carry no provider prefix (they apply to every provider); if one gateway has its own markup, constrain the rule to that provider in table mode',
       'sync.covered':
         'Generated prices for {covered}/{total} models; not found (skipped): {models}',
       'sync.coveredAll': 'Generated prices for all {total} models in the list',

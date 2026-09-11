@@ -13,7 +13,7 @@ vi.mock('../src/client/sync-api', () => ({
   syncErrorKey: (code: string) => 'sync.error.' + code,
 }))
 
-const dict = dictionaries().zh
+const { zh: dict, en: enDict } = dictionaries()
 // 组件传相对键（'sync.*'）；带 usage-stats. 前缀的键也容错，避免测试比实现更脆。
 const t = (key: string): string => dict[key] ?? dict[key.replace(/^usage-stats\./, '')] ?? key
 
@@ -86,5 +86,30 @@ describe('SyncPriceDialog skipped-model notice', () => {
     const host = await renderDialog()
     expect(host.querySelector('textarea')).not.toBeNull()
     expect(host.querySelector('.' + styles.dialogSkipped)).toBeNull()
+  })
+})
+
+// AI 同步生成的价格一律是跨供应商通用价（provider 为空），预览区必须讲清楚这一点，
+// 否则用户会以为生成的是"某代理专属价"，遇到代理加价时不知道去哪里限定。
+describe('SyncPriceDialog generic price hint', () => {
+  beforeEach(() => {
+    syncPricesApiMock.mockReset()
+    document.body.innerHTML = ''
+  })
+
+  it('预览区多一行通用价提示，并指明按供应商限定的入口', async () => {
+    mockResult({ prices, sources })
+    const host = await renderDialog()
+    const hint = dict['sync.genericPriceHint'] ?? ''
+    // 文案键必须成对落地：zh 有值（否则界面回落成裸键），en 同步存在
+    expect(hint).not.toBe('')
+    expect(enDict['sync.genericPriceHint'] ?? '').not.toBe('')
+    expect(host.textContent ?? '').toContain(hint)
+    // 用既有提示行样式承载（不新造样式），且不得回落成裸键
+    const hints = Array.from(host.querySelectorAll('.' + styles.dialogHint)).map(
+      (el) => el.textContent ?? '',
+    )
+    expect(hints).toContain(hint)
+    expect(host.textContent ?? '').not.toContain('sync.genericPriceHint')
   })
 })

@@ -90,6 +90,7 @@ export function SyncPriceDialog({ t, onUse, onClose }: SyncPriceDialogProps) {
               spellCheck={false}
             />
             <div className={dialogStyles.dialogHint}>{t('sync.previewHint')}</div>
+            <div className={dialogStyles.dialogHint}>{t('sync.genericPriceHint')}</div>
             {requested.length > 0 && (
               <div className={dialogStyles.dialogSkipped}>
                 {skipped.length > 0
