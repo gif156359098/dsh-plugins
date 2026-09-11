@@ -6,7 +6,8 @@ import { getConfig, putConfig } from './config-api'
 import { createOpenStore } from './open-store'
 import { NS } from './locales'
 import { dictionaries } from './locales'
-import { createCardModel, parseWindowsText } from './card-model'
+import { createCardModel } from './card-model'
+import { parsePeakWindows } from '../shared/price-rules'
 import { createSummaryStore } from './summary-store'
 import { createPrefsStore } from './prefs-store'
 import { UsageTrigger } from './trigger'
@@ -108,7 +109,7 @@ export function apply(ctx: {
           prefs: prefsStore,
           // 24h 高峰高亮窗口从价格表规则推导（无带时段规则 = 不高亮）
           windows: () =>
-            parseWindowsText(model.getSnapshot().priceWindowsText) ??
+            parsePeakWindows(model.getSnapshot().priceWindowsText) ??
             ([] as Array<[number, number]>),
         }),
       },

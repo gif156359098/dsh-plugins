@@ -4,7 +4,6 @@ import {
   deriveWindowsText,
   parsePriceLines,
   serializePriceLines,
-  parseWindowsText,
   type ConfigBackend,
   type UsageStatsConfigLike,
 } from '../src/client/card-model'
@@ -95,19 +94,6 @@ describe('serializePriceLines', () => {
   it('serializes 3-token default without hours', () => {
     const r = parsePriceLines('m1 daily 4 5 6')
     expect(serializePriceLines(r!)).toBe('m1 daily 4 5 6')
-  })
-})
-
-describe('parseWindowsText', () => {
-  it('parses official windows', () => {
-    expect(parseWindowsText('9-12,14-18')).toEqual([
-      [9, 12],
-      [14, 18],
-    ])
-  })
-  it('rejects invalid', () => {
-    expect(parseWindowsText('9-12,14')).toBeNull()
-    expect(parseWindowsText('')).toBeNull()
   })
 })
 

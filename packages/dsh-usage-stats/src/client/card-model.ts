@@ -1,16 +1,19 @@
+import {
+  canonicalDays,
+  canonicalHours,
+  parseDays,
+  parsePeakWindows,
+  type HourWindow,
+  type PriceRule,
+} from '../shared/price-rules'
 import type { ChartMetric, ChartType, TokenUnit } from './charts'
 
-/** 与 host pricing.ts 的 PriceRule 结构一致（client 双面包，各自实现解析）。
- * days 星期标记：daily | weekday | weekend | mon..sun | mon-fri | sat-sun | 逗号组合；
- * hours 时段（9-12,14-18），空串 = 全天。 */
-export interface PriceRow {
-  model: string
-  days: string
-  hours: string
-  hit: number
-  miss: number
-  out: number
-}
+export type { HourWindow, PriceRule }
+
+/** 与 shared 的 PriceRule 同构、暂不含 provider：本任务未迁移解析器，
+ * 现有 parsePriceLines/serializePriceLines 与既有测试都按 6 字段工作
+ * （Task 3 迁移后统一为 PriceRule）。 */
+export type PriceRow = Omit<PriceRule, 'provider'>
 
 export const DEFAULT_PRICES_TEXT = [
   'deepseek-v4-flash weekday 9-12,14-18 0.10 3.0 9.0',
@@ -21,97 +24,6 @@ export const DEFAULT_PRICES_TEXT = [
   'deepseek-v4-flash-vision-exp daily 0.05 1.5 4.5',
 ].join('\n')
 
-export type HourWindow = [number, number]
-
-/** bit0=周一 ... bit6=周日（与 host 端一致）。 */
-const DAY_INDEX: Record<string, number> = {
-  mon: 0,
-  tue: 1,
-  wed: 2,
-  thu: 3,
-  fri: 4,
-  sat: 5,
-  sun: 6,
-}
-
-const DAY_NAMES = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
-
-export const ALL_DAYS_MASK = 0b1111111
-
-/** 解析星期标记文本 → bitmask；非法 → null（与 host parseDays 保持一致）。 */
-export function parseDays(text: string): number | null {
-  const s = text.trim().toLowerCase()
-  if (s === '') return null
-  if (s === 'daily') return ALL_DAYS_MASK
-  if (s === 'weekday' || s === 'mon-fri') return 0b0011111
-  if (s === 'weekend' || s === 'sat-sun') return 0b1110000
-  let mask = 0
-  for (const partText of s.split(',')) {
-    const part = partText.trim()
-    if (part === '') return null
-    const range = /^([a-z]{3})-([a-z]{3})$/.exec(part)
-    if (range !== null) {
-      const a = DAY_INDEX[range[1]]
-      const b = DAY_INDEX[range[2]]
-      if (a === undefined || b === undefined || a > b) return null
-      for (let i = a; i <= b; i++) mask |= 1 << i
-      continue
-    }
-    const single = DAY_INDEX[part]
-    if (single === undefined) return null
-    mask |= 1 << single
-  }
-  return mask
-}
-
-/** bitmask → 规范化星期文本（与 host canonicalDays 一致）。 */
-export function canonicalDays(mask: number): string {
-  if (mask === 0 || mask === ALL_DAYS_MASK) return 'daily'
-  if (mask === 0b0011111) return 'weekday'
-  if (mask === 0b1110000) return 'weekend'
-  const parts: string[] = []
-  let i = 0
-  while (i < 7) {
-    if ((mask & (1 << i)) === 0) {
-      i++
-      continue
-    }
-    const start = i
-    while (i < 7 && (mask & (1 << i)) !== 0) i++
-    const end = i - 1
-    parts.push(start === end ? DAY_NAMES[start] : DAY_NAMES[start] + '-' + DAY_NAMES[end])
-  }
-  return parts.join(',')
-}
-
-/** 时段文本规范化：排序窗口并重排为 's-e,s-e'；空串原样返回。 */
-function canonicalHoursText(text: string): string {
-  if (text === '') return ''
-  const windows = parseWindowsText(text)
-  if (windows === null) return text
-  const sorted = [...windows].sort((a, b) => a[0] - b[0])
-  return sorted.map(([s, e]) => s + '-' + e).join(',')
-}
-
-export function parseWindowsText(text: string): HourWindow[] | null {
-  const parts = text
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0)
-  if (parts.length === 0) return null
-  const out: HourWindow[] = []
-  for (const part of parts) {
-    const m = /^(\d{1,2})-(\d{1,2})$/.exec(part)
-    if (!m) return null
-    const start = Number(m[1])
-    const end = Number(m[2])
-    if (!Number.isInteger(start) || !Number.isInteger(end)) return null
-    if (start < 0 || start > 23 || end < 1 || end > 24 || start >= end) return null
-    out.push([start, end])
-  }
-  return out
-}
-
 /**
  * 从价格表推导 24h 高峰高亮窗口：收集所有规则带时段（hours 非空）的
  * 时段并集（排序、重叠/衔接合并）。任何规则都不带时段 → 空串
@@ -121,7 +33,7 @@ export function deriveWindowsText(prices: readonly PriceRow[]): string {
   const all: HourWindow[] = []
   for (const p of prices) {
     if (p.hours === '') continue
-    const win = parseWindowsText(p.hours)
+    const win = parsePeakWindows(p.hours)
     if (win === null) continue
     all.push(...win)
   }
@@ -168,16 +80,16 @@ export function parsePriceLines(text: string): PriceRow[] | null {
       const dm = parseDays(mid[0])
       if (dm !== null) {
         days = canonicalDays(dm)
-      } else if (parseWindowsText(mid[0]) !== null) {
-        hours = canonicalHoursText(mid[0])
+      } else if (parsePeakWindows(mid[0]) !== null) {
+        hours = canonicalHours(mid[0])
       } else {
         return null
       }
     } else if (mid.length === 2) {
       const dm = parseDays(mid[0])
-      if (dm === null || parseWindowsText(mid[1]) === null) return null
+      if (dm === null || parsePeakWindows(mid[1]) === null) return null
       days = canonicalDays(dm)
-      hours = canonicalHoursText(mid[1])
+      hours = canonicalHours(mid[1])
     }
     const nums = parts.slice(-3).map(Number)
     if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null

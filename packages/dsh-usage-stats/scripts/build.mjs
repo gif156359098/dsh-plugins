@@ -109,6 +109,8 @@ const { compileCssModule } = await import('./css-modules.mjs')
 const CSS_BUILD = join(ROOT, 'lib', '.css-src')
 rmSync(CSS_BUILD, { recursive: true, force: true })
 cpSync(join(ROOT, 'src', 'client'), CSS_BUILD, { recursive: true })
+// client 复用 src/shared 的纯逻辑：副本里 '../shared/price-rules' 必须落在 lib/shared
+cpSync(join(ROOT, 'src', 'shared'), join(ROOT, 'lib', 'shared'), { recursive: true })
 const entries = readdirSync(CSS_BUILD, { recursive: true }).map((e) => join(CSS_BUILD, e))
 const cssModules = []
 for (const file of entries) {
