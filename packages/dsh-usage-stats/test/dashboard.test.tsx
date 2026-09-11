@@ -280,8 +280,11 @@ describe('Dashboard', () => {
     // 兜底标记 tooltip：原样消费 fallback（首达顺序，不再排序/去重）
     const mark = host.querySelector('.' + styles.fallbackMark) as HTMLElement
     expect(mark.textContent).toBe('!')
+    expect(mark.getAttribute('role')).toBe('img')
+    expect(mark.getAttribute('aria-label')).toBe(
+      'usage-stats.table.fallbackTip'.replace('{rules}', 'uino/*, *'),
+    )
     expect(mark.title).toBe('usage-stats.table.fallbackTip'.replace('{rules}', 'uino/*, *'))
-    expect(mark.getAttribute('aria-label')).toBe(mark.title)
     // 统计卡「模型数」副标显示供应商数
     const modelsCard = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
       (c) => c.querySelector('i')?.textContent === 'usage-stats.models',

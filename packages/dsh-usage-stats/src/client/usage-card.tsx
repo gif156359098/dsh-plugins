@@ -166,10 +166,10 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
     }
   }, [prefsSnap.priceView, usage])
 
-  // 解析结果按文本缓存（useMemo 依赖是字符串本体 → 文本不变时 rules 及其元素引用不变）：
-  // PricesTable 的单元格草稿既有 key（formatKey/days/hours）也有 useEffect([rule]) 两条同步路径，
-  // 若每次渲染都重新解析，「文本未变的提交」（如输入 '1.' → 序列化仍是 '1'）也会因新对象引用
-  // 触发 effect，把用户正在输入的草稿重置。
+  // 解析结果按文本缓存：useMemo 依赖字符串本体，snap.pricesText 不变时 parsed/rules
+  // 及其元素引用不变，PricesTable 行级 useEffect([rule]) 不会随渲染重复执行。
+  // 数字输入现在空串即非法（validate 标红、不 onCommit 写回），number input 不保留
+  // '1.' 这类中间态——非法本地草稿只停留在输入框，不进入提交流程。
   const parsed = useMemo(() => parsePriceLinesDetailed(snap.pricesText), [snap.pricesText])
   const rules = parsed.errors.length > 0 ? [] : parsed.rules
 

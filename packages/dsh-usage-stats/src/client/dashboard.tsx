@@ -283,6 +283,7 @@ const ModelTable = memo(function ModelTable(props: {
                     <span
                       className={styles.fallbackMark}
                       title={fallbackTip}
+                      role="img"
                       aria-label={fallbackTip}
                     >
                       !

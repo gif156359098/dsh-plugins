@@ -200,7 +200,7 @@ describe('UsageCard', () => {
     root.unmount()
     host.remove()
   })
-  it('表格内输入时草稿不因渲染被重置（文本未变的提交不重建规则对象）', async () => {
+  it('表格内输入时草稿不因渲染被重置（真实文本变化提交仍保留他行非法草稿）', async () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
