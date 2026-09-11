@@ -152,3 +152,85 @@ export function dayMaskAt(time: number): number {
   const jsDay = new Date(time).getDay()
   return 1 << ((jsDay + 6) % 7)
 }
+
+export type MatchTier = 1 | 2 | 3 | 4
+
+export interface PriceMatch {
+  rule: PriceRule
+  tier: MatchTier
+}
+
+/** 规则对该 (provider, model) 的命中级别；不适用 → null。 */
+function tierOf(rule: PriceRule, provider: string, model: string): MatchTier | null {
+  if (rule.provider === provider && rule.model === model) return 1
+  if (rule.provider === provider && rule.model === ANY_MODEL) return 2
+  if (rule.provider === '' && rule.model === model) return 3
+  if (rule.provider === '' && rule.model === ANY_MODEL) return 4
+  return null
+}
+
+/** 时间具体度：星期限定（2）+ 时段非空（1）。 */
+function specificity(daysMask: number, hours: string): number {
+  return (daysMask === ALL_DAYS_MASK ? 0 : 2) + (hours !== '' ? 1 : 0)
+}
+
+/**
+ * 按时间匹配最合适的规则：先比级别（1 最优），同级别再比时间具体度，
+ * 同级同具体度取数组靠前者。无命中 → undefined（未配置价格）。
+ */
+export function matchPriceAt(
+  provider: string,
+  model: string,
+  time: number,
+  prices: readonly PriceRule[],
+): PriceMatch | undefined {
+  const dayMask = dayMaskAt(time)
+  const hour = new Date(time).getHours()
+  let best: PriceMatch | undefined
+  let bestSpec = -1
+  for (const rule of prices) {
+    const tier = tierOf(rule, provider, model)
+    if (tier === null) continue
+    if (best !== undefined && tier > best.tier) continue
+    const dm = parseDays(rule.days)
+    if (dm === null || (dm & dayMask) === 0) continue
+    if (rule.hours !== '') {
+      const windows = parsePeakWindows(rule.hours)
+      if (windows === null || !isPeakHour(hour, windows)) continue
+    }
+    const spec = specificity(dm, rule.hours)
+    if (best === undefined || tier < best.tier || spec > bestSpec) {
+      best = { rule, tier }
+      bestSpec = spec
+    }
+  }
+  return best
+}
+
+/** 配置校验：未知/非法 → null；缺 provider → ''；days/hours 规范化。 */
+export function normalizeRule(value: unknown): PriceRule | null {
+  if (typeof value !== 'object' || value === null) return null
+  const r = value as Record<string, unknown>
+  if (typeof r.model !== 'string') return null
+  const rawProvider = typeof r.provider === 'string' ? r.provider.trim() : ''
+  if (rawProvider !== '' && (rawProvider.includes('/') || /\s/.test(rawProvider))) return null
+  const rawModel = r.model.trim()
+  if (rawModel === '' || /\s/.test(rawModel)) return null
+  const key = rawProvider === '' ? parseKey(rawModel) : { provider: rawProvider, model: rawModel }
+  if (key === null) return null
+  if (typeof r.days !== 'string' || typeof r.hours !== 'string') return null
+  const dm = parseDays(r.days)
+  if (dm === null) return null
+  if (r.hours !== '' && parsePeakWindows(r.hours) === null) return null
+  const nums = [r.hit, r.miss, r.out]
+  if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) return null
+  return {
+    provider: key.provider,
+    model: key.model,
+    days: canonicalDays(dm),
+    hours: canonicalHours(r.hours),
+    hit: r.hit as number,
+    miss: r.miss as number,
+    out: r.out as number,
+  }
+}

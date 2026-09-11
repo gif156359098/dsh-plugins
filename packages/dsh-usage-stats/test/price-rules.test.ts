@@ -5,9 +5,12 @@ import {
   canonicalHours,
   formatKey,
   isPeakHour,
+  matchPriceAt,
+  normalizeRule,
   parseDays,
   parseKey,
   parsePeakWindows,
+  type PriceRule,
 } from '../src/shared/price-rules'
 
 describe('parseKey', () => {
@@ -96,5 +99,158 @@ describe('hours', () => {
     expect(isPeakHour(9, windows)).toBe(true)
     expect(isPeakHour(11, windows)).toBe(true)
     expect(isPeakHour(12, windows)).toBe(false)
+  })
+})
+
+const rule = (p: Partial<PriceRule>): PriceRule => ({
+  provider: '',
+  model: 'm',
+  days: 'daily',
+  hours: '',
+  hit: 1,
+  miss: 2,
+  out: 3,
+  ...p,
+})
+
+// 2026-09-14 是周一，本地时区 10:00 落在一周的 bit0、9-12 窗口内
+const MONDAY_10 = new Date(2026, 8, 14, 10, 0, 0).getTime()
+
+describe('matchPriceAt 四级优先级', () => {
+  it('级别 1：provider/model 精确', () => {
+    const prices = [rule({ provider: 'uino', model: 'm', miss: 10 })]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)).toEqual({
+      rule: prices[0],
+      tier: 1,
+    })
+  })
+
+  it('级别 2：provider/* 供应商默认价', () => {
+    const prices = [rule({ provider: 'uino', model: '*', miss: 20 })]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)?.tier).toBe(2)
+  })
+
+  it('级别 3：裸 model 跨供应商兜底', () => {
+    const prices = [rule({ model: 'm', miss: 30 })]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)?.tier).toBe(3)
+  })
+
+  it('级别 4：* 全局兜底', () => {
+    const prices = [rule({ model: '*', miss: 40 })]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)?.tier).toBe(4)
+  })
+
+  it('级别优先于时间具体度', () => {
+    const prices = [
+      rule({ provider: 'uino', model: '*', days: 'daily', hours: '', miss: 20 }),
+      rule({ model: 'm', days: 'weekday', hours: '9-12', miss: 30 }),
+    ]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)?.rule.miss).toBe(20)
+  })
+
+  it('同级别内取时间最具体者', () => {
+    const prices = [
+      rule({ model: 'm', days: 'daily', hours: '', miss: 1 }),
+      rule({ model: 'm', days: 'weekday', hours: '9-12', miss: 2 }),
+      rule({ model: 'm', days: 'weekday', hours: '', miss: 3 }),
+    ]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)?.rule.miss).toBe(2)
+  })
+
+  it('同级别同具体度取数组靠前者', () => {
+    const prices = [
+      rule({ model: 'm', days: 'daily', hours: '', miss: 1 }),
+      rule({ model: 'm', days: 'daily', hours: '', miss: 2 }),
+    ]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)?.rule.miss).toBe(1)
+  })
+
+  it('大小写敏感', () => {
+    const prices = [rule({ model: 'DeepSeek-V4-Flash', miss: 5 })]
+    expect(matchPriceAt('uino', 'deepseek-v4-flash', MONDAY_10, prices)).toBeUndefined()
+  })
+
+  it('时间不命中任何规则时返回 undefined', () => {
+    const prices = [rule({ model: 'm', days: 'sat', hours: '' })]
+    expect(matchPriceAt('uino', 'm', MONDAY_10, prices)).toBeUndefined()
+  })
+})
+
+describe('normalizeRule', () => {
+  it('缺 provider 字段视为跨供应商兜底', () => {
+    expect(
+      normalizeRule({ model: 'm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }),
+    ).toEqual({
+      provider: '',
+      model: 'm',
+      days: 'daily',
+      hours: '',
+      hit: 1,
+      miss: 2,
+      out: 3,
+    })
+  })
+
+  it('保留 provider 并规范化 days/hours', () => {
+    expect(
+      normalizeRule({
+        provider: 'uino',
+        model: 'deepseek/deepseek-chat',
+        days: 'mon-fri',
+        hours: '14-18,9-12',
+        hit: 1,
+        miss: 2,
+        out: 3,
+      }),
+    ).toEqual({
+      provider: 'uino',
+      model: 'deepseek/deepseek-chat',
+      days: 'weekday',
+      hours: '9-12,14-18',
+      hit: 1,
+      miss: 2,
+      out: 3,
+    })
+  })
+
+  it('provider 含斜杠或空白时判非法', () => {
+    expect(
+      normalizeRule({
+        provider: 'a/b',
+        model: 'm',
+        days: 'daily',
+        hours: '',
+        hit: 1,
+        miss: 2,
+        out: 3,
+      }),
+    ).toBeNull()
+    expect(
+      normalizeRule({
+        provider: 'a b',
+        model: 'm',
+        days: 'daily',
+        hours: '',
+        hit: 1,
+        miss: 2,
+        out: 3,
+      }),
+    ).toBeNull()
+  })
+
+  it('丢弃非法条目', () => {
+    expect(normalizeRule(null)).toBeNull()
+    expect(
+      normalizeRule({ model: '', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }),
+    ).toBeNull()
+    expect(
+      normalizeRule({ model: 'm', days: 'funday', hours: '', hit: 1, miss: 2, out: 3 }),
+    ).toBeNull()
+    expect(
+      normalizeRule({ model: 'm', days: 'daily', hours: '12-9', hit: 1, miss: 2, out: 3 }),
+    ).toBeNull()
+    expect(
+      normalizeRule({ model: 'm', days: 'daily', hours: '', hit: -1, miss: 2, out: 3 }),
+    ).toBeNull()
   })
 })
