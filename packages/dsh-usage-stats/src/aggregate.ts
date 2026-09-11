@@ -28,7 +28,7 @@ export interface ModelAgg {
   costPeak: number
   costOff: number
   cost: number
-  /** 用 2/3/4 级兜底规则计费时命中的规则键（去重、排序）。 */
+  /** 用 2/3/4 级兜底规则计费时命中的规则键（去重、按首次命中顺序）。 */
   fallback?: string[]
 }
 
@@ -238,7 +238,8 @@ export function summarize(
 
   for (const [key, set] of fallbackByKey) {
     const m = byModel.get(key)
-    if (m !== undefined && set.size > 0) m.fallback = [...set].sort()
+    // Set 天然保留插入顺序 = 首次命中顺序（spec §2.4），不做字典序排序
+    if (m !== undefined && set.size > 0) m.fallback = [...set]
   }
 
   totals.cost = totals.costPeak + totals.costOff

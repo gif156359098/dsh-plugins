@@ -206,6 +206,18 @@ describe('summarize (provider, model)', () => {
     ])
   })
 
+  it('fallback 按首次命中顺序去重（非字典序）', () => {
+    const prices: PriceRule[] = [
+      { provider: 'uino', model: '*', days: 'weekday', hours: '9-12', hit: 0, miss: 1, out: 0 },
+      { provider: '', model: '*', days: 'daily', hours: '', hit: 0, miss: 2, out: 0 },
+    ]
+    // 同属 uino/other 一行：10:00 的记录命中 2 级 uino/*，20:00 的记录（该规则时段不适用）
+    // 落到 4 级全局兜底 *；字典序 ['*','uino/*'] 与首次命中顺序不同，故可锁死保序语义。
+    const off = pRec({ model: 'other', time: new Date(2026, 8, 14, 20, 0, 0).getTime() })
+    const row = summarize([pRec({ model: 'other' }), off], pOpts(prices)).byModel[0]
+    expect(row.fallback).toEqual(['uino/*', '*'])
+  })
+
   it('未定价模型用复合标识', () => {
     const s = summarize([pRec({ provider: 'uino', model: 'nope' })], pOpts([]))
     expect(s.meta.unPricedModels).toEqual(['uino/nope'])
