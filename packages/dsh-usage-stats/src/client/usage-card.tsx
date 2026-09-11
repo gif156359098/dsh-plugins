@@ -39,12 +39,29 @@ function PriceCalc(props: {
   const { t, rules } = props
   const [provider, setProvider] = useState('')
   const [model, setModel] = useState('')
+  const [dateTime, setDateTime] = useState(() => {
+    const now = new Date()
+    const pad = (value: number): string => String(value).padStart(2, '0')
+    return (
+      now.getFullYear() +
+      '-' +
+      pad(now.getMonth() + 1) +
+      '-' +
+      pad(now.getDate()) +
+      'T' +
+      pad(now.getHours()) +
+      ':' +
+      pad(now.getMinutes())
+    )
+  })
+  const time = useMemo(() => {
+    const parsed = new Date(dateTime).getTime()
+    return Number.isFinite(parsed) ? parsed : Date.now()
+  }, [dateTime])
   const match = useMemo(
     () =>
-      model.trim() === ''
-        ? undefined
-        : matchPriceAt(provider.trim(), model.trim(), Date.now(), rules),
-    [provider, model, rules],
+      model.trim() === '' ? undefined : matchPriceAt(provider.trim(), model.trim(), time, rules),
+    [provider, model, time, rules],
   )
   return (
     <div className={styles.calc}>
@@ -64,6 +81,13 @@ function PriceCalc(props: {
         value={model}
         onChange={(e) => setModel(e.target.value)}
       />
+      <input
+        className={styles.input}
+        type="datetime-local"
+        aria-label={t('prices.calc.time')}
+        value={dateTime}
+        onChange={(e) => setDateTime(e.target.value)}
+      />
       <span className={styles.calcResult}>
         {match === undefined
           ? t('prices.calc.none')
@@ -76,7 +100,12 @@ function PriceCalc(props: {
             String(match.rule.miss) +
             ' / ' +
             String(match.rule.out) +
-            ' ¥/M'}
+            ' ¥/M' +
+            ' · ' +
+            t('prices.calc.reference') +
+            ': ' +
+            String(match.rule.miss + match.rule.out) +
+            ' ¥'}
       </span>
     </div>
   )
@@ -97,6 +126,7 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
     () => prefs.getSnapshot(),
   )
   const [catalog, setCatalog] = useState<Catalog | null>(null)
+  const [ledgerModels, setLedgerModels] = useState<{ provider: string; model: string }[]>([])
   const [parseError, setParseError] = useState<{ line: number; text: string } | null>(null)
   const [calcOpen, setCalcOpen] = useState(false)
   const [backfillBusy, setBackfillBusy] = useState(false)
@@ -114,6 +144,28 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
     }
   }, [])
 
+  useEffect(() => {
+    if (prefsSnap.priceView !== 'table') return
+    let alive = true
+    void usage({ range: 'all' })
+      .then((result) => {
+        if (!alive || !result.ok) return
+        const models = new Map<string, { provider: string; model: string }>()
+        for (const row of result.value.byModel) {
+          if (row.model.trim() !== '') models.set(row.provider + '\0' + row.model, row)
+        }
+        for (const key of result.value.meta.unPricedModels) {
+          const parsedKey = parseKey(key)
+          if (parsedKey !== null && parsedKey.model !== '*') models.set(key, parsedKey)
+        }
+        setLedgerModels([...models.values()])
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [prefsSnap.priceView, usage])
+
   // 解析结果按文本缓存（useMemo 依赖是字符串本体 → 文本不变时 rules 及其元素引用不变）：
   // PricesTable 的单元格草稿既有 key（formatKey/days/hours）也有 useEffect([rule]) 两条同步路径，
   // 若每次渲染都重新解析，「文本未变的提交」（如输入 '1.' → 序列化仍是 '1'）也会因新对象引用
@@ -127,15 +179,18 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
     for (const p of catalog?.providers ?? []) map.set(p.id, p.name)
     for (const r of rules)
       if (r.provider !== '' && !map.has(r.provider)) map.set(r.provider, undefined)
+    for (const item of ledgerModels)
+      if (item.provider !== '' && !map.has(item.provider)) map.set(item.provider, undefined)
     return [...map.entries()].map(([id, name]) => ({ id, name }))
-  }, [catalog, rules])
+  }, [catalog, rules, ledgerModels])
 
   const modelOptions = useMemo(() => {
     const set = new Set<string>()
     for (const p of catalog?.providers ?? []) for (const m of p.models) set.add(m.id)
     for (const r of rules) if (r.model !== '*') set.add(r.model)
+    for (const item of ledgerModels) if (item.model !== '*') set.add(item.model)
     return [...set].sort()
-  }, [catalog, rules])
+  }, [catalog, rules, ledgerModels])
 
   // 切表格前置校验：文本有非法行时拒绝切换并提示行号（停留在行编辑）
   const switchView = (next: 'lines' | 'table'): void => {

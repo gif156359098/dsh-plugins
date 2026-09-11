@@ -282,11 +282,20 @@ describe('UsageCard', () => {
           {
             provider: '',
             model: 'deepseek-v4-flash',
+            days: 'weekday',
+            hours: '9-12',
+            hit: 0.05,
+            miss: 2,
+            out: 3,
+          },
+          {
+            provider: '',
+            model: 'deepseek-v4-flash',
             days: 'daily',
             hours: '',
-            hit: 0.05,
-            miss: 1.5,
-            out: 4.5,
+            hit: 0.01,
+            miss: 5,
+            out: 7,
           },
         ],
         retentionDays: 0,
@@ -311,20 +320,30 @@ describe('UsageCard', () => {
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.calc)).toBeTruthy()
     })
-    // 输入顺序与 PriceCalc 的 JSX 一致：供应商、模型
+    // 输入顺序与 PriceCalc 的 JSX 一致：供应商、模型、时刻
     const inputs = host.querySelectorAll<HTMLInputElement>('.' + styles.calc + ' input')
-    expect(inputs.length).toBe(2)
-    // 供应商 uino + 裸名规则 deepseek-v4-flash → 跨供应商兜底（tier 3）
+    expect(inputs.length).toBe(3)
+    expect(inputs[2].type).toBe('datetime-local')
+    // 周一 10:00 命中 weekday 9-12 峰值规则
     setValue(inputs[0], 'uino')
     setValue(inputs[1], 'deepseek-v4-flash')
+    setValue(inputs[2], '2026-09-14T10:00')
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.calcResult)?.textContent).toContain('跨供应商')
     })
     const result = host.querySelector('.' + styles.calcResult) as HTMLElement
     expect(result.textContent).toContain('deepseek-v4-flash')
-    expect(result.textContent).toContain('0.05 / 1.5 / 4.5 ¥/M')
+    expect(result.textContent).toContain('0.05 / 2 / 3 ¥/M')
+    expect(result.textContent).toContain('参考金额（1M 未命中输入 + 1M 输出）: 5 ¥')
+    // 改到闲时规则后，命中价格和参考金额随时段变化
+    setValue(inputs[2], '2026-09-14T13:00')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.calcResult)?.textContent).toContain('0.01 / 5 / 7 ¥/M')
+    })
     // 试算纯只读：不改 pricesText、不产生未保存修改
-    expect(model.getSnapshot().pricesText).toBe('deepseek-v4-flash daily 0.05 1.5 4.5')
+    expect(model.getSnapshot().pricesText).toBe(
+      'deepseek-v4-flash weekday 9-12 0.05 2 3\ndeepseek-v4-flash daily 0.01 5 7',
+    )
     expect(model.getSnapshot().dirty).toBe(false)
     // 无命中 → 提示按 0 计费
     setValue(inputs[1], 'no-such-model')
@@ -338,6 +357,63 @@ describe('UsageCard', () => {
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.calc)).toBeNull()
     })
+    root.unmount()
+    host.remove()
+  })
+  it('账本摘要中的模型出现在价格候选中', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({ enabled: true, prices: [], retentionDays: 0, refreshSeconds: 15 }),
+    )
+    const usage = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        totals: {
+          requests: 0,
+          inputHit: 0,
+          inputMiss: 0,
+          output: 0,
+          tokens: 0,
+          costPeak: 0,
+          costOff: 0,
+          cost: 0,
+          models: 1,
+          providers: 1,
+        },
+        byModel: [
+          {
+            provider: 'ledger-provider',
+            model: 'ledger-model',
+            requests: 0,
+            inputHit: 0,
+            inputMiss: 0,
+            output: 0,
+            tokens: 0,
+            costPeak: 0,
+            costOff: 0,
+            cost: 0,
+          },
+        ],
+        daily: [],
+        hourly: [],
+        meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+      },
+    }))
+    const prefs = stubPrefs()
+    root.render(<UsageCard t={tZh} model={model} prefs={prefs} usage={usage} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(
+        host.querySelector('datalist#ust-providers option[value="ledger-provider"]'),
+      ).toBeTruthy()
+      expect(host.querySelector('datalist#ust-models option[value="ledger-model"]')).toBeTruthy()
+    })
+    expect(usage).toHaveBeenCalledWith({ range: 'all' })
     root.unmount()
     host.remove()
   })
