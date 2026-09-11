@@ -17,7 +17,9 @@ const dict = dictionaries().zh
 // 组件传相对键（'sync.*'）；带 usage-stats. 前缀的键也容错，避免测试比实现更脆。
 const t = (key: string): string => dict[key] ?? dict[key.replace(/^usage-stats\./, '')] ?? key
 
-const prices = [{ model: 'deepseek-flash', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }]
+const prices = [
+  { provider: '', model: 'deepseek-flash', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+]
 const sources = [{ url: 'https://example.com/a', title: 'A' }]
 
 function mockResult(value: Record<string, unknown>): void {

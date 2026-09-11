@@ -1,35 +1,29 @@
 import {
-  canonicalDays,
-  canonicalHours,
-  parseDays,
+  formatKey,
   parsePeakWindows,
+  parsePriceLines,
+  parsePriceLinesDetailed,
+  serializePriceLines,
   type HourWindow,
   type PriceRule,
 } from '../shared/price-rules'
 import type { ChartMetric, ChartType, TokenUnit } from './charts'
 
+// 文本解析/序列化统一由 shared 提供（host 与 client 同一份实现）；此处 re-export
+// 让既有 client 调用点（sync-dialog、测试）的 import 保持不变。
+export { formatKey, parsePriceLines, parsePriceLinesDetailed, serializePriceLines }
 export type { HourWindow, PriceRule }
 
-/** 与 shared 的 PriceRule 同构、暂不含 provider：本任务未迁移解析器，
- * 现有 parsePriceLines/serializePriceLines 与既有测试都按 6 字段工作
- * （Task 3 迁移后统一为 PriceRule）。 */
-export type PriceRow = Omit<PriceRule, 'provider'>
-
-export const DEFAULT_PRICES_TEXT = [
-  'deepseek-v4-flash weekday 9-12,14-18 0.10 3.0 9.0',
-  'deepseek-v4-flash daily 0.05 1.5 4.5',
-  'deepseek-v4-pro weekday 9-12,14-18 0.30 9.0 27.0',
-  'deepseek-v4-pro daily 0.15 4.5 13.5',
-  'deepseek-v4-flash-vision-exp weekday 9-12,14-18 0.10 3.0 9.0',
-  'deepseek-v4-flash-vision-exp daily 0.05 1.5 4.5',
-].join('\n')
+/** 兼容别名：client 侧历史名称，语义已与 shared 的 `PriceRule` 一致（设计 §4.2）。
+ * 新代码请直接用 `PriceRule`。 */
+export type PriceRow = PriceRule
 
 /**
  * 从价格表推导 24h 高峰高亮窗口：收集所有规则带时段（hours 非空）的
  * 时段并集（排序、重叠/衔接合并）。任何规则都不带时段 → 空串
  * （第三方全天同价 → 24h 图不高亮，避免误导）。
  */
-export function deriveWindowsText(prices: readonly PriceRow[]): string {
+export function deriveWindowsText(prices: readonly PriceRule[]): string {
   const all: HourWindow[] = []
   for (const p of prices) {
     if (p.hours === '') continue
@@ -48,66 +42,6 @@ export function deriveWindowsText(prices: readonly PriceRow[]): string {
   return merged.map(([s, e]) => s + '-' + e).join(',')
 }
 
-/**
- * 解析价格表文本（每行一条规则）：
- *   MODEL [DAYS] [HOURS] HIT MISS OUT
- * 中段 token（DAYS/HOURS）个数 0~1~2，按语义消歧：
- *   0 个          → days=daily、hours 全天
- *   1 个          → 可作星期（parseDays 命中）或时段（window 命中）：
- *                   前者 days，后者 days=daily + hours
- *   2 个          → 第一个为星期、第二个为时段
- *   其他          → 非法
- * 同一模型允许多行（不同时间多条规则）；任一行非法 → 整体 null。
- * 返回规则已规范化（days/hours canonical，排序去重）。
- */
-export function parsePriceLines(text: string): PriceRow[] | null {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0)
-  if (lines.length === 0) return []
-  const out: PriceRow[] = []
-  for (const line of lines) {
-    const parts = line.split(/\s+/)
-    // 模型名至少 2 个字符（测试契约：单字符模型名视为非法）
-    if (parts[0].length < 2) return null
-    if (parts.length < 4) return null // model + 至少 3 个数字
-    const mid = parts.slice(1, -3)
-    if (mid.length > 2) return null
-    let days = 'daily'
-    let hours = ''
-    if (mid.length === 1) {
-      const dm = parseDays(mid[0])
-      if (dm !== null) {
-        days = canonicalDays(dm)
-      } else if (parsePeakWindows(mid[0]) !== null) {
-        hours = canonicalHours(mid[0])
-      } else {
-        return null
-      }
-    } else if (mid.length === 2) {
-      const dm = parseDays(mid[0])
-      if (dm === null || parsePeakWindows(mid[1]) === null) return null
-      days = canonicalDays(dm)
-      hours = canonicalHours(mid[1])
-    }
-    const nums = parts.slice(-3).map(Number)
-    if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null
-    out.push({ model: parts[0], days, hours, hit: nums[0], miss: nums[1], out: nums[2] })
-  }
-  return out
-}
-
-export function serializePriceLines(prices: PriceRow[]): string {
-  return prices
-    .map((p) => {
-      const head = [p.model, p.days]
-      const tail = [p.hit, p.miss, p.out]
-      return [...head, ...(p.hours !== '' ? [p.hours] : []), ...tail].join(' ')
-    })
-    .join('\n')
-}
-
 export interface UiPrefs {
   metric: ChartMetric
   unit: TokenUnit
@@ -117,7 +51,7 @@ export interface UiPrefs {
 export interface UsageStatsConfigLike {
   enabled?: boolean
   sidebarCost?: boolean
-  prices?: PriceRow[]
+  prices?: PriceRule[]
   retentionDays?: number
   refreshSeconds?: number
   ui?: UiPrefs

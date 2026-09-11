@@ -35,6 +35,7 @@ describe('parsePriceLines', () => {
     const r = parsePriceLines(lines)
     expect(r).toHaveLength(4)
     expect(r![0]).toEqual({
+      provider: '',
       model: 'deepseek-v4-flash',
       days: 'weekday',
       hours: '9-12,14-18',
@@ -43,6 +44,7 @@ describe('parsePriceLines', () => {
       out: 9,
     })
     expect(r![1]).toEqual({
+      provider: '',
       model: 'deepseek-v4-flash',
       days: 'daily',
       hours: '',
@@ -51,9 +53,18 @@ describe('parsePriceLines', () => {
       out: 4.5,
     })
     // 3-token：缺省 daily + 全天
-    expect(r![2]).toEqual({ model: 'glm-4.5', days: 'daily', hours: '', hit: 5, miss: 2, out: 20 })
+    expect(r![2]).toEqual({
+      provider: '',
+      model: 'glm-4.5',
+      days: 'daily',
+      hours: '',
+      hit: 5,
+      miss: 2,
+      out: 20,
+    })
     // 组合天 + 时段，canonical 归一（mon-fri,sat = mon-sat 连续；8-10 排序）
     expect(r![3]).toEqual({
+      provider: '',
       model: 'gpt-4.1',
       days: 'mon-sat',
       hours: '8-10',
@@ -101,15 +112,25 @@ describe('deriveWindowsText', () => {
   it('collects and merges windows from rules with hours across models', () => {
     expect(
       deriveWindowsText([
-        { model: 'm1', days: 'weekday', hours: '9-12,14-18', hit: 1, miss: 2, out: 3 },
-        { model: 'm2', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
-        { model: 'm3', days: 'weekend', hours: '10-13', hit: 1, miss: 2, out: 3 },
+        {
+          provider: '',
+          model: 'm1',
+          days: 'weekday',
+          hours: '9-12,14-18',
+          hit: 1,
+          miss: 2,
+          out: 3,
+        },
+        { provider: '', model: 'm2', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+        { provider: '', model: 'm3', days: 'weekend', hours: '10-13', hit: 1, miss: 2, out: 3 },
       ]),
     ).toBe('9-13,14-18') // 10-13 与 9-12 衔接合并为 9-13
   })
   it('returns empty when no rule carries hours (third-party flat pricing)', () => {
     expect(
-      deriveWindowsText([{ model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }]),
+      deriveWindowsText([
+        { provider: '', model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+      ]),
     ).toBe('')
     expect(deriveWindowsText([])).toBe('')
   })
@@ -121,8 +142,16 @@ describe('createCardModel', () => {
       enabled: false,
       sidebarCost: false,
       prices: [
-        { model: 'm1', days: 'weekday', hours: '9-12,14-18', hit: 1, miss: 2, out: 3 },
-        { model: 'm1', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
+        {
+          provider: '',
+          model: 'm1',
+          days: 'weekday',
+          hours: '9-12,14-18',
+          hit: 1,
+          miss: 2,
+          out: 3,
+        },
+        { provider: '', model: 'm1', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
       ],
       retentionDays: 7,
       refreshSeconds: 8,
@@ -163,8 +192,16 @@ describe('createCardModel', () => {
       enabled: true,
       sidebarCost: true,
       prices: [
-        { model: 'm1', days: 'weekday', hours: '9-12,14-18', hit: 1, miss: 2, out: 3 },
-        { model: 'm1', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
+        {
+          provider: '',
+          model: 'm1',
+          days: 'weekday',
+          hours: '9-12,14-18',
+          hit: 1,
+          miss: 2,
+          out: 3,
+        },
+        { provider: '', model: 'm1', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
       ],
       retentionDays: 30,
       refreshSeconds: 10,
@@ -255,7 +292,7 @@ describe('createCardModel.replacePrices', () => {
     expect(m.getSnapshot().dirty).toBe(false)
     expect(b.saved).toHaveLength(1)
     expect((b.saved[0] as { prices: unknown[] }).prices).toEqual([
-      { model: 'glm-4.5', days: 'daily', hours: '', hit: 5, miss: 2, out: 20 },
+      { provider: '', model: 'glm-4.5', days: 'daily', hours: '', hit: 5, miss: 2, out: 20 },
     ])
   })
   it('stages only (no save) when other fields are invalid', async () => {

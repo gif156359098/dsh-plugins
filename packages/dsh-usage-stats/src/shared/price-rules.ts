@@ -234,3 +234,79 @@ export function normalizeRule(value: unknown): PriceRule | null {
     out: r.out as number,
   }
 }
+
+export interface LineError {
+  line: number
+  text: string
+}
+
+/**
+ * 单行文本 → 规则：`[provider/]model [DAYS] [HOURS] HIT MISS OUT`。
+ * 中段 token 消歧：0 个 → daily 全天；1 个 → 先按星期解析，失败再按时段；2 个 → 星期 + 时段。
+ */
+export function parsePriceLine(line: string): PriceRule | null {
+  const parts = line.trim().split(/\s+/)
+  if (parts.length < 4) return null
+  const key = parseKey(parts[0])
+  // 单字符模型名非法（沿用既有文本契约）；'*' 是通配哨兵（provider/* 与全局兜底），放行。
+  if (key === null || (key.model.length < 2 && key.model !== ANY_MODEL)) return null
+  const mid = parts.slice(1, -3)
+  if (mid.length > 2) return null
+  let days = 'daily'
+  let hours = ''
+  if (mid.length === 1) {
+    const dm = parseDays(mid[0])
+    if (dm !== null) days = canonicalDays(dm)
+    else if (parsePeakWindows(mid[0]) !== null) hours = canonicalHours(mid[0])
+    else return null
+  } else if (mid.length === 2) {
+    const dm = parseDays(mid[0])
+    if (dm === null || parsePeakWindows(mid[1]) === null) return null
+    days = canonicalDays(dm)
+    hours = canonicalHours(mid[1])
+  }
+  const nums = parts.slice(-3).map(Number)
+  if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null
+  return {
+    provider: key.provider,
+    model: key.model,
+    days,
+    hours,
+    hit: nums[0],
+    miss: nums[1],
+    out: nums[2],
+  }
+}
+
+/** 逐行解析并记录非法行（1-based 行号）。 */
+export function parsePriceLinesDetailed(text: string): { rules: PriceRule[]; errors: LineError[] } {
+  const rules: PriceRule[] = []
+  const errors: LineError[] = []
+  const lines = text.split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i].trim()
+    if (rawLine === '') continue
+    const rule = parsePriceLine(rawLine)
+    if (rule === null) errors.push({ line: i + 1, text: rawLine })
+    else rules.push(rule)
+  }
+  // 契约：errors 非空时 rules 必为空数组（调用方读同一对象即可）。
+  return errors.length > 0 ? { rules: [], errors } : { rules, errors }
+}
+
+/** 全量解析：任一行非法 → null（保持既有调用点语义）。 */
+export function parsePriceLines(text: string): PriceRule[] | null {
+  const { rules, errors } = parsePriceLinesDetailed(text)
+  return errors.length > 0 ? null : rules
+}
+
+/** 规则数组 → 文本（每行一条；空时段省略）。 */
+export function serializePriceLines(rules: readonly PriceRule[]): string {
+  return rules
+    .map((p) => {
+      const head = [formatKey(p), p.days]
+      const tail = [p.hit, p.miss, p.out]
+      return [...head, ...(p.hours !== '' ? [p.hours] : []), ...tail].join(' ')
+    })
+    .join('\n')
+}

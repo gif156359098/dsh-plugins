@@ -10,6 +10,10 @@ import {
   parseDays,
   parseKey,
   parsePeakWindows,
+  parsePriceLine,
+  parsePriceLines,
+  parsePriceLinesDetailed,
+  serializePriceLines,
   type PriceRule,
 } from '../src/shared/price-rules'
 
@@ -252,5 +256,97 @@ describe('normalizeRule', () => {
     expect(
       normalizeRule({ model: 'm', days: 'daily', hours: '', hit: -1, miss: 2, out: 3 }),
     ).toBeNull()
+  })
+})
+
+describe('文本行解析', () => {
+  it('解析带 provider 前缀的行', () => {
+    expect(parsePriceLine('uino/gpt-5.6-terra daily 3 15 45')).toEqual({
+      provider: 'uino',
+      model: 'gpt-5.6-terra',
+      days: 'daily',
+      hours: '',
+      hit: 3,
+      miss: 15,
+      out: 45,
+    })
+  })
+
+  it('解析供应商默认价行（uino/*）', () => {
+    expect(parsePriceLine('uino/* daily 0.5 2 6')).toEqual({
+      provider: 'uino',
+      model: '*',
+      days: 'daily',
+      hours: '',
+      hit: 0.5,
+      miss: 2,
+      out: 6,
+    })
+  })
+
+  it('解析无 provider 的旧写法（跨供应商兜底）', () => {
+    expect(parsePriceLine('deepseek-v4-flash daily 0.05 1.5 4.5')).toEqual({
+      provider: '',
+      model: 'deepseek-v4-flash',
+      days: 'daily',
+      hours: '',
+      hit: 0.05,
+      miss: 1.5,
+      out: 4.5,
+    })
+  })
+
+  it('中段 1 个 token 时按语义消歧（星期 vs 时段）', () => {
+    expect(parsePriceLine('m1 weekday 1 2 3')?.days).toBe('weekday')
+    expect(parsePriceLine('m1 9-12 1 2 3')).toMatchObject({ days: 'daily', hours: '9-12' })
+  })
+
+  it('中段 2 个 token 为星期 + 时段', () => {
+    expect(parsePriceLine('m1 weekday 9-12,14-18 1 2 3')).toMatchObject({
+      days: 'weekday',
+      hours: '9-12,14-18',
+    })
+  })
+
+  it('模型名带斜杠时按首个斜杠分割', () => {
+    expect(parsePriceLine('openrouter/deepseek/deepseek-chat daily 1 2 3')).toMatchObject({
+      provider: 'openrouter',
+      model: 'deepseek/deepseek-chat',
+    })
+  })
+
+  it('拒绝非法行', () => {
+    expect(parsePriceLine('m')).toBeNull()
+    expect(parsePriceLine('m1 daily weekday 9-12 1 2 3')).toBeNull() // 中段 token 过多
+    expect(parsePriceLine('m1 daily 1 2 -3')).toBeNull() // 负数
+    // 单字符模型名非法（'*' 除外）
+    expect(parsePriceLine('x daily 1 2 3')).toBeNull()
+  })
+})
+
+describe('parsePriceLines / parsePriceLinesDetailed', () => {
+  it('整体解析成功', () => {
+    const rules = parsePriceLines('m1 daily 1 2 3\nn1 weekday 9-12 4 5 6')
+    expect(rules).toHaveLength(2)
+  })
+
+  it('任一行非法 → parsePriceLines 返回 null，detailed 给出行号', () => {
+    expect(parsePriceLines('m1 daily 1 2 3\nbad line')).toBeNull()
+    expect(parsePriceLinesDetailed('m1 daily 1 2 3\nbad line')).toEqual({
+      rules: [],
+      errors: [{ line: 2, text: 'bad line' }],
+    })
+  })
+
+  it('空文本 = 空价格表（现状语义）', () => {
+    expect(parsePriceLines('')).toEqual([])
+    expect(parsePriceLinesDetailed('')).toEqual({ rules: [], errors: [] })
+  })
+})
+
+describe('serializePriceLines', () => {
+  it('省略空时段，往返无损', () => {
+    const text = 'uino/* daily 0.5 2 6\nm1 weekday 9-12 1 2 3'
+    expect(serializePriceLines(parsePriceLines(text)!)).toBe(text)
   })
 })
