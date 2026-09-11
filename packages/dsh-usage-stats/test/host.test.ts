@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { UsageStatsService } from '../src/index'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { apply, UsageStatsService } from '../src/index'
 import { Ledger, type LedgerRow } from '../src/ledger'
 
 let dir: string
@@ -30,6 +31,59 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 // 简报缺陷修复：Service 构造器在 super(ctx, "usageStats") 中调用 ctx.reflect.provide，
 // 测试需传入最小 Context 占位作为第一参数（生产 apply() 由 cordis 传入真实 ctx）。
 const fakeCtx = { reflect: { provide: () => {} } } as never
+
+class FakeResponse {
+  status = 0
+  body = ''
+  writeHead(status: number) {
+    this.status = status
+    return this
+  }
+  end(body = '') {
+    this.body = body
+    return this
+  }
+}
+
+interface TestRoute {
+  path: string
+  handler: (req: { method: string }, res: unknown) => Promise<void>
+}
+
+/**
+ * 起一个真实 cordis Context：由 active 插件 fiber 提供 webServer 与 llm
+ * （服务提供者的 fiber 必须 ACTIVE，ctx.get 才解析得到），再跑真实 apply()，
+ * 返回 GET /usage-stats/catalog 的调用入口。
+ */
+async function bootCatalog(llm: unknown) {
+  const ctx = new Context()
+  const routes: TestRoute[] = []
+  const provide = (c: Context, name: string, value: unknown) =>
+    (c.provide as (name: string, value: unknown) => () => void)(name, value)
+  const loader = ctx.plugin({
+    name: 'test-services',
+    apply: (c) => {
+      provide(c, 'webServer', {
+        register: (route: TestRoute) => {
+          routes.push(route)
+          return () => {}
+        },
+      })
+      provide(c, 'llm', llm)
+    },
+  })
+  await loader
+  await apply(ctx)
+  const route = routes.find((r) => r.path === '/usage-stats/catalog')
+  if (route === undefined) throw new Error('catalog route not registered')
+  return {
+    call: async () => {
+      const res = new FakeResponse()
+      await route.handler({ method: 'GET' }, res)
+      return JSON.parse(res.body)
+    },
+  }
+}
 
 describe('UsageStatsService.summary', () => {
   it('aggregates the ledger with live config (peak hour -> peak price)', async () => {
@@ -151,5 +205,42 @@ describe('UsageStatsService.summary', () => {
       now: () => Date.now(),
     } as never)
     expect((await svc0.summary({ range: 'today' })).meta.writeFailures).toBe(0)
+  })
+})
+
+describe('catalog 装配（loadCatalog 缓存）', () => {
+  let prevHome: string | undefined
+  beforeEach(() => {
+    prevHome = process.env.DSH_HOME
+    process.env.DSH_HOME = dir
+  })
+  afterEach(() => {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+  })
+
+  it('所有来源都抛错时不缓存空目录：第二次请求真正重试', async () => {
+    const listProviders = vi.fn(() => {
+      throw new Error('boom')
+    })
+    const app = await bootCatalog({
+      listProviders,
+      listConfigurableProviders: () => {
+        throw new Error('boom')
+      },
+      listModels: async () => {
+        throw new Error('boom')
+      },
+    })
+    expect(await app.call()).toEqual({ ok: true, value: { providers: [] } })
+    expect(await app.call()).toEqual({ ok: true, value: { providers: [] } })
+    expect(listProviders).toHaveBeenCalledTimes(2)
+  })
+  it('查询成功但目录为空时照常缓存 30 秒', async () => {
+    const listProviders = vi.fn(() => [])
+    const app = await bootCatalog({ listProviders })
+    await app.call()
+    await app.call()
+    expect(listProviders).toHaveBeenCalledTimes(1)
   })
 })

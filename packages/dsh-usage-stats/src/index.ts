@@ -155,6 +155,10 @@ export async function apply(ctx: Context): Promise<void> {
     if (llm === undefined) return { providers: [] }
     const providers: CatalogProvider[] = []
     const seen = new Set<string>()
+    // 本轮是否发生过查询错误（实例形状不符 / 方法抛错）。全部来源都失败时
+    // 返回的空目录**不写缓存**：一次瞬时故障不能被放大成 30 秒的「没有任何
+    // 供应商/模型」（用户在这段时间里怎么刷新都看不到目录）。
+    let failed = false
     try {
       for (const p of llm.listProviders()) {
         if (seen.has(p.id)) continue
@@ -162,6 +166,7 @@ export async function apply(ctx: Context): Promise<void> {
         providers.push({ id: p.id, name: p.name, models: [] })
       }
     } catch {
+      failed = true
       /* 目录不可用：忽略该来源 */
     }
     try {
@@ -171,6 +176,7 @@ export async function apply(ctx: Context): Promise<void> {
         providers.push({ id: entry.provider, name: entry.displayName, models: [] })
       }
     } catch {
+      failed = true
       /* 同上 */
     }
     for (const provider of providers) {
@@ -181,10 +187,14 @@ export async function apply(ctx: Context): Promise<void> {
           name: m.name,
         }))
       } catch {
+        failed = true
         provider.models = []
       }
     }
     const value: Catalog = { providers }
+    // 失败且合并结果为空 → 不缓存（下一次请求真正重试）；部分来源成功、
+    // 或查询成功但目录确实为空 → 照常缓存 30s。
+    if (failed && providers.length === 0) return value
     catalogCache = { at: now, value }
     return value
   }
