@@ -1,18 +1,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import {
-  canonicalDays,
-  DEFAULT_PEAK_WINDOWS,
-  DEFAULT_PRICES,
-  parseDays,
-  parsePeakWindows,
-  type PriceRule,
-} from './pricing'
+import { DEFAULT_PRICES, normalizeRule, type PriceRule } from './pricing'
 
 export interface UiPrefs {
   metric: 'cost' | 'tokens'
   unit: 'km' | 'cn'
   chart: 'bar' | 'line'
+  priceView: 'lines' | 'table'
 }
 
 export interface UsageStatsConfig {
@@ -30,7 +24,7 @@ export const DEFAULT_CONFIG: UsageStatsConfig = {
   prices: DEFAULT_PRICES,
   retentionDays: 0,
   refreshSeconds: 15,
-  ui: { metric: 'cost', unit: 'km', chart: 'bar' },
+  ui: { metric: 'cost', unit: 'km', chart: 'bar', priceView: 'lines' },
 }
 
 function intIn(value: unknown, max: number, fallback: number): number {
@@ -39,81 +33,15 @@ function intIn(value: unknown, max: number, fallback: number): number {
     : fallback
 }
 
-/** 旧 v1 价格行（peak/off 双档，依赖全局高峰窗口）→ 判定。 */
-function isLegacyPriceRow(r: Record<string, unknown>): boolean {
-  const keys = ['peakHit', 'peakMiss', 'peakOut', 'offHit', 'offMiss', 'offOut'] as const
-  return keys.every((k) => typeof r[k] === 'number')
-}
-
-/** 时段文本规范化：解析成功后重排为 \"s-e,s-e\"（排序去重窗口）。 */
-function canonicalHours(text: string): string {
-  if (text === '') return ''
-  const windows = parsePeakWindows(text)
-  if (windows === null) return text
-  const sorted = [...windows].sort((a, b) => a[0] - b[0])
-  return sorted.map(([s, e]) => s + '-' + e).join(',')
-}
-
-/**
- * 校验并归一化一个价格条目 → 展开的规则数组（v1 旧格式 → 2 条；
- * v2 新格式 → 1 条）；非法 → null。
- *
- * 旧格式迁移（加载时自动，语义与 v1 完全等价）：
- *   高峰规则 = weekday <全局窗口> 高峰价（最具体）
- *   闲时规则 = daily 全天 闲时价（兜底）
- * 因此周六/周日天然命中 daily 兜底 → 闲时价；工作日高峰窗口内命中
- * weekday+hours → 高峰价；工作日其他时间命中 daily → 闲时价。
- */
-function priceRules(value: unknown, peakWindows: string): PriceRule[] | null {
-  if (typeof value !== 'object' || value === null) return null
-  const r = value as Record<string, unknown>
-  if (typeof r.model !== 'string' || r.model.length === 0) return null
-
-  if (isLegacyPriceRow(r)) {
-    const peakHit = r.peakHit
-    const peakMiss = r.peakMiss
-    const peakOut = r.peakOut
-    const offHit = r.offHit
-    const offMiss = r.offMiss
-    const offOut = r.offOut
-    const nums = [peakHit, peakMiss, peakOut, offHit, offMiss, offOut]
-    if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) return null
-    return [
-      {
-        model: r.model,
-        days: 'weekday',
-        hours: peakWindows,
-        hit: peakHit as number,
-        miss: peakMiss as number,
-        out: peakOut as number,
-      },
-      {
-        model: r.model,
-        days: 'daily',
-        hours: '',
-        hit: offHit as number,
-        miss: offMiss as number,
-        out: offOut as number,
-      },
-    ]
+/** 逐条校验价格规则；非法条目丢弃（保持既有语义）。 */
+function priceRules(value: unknown): PriceRule[] {
+  if (!Array.isArray(value)) return []
+  const out: PriceRule[] = []
+  for (const item of value) {
+    const rule = normalizeRule(item)
+    if (rule !== null) out.push(rule)
   }
-
-  if (typeof r.days !== 'string' || typeof r.hours !== 'string') return null
-  const dm = parseDays(r.days)
-  if (dm === null) return null
-  if (r.hours !== '' && parsePeakWindows(r.hours) === null) return null
-  const nums = [r.hit, r.miss, r.out]
-  if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) return null
-  return [
-    {
-      model: r.model,
-      days: canonicalDays(dm),
-      hours: canonicalHours(r.hours),
-      hit: r.hit as number,
-      miss: r.miss as number,
-      out: r.out as number,
-    },
-  ]
+  return out
 }
 
 function uiPrefs(value: unknown): UiPrefs {
@@ -122,6 +50,7 @@ function uiPrefs(value: unknown): UiPrefs {
     metric: p.metric === 'tokens' ? 'tokens' : 'cost',
     unit: p.unit === 'cn' ? 'cn' : 'km',
     chart: p.chart === 'line' ? 'line' : 'bar',
+    priceView: p.priceView === 'table' ? 'table' : 'lines',
   }
 }
 
@@ -131,21 +60,11 @@ export function normalizeConfig(partial: unknown): UsageStatsConfig {
     string,
     unknown
   >
-  // 旧 v1 兼容：config 结构已移除独立 peakWindows 字段，但旧文件可能仍带着它
-  // （或旧格式价格行依赖它展开）。此处仅宽容读取一次用于迁移（无效 → 默认
-  // 窗口），不再写回新配置——迁移产物是自含 days+hours 的 v2 规则。
-  const legacyWindows =
-    typeof p.peakWindows === 'string' && parsePeakWindows(p.peakWindows) !== null
-      ? canonicalHours(p.peakWindows)
-      : DEFAULT_PEAK_WINDOWS
-  const prices = Array.isArray(p.prices)
-    ? p.prices
-        .flatMap((v) => priceRules(v, legacyWindows) ?? [])
-        .filter((r): r is PriceRule => r !== null)
-    : []
+  const prices = priceRules(p.prices)
   return {
     enabled: typeof p.enabled === 'boolean' ? p.enabled : DEFAULT_CONFIG.enabled,
     sidebarCost: typeof p.sidebarCost === 'boolean' ? p.sidebarCost : DEFAULT_CONFIG.sidebarCost,
+    // 校验后一条规则都不剩（缺失或全部非法）→ 回退默认价格表（空价格表兜底）
     prices: prices.length > 0 ? prices : DEFAULT_CONFIG.prices,
     retentionDays: intIn(p.retentionDays, 3650, DEFAULT_CONFIG.retentionDays),
     refreshSeconds: intIn(p.refreshSeconds, 3600, DEFAULT_CONFIG.refreshSeconds),

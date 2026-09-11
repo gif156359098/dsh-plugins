@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ConfigStore, DEFAULT_CONFIG, normalizeConfig } from '../src/config-store'
-import { DEFAULT_PEAK_WINDOWS, matchPriceAt, type PriceRule } from '../src/pricing'
+import type { PriceRule } from '../src/pricing'
 
 let dir: string
 beforeEach(() => {
@@ -14,6 +14,7 @@ afterEach(() => {
 })
 
 const v2 = (over: Partial<PriceRule> = {}): PriceRule => ({
+  provider: '',
   model: 'm-x',
   days: 'daily',
   hours: '',
@@ -23,35 +24,22 @@ const v2 = (over: Partial<PriceRule> = {}): PriceRule => ({
   ...over,
 })
 
-const legacy = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  model: 'm-x',
-  peakHit: 1,
-  peakMiss: 2,
-  peakOut: 3,
-  offHit: 4,
-  offMiss: 5,
-  offOut: 6,
-  ...over,
-})
-
 describe('normalizeConfig', () => {
   it('fills defaults for empty input', () => {
     expect(normalizeConfig({})).toEqual(DEFAULT_CONFIG)
     expect(normalizeConfig(null)).toEqual(DEFAULT_CONFIG)
     expect(normalizeConfig(undefined)).toEqual(DEFAULT_CONFIG)
   })
-  it('keeps valid v2 price rules (legacy peakWindows field is dropped)', () => {
+  it('keeps valid v2 price rules', () => {
     const cfg = normalizeConfig({
       enabled: false,
       sidebarCost: false,
-      peakWindows: '8-10,20-22',
       prices: [v2({ model: 'glm-4.5', days: 'mon-fri', hours: '9-12' })],
       retentionDays: 30,
       refreshSeconds: 60,
     })
     expect(cfg.enabled).toBe(false)
     expect(cfg.sidebarCost).toBe(false)
-    expect('peakWindows' in cfg).toBe(false)
     expect(cfg.prices).toEqual([v2({ model: 'glm-4.5', days: 'weekday', hours: '9-12' })])
     expect(cfg.retentionDays).toBe(30)
     expect(cfg.refreshSeconds).toBe(60)
@@ -68,51 +56,54 @@ describe('normalizeConfig', () => {
     })
     expect(cfg.prices).toEqual([v2({ model: 'ok-m3' })])
   })
-})
-
-describe('normalizeConfig legacy migration', () => {
-  it('expands a legacy 6-column row into weekday+hours peak and daily fallback', () => {
+  it('保留 provider 字段并规范化', () => {
     const cfg = normalizeConfig({
-      peakWindows: '9-12,14-18',
-      prices: [legacy({ model: 'deepseek-v4-flash' })],
+      prices: [
+        {
+          provider: 'uino',
+          model: 'gpt-5.6-terra',
+          days: 'daily',
+          hours: '',
+          hit: 1,
+          miss: 2,
+          out: 3,
+        },
+        { model: 'm', days: 'weekday', hours: '9-12', hit: 4, miss: 5, out: 6 },
+      ],
     })
     expect(cfg.prices).toEqual([
       {
-        model: 'deepseek-v4-flash',
-        days: 'weekday',
-        hours: '9-12,14-18',
+        provider: 'uino',
+        model: 'gpt-5.6-terra',
+        days: 'daily',
+        hours: '',
         hit: 1,
         miss: 2,
         out: 3,
       },
-      {
-        model: 'deepseek-v4-flash',
-        days: 'daily',
-        hours: '',
-        hit: 4,
-        miss: 5,
-        out: 6,
-      },
+      { provider: '', model: 'm', days: 'weekday', hours: '9-12', hit: 4, miss: 5, out: 6 },
     ])
-    // 周末记录（旧语义：周六/周日全天闲时）→ daily 兜底
-    const sunday = matchPriceAt(
-      'deepseek-v4-flash',
-      new Date(2026, 7, 16, 10).getTime(),
-      cfg.prices,
-    )
-    expect(sunday?.miss).toBe(5)
   })
-  it('uses the legacy peakWindows when migrating (invalid -> default window)', () => {
-    const cfg = normalizeConfig({ peakWindows: 'bad', prices: [legacy()] })
-    expect(cfg.prices[0].hours).toBe(DEFAULT_PEAK_WINDOWS)
+  it('丢弃非法条目而非整表回退', () => {
+    const cfg = normalizeConfig({
+      prices: [
+        { provider: 'a/b', model: 'm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+        { provider: 'uino', model: 'm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+      ],
+    })
+    expect(cfg.prices).toHaveLength(1)
+    expect(cfg.prices[0].provider).toBe('uino')
   })
-  it('rejects legacy rows with negative numbers', () => {
-    const cfg = normalizeConfig({ prices: [legacy({ peakHit: -1 })] })
+  it('所有条目都非法时回退默认价格表（空价格表兜底）', () => {
+    const cfg = normalizeConfig({
+      prices: [
+        { provider: 'a/b', model: 'm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+        { provider: 'uino', model: '', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+        { provider: 'uino', model: 'm', days: 'nope', hours: '', hit: 1, miss: 2, out: 3 },
+        'junk',
+      ],
+    })
     expect(cfg.prices).toEqual(DEFAULT_CONFIG.prices)
-  })
-  it('prices keep the legacy model name untouched', () => {
-    const cfg = normalizeConfig({ prices: [legacy({ model: 'deepseek-v4-pro' })] })
-    expect(cfg.prices[0].model).toBe('deepseek-v4-pro')
   })
 })
 
@@ -141,68 +132,45 @@ describe('ConfigStore', () => {
     expect(await store.save(cfg)).toBe(true)
     expect(await store.load()).toEqual(cfg)
   })
-  it('migrates legacy price rows on load', async () => {
-    const file = join(dir, 'config.json')
-    const { writeFileSync } = await import('node:fs')
-    writeFileSync(
-      file,
-      JSON.stringify({
-        enabled: false,
-        peakWindows: '9-12,14-18',
-        prices: [legacy({ model: 'deepseek-v4-flash' })],
-      }),
-      'utf8',
-    )
-    const store = new ConfigStore(file)
-    const loaded = await store.load()
-    expect(loaded.enabled).toBe(false)
-    expect(loaded.prices).toEqual([
-      {
-        model: 'deepseek-v4-flash',
-        days: 'weekday',
-        hours: '9-12,14-18',
-        hit: 1,
-        miss: 2,
-        out: 3,
-      },
-      {
-        model: 'deepseek-v4-flash',
-        days: 'daily',
-        hours: '',
-        hit: 4,
-        miss: 5,
-        out: 6,
-      },
-    ])
-  })
   it('normalizes hand-edited content on load', async () => {
     const file = join(dir, 'config.json')
     const { writeFileSync } = await import('node:fs')
-    writeFileSync(
-      file,
-      JSON.stringify({ enabled: false, peakWindows: 'bad', retentionDays: 99999 }),
-      'utf8',
-    )
+    writeFileSync(file, JSON.stringify({ enabled: false, retentionDays: 99999 }), 'utf8')
     const store = new ConfigStore(file)
     const loaded = await store.load()
     expect(loaded.enabled).toBe(false)
-    expect('peakWindows' in loaded).toBe(false)
     expect(loaded.retentionDays).toBe(0)
   })
 })
 describe('normalizeConfig ui', () => {
   it('keeps valid ui prefs', () => {
     const cfg = normalizeConfig({ ui: { metric: 'tokens', unit: 'cn', chart: 'line' } })
-    expect(cfg.ui).toEqual({ metric: 'tokens', unit: 'cn', chart: 'line' })
+    expect(cfg.ui).toEqual({ metric: 'tokens', unit: 'cn', chart: 'line', priceView: 'lines' })
   })
   it('falls back per-field for invalid or missing ui values', () => {
     expect(normalizeConfig({ ui: { metric: 'bogus', unit: 3, chart: null } }).ui).toEqual({
       metric: 'cost',
       unit: 'km',
       chart: 'bar',
+      priceView: 'lines',
     })
-    expect(normalizeConfig({ ui: 'junk' }).ui).toEqual({ metric: 'cost', unit: 'km', chart: 'bar' })
-    expect(normalizeConfig({}).ui).toEqual({ metric: 'cost', unit: 'km', chart: 'bar' })
+    expect(normalizeConfig({ ui: 'junk' }).ui).toEqual({
+      metric: 'cost',
+      unit: 'km',
+      chart: 'bar',
+      priceView: 'lines',
+    })
+    expect(normalizeConfig({}).ui).toEqual({
+      metric: 'cost',
+      unit: 'km',
+      chart: 'bar',
+      priceView: 'lines',
+    })
+  })
+  it('priceView 非法值回退 lines', () => {
+    expect(normalizeConfig({ ui: { priceView: 'table' } }).ui.priceView).toBe('table')
+    expect(normalizeConfig({ ui: { priceView: 'nope' } }).ui.priceView).toBe('lines')
+    expect(normalizeConfig({}).ui.priceView).toBe('lines')
   })
   it('keeps other fields when ui is present', () => {
     const cfg = normalizeConfig({

@@ -9,6 +9,7 @@ import {
   matchPriceAt,
   parseDays,
   parsePeakWindows,
+  type PriceRule,
   type UsageRecord,
 } from '../src/pricing'
 
@@ -96,9 +97,10 @@ describe('dayMaskAt', () => {
 })
 
 describe('matchPriceAt', () => {
-  const prices = [
-    { model: 'glm-4.5', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+  const prices: PriceRule[] = [
+    { provider: '', model: 'glm-4.5', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
     {
+      provider: '',
       model: 'deepseek-v4-flash',
       days: 'weekday',
       hours: '9-12,14-18',
@@ -107,6 +109,7 @@ describe('matchPriceAt', () => {
       out: 9.0,
     },
     {
+      provider: '',
       model: 'deepseek-v4-flash',
       days: 'daily',
       hours: '',
@@ -116,35 +119,63 @@ describe('matchPriceAt', () => {
     },
   ]
   it('matches the most specific rule (weekday + hours beats daily)', () => {
-    // 2026-08-14 周五 10:00 → weekday 9-12 高峰规则
-    const p = matchPriceAt('deepseek-v4-flash', new Date(2026, 7, 14, 10).getTime(), prices)
-    expect(p?.miss).toBe(3.0)
+    // 2026-08-14 周五 10:00 → weekday 9-12 高峰规则（跨供应商兜底 = tier 3）
+    const m = matchPriceAt(
+      'deepseek',
+      'deepseek-v4-flash',
+      new Date(2026, 7, 14, 10).getTime(),
+      prices,
+    )
+    expect(m?.rule.miss).toBe(3.0)
+    expect(m?.tier).toBe(3)
   })
   it('falls back to daily off-peak on weekends', () => {
-    // 2026-08-15 周六 10:00 → daily 兜底
-    const p = matchPriceAt('deepseek-v4-flash', new Date(2026, 7, 16, 10).getTime(), prices)
-    expect(p?.miss).toBe(1.5)
+    // 2026-08-16 周日 10:00 → daily 兜底
+    const m = matchPriceAt(
+      'deepseek',
+      'deepseek-v4-flash',
+      new Date(2026, 7, 16, 10).getTime(),
+      prices,
+    )
+    expect(m?.rule.miss).toBe(1.5)
   })
   it('falls back to daily outside the windows on weekdays', () => {
     // 2026-08-14 周五 20:00 → daily 兜底
-    const p = matchPriceAt('deepseek-v4-flash', new Date(2026, 7, 14, 20).getTime(), prices)
-    expect(p?.miss).toBe(1.5)
+    const m = matchPriceAt(
+      'deepseek',
+      'deepseek-v4-flash',
+      new Date(2026, 7, 14, 20).getTime(),
+      prices,
+    )
+    expect(m?.rule.miss).toBe(1.5)
   })
   it('matches plain daily rules for third-party models any time', () => {
-    const p = matchPriceAt('glm-4.5', new Date(2026, 7, 16, 23).getTime(), prices)
-    expect(p?.out).toBe(3)
-    const p2 = matchPriceAt('glm-4.5', new Date(2026, 7, 14, 10).getTime(), prices)
-    expect(p2?.hit).toBe(1)
+    const m = matchPriceAt('zhipu', 'glm-4.5', new Date(2026, 7, 16, 23).getTime(), prices)
+    expect(m?.rule.out).toBe(3)
+    const m2 = matchPriceAt('zhipu', 'glm-4.5', new Date(2026, 7, 14, 10).getTime(), prices)
+    expect(m2?.rule.hit).toBe(1)
   })
   it('returns undefined for models without any rule', () => {
-    expect(matchPriceAt('unknown-model', Date.now(), prices)).toBeUndefined()
+    expect(matchPriceAt('deepseek', 'unknown-model', Date.now(), prices)).toBeUndefined()
   })
   it('ignores invalid rules defensively', () => {
-    const bad = [
-      { model: 'm-x', days: 'nope', hours: '', hit: 1, miss: 1, out: 1 },
-      { model: 'm-x', days: 'daily', hours: 'bad', hit: 1, miss: 1, out: 1 },
+    const bad: PriceRule[] = [
+      { provider: '', model: 'm-x', days: 'nope', hours: '', hit: 1, miss: 1, out: 1 },
+      { provider: '', model: 'm-x', days: 'daily', hours: 'bad', hit: 1, miss: 1, out: 1 },
     ]
-    expect(matchPriceAt('m-x', Date.now(), bad)).toBeUndefined()
+    expect(matchPriceAt('deepseek', 'm-x', Date.now(), bad)).toBeUndefined()
+  })
+  it('默认价格表是跨供应商兜底（provider 为空）', () => {
+    expect(DEFAULT_PRICES.every((p) => p.provider === '')).toBe(true)
+  })
+  it('供应商默认价优先于跨供应商兜底', () => {
+    const prices = [
+      { provider: '', model: 'm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+      { provider: 'uino', model: '*', days: 'daily', hours: '', hit: 4, miss: 5, out: 6 },
+    ]
+    const monday10 = new Date(2026, 8, 14, 10, 0, 0).getTime()
+    expect(matchPriceAt('uino', 'm', monday10, prices)).toMatchObject({ tier: 2 })
+    expect(matchPriceAt('other', 'm', monday10, prices)).toMatchObject({ tier: 3 })
   })
 })
 
@@ -236,11 +267,12 @@ describe('DEFAULT_PRICES', () => {
     expect(visionOff.out).toBe(flashOff.out)
   })
   it('prices a weekend record at the daily rate (matches legacy off-peak)', () => {
-    const p = matchPriceAt(
+    const m = matchPriceAt(
+      'deepseek',
       'deepseek-v4-flash',
       new Date(2026, 7, 16, 10).getTime(), // 周日 10 点
       DEFAULT_PRICES,
     )
-    expect(p?.miss).toBe(1.5)
+    expect(m?.rule.miss).toBe(1.5)
   })
 })

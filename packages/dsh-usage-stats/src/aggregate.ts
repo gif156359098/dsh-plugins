@@ -86,8 +86,13 @@ function dayKeyAt(time: number, daysBack: number): string {
  * 同源——命中带时段（hours 非空）的规则 → 高峰，命中全天兜底规则（或
  * 未配置价格）→ 闲时，第三方全天同价模型因此天然归入闲时（无虚假高峰）。
  */
-function priceFor(model: string, time: number, prices: PriceRule[]) {
-  return matchPriceAt(model, time, prices)
+function priceFor(
+  provider: string,
+  model: string,
+  time: number,
+  prices: PriceRule[],
+): PriceRule | undefined {
+  return matchPriceAt(provider, model, time, prices)?.rule
 }
 
 export function summarize(
@@ -148,7 +153,7 @@ export function summarize(
   }
 
   for (const r of filtered) {
-    const price = priceFor(r.model, r.time, opts.prices)
+    const price = priceFor(r.provider, r.model, r.time, opts.prices)
     if (price === undefined) unPriced.add(r.model)
     const hour = new Date(r.time).getHours()
     // 分类与单价同源：命中带时段的规则 → 高峰；全天兜底/未配置 → 闲时

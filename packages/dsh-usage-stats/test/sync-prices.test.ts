@@ -75,6 +75,7 @@ describe('parsePriceJson', () => {
     )
     expect(out).toEqual([
       {
+        provider: '',
         model: 'deepseek-v4-flash',
         days: 'weekday',
         hours: '9-12,14-18',
@@ -82,7 +83,7 @@ describe('parsePriceJson', () => {
         miss: 3,
         out: 9,
       },
-      { model: 'glm-4.5', days: 'daily', hours: '', hit: 5, miss: 2, out: 20 },
+      { provider: '', model: 'glm-4.5', days: 'daily', hours: '', hit: 5, miss: 2, out: 20 },
     ])
   })
   it('tolerates fences', () => {
@@ -94,7 +95,9 @@ describe('parsePriceJson', () => {
       '\n' +
       f
     const fenced = parsePriceJson(payload)
-    expect(fenced).toEqual([{ model: 'ok-m', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }])
+    expect(fenced).toEqual([
+      { provider: '', model: 'ok-m', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+    ])
   })
   it('filters dirty entries and rejects all-invalid batches', () => {
     const mixed = parsePriceJson(
@@ -106,7 +109,9 @@ describe('parsePriceJson', () => {
         { model: 'neg', days: 'daily', hours: '', hit: -1, miss: 2, out: 3 },
       ]),
     )
-    expect(mixed).toEqual([{ model: 'ok-m', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }])
+    expect(mixed).toEqual([
+      { provider: '', model: 'ok-m', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+    ])
     expect(
       parsePriceJson(
         JSON.stringify([{ model: 'x', days: 'nope', hours: '', hit: 1, miss: 1, out: 1 }]),
@@ -125,8 +130,8 @@ describe('parsePriceJson', () => {
       ]),
     )
     expect(out).toEqual([
-      { model: 'a-model', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
-      { model: 'b-model', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+      { provider: '', model: 'a-model', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+      { provider: '', model: 'b-model', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
     ])
   })
   it('hours 带分钟/中文冒号时归一化为整点区间', () => {
@@ -153,7 +158,9 @@ describe('parsePriceJson', () => {
         { model: 'num-hours', days: 'daily', hours: 9, hit: 1, miss: 2, out: 3 },
       ]),
     )
-    expect(out).toEqual([{ model: 'ok-model', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }])
+    expect(out).toEqual([
+      { provider: '', model: 'ok-model', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+    ])
   })
 })
 

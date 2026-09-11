@@ -39,6 +39,7 @@ describe('UsageStatsService.summary', () => {
       enabled: true,
       prices: [
         {
+          provider: '',
           model: 'deepseek-v4-flash',
           days: 'weekday',
           hours: '9-12,14-18',
@@ -47,6 +48,7 @@ describe('UsageStatsService.summary', () => {
           out: 9.0,
         },
         {
+          provider: '',
           model: 'deepseek-v4-flash',
           days: 'daily',
           hours: '',
@@ -55,6 +57,7 @@ describe('UsageStatsService.summary', () => {
           out: 4.5,
         },
         {
+          provider: '',
           model: 'deepseek-v4-pro',
           days: 'weekday',
           hours: '9-12,14-18',
@@ -63,6 +66,7 @@ describe('UsageStatsService.summary', () => {
           out: 27.0,
         },
         {
+          provider: '',
           model: 'deepseek-v4-pro',
           days: 'daily',
           hours: '',

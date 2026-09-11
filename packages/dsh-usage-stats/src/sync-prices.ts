@@ -108,6 +108,7 @@ export function parsePriceJson(output: string): PriceRule[] | null {
     const nums = [r.hit, r.miss, r.out]
     if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0)) continue
     rules.push({
+      provider: '',
       model: r.model.trim(),
       days: canonicalDays(dm),
       hours,

@@ -210,7 +210,12 @@ describe('routeConfig', () => {
     const body = JSON.parse(res.body)
     expect(body.ok).toBe(true)
     expect(body.value.enabled).toBe(false) // 部分写不覆盖其他字段
-    expect(body.value.ui).toEqual({ metric: 'tokens', unit: 'cn', chart: 'line' })
+    expect(body.value.ui).toEqual({
+      metric: 'tokens',
+      unit: 'cn',
+      chart: 'line',
+      priceView: 'lines',
+    })
     expect((saved[0] as { enabled: boolean }).enabled).toBe(false)
   })
   it('full PUT still replaces the written fields', async () => {
@@ -230,7 +235,9 @@ describe('routeSyncPrices', () => {
   const okOutcome: SyncPriceOutcome = {
     ok: true,
     value: {
-      prices: [{ model: 'glm-4.5', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+      prices: [
+        { provider: '', model: 'glm-4.5', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 },
+      ],
       sources: [{ url: 'https://example.com/a', title: '官方定价' }],
     },
   }
