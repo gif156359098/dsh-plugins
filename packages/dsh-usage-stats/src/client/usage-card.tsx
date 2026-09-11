@@ -8,17 +8,25 @@ import { PricesTable } from './prices-table'
 import {
   formatKey,
   matchPriceAt,
+  parseKey,
   parsePriceLinesDetailed,
   serializePriceLines,
   type PriceRule,
 } from '../shared/price-rules'
+import { usageApi, type Range, type UsageApiResult } from './usage-api'
 import styles from './usage-card.module.css'
 
 export interface UsageCardProps {
   t: (key: string) => string
   model: CardModel
   prefs: PrefsStore
+  /** 用量取数：默认走官方 summary 路由（生产行为不变），测试可注入桩。 */
+  usage?: (payload: { range: Range }) => Promise<UsageApiResult>
 }
+
+/** 默认取数实现：模块级常量，避免每次渲染产生新函数引用（memo 浅比较友好）。 */
+const defaultUsage = (payload: { range: Range }): Promise<UsageApiResult> =>
+  usageApi().summary(payload)
 
 // 试算：按 (provider, model) 在「当前时刻」匹配价格规则，只读展示命中层级与单价。
 // 纯本地输入态 + 纯计算：不写 pricesText，也不触碰任何持久化状态。
@@ -74,10 +82,10 @@ function PriceCalc(props: {
   )
 }
 
-// memo：props（t/model/prefs）恒稳定 → 数据刷新时完全不重渲染
+// memo：props（t/model/prefs/usage）恒稳定（usage 默认值是模块级常量）→ 数据刷新时完全不重渲染
 // 与仪表盘其余区块隔离：设置面板的展开/编辑状态只由自身 state 与 model 驱动
 export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Element {
-  const { t, model, prefs } = props
+  const { t, model, prefs, usage = defaultUsage } = props
   const [open, setOpen] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
   const snap = useSyncExternalStore(
@@ -91,6 +99,8 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [parseError, setParseError] = useState<{ line: number; text: string } | null>(null)
   const [calcOpen, setCalcOpen] = useState(false)
+  const [backfillBusy, setBackfillBusy] = useState(false)
+  const [backfillNote, setBackfillNote] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -142,6 +152,42 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
   // 表格 → 文本回写：与行编辑同一份状态（model.pricesText），表格是纯受控视图
   const applyRules = (next: PriceRule[]): void => {
     model.setPricesText(serializePriceLines(next))
+  }
+
+  // 「从用量补全」：把 host 报出的未定价组合（Task 5 契约：provider/model 复合标识，
+  // provider 为空时退化为裸模型名）补成零价规则，只经既有 applyRules 回写文本；
+  // 已在价格表里的键与 parseKey 判非法的键计为跳过，不改动其它字段、不触网之外的状态。
+  const backfill = async (): Promise<void> => {
+    setBackfillBusy(true)
+    setBackfillNote(null)
+    const result = await usage({ range: 'all' })
+    setBackfillBusy(false)
+    if (!result.ok) {
+      setBackfillNote(t('prices.backfillFailed'))
+      return
+    }
+    const existing = new Set(rules.map((r) => formatKey(r)))
+    const added: PriceRule[] = []
+    let skipped = 0
+    for (const key of result.value.meta.unPricedModels) {
+      if (existing.has(key)) {
+        skipped += 1
+        continue
+      }
+      const parsedKey = parseKey(key)
+      if (parsedKey === null) {
+        skipped += 1
+        continue
+      }
+      added.push({ ...parsedKey, days: 'daily', hours: '', hit: 0, miss: 0, out: 0 })
+      existing.add(key)
+    }
+    if (added.length > 0) applyRules([...rules, ...added])
+    setBackfillNote(
+      t('prices.backfillResult')
+        .replace('{added}', String(added.length))
+        .replace('{skipped}', String(skipped)),
+    )
   }
   return (
     <li className={`${styles.card}${open ? ' ' + styles.cardOpen : ''}`}>
@@ -251,6 +297,15 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
                     modelOptions={modelOptions}
                   />
                 )}
+                <button
+                  type="button"
+                  className={styles.reset}
+                  disabled={backfillBusy}
+                  onClick={() => void backfill()}
+                >
+                  {t('prices.backfill')}
+                </button>
+                {backfillNote !== null && <span className={styles.hint}>{backfillNote}</span>}
                 <PricesTable
                   t={t}
                   rules={rules}

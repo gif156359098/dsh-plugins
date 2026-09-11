@@ -221,6 +221,11 @@
 .reset:hover {
   color: var(--dsw-alias-label-primary);
 }
+/* 链接式按钮的禁用态（补全进行中）：沿用同文件 syncButton/save 的透明度做法 */
+.reset:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 /* 试算区（表格模式工具栏）：本地输入态 + 只读结果行 */
 .calc {
   display: flex;

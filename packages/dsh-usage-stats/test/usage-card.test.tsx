@@ -335,4 +335,109 @@ describe('UsageCard', () => {
     root.unmount()
     host.remove()
   })
+  it('从用量补全把未定价组合插入为零价行并跳过重复', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'mm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    const usage = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        totals: {
+          requests: 0,
+          inputHit: 0,
+          inputMiss: 0,
+          output: 0,
+          tokens: 0,
+          costPeak: 0,
+          costOff: 0,
+          cost: 0,
+          models: 0,
+          providers: 0,
+        },
+        byModel: [],
+        daily: [],
+        hourly: [],
+        meta: {
+          enabled: true,
+          unPricedModels: ['uino/new-model', 'mm'],
+          corruptedCount: 0,
+          since: null,
+        },
+      },
+    }))
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
+    })
+    const backfillButton = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '从用量补全',
+    )
+    expect(backfillButton, '未渲染从用量补全按钮').toBeTruthy()
+    ;(backfillButton as HTMLButtonElement).click()
+    // 补全只走既有回写通道（applyRules → serializePriceLines → pricesText）：
+    // 原规则原样保留、复合键（provider/model）插到末尾且三价全 0
+    await vi.waitFor(() => {
+      expect(model.getSnapshot().pricesText).toBe('mm daily 1 2 3\nuino/new-model daily 0 0 0')
+    })
+    expect(usage).toHaveBeenCalledWith({ range: 'all' })
+    // 裸模型名 'mm' 已在价格表中（跨供应商兜底键）→ 计为跳过；提示代入两个计数
+    expect(host.textContent).toContain('已补全 1 条，跳过 1 条')
+    // 幂等：再点一次时两个键都已在价格表中 → 全部跳过、added 为空 → 不调用 applyRules（文本不变）
+    ;(backfillButton as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain('已补全 0 条，跳过 2 条')
+    })
+    expect(model.getSnapshot().pricesText).toBe('mm daily 1 2 3\nuino/new-model daily 0 0 0')
+    root.unmount()
+    host.remove()
+  })
+  it('从用量补全取数失败时提示且不改价格表', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'mm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    const usage = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'transport', message: 'boom' },
+    }))
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
+    })
+    const backfillButton = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '从用量补全',
+    )
+    ;(backfillButton as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain('未定价列表获取失败')
+    })
+    // 失败路径不写价格表、不产生未保存修改
+    expect(model.getSnapshot().pricesText).toBe('mm daily 1 2 3')
+    expect(model.getSnapshot().dirty).toBe(false)
+    root.unmount()
+    host.remove()
+  })
 })
