@@ -6,7 +6,9 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖版本对齐运行环境：`@deepseek-ai/*` 0.1.1-rc.2、cordis 4.0.1、schemastery 3.18.1。
+- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.5-rc.2**（2026-09-11 由 alpha.1 全量升级；
+  rc.2 发布缺 dependencies，靠 `pnpm-workspace.yaml` 的 `packageExtensions` 复原，见教训记录）、
+  cordis 4.0.2、schemastery 3.18.2。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
 - 修改后必须 `pnpm build && pnpm typecheck`；`pnpm test`（vitest）在 DSH 沙箱内会因
   fork/exec EPERM 无法运行，需在普通终端执行，但改动前先用 grep 确认测试不依赖被改符号。
@@ -331,3 +333,45 @@ file:…壳.tgz}`、version/cpu/os 也变成壳包的，壳包自己的条目消
   `pnpm-lock.yaml.corrupt-<时间戳>` 后整份删除重建（实测：损坏 lockfile → `pnpm install` 报
   ERR_PNPM_RESOLUTION_SHAPE_MISMATCH；自愈后同一目录安装成功）。排查同类问题先做隔离复现
   （复制 profile 三件套到临时目录），不要直接拿真实 profile 试。**
+
+- **2026-09-11（dsh-desktop 通知重复：把「回合结束」当成「任务完成」）**：用户在最后一项
+  todo 完成后派多个子代理核验，结果收到多条「任务完成」。根因不在通知去重，而在**判定
+  依据**：DSH 里每个后台 continuable 子代理结算都会给父会话投 `subagent-settled` 消息并
+  唤醒一个新回合（`dsh-agent` continuation-activation），父会话 `running` 于是反复
+  真→假 N 次；旧实现（`src/client/bridge.ts`，已删除）用「`running` 下降沿 + todo 是否全
+  completed」推断完成，而 todo 早在派发核验前就写完了 → N 个子代理 = N 条通知（实测会话：
+  30 子代理 / 47 回合 / 最后写入 todo 之后仍有 5 个回合）。**修复：改用官方信号做静默判定
+  ——运行中的子代理后代（沿 parentId 链聚合，语义照抄官方 `indexSubagentDescendants`）+
+  `jobsBySession` 未结束 job + inbox 投影排队 + `goal.phase==='active'` 都算「还在干活」，
+  并把「任务完成的纪元」锚定到官方 `api-session/activity`（host 仅对真人 user 消息发），
+  发出一次即关闭；纯机器回流不再产生第二条通知。** 同批修掉的第二个缺陷：**0.1.5 起客户端
+  会话行已无 `pendingInteraction`**（迁到 `ctx.uiSession.pendingInteractions`），插件的
+  手写结构面让「权限申请 / 提问」通知静默失效、完成守卫恒真——**凡消费官方客户端结构的插件
+  一律用官方类型 type-only import（`@deepseek-ai/dsh-api-session-controller/client` 等）做
+  编译期校验**；本次只改 `dsh-desktop` 的 devDeps 到 0.1.5-rc.2（含 3 个纯类型包）后，
+  typecheck 立刻抓出 `binding(id)` 需要品牌类型 `SessionId`、投影键不在官方窄面等 6 处漂移。
+  `remote`（api-gateway 转发事件）与 `uiSession` 用 `ctx.inject` 动态注入而非塞进硬
+  `inject` 数组——服务缺席时通知降级（改由本地 idle→running 边沿开纪元），其余功能照常。
+
+- **2026-09-11（全仓库升级 0.1.5-rc.2 的两个坑：混版品牌类型 + 官方包 dependencies 缺失）**：
+  把插件的 `@deepseek-ai/*` 从 0.1.5-alpha.1 升到运行时的 0.1.5-rc.2 时踩到两件事。
+  ① **只升一个包会炸**：仅给 dsh-desktop 升 rc.2 时，pnpm 把其他插件里 `^0.1.5-alpha.1`
+  形态的 peer 也解析到 rc.2（同 minor.patch 的预发布版本互相满足），于是 `dsh-session`
+  在仓库里出现两个副本、`SessionId` 品牌类型互不兼容（dsh-input-history 当场 4 处 TS2345
+  + `Invalid module name in augmentation`）。**要升就整仓库升**：`packages/*/package.json`
+  全量替换后一次根 `pnpm install`，随后 `pnpm typecheck` 立刻恢复全绿。
+  ② **rc.2 的客户端 UI 包发布时 dependencies 被整体剥掉**（官方打包回归）：
+  `dsh-client-ui-primitives` 在 alpha.1 声明了 19 个依赖（anser / clsx / katex / shiki /
+  micromark 全家），rc.2 一个都没有，但 `lib/index.js` 照旧 `import "anser"` →
+  vitest/Vite 报 `Failed to resolve import "anser" from .../dsh-client-ui-primitives/lib/index.js`；
+  同批 `dsh-client-ui-settings-plugins` / `-input-trigger`（clsx）、`-renderer`
+  （use-sync-external-store）、`-conversation`（clsx + lexical 栈）同样缺失。修复：
+  `pnpm-workspace.yaml` 新增 `packageExtensions` 按 alpha.1 的声明复原这些依赖
+  （只影响本地开发/测试解析；插件构建把 `@deepseek-ai/*` 视为外部依赖，运行时由官方前端
+  提供，不受影响），官方修复发布后删除该段。**排查特征：升版后 vitest 报
+  "Failed to resolve import <裸包名> from …/@deepseek-ai/<pkg>/lib/index.js" 时，
+  先 `npm view <pkg>@<ver> dependencies` 与上一版对比，不要怀疑自己的 vitest 配置。**
+  ③ **根 `pnpm test` 并行跑 10 个包时偶发假失败**（本机资源竞争：dsh-desktop 的
+  shortcut 用例超时、个别包整包 Failed），串行 `pnpm -r --workspace-concurrency=1
+  --filter=!@gif156359098/dsh-desktop-shell test` 全绿（实测 8 包 992 用例）。
+  **判定测试失败前先串行复跑，别据并行输出下结论。**

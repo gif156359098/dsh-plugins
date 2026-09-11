@@ -27,6 +27,7 @@ const base: DesktopConfig = {
     question: true,
     taskDone: true,
     taskFail: true,
+    waitForSubagents: true,
     channel: 'shell',
   },
   ui: { promptedOnce: false },

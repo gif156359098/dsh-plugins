@@ -10,6 +10,8 @@ export interface DesktopConfig {
     question: boolean
     taskDone: boolean
     taskFail: boolean
+    /** true（默认）= 等运行中的子代理 / 后台任务 / 排队工作结束后再提醒「任务完成」。 */
+    waitForSubagents: boolean
     channel: 'shell' | 'shell+browser'
   }
   ui: { promptedOnce: boolean }
@@ -25,6 +27,7 @@ export const DEFAULT_CONFIG: DesktopConfig = {
     question: true,
     taskDone: true,
     taskFail: true,
+    waitForSubagents: true,
     channel: 'shell',
   },
   ui: { promptedOnce: false },
@@ -71,6 +74,10 @@ export function normalizeConfig(raw: unknown): DesktopConfig {
         typeof notif.taskFail === 'boolean'
           ? notif.taskFail
           : DEFAULT_CONFIG.notifications.taskFail,
+      waitForSubagents:
+        typeof notif.waitForSubagents === 'boolean'
+          ? notif.waitForSubagents
+          : DEFAULT_CONFIG.notifications.waitForSubagents,
       channel: notif.channel === 'shell+browser' ? 'shell+browser' : 'shell',
     },
     ui: { promptedOnce: typeof ui.promptedOnce === 'boolean' ? ui.promptedOnce : false },

@@ -30,6 +30,7 @@ export const zh = {
   'card.notifyQuestion': '问题询问',
   'card.notifyTaskDone': '任务完成',
   'card.notifyTaskFail': '任务失败',
+  'card.notifyWaitSubagents': '等核验子代理结束后再提醒',
   'card.notifyChannel': '通知渠道',
   'card.channelShell': '仅壳',
   'card.channelBoth': '壳 + 浏览器',
@@ -57,8 +58,10 @@ export const zh = {
   'notif.questionBody': '会话「{title}」有一个问题待回答',
   'notif.taskDoneTitle': '任务完成',
   'notif.taskDoneBody': '会话「{title}」已完成',
-  'notif.taskDoneDeferredBody':
-    '会话「{title}」已结束，todo 状态可能未同步（{count} 项未标记完成）',
+  'notif.taskDoneProgressBody': '会话「{title}」已完成（todo {done}/{total}）',
+  'notif.taskDoneStuckBody': '会话「{title}」已结束，但仍有 {count} 个后台任务在运行',
+  'notif.planReviewTitle': '需要你确认计划',
+  'notif.planReviewBody': '会话「{title}」提交了计划待确认',
   'notif.taskFailTitle': '任务失败',
   'notif.taskFailBody': '会话「{title}」执行出错',
 } as const
@@ -89,6 +92,7 @@ export const en = {
   'card.notifyQuestion': 'Questions',
   'card.notifyTaskDone': 'Task done',
   'card.notifyTaskFail': 'Task failed',
+  'card.notifyWaitSubagents': 'Wait for verification subagents',
   'card.notifyChannel': 'Channel',
   'card.channelShell': 'Shell only',
   'card.channelBoth': 'Shell + browser',
@@ -117,8 +121,11 @@ export const en = {
   'notif.questionBody': 'Session "{title}" has a question waiting',
   'notif.taskDoneTitle': 'Task done',
   'notif.taskDoneBody': 'Session "{title}" has completed',
-  'notif.taskDoneDeferredBody':
-    'Session "{title}" has ended; todo may be out of sync ({count} item(s) not marked done)',
+  'notif.taskDoneProgressBody': 'Session "{title}" has completed (todo {done}/{total})',
+  'notif.taskDoneStuckBody':
+    'Session "{title}" has ended, but {count} background task(s) are still running',
+  'notif.planReviewTitle': 'Plan needs your confirmation',
+  'notif.planReviewBody': 'Session "{title}" submitted a plan for confirmation',
   'notif.taskFailTitle': 'Task failed',
   'notif.taskFailBody': 'Session "{title}" hit an error',
 } satisfies Record<DesktopLocaleKey, string>

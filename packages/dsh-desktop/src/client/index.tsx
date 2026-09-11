@@ -27,8 +27,12 @@ import { getConfig, putConfig, shortcutStatus, shortcutAction, serviceStatus } f
 import { NS, zh, en } from './locales'
 import { SettingsTriggerContent } from './settings-trigger'
 import { getDshVersion } from './version-api'
-import { createBridge } from './bridge'
-import type { NotifyPayload, SessionRow } from './bridge'
+import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { createNotifyBridge } from './notify/bridge'
+import type { NotifyPayload } from './notify/bridge'
+import { buildListState } from './notify/signals'
+import type { NotifyConfig } from './notify/policy'
 import { watchOverlay } from './overlay-observer'
 import { createPrompt } from './prompt'
 import type { PromptResult, PromptView } from './prompt'
@@ -41,42 +45,20 @@ import { injectUiCss } from './official'
 // apply 内读取 ctx.sessions.list / binding(id).session，必须在 inject 中声明等待）。
 export const inject = ['slots', 'locale', 'settingsScope', 'sessions']
 
-// ctx.sessions 最小结构面（真实类型见 dsh-client-runtime，本包沿用现有手写结构面
-// 模式，不引入真实类型导入）：
-//  - ISessions.list: ObservableSnapshot<SessionListState>（contract/sessions.d.ts:22，
-//    contract/store.d.ts:4-7：getSnapshot()/subscribe(fn)）
-//  - binding(id): SessionBinding | undefined（:126；service.d.ts:341）
-//  - binding.session: SessionFace = ISession & ObservableSnapshot<ConversationSnapshot>
-//    （contract/session.d.ts:96）
-interface SessionListStateView {
-  ids: string[]
-  byId: Record<string, SessionSummaryRow>
+// ctx.sessions 直接使用官方类型（type-only import，运行时不引入依赖）：
+// 官方字段改名/消失会变成编译错误 —— 教训：0.1.5 起客户端会话行已无 pendingInteraction
+// （迁到 uiSession.pendingInteractions），此前手写结构面让「权限申请/提问」通知静默失效。
+type SessionsFace = ISessions
+
+/** 官方转发事件通道（@deepseek-ai/dsh-api-gateway 提供 remote 服务）。 */
+interface RemoteFace {
+  $on(event: string, fn: (...args: never[]) => void): () => void
 }
-interface SessionSummaryRow {
-  id: string
-  /** displayTitle: 持久标题 → 项目 basename → 会话 id（service.d.ts:35）。 */
-  displayTitle: string
-  title?: string
-  running: boolean
-  pendingInteraction?: 'approval' | 'plan-review' | 'question'
-  completed?: boolean
-  /** fork/spawn 谱系父会话（sessions.d.ts:194；root 会话缺省）。 */
-  parentId?: string
-  /** 会话是否作为子代理创建（service.d.ts:45）。 */
-  origin?: 'subagent'
-  /** 会话自身的 todo 列表投影（SessionProjectionMap.todos；null = 尚未写过）。 */
-  projectionValues?: {
-    todos?: readonly { content: string; status: 'pending' | 'in_progress' | 'completed' }[] | null
-  }
-}
-interface ConversationSnapshotView {
-  pending: readonly { kind: 'approval' | 'question' }[]
-  turnEnds: ReadonlyMap<number, number>
-  lastAgentError: string | null
-}
-interface SessionsFace {
-  list: { getSnapshot(): SessionListStateView; subscribe(fn: () => void): () => void }
-  binding(id: string): { session: { getSnapshot(): ConversationSnapshotView } } | undefined
+
+/** 官方待用户交互快照（dsh-client-ui-session 的 ctx.uiSession.pendingInteractions）。 */
+interface PendingFace {
+  getSnapshot(): ReadonlyMap<string, { kind: string }>
+  subscribe(fn: () => void): () => void
 }
 
 // apply 的 ctx 结构面：沿用现有手写模式（Task 4），仅扩展 effect + sessions。
@@ -91,6 +73,8 @@ interface ClientCtx {
   }
   sessions: SessionsFace
   effect(fn: () => (() => void) | void, name?: string): void
+  /** cordis 动态注入：回调在依赖服务就绪时执行（未就绪则等待，不阻塞插件加载）。 */
+  inject(deps: string[], callback: (injected: unknown) => void): void
 }
 
 /** 通知实现：壳桥优先；壳缺失时按 channel 降级浏览器 Notification（brief Step 3）。 */
@@ -265,52 +249,45 @@ export function apply(ctx: ClientCtx): void {
     ),
   )
 
-  // ---- 会话通知桥（Task 5）：ctx.sessions 快照 → 壳 notify ----
-  // list 适配：真实快照是 SessionListState（{ ids, byId, ... }），映射为 SessionRow
-  // 行数组（bridge.ts 的 BridgeDep 抽象）；标题取 displayTitle ?? title ?? id
-  // （service.d.ts:33-35）。session 适配：binding(id) 可能为 undefined（service.d.ts:341
-  // —— 未列出/未 scope 的会话），此时提供空快照，不报错。
-  const bridge = createBridge({
+  // ---- 会话通知桥：官方信号 → 判定（notify/policy）→ 壳系统通知 ----
+  // 服务捕获：remote（官方转发的 api-session/activity|status|error）与 uiSession
+  // （待处理交互）走 ctx.inject 动态注入 —— 服务缺席时通知降级（仍凭列表边沿 +
+  // 子代理家族聚合工作），且插件其余功能（设置卡片 / 首启弹窗 / 沉浸联动）不受影响。
+  let remoteFace: RemoteFace | undefined
+  let pendingFace: PendingFace | undefined
+  ctx.inject(['remote'], (injected) => {
+    remoteFace = (injected as { remote?: unknown }).remote as RemoteFace | undefined
+  })
+  ctx.inject(['uiSession'], (injected) => {
+    const uiSession = (injected as { uiSession?: { pendingInteractions?: unknown } }).uiSession
+    pendingFace = uiSession?.pendingInteractions as PendingFace | undefined
+  })
+
+  const bridge = createNotifyBridge({
+    // 列表适配：官方 SessionListState → 判定事实（signals.buildListState 归一化）
     list: {
-      getSnapshot: (): SessionRow[] => {
-        const snap = ctx.sessions.list.getSnapshot()
-        return snap.ids
-          .map((id) => snap.byId[id])
-          .filter((s): s is SessionSummaryRow => s !== undefined)
-          .map((s) => ({
-            id: s.id,
-            title: s.displayTitle ?? s.title ?? s.id,
-            running: s.running,
-            pendingInteraction: s.pendingInteraction,
-            completed: s.completed,
-            // fix round 2：身份字段透传（通知桥用于排除子代理的 task-done）
-            parentId: s.parentId,
-            origin: s.origin,
-            // todo 感知：会话自身的 todo 列表投影（SessionProjectionMap.todos；
-            // null = 尚未写过；缺省 = 投影不可得）
-            todos: s.projectionValues?.todos ?? null,
-          }))
-      },
+      getSnapshot: () => buildListState(ctx.sessions.list.getSnapshot()),
       subscribe: (fn) => ctx.sessions.list.subscribe(fn),
     },
+    // remote 缺席 → undefined：policy 用本地 idle→running 边沿兜底开纪元（降级路径）
+    remote:
+      remoteFace === undefined
+        ? undefined
+        : { on: (event, handler) => (remoteFace as RemoteFace).$on(event, handler) },
+    // pending 缺席 → 空快照：等待交互类通知不可用，其余判定照常
+    pending: pendingFace ?? { getSnapshot: () => new Map(), subscribe: () => () => {} },
     session: (id) => {
-      const binding = ctx.sessions.binding(id)
+      // binding 可能为 undefined（未列出 / 未 scope 的会话）→ 视为无失败信息
+      const binding = ctx.sessions.binding(id as SessionId)
       return {
-        getSnapshot: () => {
-          const snap = binding?.session.getSnapshot()
-          return {
-            // 真实类型是 readonly PendingInteraction[]（kind: 'approval' | 'question'，
-            // pending.d.ts:16-18），结构上满足本视图的 kind 形状，这里仅收窄类型
-            pending: snap ? (snap.pending as readonly { kind: 'approval' | 'question' }[]) : [],
-            turnEnds: snap?.turnEnds ?? new Map<number, number>(),
-            lastAgentError: snap?.lastAgentError ?? null,
-          }
-        },
+        getSnapshot: () => ({
+          lastAgentError: binding?.session.getSnapshot().lastAgentError ?? null,
+        }),
       }
     },
-    config: () => {
-      // configCache 未加载（GET 未解析）→ null：桥按保守语义全关（fix round 1），
-      // 启动基线 pass 不弹任何通知；配置加载后订阅变化按真实配置工作。
+    config: (): NotifyConfig | null => {
+      // configCache 未加载（GET 未解析）→ null：桥按保守语义静默，且不消费纪元；
+      // 配置加载后订阅变化按真实配置工作。
       if (!configCache) return null
       const n = configCache.notifications
       return {
@@ -319,12 +296,12 @@ export function apply(ctx: ClientCtx): void {
         question: n.question,
         taskDone: n.taskDone,
         taskFail: n.taskFail,
-        channel: n.channel,
+        waitForSubagents: n.waitForSubagents,
       }
     },
     notify: createNotifyImpl(() => configCache?.notifications.channel ?? 'shell'),
     now: () => Date.now(),
-    // todo 宽限补发调度：真实 setTimeout；桥 dispose/reset 时统一清理。
+    // 判定复查调度（settle 去抖 / stuck 兜底）：真实 setTimeout；dispose 时统一清理。
     setTimer: (fn, ms) => {
       const h = setTimeout(fn, ms)
       return () => clearTimeout(h)

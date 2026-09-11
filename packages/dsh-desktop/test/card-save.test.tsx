@@ -29,6 +29,7 @@ const base: DesktopConfig = {
     question: true,
     taskDone: true,
     taskFail: true,
+    waitForSubagents: true,
     channel: 'shell',
   },
   ui: { promptedOnce: false },
@@ -266,5 +267,16 @@ describe('CardView 保存链竞态（review Finding）', () => {
     await toggle('dsh-desktop-splash-bing-wallpaper')
     const lastBody = putBodies[putBodies.length - 1] as DesktopConfig
     expect(lastBody.splash.bingWallpaper).toBe(false)
+  })
+
+  it('「等核验子代理结束后再提醒」开关渲染并保存（默认开启 → 关闭）', async () => {
+    await mountCard()
+    await openCard()
+    const input = container.querySelector('#dsh-desktop-notify-wait-subagents') as HTMLInputElement
+    expect(input).not.toBeNull()
+    expect(input.checked).toBe(true)
+    await toggle('dsh-desktop-notify-wait-subagents')
+    const lastBody = putBodies[putBodies.length - 1] as DesktopConfig
+    expect(lastBody.notifications.waitForSubagents).toBe(false)
   })
 })

@@ -358,6 +358,17 @@ export function CardView({
                   patch((c) => ({ ...c, notifications: { ...c.notifications, taskFail: v } }))
                 }
               />
+              <ToggleRow
+                id="dsh-desktop-notify-wait-subagents"
+                label={t('card.notifyWaitSubagents')}
+                checked={config.notifications.waitForSubagents}
+                onChange={(v) =>
+                  patch((c) => ({
+                    ...c,
+                    notifications: { ...c.notifications, waitForSubagents: v },
+                  }))
+                }
+              />
               <div className="dsd-row">
                 <span className="dsd-rowLabel">{t('card.notifyChannel')}</span>
                 <Menu

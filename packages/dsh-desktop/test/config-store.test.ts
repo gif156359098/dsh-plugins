@@ -16,6 +16,17 @@ describe('normalizeConfig', () => {
       'shell',
     )
   })
+  it('waitForSubagents 缺失/非法回落 true，false 保留', () => {
+    expect(normalizeConfig({}).notifications.waitForSubagents).toBe(true)
+    expect(normalizeConfig({ notifications: {} }).notifications.waitForSubagents).toBe(true)
+    expect(
+      normalizeConfig({ notifications: { waitForSubagents: 'no' } }).notifications.waitForSubagents,
+    ).toBe(true)
+    expect(
+      normalizeConfig({ notifications: { waitForSubagents: false } }).notifications
+        .waitForSubagents,
+    ).toBe(false)
+  })
   it('非布尔 server.autoStart 回落 true', () => {
     expect(normalizeConfig({ server: { autoStart: 'yes' } }).server.autoStart).toBe(true)
   })
