@@ -265,4 +265,74 @@ describe('UsageCard', () => {
     root.unmount()
     host.remove()
   })
+  it('试算显示命中层级与规则键', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [
+          {
+            provider: '',
+            model: 'deepseek-v4-flash',
+            days: 'daily',
+            hours: '',
+            hit: 0.05,
+            miss: 1.5,
+            out: 4.5,
+          },
+        ],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
+    })
+    // 试算区默认收起：点表格模式工具栏的「试算」才展开
+    expect(host.querySelector('.' + styles.calc)).toBeNull()
+    const calcButton = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '试算',
+    )
+    expect(calcButton, '未渲染试算按钮').toBeTruthy()
+    ;(calcButton as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.calc)).toBeTruthy()
+    })
+    // 输入顺序与 PriceCalc 的 JSX 一致：供应商、模型
+    const inputs = host.querySelectorAll<HTMLInputElement>('.' + styles.calc + ' input')
+    expect(inputs.length).toBe(2)
+    // 供应商 uino + 裸名规则 deepseek-v4-flash → 跨供应商兜底（tier 3）
+    setValue(inputs[0], 'uino')
+    setValue(inputs[1], 'deepseek-v4-flash')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.calcResult)?.textContent).toContain('跨供应商')
+    })
+    const result = host.querySelector('.' + styles.calcResult) as HTMLElement
+    expect(result.textContent).toContain('deepseek-v4-flash')
+    expect(result.textContent).toContain('0.05 / 1.5 / 4.5 ¥/M')
+    // 试算纯只读：不改 pricesText、不产生未保存修改
+    expect(model.getSnapshot().pricesText).toBe('deepseek-v4-flash daily 0.05 1.5 4.5')
+    expect(model.getSnapshot().dirty).toBe(false)
+    // 无命中 → 提示按 0 计费
+    setValue(inputs[1], 'no-such-model')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.calcResult)?.textContent).toBe(
+        '无匹配规则（按 0 计费）',
+      )
+    })
+    // 再点一次收起试算区
+    ;(calcButton as HTMLButtonElement).click()
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.calc)).toBeNull()
+    })
+    root.unmount()
+    host.remove()
+  })
 })

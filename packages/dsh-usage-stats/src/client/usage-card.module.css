@@ -221,6 +221,19 @@
 .reset:hover {
   color: var(--dsw-alias-label-primary);
 }
+/* 试算区（表格模式工具栏）：本地输入态 + 只读结果行 */
+.calc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+.calcResult {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
 /* AI 同步价格表按钮：胶囊式操作（与 unsaved 徽标同风格），hover 变色 */
 .syncButton {
   appearance: none;

@@ -5,13 +5,73 @@ import type { PrefsStore } from './prefs-store'
 import { SyncPriceDialog } from './sync-dialog'
 import { catalogApi, type Catalog } from './catalog-api'
 import { PricesTable } from './prices-table'
-import { parsePriceLinesDetailed, serializePriceLines, type PriceRule } from '../shared/price-rules'
+import {
+  formatKey,
+  matchPriceAt,
+  parsePriceLinesDetailed,
+  serializePriceLines,
+  type PriceRule,
+} from '../shared/price-rules'
 import styles from './usage-card.module.css'
 
 export interface UsageCardProps {
   t: (key: string) => string
   model: CardModel
   prefs: PrefsStore
+}
+
+// 试算：按 (provider, model) 在「当前时刻」匹配价格规则，只读展示命中层级与单价。
+// 纯本地输入态 + 纯计算：不写 pricesText，也不触碰任何持久化状态。
+function PriceCalc(props: {
+  t: (k: string) => string
+  rules: PriceRule[]
+  providers: { id: string; name?: string }[]
+  modelOptions: string[]
+}): JSX.Element {
+  const { t, rules } = props
+  const [provider, setProvider] = useState('')
+  const [model, setModel] = useState('')
+  const match = useMemo(
+    () =>
+      model.trim() === ''
+        ? undefined
+        : matchPriceAt(provider.trim(), model.trim(), Date.now(), rules),
+    [provider, model, rules],
+  )
+  return (
+    <div className={styles.calc}>
+      <input
+        className={styles.input}
+        aria-label={t('prices.calc.provider')}
+        placeholder={t('prices.calc.provider')}
+        list="ust-providers"
+        value={provider}
+        onChange={(e) => setProvider(e.target.value)}
+      />
+      <input
+        className={styles.input}
+        aria-label={t('prices.calc.model')}
+        placeholder={t('prices.calc.model')}
+        list="ust-models"
+        value={model}
+        onChange={(e) => setModel(e.target.value)}
+      />
+      <span className={styles.calcResult}>
+        {match === undefined
+          ? t('prices.calc.none')
+          : t('prices.calc.tier.' + String(match.tier)) +
+            ' ' +
+            formatKey(match.rule) +
+            ' · ' +
+            String(match.rule.hit) +
+            ' / ' +
+            String(match.rule.miss) +
+            ' / ' +
+            String(match.rule.out) +
+            ' ¥/M'}
+      </span>
+    </div>
+  )
 }
 
 // memo：props（t/model/prefs）恒稳定 → 数据刷新时完全不重渲染
@@ -30,6 +90,7 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
   )
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [parseError, setParseError] = useState<{ line: number; text: string } | null>(null)
+  const [calcOpen, setCalcOpen] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -174,13 +235,30 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
               </div>
             </div>
             {prefsSnap.priceView === 'table' ? (
-              <PricesTable
-                t={t}
-                rules={rules}
-                onChange={applyRules}
-                providers={providerOptions}
-                modelOptions={modelOptions}
-              />
+              <>
+                <button
+                  type="button"
+                  className={styles.reset}
+                  onClick={() => setCalcOpen(!calcOpen)}
+                >
+                  {t('prices.calc')}
+                </button>
+                {calcOpen && (
+                  <PriceCalc
+                    t={t}
+                    rules={rules}
+                    providers={providerOptions}
+                    modelOptions={modelOptions}
+                  />
+                )}
+                <PricesTable
+                  t={t}
+                  rules={rules}
+                  onChange={applyRules}
+                  providers={providerOptions}
+                  modelOptions={modelOptions}
+                />
+              </>
             ) : (
               <textarea
                 className={`${styles.textarea}${snap.pricesInvalid ? ' ' + styles.inputInvalid : ''}`}
