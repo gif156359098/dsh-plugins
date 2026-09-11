@@ -131,7 +131,7 @@ export function apply(ctx: {
         // keyed 无 order/label（list 专属），t 由 locale seat 提供
         key: 'usage-stats',
         locale: NS,
-        inject: () => ({ t, model }),
+        inject: () => ({ t, model, prefs: prefsStore }),
       },
       UsageCard,
     ),

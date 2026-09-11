@@ -6,10 +6,37 @@ import {
   type ConfigBackend,
   type UsageStatsConfigLike,
 } from '../src/client/card-model'
+import { createPrefsStore } from '../src/client/prefs-store'
+import { dictionaries, NS } from '../src/client/locales'
 import { UsageCard } from '../src/client/usage-card'
 import styles from '../src/client/usage-card.module.css'
+import tableStyles from '../src/client/prices-table.module.css'
 
 const t = (k: string) => k
+
+/** 真实 zh 文案（与 index.ts 的 locale-bound t 同语义：去 NS 前缀后查表）：
+ *  只有它能断言「{line}/{text} 占位符代入后」的可见文案。 */
+const zh = dictionaries().zh
+const tZh = (k: string): string => zh[k.startsWith(NS + '.') ? k.slice(NS.length + 1) : k] ?? k
+
+/** prefs 桩：卡片新增的 prefs prop（get/set 后端同 backend 桩的简化版）。 */
+const stubPrefs = () => createPrefsStore({ get: async () => ({}), set: async () => true })
+
+/** 原生 input/textarea 赋值 + input 事件（仓库既有模式，见 prices-table.test.tsx）。 */
+function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement
+  Object.getOwnPropertyDescriptor(proto.prototype, 'value')!.set!.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/** 按可见文案点击价格表标题行里的视图切换按钮。 */
+function clickView(host: HTMLElement, label: string): void {
+  const item = Array.from(host.querySelectorAll('.' + styles.segItem)).find(
+    (b) => b.textContent === label,
+  )
+  expect(item, '未渲染视图切换按钮：' + label).toBeTruthy()
+  ;(item as HTMLButtonElement).click()
+}
 
 function backend(initial: UsageStatsConfigLike = {}): ConfigBackend & { saved: unknown[] } {
   let value: UsageStatsConfigLike | null = initial
@@ -40,7 +67,7 @@ describe('UsageCard', () => {
         refreshSeconds: 15,
       }),
     )
-    root.render(<UsageCard t={t} model={model} />)
+    root.render(<UsageCard t={t} model={model} prefs={stubPrefs()} />)
     await settle()
     const card = host.querySelector('li.' + styles.card)!
     expect(card).toBeTruthy()
@@ -67,7 +94,7 @@ describe('UsageCard', () => {
       refreshSeconds: 15,
     })
     const model = createCardModel(b)
-    root.render(<UsageCard t={t} model={model} />)
+    root.render(<UsageCard t={t} model={model} prefs={stubPrefs()} />)
     await settle()
     ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
@@ -97,7 +124,7 @@ describe('UsageCard', () => {
       refreshSeconds: 15,
     })
     const model = createCardModel(b)
-    root.render(<UsageCard t={t} model={model} />)
+    root.render(<UsageCard t={t} model={model} prefs={stubPrefs()} />)
     await settle()
     ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
@@ -112,6 +139,129 @@ describe('UsageCard', () => {
     await settle()
     expect(b.saved).toHaveLength(1)
     expect((b.saved[0] as { sidebarCost: boolean }).sidebarCost).toBe(false)
+    root.unmount()
+    host.remove()
+  })
+  it('文本非法时切表格被拒绝并提示行号', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    // 行编辑里写坏第二行（1-based 行号 2）
+    setValue(host.querySelector('textarea') as HTMLTextAreaElement, 'm1 daily 1 2 3\nbad line')
+    await settle()
+    clickView(host, '表格')
+    await settle()
+    // 仍停留在行编辑视图：文本域在、表格不在
+    expect(host.querySelector('textarea')).toBeTruthy()
+    expect(host.querySelector('.' + tableStyles.table)).toBeNull()
+    // 拒绝提示带出错行号与该行原文（zh 文案占位符代入）
+    expect(host.textContent).toContain('第 2 行无法解析：bad line')
+    root.unmount()
+    host.remove()
+  })
+  it('文本合法时切表格渲染表格', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
+    })
+    // 表格取代文本域，规则按单元格渲染（第 2 格 = 模型键）
+    expect(host.querySelector('textarea')).toBeNull()
+    expect(host.textContent).toContain('+ 添加规则')
+    const cells = host.querySelectorAll<HTMLInputElement>('.' + tableStyles.cell)
+    expect(cells.length).toBe(7)
+    expect(cells[1].value).toBe('m1')
+    root.unmount()
+    host.remove()
+  })
+  it('表格内输入时草稿不因渲染被重置（文本未变的提交不重建规则对象）', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
+    })
+    const hit = host.querySelectorAll<HTMLInputElement>('.' + tableStyles.cell)[4]
+    // '1.' 序列化回文本仍是 'm1 daily 1 2 3'（文本未变）：
+    // 若 rules 每次渲染重新解析（新对象引用），RowEditor 的 useEffect([rule])
+    // 会把正在输入的草稿重置回 '1'，用户永远敲不出小数点
+    setValue(hit, '1.')
+    await settle()
+    await settle()
+    expect(hit.value).toBe('1.')
+    root.unmount()
+    host.remove()
+  })
+  it('表格内改价后切回行编辑，文本同步更新', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'm1', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + tableStyles.table)).toBeTruthy()
+    })
+    // 命中价 1 → 5：表格回写走 serializePriceLines 进同一份 pricesText
+    setValue(host.querySelectorAll<HTMLInputElement>('.' + tableStyles.cell)[4], '5')
+    await vi.waitFor(() => {
+      expect(model.getSnapshot().pricesText).toBe('m1 daily 5 2 3')
+    })
+    // 切回行编辑：文本域显示表格改后的同一份文本
+    clickView(host, '行编辑')
+    await vi.waitFor(() => {
+      expect((host.querySelector('textarea') as HTMLTextAreaElement).value).toBe('m1 daily 5 2 3')
+    })
+    expect(host.querySelector('.' + tableStyles.table)).toBeNull()
     root.unmount()
     host.remove()
   })

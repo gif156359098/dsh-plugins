@@ -1,24 +1,87 @@
-import { memo, useState, useSyncExternalStore } from 'react'
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent } from 'react'
 import type { CardModel } from './card-model'
+import type { PrefsStore } from './prefs-store'
 import { SyncPriceDialog } from './sync-dialog'
+import { catalogApi, type Catalog } from './catalog-api'
+import { PricesTable } from './prices-table'
+import { parsePriceLinesDetailed, serializePriceLines, type PriceRule } from '../shared/price-rules'
 import styles from './usage-card.module.css'
 
 export interface UsageCardProps {
   t: (key: string) => string
   model: CardModel
+  prefs: PrefsStore
 }
 
-// memo：props（t/model）恒稳定 → 数据刷新时完全不重渲染
+// memo：props（t/model/prefs）恒稳定 → 数据刷新时完全不重渲染
 // 与仪表盘其余区块隔离：设置面板的展开/编辑状态只由自身 state 与 model 驱动
 export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Element {
-  const { t, model } = props
+  const { t, model, prefs } = props
   const [open, setOpen] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
   const snap = useSyncExternalStore(
     (l) => model.subscribe(l),
     () => model.getSnapshot(),
   )
+  const prefsSnap = useSyncExternalStore(
+    (l) => prefs.subscribe(l),
+    () => prefs.getSnapshot(),
+  )
+  const [catalog, setCatalog] = useState<Catalog | null>(null)
+  const [parseError, setParseError] = useState<{ line: number; text: string } | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    void catalogApi()
+      .get()
+      .then((value) => {
+        if (alive) setCatalog(value)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // 解析结果按文本缓存（useMemo 依赖是字符串本体 → 文本不变时 rules 及其元素引用不变）：
+  // PricesTable 的单元格草稿既有 key（formatKey/days/hours）也有 useEffect([rule]) 两条同步路径，
+  // 若每次渲染都重新解析，「文本未变的提交」（如输入 '1.' → 序列化仍是 '1'）也会因新对象引用
+  // 触发 effect，把用户正在输入的草稿重置。
+  const parsed = useMemo(() => parsePriceLinesDetailed(snap.pricesText), [snap.pricesText])
+  const rules = parsed.errors.length > 0 ? [] : parsed.rules
+
+  // 供应商候选：目录显示名 + 规则里出现过但目录没有的 key（name 缺失时退化为只显示 id）
+  const providerOptions = useMemo(() => {
+    const map = new Map<string, string | undefined>()
+    for (const p of catalog?.providers ?? []) map.set(p.id, p.name)
+    for (const r of rules)
+      if (r.provider !== '' && !map.has(r.provider)) map.set(r.provider, undefined)
+    return [...map.entries()].map(([id, name]) => ({ id, name }))
+  }, [catalog, rules])
+
+  const modelOptions = useMemo(() => {
+    const set = new Set<string>()
+    for (const p of catalog?.providers ?? []) for (const m of p.models) set.add(m.id)
+    for (const r of rules) if (r.model !== '*') set.add(r.model)
+    return [...set].sort()
+  }, [catalog, rules])
+
+  // 切表格前置校验：文本有非法行时拒绝切换并提示行号（停留在行编辑）
+  const switchView = (next: 'lines' | 'table'): void => {
+    if (next === 'table') {
+      if (parsed.errors.length > 0) {
+        setParseError(parsed.errors[0])
+        return
+      }
+      setParseError(null)
+    }
+    prefs.setPriceView(next)
+  }
+
+  // 表格 → 文本回写：与行编辑同一份状态（model.pricesText），表格是纯受控视图
+  const applyRules = (next: PriceRule[]): void => {
+    model.setPricesText(serializePriceLines(next))
+  }
   return (
     <li className={`${styles.card}${open ? ' ' + styles.cardOpen : ''}`}>
       <button
@@ -94,15 +157,47 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
               <button type="button" className={styles.reset} onClick={() => model.resetPrices()}>
                 {t('usage-stats.reset')}
               </button>
+              <div className={styles.seg}>
+                {(['lines', 'table'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={prefsSnap.priceView === v}
+                    className={`${styles.segItem}${
+                      prefsSnap.priceView === v ? ' ' + styles.segActive : ''
+                    }`}
+                    onClick={() => switchView(v)}
+                  >
+                    {t('prices.view.' + v)}
+                  </button>
+                ))}
+              </div>
             </div>
-            <textarea
-              className={`${styles.textarea}${snap.pricesInvalid ? ' ' + styles.inputInvalid : ''}`}
-              value={snap.pricesText}
-              onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
-                model.setPricesText(e.target.value)
-              }
-              spellCheck={false}
-            />
+            {prefsSnap.priceView === 'table' ? (
+              <PricesTable
+                t={t}
+                rules={rules}
+                onChange={applyRules}
+                providers={providerOptions}
+                modelOptions={modelOptions}
+              />
+            ) : (
+              <textarea
+                className={`${styles.textarea}${snap.pricesInvalid ? ' ' + styles.inputInvalid : ''}`}
+                value={snap.pricesText}
+                onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
+                  model.setPricesText(e.target.value)
+                }
+                spellCheck={false}
+              />
+            )}
+            {parseError !== null && (
+              <span className={styles.error}>
+                {t('prices.parseError')
+                  .replace('{line}', String(parseError.line))
+                  .replace('{text}', parseError.text)}
+              </span>
+            )}
             <span className={styles.hint}>{t('usage-stats.pricesHint')}</span>
           </div>
           <div className={styles.field}>
