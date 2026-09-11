@@ -10,9 +10,12 @@ export interface UsageTotals {
   costOff: number
   cost: number
   models: number
+  /** 不同供应商数。 */
+  providers: number
 }
 
 export interface UsageModelRow {
+  provider: string
   model: string
   requests: number
   inputHit: number
@@ -22,6 +25,8 @@ export interface UsageModelRow {
   costPeak: number
   costOff: number
   cost: number
+  /** 用 2/3/4 级兜底规则计费时命中的规则键（去重、按首次命中顺序）。 */
+  fallback?: string[]
 }
 
 export interface UsageDayRow {

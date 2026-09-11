@@ -23,6 +23,7 @@ function okSummary(cost: number, enabled = true): () => Promise<UsageApiResult> 
         costOff: 0,
         cost,
         models: 1,
+        providers: 1,
       },
       byModel: [],
       daily: [],

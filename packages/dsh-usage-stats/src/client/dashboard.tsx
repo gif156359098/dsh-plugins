@@ -11,6 +11,7 @@ import { DailyBars, DailyLines, HourlyBars, HourlyLines, fmtTokens, formatYuan }
 import type { ChartMetric, ChartType, TokenUnit } from './charts'
 import type { OpenStore } from './open-store'
 import type { Range, UsageDayRow, UsageHourRow, UsageSummary } from './usage-api'
+import type { Catalog } from './catalog-api'
 import type { SummaryStore } from './summary-store'
 import type { PrefsStore } from './prefs-store'
 import { Heatmap } from './heatmap'
@@ -26,6 +27,8 @@ export interface DashboardDeps {
   windows: () => Array<[number, number]>
   model: CardModel
   prefs: PrefsStore
+  /** 供应商/模型目录（显示名映射）；失败返回 null，UI 退化为只显示 provider id */
+  catalog: () => Promise<Catalog | null>
 }
 
 const RANGES: Range[] = ['today', '7d', '30d', 'all']
@@ -195,6 +198,7 @@ const StatsCards = memo(function StatsCards(props: {
           {t('usage-stats.models')}
         </i>
         <b>{String(data.totals.models)}</b>
+        <em>{t('usage-stats.providers') + ' ' + String(data.totals.providers)}</em>
       </div>
     </div>
   )
@@ -229,8 +233,12 @@ const ModelTable = memo(function ModelTable(props: {
   t: (k: string) => string
   byModel: UsageSummary['byModel']
   unit: TokenUnit
+  /** provider id → 显示名（catalog 映射，缺失时回退 id） */
+  providerNames: Record<string, string>
+  /** "provider/model" → 模型显示名（进模型列 tooltip） */
+  modelNames: Record<string, string>
 }): JSX.Element {
-  const { t, byModel, unit } = props
+  const { t, byModel, unit, providerNames, modelNames } = props
   return (
     <div className={styles.tableCard}>
       <h3 className={styles.tableTitle}>{t('usage-stats.table.title')}</h3>
@@ -238,6 +246,7 @@ const ModelTable = memo(function ModelTable(props: {
         <thead>
           <tr>
             {[
+              'table.provider',
               'table.model',
               'table.requests',
               'table.inputHit',
@@ -253,19 +262,40 @@ const ModelTable = memo(function ModelTable(props: {
           </tr>
         </thead>
         <tbody>
-          {byModel.map((m) => (
-            <tr key={m.model}>
-              <td>{m.model}</td>
-              <td>{String(m.requests)}</td>
-              <td>{fmtTokens(m.inputHit, unit)}</td>
-              <td>{fmtTokens(m.inputMiss, unit)}</td>
-              <td>{fmtTokens(m.output, unit)}</td>
-              <td>{fmtTokens(m.tokens, unit)}</td>
-              <td>{formatYuan(m.costPeak)}</td>
-              <td>{formatYuan(m.costOff)}</td>
-              <td>{formatYuan(m.cost)}</td>
-            </tr>
-          ))}
+          {byModel.map((m) => {
+            const providerLabel =
+              providerNames[m.provider] ??
+              (m.provider === '' ? t('usage-stats.provider.unknown') : m.provider)
+            const modelTitle = modelNames[m.provider + '/' + m.model]
+            // 兜底规则键按 host 给的首达顺序原样展示（spec §2.4：不排序、不再去重）
+            const fallbackTip =
+              m.fallback === undefined
+                ? undefined
+                : t('usage-stats.table.fallbackTip').replace('{rules}', m.fallback.join(', '))
+            return (
+              <tr key={m.provider + '/' + m.model}>
+                <td>
+                  <span className={styles.providerBadge}>{providerLabel}</span>
+                </td>
+                <td title={modelTitle}>
+                  {m.model}
+                  {fallbackTip !== undefined && (
+                    <span className={styles.fallbackMark} title={fallbackTip}>
+                      !
+                    </span>
+                  )}
+                </td>
+                <td>{String(m.requests)}</td>
+                <td>{fmtTokens(m.inputHit, unit)}</td>
+                <td>{fmtTokens(m.inputMiss, unit)}</td>
+                <td>{fmtTokens(m.output, unit)}</td>
+                <td>{fmtTokens(m.tokens, unit)}</td>
+                <td>{formatYuan(m.costPeak)}</td>
+                <td>{formatYuan(m.costOff)}</td>
+                <td>{formatYuan(m.cost)}</td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -337,6 +367,30 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
     heatmap.refresh()
   }, [summaryStore, heatmap])
   const wins = useMemo(() => windows(), [windows])
+  const [providerNames, setProviderNames] = useState<Record<string, string>>({})
+  const [modelNames, setModelNames] = useState<Record<string, string>>({})
+
+  // 打开时拉一次 catalog（可选增强：失败静默，只影响显示名）
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    void props.catalog().then((cat) => {
+      if (!alive || cat === null) return
+      const pn: Record<string, string> = {}
+      const mn: Record<string, string> = {}
+      for (const p of cat.providers) {
+        if (p.name !== undefined && p.name !== '') pn[p.id] = p.name
+        for (const m of p.models) {
+          if (m.name !== undefined && m.name !== '') mn[p.id + '/' + m.id] = m.name
+        }
+      }
+      setProviderNames(pn)
+      setModelNames(mn)
+    })
+    return () => {
+      alive = false
+    }
+  }, [open, props.catalog])
 
   // 打开时立即拉取；关闭不拉
   useEffect(() => {
@@ -476,7 +530,13 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
               metric={prefsSnap.metric}
               unit={prefsSnap.unit}
             />
-            <ModelTable t={t} byModel={data.byModel} unit={prefsSnap.unit} />
+            <ModelTable
+              t={t}
+              byModel={data.byModel}
+              unit={prefsSnap.unit}
+              providerNames={providerNames}
+              modelNames={modelNames}
+            />
             <MetaBanners t={t} meta={data.meta} />
           </div>
         </div>

@@ -301,7 +301,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  /* 9 列 nowrap 在窄视口溢出时横向滚动，避免撑破卡片 */
+  /* 10 列 nowrap 在窄视口溢出时横向滚动，避免撑破卡片 */
   overflow-x: auto;
 }
 .tableTitle {
@@ -345,6 +345,25 @@
 }
 .table tbody tr:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+/* 供应商徽标（官方胶囊规格：module-platform 底 + secondary 字） */
+.providerBadge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+  white-space: nowrap;
+}
+/* 兜底计费标记：挂在模型名后，title 列出命中的兜底规则键 */
+.fallbackMark {
+  margin-left: 4px;
+  color: var(--dsw-alias-brand-primary);
+  cursor: help;
+  font-weight: 600;
 }
 .since {
   font-size: 12px;

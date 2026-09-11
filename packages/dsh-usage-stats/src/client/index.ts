@@ -1,7 +1,8 @@
 // client 装配 — trigger + dashboard（含内嵌设置面板）+ locale 接线
 // 官方扩展点: sidebar.footer.action / shell.overlay slots；数据走插件自注册的
-// webServer 精确路由（/usage-stats/summary、/usage-stats/config），零 CLI 补丁。
+// webServer 精确路由（/usage-stats/summary、/usage-stats/config、/usage-stats/catalog），零 CLI 补丁。
 import { usageApi } from './usage-api'
+import { catalogApi, type Catalog } from './catalog-api'
 import { getConfig, putConfig } from './config-api'
 import { createOpenStore } from './open-store'
 import { NS } from './locales'
@@ -33,6 +34,11 @@ const summaryStore = createSummaryStore({ summary })
 // 热力图窗口固定 26 周，'30d' 只有 30 天数据撑不起该窗口，故取全量历史，
 // 窗口外/无记录日为 0）
 const heatmapStore = createSummaryStore({ summary, range: 'all' })
+
+// 供应商目录（显示名映射）：module 级单例，引用必须稳定 —— dashboard 的加载
+// effect 以它为依赖，若每次 inject 都新建函数，目录到位后 setState → 重渲染 →
+// 依赖变化 → 再 setState 会形成渲染循环（同 store/summary 的单例约定）
+const catalog = (): Promise<Catalog | null> => catalogApi().get()
 
 export const inject = ['slots', 'locale']
 
@@ -105,6 +111,7 @@ export function apply(ctx: {
           store,
           summaryStore,
           heatmap: heatmapStore,
+          catalog,
           model,
           prefs: prefsStore,
           // 24h 高峰高亮窗口从价格表规则推导（无带时段规则 = 不高亮）

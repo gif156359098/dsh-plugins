@@ -13,6 +13,7 @@ const empty: UsageSummary = {
     costOff: 0,
     cost: 0,
     models: 0,
+    providers: 0,
   },
   byModel: [],
   daily: [],
@@ -39,6 +40,7 @@ const sample: UsageSummary = {
     costOff: 1.5,
     cost: 4.5,
     models: 1,
+    providers: 1,
   },
 }
 

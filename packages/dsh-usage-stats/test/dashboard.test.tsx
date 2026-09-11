@@ -7,6 +7,7 @@ import { createCardModel, type CardModel, type ConfigBackend } from '../src/clie
 import { createSummaryStore } from '../src/client/summary-store'
 import { createPrefsStore, type PrefsStore } from '../src/client/prefs-store'
 import type { Range, UsageApiResult, UsageSummary } from '../src/client/usage-api'
+import type { Catalog } from '../src/client/catalog-api'
 import styles from '../src/client/dashboard.module.css'
 import chartStyles from '../src/client/charts.module.css'
 
@@ -23,6 +24,7 @@ const empty: UsageSummary = {
     costOff: 0,
     cost: 0,
     models: 0,
+    providers: 0,
   },
   byModel: [],
   daily: [],
@@ -50,9 +52,11 @@ const sample: UsageSummary = {
     costOff: 1.5,
     cost: 4.5,
     models: 1,
+    providers: 1,
   },
   byModel: [
     {
+      provider: 'deepseek-official',
       model: 'deepseek-v4-flash',
       requests: 1,
       inputHit: 100,
@@ -97,6 +101,8 @@ interface RenderOpts {
   heatmapSummary?: (range: Range) => Promise<UsageApiResult>
   model?: CardModel
   prefs?: PrefsStore
+  /** 供应商/模型目录（显示名）；默认 null = catalog 不可用，UI 退化为只显示 provider id */
+  catalog?: () => Promise<Catalog | null>
 }
 
 function render(opts: RenderOpts = {}) {
@@ -120,6 +126,7 @@ function render(opts: RenderOpts = {}) {
     store,
     summaryStore: createSummaryStore({ summary }),
     heatmap: createSummaryStore({ summary: heatmapSummary, range: 'all' }),
+    catalog: opts.catalog ?? (async () => null),
     windows: () =>
       [
         [9, 12],
@@ -213,6 +220,95 @@ describe('Dashboard', () => {
       (c) => c.querySelector('i')?.textContent === 'usage-stats.tokens',
     )
     expect(tokensCard?.querySelector('b')?.textContent).toBe('0')
+    root.unmount()
+  })
+  it('明细表显示供应商显示名、兜底标记与供应商数', async () => {
+    const twoProviders: UsageSummary = {
+      ...sample,
+      totals: { ...sample.totals, models: 2, providers: 2 },
+      byModel: [
+        {
+          provider: 'uino',
+          model: 'gpt-5.6-terra',
+          requests: 2,
+          inputHit: 100,
+          inputMiss: 200,
+          output: 300,
+          tokens: 600,
+          costPeak: 3,
+          costOff: 1.5,
+          cost: 4.5,
+          // 首达顺序（非字典序）：UI 必须原样消费
+          fallback: ['uino/*', '*'],
+        },
+        {
+          provider: 'deepseek-official',
+          model: 'deepseek-v4-flash',
+          requests: 1,
+          inputHit: 10,
+          inputMiss: 20,
+          output: 30,
+          tokens: 60,
+          costPeak: 0.3,
+          costOff: 0.2,
+          cost: 0.5,
+        },
+      ],
+    }
+    const { host, root } = render({
+      summary: async () => ({ ok: true as const, value: twoProviders }),
+      catalog: async () => ({
+        providers: [
+          { id: 'uino', name: 'UINO', models: [{ id: 'gpt-5.6-terra', name: 'GPT 5.6 Terra' }] },
+          { id: 'deepseek-official', models: [] },
+        ],
+      }),
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.providerBadge)?.textContent).toBe('UINO')
+    })
+    // 供应商列：每行一个徽标；catalog 无显示名的供应商回退 provider id
+    expect(
+      Array.from(host.querySelectorAll('.' + styles.providerBadge)).map((b) => b.textContent),
+    ).toEqual(['UINO', 'deepseek-official'])
+    // 模型列：显示模型 id，catalog 中的显示名进 title
+    const modelCells = Array.from(
+      host.querySelectorAll('.' + styles.table + ' tbody tr td:nth-child(2)'),
+    )
+    expect(modelCells.map((c) => c.textContent)).toEqual(['gpt-5.6-terra!', 'deepseek-v4-flash'])
+    expect((modelCells[0] as HTMLElement).title).toBe('GPT 5.6 Terra')
+    // 兜底标记 tooltip：原样消费 fallback（首达顺序，不再排序/去重）
+    const mark = host.querySelector('.' + styles.fallbackMark) as HTMLElement
+    expect(mark.textContent).toBe('!')
+    expect(mark.title).toBe('usage-stats.table.fallbackTip'.replace('{rules}', 'uino/*, *'))
+    // 统计卡「模型数」副标显示供应商数
+    const modelsCard = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
+      (c) => c.querySelector('i')?.textContent === 'usage-stats.models',
+    )
+    expect(modelsCard?.querySelector('b')?.textContent).toBe('2')
+    expect(modelsCard?.querySelector('em')?.textContent).toBe('usage-stats.providers 2')
+    root.unmount()
+  })
+  it('catalog 不可用时供应商列回退到 provider id（卡片不空白）', async () => {
+    const degraded: UsageSummary = {
+      ...sample,
+      totals: { ...sample.totals, models: 2, providers: 2 },
+      byModel: [
+        { ...sample.byModel[0], provider: 'uino' },
+        { ...sample.byModel[0], provider: '', model: 'legacy-model' },
+      ],
+    }
+    const { host, root } = render({ summary: async () => ({ ok: true as const, value: degraded }) })
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + styles.providerBadge)?.textContent).toBe('uino')
+    })
+    // 空 provider 走「未知」文案；目录缺失时列表照常渲染
+    expect(
+      Array.from(host.querySelectorAll('.' + styles.providerBadge)).map((b) => b.textContent),
+    ).toEqual(['uino', 'usage-stats.provider.unknown'])
+    expect(host.querySelectorAll('.' + styles.table + ' tbody tr').length).toBe(2)
+    // 无兜底命中时不出现标记
+    expect(host.querySelector('.' + styles.fallbackMark)).toBeNull()
     root.unmount()
   })
   it('shows the disabled banner when meta.enabled is false', async () => {
@@ -397,9 +493,11 @@ describe('Dashboard chart toolbar', () => {
       costOff: 0,
       cost: 1,
       models: 1,
+      providers: 1,
     },
     byModel: [
       {
+        provider: 'deepseek-official',
         model: 'm1',
         requests: 1,
         inputHit: 0,
