@@ -221,7 +221,14 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
         setBackfillNote(t('prices.backfillFailed'))
         return
       }
-      const existing = new Set(rules.map((r) => formatKey(r)))
+      // 取数期间表格仍可编辑，返回后必须从最新文本快照重新解析，避免覆盖用户改动。
+      const latest = parsePriceLinesDetailed(model.getSnapshot().pricesText)
+      if (latest.errors.length > 0) {
+        setBackfillNote(t('prices.backfillFailed'))
+        return
+      }
+      const currentRules = latest.rules
+      const existing = new Set(currentRules.map((r) => formatKey(r)))
       const added: PriceRule[] = []
       let skipped = 0
       for (const key of result.value.meta.unPricedModels) {
@@ -237,7 +244,7 @@ export const UsageCard = memo(function UsageCard(props: UsageCardProps): JSX.Ele
         added.push({ ...parsedKey, days: 'daily', hours: '', hit: 0, miss: 0, out: 0 })
         existing.add(key)
       }
-      if (added.length > 0) applyRules([...rules, ...added])
+      if (added.length > 0) applyRules([...currentRules, ...added])
       setBackfillNote(
         t('prices.backfillResult')
           .replace('{added}', String(added.length))

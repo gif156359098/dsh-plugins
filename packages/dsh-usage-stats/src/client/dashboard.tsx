@@ -280,7 +280,11 @@ const ModelTable = memo(function ModelTable(props: {
                 <td title={modelTitle}>
                   {m.model}
                   {fallbackTip !== undefined && (
-                    <span className={styles.fallbackMark} title={fallbackTip}>
+                    <span
+                      className={styles.fallbackMark}
+                      title={fallbackTip}
+                      aria-label={fallbackTip}
+                    >
                       !
                     </span>
                   )}

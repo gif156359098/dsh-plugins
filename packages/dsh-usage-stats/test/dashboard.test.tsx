@@ -281,6 +281,7 @@ describe('Dashboard', () => {
     const mark = host.querySelector('.' + styles.fallbackMark) as HTMLElement
     expect(mark.textContent).toBe('!')
     expect(mark.title).toBe('usage-stats.table.fallbackTip'.replace('{rules}', 'uino/*, *'))
+    expect(mark.getAttribute('aria-label')).toBe(mark.title)
     // 统计卡「模型数」副标显示供应商数
     const modelsCard = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
       (c) => c.querySelector('i')?.textContent === 'usage-stats.models',

@@ -485,6 +485,69 @@ describe('UsageCard', () => {
     root.unmount()
     host.remove()
   })
+
+  it('从用量补全返回后保留取数期间的表格编辑', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const model = createCardModel(
+      backend({
+        enabled: true,
+        prices: [{ provider: '', model: 'mm', days: 'daily', hours: '', hit: 1, miss: 2, out: 3 }],
+        retentionDays: 0,
+        refreshSeconds: 15,
+      }),
+    )
+    const summary = {
+      totals: {
+        requests: 0,
+        inputHit: 0,
+        inputMiss: 0,
+        output: 0,
+        tokens: 0,
+        costPeak: 0,
+        costOff: 0,
+        cost: 0,
+        models: 0,
+        providers: 0,
+      },
+      byModel: [],
+      daily: [],
+      hourly: [],
+      meta: { enabled: true, unPricedModels: ['uino/new-model'], corruptedCount: 0, since: null },
+    }
+    let resolveBackfill: (result: { ok: true; value: typeof summary }) => void = () => {}
+    let calls = 0
+    const usage = vi.fn(() => {
+      calls += 1
+      if (calls === 1) return Promise.resolve({ ok: true as const, value: summary })
+      return new Promise<{ ok: true; value: typeof summary }>((resolve) => {
+        resolveBackfill = resolve
+      })
+    })
+    root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
+    await settle()
+    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    await settle()
+    clickView(host, '表格')
+    await vi.waitFor(() => expect(host.querySelector('.' + tableStyles.table)).toBeTruthy())
+    const backfillButton = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent === '从用量补全',
+    )
+    expect(backfillButton).toBeTruthy()
+    ;(backfillButton as HTMLButtonElement).click()
+    await vi.waitFor(() => expect((backfillButton as HTMLButtonElement).disabled).toBe(true))
+    const hitCell = host.querySelectorAll<HTMLInputElement>('.' + tableStyles.cell)[4]
+    setValue(hitCell, '9')
+    await vi.waitFor(() => expect(model.getSnapshot().pricesText).toBe('mm daily 9 2 3'))
+    resolveBackfill({ ok: true, value: summary })
+    await vi.waitFor(() => {
+      expect(model.getSnapshot().pricesText).toBe('mm daily 9 2 3\nuino/new-model daily 0 0 0')
+    })
+    root.unmount()
+    host.remove()
+  })
+
   it('从用量补全取数失败时提示且不改价格表', async () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
