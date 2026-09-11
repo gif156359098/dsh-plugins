@@ -3,7 +3,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import type { Range, Summary } from '../src/aggregate'
 import { DEFAULT_CONFIG } from '../src/config-store'
-import { routeConfig, routeSummary, routeSyncPrices, type UsageRoutes } from '../src/routes'
+import {
+  routeCatalog,
+  routeConfig,
+  routeSummary,
+  routeSyncPrices,
+  type UsageRoutes,
+} from '../src/routes'
 import type { SyncPriceOutcome } from '../src/sync-prices'
 
 const summary = (over: Partial<Summary> = {}): Summary => ({
@@ -78,6 +84,8 @@ function routes(over: Partial<UsageRoutes> = {}): UsageRoutes {
     getConfig: () => DEFAULT_CONFIG,
     setConfig: async () => true,
     // syncPrices 缺省 undefined → routeSyncPrices 返回 internal（测试覆盖）
+    // catalog 缺省空目录：llm service 缺席时 host 的降级形态
+    catalog: async () => ({ providers: [] }),
     ...over,
   }
 }
@@ -296,5 +304,33 @@ describe('routeSyncPrices', () => {
     const h = routeSyncPrices(routes({ syncPrices: async () => okOutcome }))
     const res = await call(h, fakeReq('GET'))
     expect(res.status).toBe(405)
+  })
+})
+
+describe('routeCatalog', () => {
+  it('GET /usage-stats/catalog 返回目录包络', async () => {
+    const catalog = {
+      providers: [{ id: 'uino', name: 'UINO', models: [{ id: 'gpt-5.6-terra', name: 'Terra' }] }],
+    }
+    const h = routeCatalog(routes({ catalog: async () => catalog }))
+    const res = await call(h, fakeReq('GET'))
+    expect(res.status).toBe(200)
+    expect(JSON.parse(res.body)).toEqual({ ok: true, value: catalog })
+  })
+  it('非 GET 方法返回 405', async () => {
+    const h = routeCatalog(routes({ catalog: async () => ({ providers: [] }) }))
+    const res = await call(h, fakeReq('POST'))
+    expect(res.status).toBe(405)
+  })
+  it('catalog 抛错时回错误包络', async () => {
+    const h = routeCatalog(
+      routes({
+        catalog: async () => {
+          throw new Error('boom')
+        },
+      }),
+    )
+    const res = await call(h, fakeReq('GET'))
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, error: { code: 'internal' } })
   })
 })

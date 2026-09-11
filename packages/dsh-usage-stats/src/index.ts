@@ -7,7 +7,15 @@ import { Ledger } from './ledger'
 import { Recorder } from './recorder'
 import { ConfigStore, normalizeConfig, type UsageStatsConfig } from './config-store'
 import { collectModelNames, type ModelLibraryLike } from './collect-models'
-import { routeConfig, routeSummary, routeSyncPrices, type UsageRoutes } from './routes'
+import {
+  routeCatalog,
+  routeConfig,
+  routeSummary,
+  routeSyncPrices,
+  type Catalog,
+  type CatalogProvider,
+  type UsageRoutes,
+} from './routes'
 import { createSyncPriceRoutes } from './sync-wiring'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 
@@ -72,6 +80,17 @@ interface WebServerLike {
   }): () => void
 }
 
+/**
+ * DSH 模型库（llm service）的窄化面：live 路由 + 可配置目录 + 各自模型。
+ * 只做 duck typing（不 import DSH llm 包类型），方法缺失或抛错时逐源降级，
+ * 目录为空不影响统计与定价。
+ */
+interface LlmCatalogLike {
+  listProviders(): readonly { id: string; name: string }[]
+  listConfigurableProviders?(): readonly { provider: string; displayName: string }[]
+  listModels(provider: string): Promise<readonly { id: string; name?: string }[]>
+}
+
 export async function apply(ctx: Context): Promise<void> {
   const ledgerPath = resolveDshHome() + '/usage/usage.jsonl'
   const configPath = resolveDshHome() + '/usage/config.json'
@@ -115,6 +134,61 @@ export async function apply(ctx: Context): Promise<void> {
     getWriteFailures: () => writeFailures.count,
   } as UsageStatsDeps)
 
+  // 供应商/模型目录（GET /usage-stats/catalog）：llm 是异步可用 service，
+  // 用 ctx.inject 拿引用——apply 内直接访问 ctx.llm 会在并行加载时序下抛
+  // 「cannot get property "llm" without inject」；回调在 llm 可用后执行，
+  // service 缺席（或注入回调抛错）时保持 undefined → 目录为空。
+  let llmCatalog: LlmCatalogLike | undefined
+  ctx.inject(['llm'], (llmCtx) => {
+    llmCatalog = llmCtx.llm as LlmCatalogLike
+  })
+
+  const CATALOG_TTL_MS = 30_000
+  const MAX_MODELS_PER_PROVIDER = 200
+  // 只缓存「成功装配」的目录：装配中途抛错不写缓存，下一次请求立即重试；
+  // 单个来源失败只降级为空，不阻断其他来源。
+  let catalogCache: { at: number; value: Catalog } | null = null
+  const loadCatalog = async (): Promise<Catalog> => {
+    const now = Date.now()
+    if (catalogCache !== null && now - catalogCache.at < CATALOG_TTL_MS) return catalogCache.value
+    const llm = llmCatalog
+    if (llm === undefined) return { providers: [] }
+    const providers: CatalogProvider[] = []
+    const seen = new Set<string>()
+    try {
+      for (const p of llm.listProviders()) {
+        if (seen.has(p.id)) continue
+        seen.add(p.id)
+        providers.push({ id: p.id, name: p.name, models: [] })
+      }
+    } catch {
+      /* 目录不可用：忽略该来源 */
+    }
+    try {
+      for (const entry of llm.listConfigurableProviders?.() ?? []) {
+        if (seen.has(entry.provider)) continue
+        seen.add(entry.provider)
+        providers.push({ id: entry.provider, name: entry.displayName, models: [] })
+      }
+    } catch {
+      /* 同上 */
+    }
+    for (const provider of providers) {
+      try {
+        const models = await llm.listModels(provider.id)
+        provider.models = models.slice(0, MAX_MODELS_PER_PROVIDER).map((m) => ({
+          id: m.id,
+          name: m.name,
+        }))
+      } catch {
+        provider.models = []
+      }
+    }
+    const value: Catalog = { providers }
+    catalogCache = { at: now, value }
+    return value
+  }
+
   // Official extension point (dsh-host-webserver): exact routes beat the /api
   // prefix route and the SPA fallback, so the plugin serves its own JSON
   // endpoints without any CLI patch.
@@ -130,6 +204,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (ok) config = next
       return ok
     },
+    catalog: loadCatalog,
   }
   // AI 同步价格表：优先检索的模型清单 = DSH 模型库（llm 服务的 provider
   // 路由 + 各自模型，含从未使用过的）+ 账本中出现过的模型 + 价格表已配置
@@ -151,6 +226,11 @@ export async function apply(ctx: Context): Promise<void> {
       handler: routeSummary(routes),
     })
     webServer.register({ kind: 'exact', path: '/usage-stats/config', handler: routeConfig(routes) })
+    webServer.register({
+      kind: 'exact',
+      path: '/usage-stats/catalog',
+      handler: routeCatalog(routes),
+    })
     webServer.register({
       kind: 'exact',
       path: '/usage-stats/sync-prices',

@@ -9,10 +9,30 @@ import type { SyncPriceOutcome, SyncPriceRequest, SyncPriceRoutes } from './sync
  * own JSON endpoints are served without touching the installed CLI.
  */
 
+/** 目录中的一个模型（显示名可选，缺失时 UI 回退到 id）。 */
+export interface CatalogModel {
+  id: string
+  name?: string
+}
+
+/** 目录中的一个供应商（显示名可选，模型列表已按上限截断）。 */
+export interface CatalogProvider {
+  id: string
+  name?: string
+  models: CatalogModel[]
+}
+
+/** 供应商显示名与模型目录（llm service 缺席时为空目录）。 */
+export interface Catalog {
+  providers: CatalogProvider[]
+}
+
 export interface UsageRoutes {
   summary(range: Range): Promise<Summary>
   getConfig(): UsageStatsConfig
   setConfig(config: UsageStatsConfig): Promise<boolean>
+  /** 供应商显示名与模型目录；llm service 缺席或异常时返回空目录（降级，不抛错）。 */
+  catalog(): Promise<Catalog>
   /** AI 同步价格表（见 sync-prices.ts）；底层经由 SyncPriceRoutes 实现。 */
   syncPrices?: SyncPriceRoutes['syncPrices']
 }
@@ -120,6 +140,22 @@ export function routeSyncPrices(routes: UsageRoutes) {
       sendJson(res, outcome)
     } catch (err) {
       // 兜底：管线异常也必须回信封，避免客户端弹窗永久停在 loading
+      sendJson(res, {
+        ok: false,
+        error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
+      })
+    }
+  }
+}
+
+/** GET /usage-stats/catalog：只读目录，任何装配异常都回 internal 信封。 */
+export function routeCatalog(routes: UsageRoutes) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'GET') return sendMethodNotAllowed(res)
+    try {
+      const value = await routes.catalog()
+      sendJson(res, { ok: true, value })
+    } catch (err) {
       sendJson(res, {
         ok: false,
         error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
