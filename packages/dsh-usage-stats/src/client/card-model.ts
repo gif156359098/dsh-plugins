@@ -42,10 +42,13 @@ export function deriveWindowsText(prices: readonly PriceRule[]): string {
   return merged.map(([s, e]) => s + '-' + e).join(',')
 }
 
+export type PriceView = 'lines' | 'table'
+
 export interface UiPrefs {
   metric: ChartMetric
   unit: TokenUnit
   chart: ChartType
+  priceView: PriceView
 }
 
 export interface UsageStatsConfigLike {

@@ -1,5 +1,5 @@
 import type { ChartMetric, ChartType, TokenUnit } from './charts'
-import type { UiPrefs, UsageStatsConfigLike } from './card-model'
+import type { PriceView, UiPrefs, UsageStatsConfigLike } from './card-model'
 
 export interface PrefsSnapshot extends UiPrefs {
   /** 配置已加载（持久值已应用；false = 显示默认值） */
@@ -16,13 +16,19 @@ export interface PrefsStore {
   setMetric(v: ChartMetric): void
   setUnit(v: TokenUnit): void
   setChart(v: ChartType): void
+  setPriceView(v: PriceView): void
   /** 重新加载配置（加载失败后重试） */
   retry(): void
   /** 重试持久化当前值（保存失败后重试） */
   save(): void
 }
 
-export const DEFAULT_PREFS: UiPrefs = { metric: 'cost', unit: 'km', chart: 'bar' }
+export const DEFAULT_PREFS: UiPrefs = {
+  metric: 'cost',
+  unit: 'km',
+  chart: 'bar',
+  priceView: 'lines',
+}
 
 export function createPrefsStore(deps: {
   get: () => Promise<UsageStatsConfigLike | null>
@@ -63,6 +69,7 @@ export function createPrefsStore(deps: {
             metric: ui.metric ?? 'cost',
             unit: ui.unit ?? 'km',
             chart: ui.chart ?? 'bar',
+            priceView: ui.priceView === 'table' ? 'table' : 'lines',
           }
         }
         ready = true
@@ -109,6 +116,7 @@ export function createPrefsStore(deps: {
     setMetric: (v) => setPref({ metric: v }),
     setUnit: (v) => setPref({ unit: v }),
     setChart: (v) => setPref({ chart: v }),
+    setPriceView: (v) => setPref({ priceView: v }),
     retry() {
       void load()
     },

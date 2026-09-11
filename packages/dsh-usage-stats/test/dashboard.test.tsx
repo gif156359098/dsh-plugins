@@ -645,7 +645,9 @@ describe('Dashboard chart toolbar', () => {
 
   it('restores persisted prefs (metric/unit/chart) from the store', async () => {
     const prefs = createPrefsStore({
-      get: async () => ({ ui: { metric: 'tokens', unit: 'cn', chart: 'line' } }),
+      get: async () => ({
+        ui: { metric: 'tokens', unit: 'cn', chart: 'line', priceView: 'lines' },
+      }),
       set: async () => true,
     })
     const { host, root } = render({
@@ -689,7 +691,12 @@ describe('Dashboard chart toolbar', () => {
     ) as HTMLButtonElement
     cnBtn.click()
     await vi.waitFor(() => expect(set).toHaveBeenCalled())
-    expect(set).toHaveBeenCalledWith({ metric: 'cost', unit: 'cn', chart: 'bar' })
+    expect(set).toHaveBeenCalledWith({
+      metric: 'cost',
+      unit: 'cn',
+      chart: 'bar',
+      priceView: 'lines',
+    })
     expect(prefs.getSnapshot().unit).toBe('cn')
     root.unmount()
   })

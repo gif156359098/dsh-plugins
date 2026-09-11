@@ -56,7 +56,12 @@ describe('prefs-store', () => {
     store.setUnit('cn')
     expect(store.getSnapshot().unit).toBe('cn') // 乐观更新，立即可见
     await vi.waitFor(() =>
-      expect(set).toHaveBeenCalledWith({ metric: 'cost', unit: 'cn', chart: 'bar' }),
+      expect(set).toHaveBeenCalledWith({
+        metric: 'cost',
+        unit: 'cn',
+        chart: 'bar',
+        priceView: 'lines',
+      }),
     )
   })
   it('coalesces in-flight saves to the latest prefs (no stale overwrite)', async () => {
@@ -74,7 +79,12 @@ describe('prefs-store', () => {
     store.setUnit('cn') // 再点：继续合并
     resolveSet!(true)
     await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(2))
-    expect(set).toHaveBeenLastCalledWith({ metric: 'cost', unit: 'cn', chart: 'bar' })
+    expect(set).toHaveBeenLastCalledWith({
+      metric: 'cost',
+      unit: 'cn',
+      chart: 'bar',
+      priceView: 'lines',
+    })
   })
   it('flags saveFailed on failure, keeps local value, save() retries and clears', async () => {
     let ok = false
@@ -94,5 +104,50 @@ describe('prefs-store', () => {
     const a = store.getSnapshot()
     const b = store.getSnapshot()
     expect(a).toBe(b) // useSyncExternalStore 契约：未变时同一引用
+  })
+  it('setPriceView 乐观更新并 PUT 完整 UiPrefs', async () => {
+    const set = vi.fn(async () => true)
+    const store = createPrefsStore({
+      get: async () => ({ ui: { metric: 'cost', unit: 'km', chart: 'bar', priceView: 'lines' } }),
+      set,
+    })
+    await Promise.resolve()
+    store.setPriceView('table')
+    expect(store.getSnapshot().priceView).toBe('table')
+    await Promise.resolve()
+    expect(set).toHaveBeenCalledWith({
+      metric: 'cost',
+      unit: 'km',
+      chart: 'bar',
+      priceView: 'table',
+    })
+  })
+
+  it('改其他偏好时保留已持久化的 priceView（整块替换 ui 的重置隐患）', async () => {
+    const set = vi.fn(async () => true)
+    const store = createPrefsStore({
+      get: async () => ({ ui: { metric: 'cost', unit: 'km', chart: 'bar', priceView: 'table' } }),
+      set,
+    })
+    await vi.waitFor(() => expect(store.getSnapshot().ready).toBe(true))
+    store.setUnit('cn') // 只改单位，不应把 priceView 打回 lines
+    await vi.waitFor(() =>
+      expect(set).toHaveBeenCalledWith({
+        metric: 'cost',
+        unit: 'cn',
+        chart: 'bar',
+        priceView: 'table',
+      }),
+    )
+  })
+
+  it('缺 priceView 时默认 lines', async () => {
+    const store = createPrefsStore({
+      get: async () =>
+        ({ ui: { metric: 'cost', unit: 'km', chart: 'bar' } }) as UsageStatsConfigLike,
+      set: async () => true,
+    })
+    await Promise.resolve()
+    expect(store.getSnapshot().priceView).toBe('lines')
   })
 })
