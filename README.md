@@ -193,4 +193,21 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
 计划：待插件稳定、且 DSH 官方出正式稳定版后，再按 npm 上架（届时重建发布脚本
 与桌面壳平台包流程，`dsh plugin add` 直接安装）。
 
+## 待办（TODO）
+
+- **插件管理 GUI**（前置：官方正式版 + 插件上 npm，见「发布计划」）。
+  官方 Electron 桌面端自带插件管理 GUI（`apps/desktop/renderer/plugin-manager.*`，约 8KB
+  原生 JS），价值主体在其背后的包事务机制（`apps/desktop/src/project-manager.ts`，26.5KB）：
+  停后端 → 内置 pnpm 改 profile → 重链共享包 → 重启，并带进程单实例锁 + 包事务锁。
+  初步评估：**GUI 层可搬，事务层需改造** —— 官方只接受 npm registry 规格
+  （明确拒绝 `file:` / `link:` / `git+`，registry 写死 `registry.npmjs.org`，依赖须精确
+  semver），且整套模型绑定「壳独占 profile + 内置 Node/pnpm」；我们目前是 tarball/git
+  安装、壳拉起用户已装的 dsh、插件装在 `web` profile 并与 CLI 共用。
+  开工前必须先定：**GUI 管哪个 profile**（继续 `web`，还是像官方那样给壳开专属
+  profile——后者会让浏览器版与壳的插件集合分家）。
+  可复用的官方资产：`@deepseek-ai/dsh-app-boot` 的 `initProfile` / `readProfileManifest` /
+  `writeProfileManifest` / `resolveProfileDir` / `resolveBundleDir`；CLI 的 bundle
+  reconcile 逻辑仅约 40 行（`apps/cli/src/plugin.ts`）。
+
+
 > **环境补丁**：rc.7 起无需（白名单已移除），见上文「环境补丁（scripts/）」。
