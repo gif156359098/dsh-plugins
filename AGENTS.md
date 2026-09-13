@@ -375,3 +375,32 @@ file:…壳.tgz}`、version/cpu/os 也变成壳包的，壳包自己的条目消
   shortcut 用例超时、个别包整包 Failed），串行 `pnpm -r --workspace-concurrency=1
   --filter=!@gif156359098/dsh-desktop-shell test` 全绿（实测 8 包 992 用例）。
   **判定测试失败前先串行复跑，别据并行输出下结论。**
+
+- **2026-09-12（dsh-desktop 通知回归：异步注入的结果被同步求值）**：9-11 那次重构把「待用户
+  交互」信号源从**同步可读的会话列表行字段**（`summary.pendingInteraction`）换成**异步注入的
+  `ctx.uiSession.pendingInteractions`**，却仍在 apply 里同步读取注入结果——
+  `ctx.inject(['uiSession'], (c) => { pendingFace = c.uiSession.pendingInteractions })` 的下一行
+  就是 `pending: pendingFace ?? 空快照`。**cordis 的 `inject()` 本体就是
+  `this.plugin({ inject, apply })`（lib/index.js:1599）：注册一个带依赖的 fiber，依赖已就绪才
+  同步跑 apply，否则挂起**（Fiber 构造器 `_refresh()` → `_setEpoch()` → `_reload()`）。
+  实测（无头 Chrome + CDP 抓页面 console，dsh 0.1.5-rc.2）：`A before inject t=…767` →
+  `D before createNotifyBridge remote=false pending=false t=…767` →
+  `B remote inject fired t=…771` → `C uiSession inject fired t=…773`，**服务比 apply 晚 4~6ms**。
+  于是空快照永久生效 →「权限申请 / AI 提问」通知静默失效（task-done 走 running/completed 另有
+  路径，故未暴露）；同一处的 `remote` 三目也被冻结成 undefined → `hasActivitySource` 恒 false、
+  纪元退回本地边沿 → **9-11 想修的「重复任务完成」其实并未生效**。
+  **修复：把桥的创建移进注入回调内部** —— `ctx.inject(['remote','uiSession'], (injected) => {
+  const bridge = createNotifyBridge({ remote: {on: (e,h) => injected.remote.$on(e,h)}, pending:
+  injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(), '…') })`：
+  回调内取到的服务必然就绪；服务永久缺席时通知不可用，但设置卡片/首启弹窗/沉浸联动照常
+  （与官方 `ui-approval` 的 `inject = ['sessions','remote','uiSession','slots','locale']` 同义）。
+  **教训：`x ?? 兜底` 与三目都在「写这一行」的时刻求值；当 x 来自 `ctx.inject` 回调、订阅回调
+  或 Promise 时，它等于把「将来」永久冻结成「现在」。要消费延迟到达的值，就在回调**内部**用它，
+  或包成惰性函数 / 稳定代理。** 回归钉子 `test/notify-arm.test.ts`：真实 `apply` + 记录式假
+  ctx，断言 **apply 期间不得注册通知桥 effect**（旧代码必失败、新代码通过）。
+  **另注（重要，影响所有客户端改动）：本仓库运行中的 DSH，其 profile 装的是
+  `dist-tgz/*.tgz` 快照，不是仓库源码目录** —— 改客户端代码后仅 `pnpm build` 对运行中的 DSH
+  **无效**，需 `pnpm pack:local && pnpm install:local`；临时验证可把构建产物拷进
+  `$DSH_HOME/profiles/web/node_modules/<pkg>/lib/`，但**文件是硬链接（NTFS），必须先删再拷**，
+  否则会连带改写 pnpm store 里的副本。客户端 bundle 由 `dsh web` **按请求就读**，换文件后刷新
+  页面即生效，**无需重启**（宿主侧改动才需要重启）。

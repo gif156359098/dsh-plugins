@@ -253,63 +253,65 @@ export function apply(ctx: ClientCtx): void {
   // 服务捕获：remote（官方转发的 api-session/activity|status|error）与 uiSession
   // （待处理交互）走 ctx.inject 动态注入 —— 服务缺席时通知降级（仍凭列表边沿 +
   // 子代理家族聚合工作），且插件其余功能（设置卡片 / 首启弹窗 / 沉浸联动）不受影响。
-  let remoteFace: RemoteFace | undefined
-  let pendingFace: PendingFace | undefined
-  ctx.inject(['remote'], (injected) => {
-    remoteFace = (injected as { remote?: unknown }).remote as RemoteFace | undefined
+  // 桥必须在注入回调【内部】创建。ctx.inject 的回调是延迟执行的（实测 dsh
+  // 0.1.5-rc.2：remote / uiSession 比插件 apply 晚 4~6ms 才到达），在回调外同步
+  // 读取只能永久拿到「服务缺席」的兜底值 —— 2026-09-11 重构引入的「权限申请 /
+  // AI 提问通知静默失效」正源于此（旧版从同步的会话列表行直读，不受此时序影响）。
+  const startNotify = (remote: RemoteFace, pending: PendingFace): void => {
+    const bridge = createNotifyBridge({
+      // 列表适配：官方 SessionListState → 判定事实（signals.buildListState 归一化）
+      list: {
+        getSnapshot: () => buildListState(ctx.sessions.list.getSnapshot()),
+        subscribe: (fn) => ctx.sessions.list.subscribe(fn),
+      },
+      // 官方转发事件通道（api-gateway 的 remote.$on，事件名见 session-controller 客户端）
+      remote: { on: (event, handler) => remote.$on(event, handler) },
+      // 官方待用户交互快照（ctx.uiSession.pendingInteractions）
+      pending,
+      session: (id) => {
+        // binding 可能为 undefined（未列出 / 未 scope 的会话）→ 视为无失败信息
+        const binding = ctx.sessions.binding(id as SessionId)
+        return {
+          getSnapshot: () => ({
+            lastAgentError: binding?.session.getSnapshot().lastAgentError ?? null,
+          }),
+        }
+      },
+      config: (): NotifyConfig | null => {
+        // configCache 未加载（GET 未解析）→ null：桥按保守语义静默，且不消费纪元；
+        // 配置加载后订阅变化按真实配置工作。
+        if (!configCache) return null
+        const n = configCache.notifications
+        return {
+          enabled: n.enabled,
+          approval: n.approval,
+          question: n.question,
+          taskDone: n.taskDone,
+          taskFail: n.taskFail,
+          waitForSubagents: n.waitForSubagents,
+        }
+      },
+      notify: createNotifyImpl(() => configCache?.notifications.channel ?? 'shell'),
+      now: () => Date.now(),
+      // 判定复查调度（settle 去抖 / stuck 兜底）：真实 setTimeout；dispose 时统一清理。
+      setTimer: (fn, ms) => {
+        const h = setTimeout(fn, ms)
+        return () => clearTimeout(h)
+      },
+      // 通知文案走同一套字典（locales.ts notif.*）；t 已剥掉 NS 前缀
+      t: (key, params) => t(key, params),
+    })
+    ctx.effect(() => bridge.start(), 'dsh-desktop: notify bridge')
+  }
+  // 注入回调内创建 = 服务就绪后才建桥；服务永久缺席时通知不可用，但插件其余功能
+  // （设置卡片 / 首启弹窗 / 沉浸联动）照常 —— 与官方 ui-approval 的 inject 语义一致。
+  ctx.inject(['remote', 'uiSession'], (injected) => {
+    startNotify(
+      (injected as { remote: RemoteFace }).remote,
+      (injected as { uiSession: { pendingInteractions: PendingFace } }).uiSession
+        .pendingInteractions,
+    )
   })
-  ctx.inject(['uiSession'], (injected) => {
-    const uiSession = (injected as { uiSession?: { pendingInteractions?: unknown } }).uiSession
-    pendingFace = uiSession?.pendingInteractions as PendingFace | undefined
-  })
-
-  const bridge = createNotifyBridge({
-    // 列表适配：官方 SessionListState → 判定事实（signals.buildListState 归一化）
-    list: {
-      getSnapshot: () => buildListState(ctx.sessions.list.getSnapshot()),
-      subscribe: (fn) => ctx.sessions.list.subscribe(fn),
-    },
-    // remote 缺席 → undefined：policy 用本地 idle→running 边沿兜底开纪元（降级路径）
-    remote:
-      remoteFace === undefined
-        ? undefined
-        : { on: (event, handler) => (remoteFace as RemoteFace).$on(event, handler) },
-    // pending 缺席 → 空快照：等待交互类通知不可用，其余判定照常
-    pending: pendingFace ?? { getSnapshot: () => new Map(), subscribe: () => () => {} },
-    session: (id) => {
-      // binding 可能为 undefined（未列出 / 未 scope 的会话）→ 视为无失败信息
-      const binding = ctx.sessions.binding(id as SessionId)
-      return {
-        getSnapshot: () => ({
-          lastAgentError: binding?.session.getSnapshot().lastAgentError ?? null,
-        }),
-      }
-    },
-    config: (): NotifyConfig | null => {
-      // configCache 未加载（GET 未解析）→ null：桥按保守语义静默，且不消费纪元；
-      // 配置加载后订阅变化按真实配置工作。
-      if (!configCache) return null
-      const n = configCache.notifications
-      return {
-        enabled: n.enabled,
-        approval: n.approval,
-        question: n.question,
-        taskDone: n.taskDone,
-        taskFail: n.taskFail,
-        waitForSubagents: n.waitForSubagents,
-      }
-    },
-    notify: createNotifyImpl(() => configCache?.notifications.channel ?? 'shell'),
-    now: () => Date.now(),
-    // 判定复查调度（settle 去抖 / stuck 兜底）：真实 setTimeout；dispose 时统一清理。
-    setTimer: (fn, ms) => {
-      const h = setTimeout(fn, ms)
-      return () => clearTimeout(h)
-    },
-    // 通知文案走同一套字典（locales.ts notif.*）；t 已剥掉 NS 前缀
-    t: (key, params) => t(key, params),
-  })
-  ctx.effect(() => bridge.start(), 'dsh-desktop: notify bridge')
 
   // ---- shell.overlay 沉浸联动（过渡期自包含实现，见 overlay-observer.ts）----
   // 核心（harness dsh-client-ui-slots/layout）未发版聚合时，由本插件 DOM 探测
