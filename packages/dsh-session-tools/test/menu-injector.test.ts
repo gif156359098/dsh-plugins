@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMenuInjector, type MenuInjectorDeps } from '../src/client/menu-injector.js'
+import { ICON_PATHS, nativeMenuItem } from './official-icons.js'
+
+/** 官方会话行菜单项顺序（dsh-client-ui-workspace 的 sessionMenuItems）：重命名 / 分叉 / 归档。 */
+function officialSessionItems(): HTMLButtonElement[] {
+  return [
+    nativeMenuItem(document, ICON_PATHS.edit, '重命名'),
+    nativeMenuItem(document, ICON_PATHS.branch, '分叉会话'),
+    nativeMenuItem(document, ICON_PATHS.archive, '归档会话'),
+  ]
+}
 
 function makeRow(kind: 'session' | 'workspace', label: string) {
   const row = document.createElement('div')
@@ -60,9 +70,8 @@ function openMenuFor(row: ReturnType<typeof makeRow>, options: { pointerdown?: b
   menu.style.top = '10px'
   const viewport = document.createElement('div')
   viewport.setAttribute('role', 'presentation')
-  const official = document.createElement('button')
-  official.setAttribute('role', 'menuitem')
-  viewport.appendChild(official)
+  // 真实形态：官方菜单项带图标（注入器按官方重命名图标 path 定位插入点）
+  for (const item of officialSessionItems()) viewport.appendChild(item)
   menu.appendChild(viewport)
   document.body.appendChild(menu)
   // jsdom 26 未实现 PointerEvent 构造器：以 MouseEvent('pointerdown') 派发（事件名不变，锚定语义等价）。
@@ -258,6 +267,70 @@ describe('createMenuInjector', () => {
     row.btn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
     await settle()
     expect(menu.querySelector('[data-dst-injected]')).toBeNull()
+  })
+
+  it('「AI 重命名」紧跟官方「重命名」（同类交互不得分居菜单两端）', async () => {
+    const row = makeRow('session', '唯一标题')
+    const menu = openMenuFor(row)
+    await settle()
+    const viewport = menu.querySelector('[role="presentation"]') as HTMLElement
+    const labels = Array.from(viewport.querySelectorAll('button[role="menuitem"]')).map(
+      (b) => b.textContent ?? '',
+    )
+    // 官方顺序：重命名 / 分叉会话 / 归档会话
+    expect(labels).toEqual(['重命名', 'AI 重命名', '分叉会话', '归档会话'])
+  })
+
+  it('官方菜单无重命名项时退回追加末尾（不误插到其他项中间）', async () => {
+    const row = makeRow('session', '唯一标题')
+    document.body.appendChild(row.row)
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    const viewport = document.createElement('div')
+    viewport.setAttribute('role', 'presentation')
+    // 仅有序号类项（无官方重命名图标）
+    viewport.appendChild(nativeMenuItem(document, ICON_PATHS.branch, '分叉会话'))
+    viewport.appendChild(nativeMenuItem(document, ICON_PATHS.archive, '归档会话'))
+    menu.appendChild(viewport)
+    document.body.appendChild(menu)
+    row.btn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    await settle()
+    const labels = Array.from(viewport.querySelectorAll('button[role="menuitem"]')).map(
+      (b) => b.textContent ?? '',
+    )
+    expect(labels).toEqual(['分叉会话', '归档会话', 'AI 重命名'])
+  })
+
+  it('工作区菜单的「清空会话」追加在末尾（与官方「删除工作区」同类）', async () => {
+    injector.dispose()
+    injector = createMenuInjector(
+      makeDeps({
+        workspaces: {
+          getSnapshot: () =>
+            ({
+              items: [{ workspaceId: 'ws-1', title: '工作区A', sessionIds: [] }],
+              archivedSessionIds: [],
+            }) as never,
+        },
+      }),
+    )
+    injector.start()
+    const row = makeRow('workspace', '工作区A')
+    document.body.appendChild(row.row)
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    const viewport = document.createElement('div')
+    viewport.setAttribute('role', 'presentation')
+    viewport.appendChild(nativeMenuItem(document, ICON_PATHS.edit, '重命名'))
+    viewport.appendChild(nativeMenuItem(document, ICON_PATHS.trash, '删除工作区'))
+    menu.appendChild(viewport)
+    document.body.appendChild(menu)
+    row.btn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    await settle()
+    const labels = Array.from(viewport.querySelectorAll('button[role="menuitem"]')).map(
+      (b) => b.textContent ?? '',
+    )
+    expect(labels).toEqual(['重命名', '删除工作区', '清空会话'])
   })
 
   it('锚定按钮断连（从 DOM 移除）后打开的菜单不注入（残留锚定兜底）', async () => {

@@ -29,7 +29,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 .error {
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
 }
 .footer {
   display: flex;
@@ -48,17 +48,28 @@
   cursor: pointer;
 }
 .primary {
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
+  /* 官方 Button 的 primary 变体（与 dsh-web-frontend 的 ._primary 同 token） */
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
 }
 .danger {
-  background: var(--dsw-alias-label-error);
-  color: var(--dsw-alias-bg-layer-3);
+  /* 官方错误色：--dsw-alias-state-error-primary（浅色 #ec1313 / 深色 #f25a5a）。
+     注意 --dsw-alias-label-error 在 DSH 调色板中并不存在，var() 会退化为 initial
+     → background 变 transparent；若文字色又取卡片底色，按钮会完全隐形。 */
+  background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 .outline {
   background: transparent;
   border: 1px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
+}
+.button:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
 }
 .button:disabled {
   opacity: 0.5;

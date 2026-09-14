@@ -14,5 +14,6 @@
   color: var(--dsw-alias-label-primary);
 }
 .error {
-  color: var(--dsw-alias-label-error);
+  /* 官方错误色（--dsw-alias-label-error 不存在，见 confirm-dialog.module.css 注释） */
+  color: var(--dsw-alias-state-error-primary);
 }
