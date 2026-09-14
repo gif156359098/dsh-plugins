@@ -77,6 +77,71 @@ function findThemeBundle(): string | undefined {
     )
   }
   for (const path of candidates) if (existsSync(path)) return path
+  // 3) pnpm 虚拟存储：官方包不是本包的直接依赖时 node_modules 里没有软链，只有
+  //    .pnpm/<编码目录>/node_modules/... 一份实体（dsh 全局安装即此形态——profile 的
+  //    @deepseek-ai 下只有用户安装的包，官方 UI 包全在全局虚拟存储里）。
+  return findInPnpmStores('@deepseek-ai/dsh-client-ui-theme', THEME_BUNDLE_REL)
+}
+
+/** 列目录（不可读时返回空数组）。 */
+function listDirs(dir: string): string[] {
+  try {
+    return readdirSync(dir).map((name) => join(dir, name))
+  } catch {
+    return []
+  }
+}
+
+/** pnpm 虚拟存储根候选（本仓库向上 + pnpm 全局安装目录的各版本槽）。 */
+function pnpmStoreRoots(): string[] {
+  const roots: string[] = []
+  let dir = here
+  for (let depth = 0; depth < 6; depth += 1) {
+    roots.push(join(dir, 'node_modules', '.pnpm'))
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  const home = process.env.USERPROFILE ?? process.env.HOME
+  if (home !== undefined && home !== '') {
+    for (const globalRoot of [
+      join(home, 'AppData', 'Local', 'pnpm', 'global'), // Windows
+      join(home, 'Library', 'pnpm', 'global'), // macOS
+      join(home, '.local', 'share', 'pnpm', 'global'), // Linux
+    ]) {
+      if (!existsSync(globalRoot)) continue
+      // pnpm 全局安装布局：global/<major>/<install-slot>/node_modules/.pnpm
+      // （实测 …/pnpm/global/v11/1470-18d52f566f306258-0/node_modules/.pnpm）。
+      for (const slot of listDirs(globalRoot)) {
+        roots.push(join(slot, 'node_modules', '.pnpm'))
+        for (const inner of listDirs(slot)) roots.push(join(inner, 'node_modules', '.pnpm'))
+      }
+    }
+  }
+  return roots
+}
+
+/**
+ * 在 pnpm 虚拟存储里找包：目录名是「<scope>+<name>@<ver>」，过长时被截断成
+ * 「<name 前缀>_<哈希>」（实测 @deepseek-ai+dsh-client-ui-_7829d76e…），
+ * 按名精确拼路径不可行，只能枚举条目——按 scope 前缀过滤后条目数很少。
+ */
+function findInPnpmStores(pkgName: string, rel: string): string | undefined {
+  const scope = pkgName.slice(0, pkgName.indexOf('/')) + '+'
+  for (const store of pnpmStoreRoots()) {
+    if (!existsSync(store)) continue
+    let entries: string[]
+    try {
+      entries = readdirSync(store)
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (!entry.startsWith(scope)) continue
+      const candidate = join(store, entry, 'node_modules', rel)
+      if (existsSync(candidate)) return candidate
+    }
+  }
   return undefined
 }
 
@@ -122,8 +187,10 @@ function ruleBody(css: string, selector: string): string | undefined {
 const bundle = findThemeBundle()
 
 describe.skipIf(bundle === undefined)('CSS 设计 token 校验（对照官方主题调色板）', () => {
-  const theme = readFileSync(bundle as string, 'utf8')
-  const palette = paletteCss(bundle as string)
+  // skipIf 只跳过用例，套件体在**收集阶段**照样执行：官方包缺席（bundle undefined）时
+  // 直接 readFileSync 会让整份测试文件 Failed 而不是 skip，故先兜底成空串。
+  const theme = bundle === undefined ? '' : readFileSync(bundle, 'utf8')
+  const palette = bundle === undefined ? '' : paletteCss(bundle)
 
   it('所有引用的 --dsw-* token 都在官方主题里有定义', () => {
     // 注意：调色板（design-platform.css）只给颜色 token；阴影/渐变类 token 定义在
