@@ -47,5 +47,10 @@
   color: var(--dsw-alias-state-error-primary);
 }
 .danger:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  /* 官方 Menu.module.css 的 destructive 行用**危险色悬浮底**，不是普通行的
+     --dsw-alias-interactive-bg-hover。两者在深色主题下实测分别是
+     #f25a5a26（红调）与 #ffffff14（中性白）：同一菜单里官方「删除工作区」与
+     本插件「清空会话」悬浮底色肉眼可见不同（2026-09 用户截图报障）。
+     官方来源：@deepseek-ai/dsh-client-ui-primitives/lib/Menu.module.css。 */
+  background: var(--dsw-alias-interactive-bg-hover-danger);
 }
