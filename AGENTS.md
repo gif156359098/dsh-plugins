@@ -6,9 +6,10 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.5-rc.2**（2026-09-11 由 alpha.1 全量升级；
-  rc.2 发布缺 dependencies，靠 `pnpm-workspace.yaml` 的 `packageExtensions` 复原，见教训记录）、
-  cordis 4.0.2、schemastery 3.18.2。
+- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.6-alpha.1**（2026-09-15 由 rc.2 全量升级；
+  官方自 0.1.5-rc.2 起客户端 UI 包发布时 dependencies 被整体剥掉（0.1.6-alpha.1 实测仍未修复），
+  靠 `pnpm-workspace.yaml` 的 `packageExtensions` 复原——**每次升级都要同步该段的版本键，
+  并重扫官方包新增的裸导入**，见教训记录）、cordis 4.0.2、schemastery 3.18.2。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
 - 修改后必须 `pnpm build && pnpm typecheck`；`pnpm test`（vitest）在 DSH 沙箱内会因
   fork/exec EPERM 无法运行，需在普通终端执行，但改动前先用 grep 确认测试不依赖被改符号。
@@ -443,3 +444,23 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   端到端验证：`DSH_HOME=/tmp/dshhome-e2e` 真装 1 包成功、真 profile 的
   package.json mtime 未变（未被误动）；三条解析链（PATH / pnpm-global-bin / pnpm 默认
   位置兜底）与 `resolveDshHome` 5 条 + bun / extraPackageRoots 用例全绿。
+
+- **2026-09-15（dsh 0.1.6-alpha.1 升级：packageExtensions 要同时跟版本号与新增裸导入）**：
+  rc.2 → 0.1.6-alpha.1 是**新 minor**，破坏项明显变多（`Session.snapshotEvents`/`eventAt`/
+  `ownEvents` 标 `@deprecated`——仍在但「禁止新增调用」，替代是 `SessionMessageProjection`
+  投影 + 异步分页；`agent/session-start` → 异步串行 `agent/created`；PTC 包/服务名统一
+  `ptc-runtime`；工作流执行器改 `workflow-ptc`；`SandboxProvider.confine`/`ShellExecutor.start`
+  改可取消异步；DeepSeek 默认 Messages 协议；移除 E2B、默认关 Ralph 等）。**逐项核查后仓库
+  零命中**：typecheck / build 零漂移，未改一行业务代码。踩到的坑全在**打包侧**：
+  ① `packageExtensions` 的版本键（`@0.1.5-rc.2`）必须同步改成新版本——官方剥 dependencies
+  的问题到 0.1.6-alpha.1 **仍未修复**（实测 primitives / settings-plugins deps=0）；
+  ② 即使键改对了，官方**代码新增裸导入**照样炸：0.1.6 的 primitives 新增
+  `import { structuredPatch } from "diff"`，vitest 报 `Cannot find package 'diff'`；
+  在 `packageExtensions` 补 `diff: ^8.0.4` 后 8 包 1007 用例全绿。**排查手法：直接扫官方包
+  lib 的真实裸导入**——pnpm 虚拟存储目录名会被截断（形如
+  `@deepseek-ai+dsh-client-ui-_b15d833…`），**不能用完整包名匹配**，要用
+  `-like '@deepseek-ai/dsh-client-ui-*'` 前缀匹配，再进内层
+  `node_modules/@deepseek-ai/<pkg>` 读 manifest 对比 dependencies。另：改
+  `packageExtensions` 会让 pnpm 重建 node_modules，Windows 上若报
+  `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`（拒绝访问）多半是 VS Code 扩展瞬时占用，
+  **直接重试即可**（探测法：对该目录 `Rename-Item` 能成功说明已无占用）。
