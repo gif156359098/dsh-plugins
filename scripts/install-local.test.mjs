@@ -26,7 +26,7 @@ import {
   readdirSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import {
   resolvePnpmStoreDir,
   collectPackages,
@@ -36,6 +36,8 @@ import {
   filterTargets,
   detachStagedTarballs,
   repairBrokenLockfile,
+  resolveDshInvocation,
+  resolveDshHome,
 } from './install-local.mjs'
 
 let failures = 0
@@ -445,6 +447,240 @@ try {
     lines2.filter((l) => l.trim().startsWith('storeDir:')).length === 1 &&
       lines2.indexOf('storeDir: ' + STORE) < lines2.indexOf('overrides:'),
     JSON.stringify(lines2),
+  )
+
+  // ---- resolveDshInvocation（dsh 可执行解析：不裸依赖 PATH）------------------
+  // 回归（2026-09-15 实测）：dsh 从 npm 全局（%APPDATA%\npm\dsh.cmd）迁到 pnpm 全局
+  // （%LOCALAPPDATA%\pnpm\bin\dsh.cmd）后，脚本里 spawnSync('dsh', …, {shell:true}) 的
+  // 裸 PATH 解析失效——迁移当时所在终端用的是启动快照里的 PATH，不含 pnpm 的全局 bin
+  // 目录，cmd 报 "'dsh' is not recognized as an internal or external command"，脚本报
+  // "install-local: xxx.tgz 安装失败（dsh plugin add 退出码 1）"。npm 时代 dsh 落在
+  // 一直存在于 PATH 的 %APPDATA%\npm，所以这个脆弱点从不暴露。
+  const pathDir = join(dir, 'path-with-dsh')
+  const emptyDir = join(dir, 'path-empty')
+  const pnpmBinDir = join(dir, 'pnpm-global-bin')
+  const npmGlobal = join(dir, 'npm-global')
+  const localAppData = join(dir, 'localappdata')
+  for (const d of [pathDir, emptyDir, pnpmBinDir, npmGlobal, localAppData])
+    mkdirSync(d, { recursive: true })
+  const pathShim = join(pathDir, 'dsh.cmd')
+  writeFileSync(pathShim, '@echo off\r\n')
+  writeFileSync(join(pathDir, 'dsh.ps1'), 'exit 0\n') // ps1 不能由 cmd 执行，不得命中
+  writeFileSync(join(pnpmBinDir, 'dsh.cmd'), '@echo off\r\n')
+  // npmGlobal 扮演 %APPDATA%：npm 全局包在 %APPDATA%\npm\node_modules 下
+  const npmBinJs = join(npmGlobal, 'npm', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+  mkdirSync(dirname(npmBinJs), { recursive: true })
+  writeFileSync(npmBinJs, '\n')
+  const slotBinJs = join(
+    localAppData,
+    'pnpm',
+    'global',
+    'v11',
+    'slot-hash',
+    'node_modules',
+    '@deepseek-ai',
+    'dsh',
+    'lib',
+    'bin.js',
+  )
+  mkdirSync(dirname(slotBinJs), { recursive: true })
+  writeFileSync(slotBinJs, '\n')
+
+  const hitPath = resolveDshInvocation({ env: { PATH: pathDir }, platform: 'win32', home: dir })
+  check(
+    'resolveDshInvocation: PATH 命中 dsh.cmd（Windows 不认 ps1）',
+    hitPath?.command === pathShim && hitPath.shell === true && hitPath.source === 'PATH',
+    JSON.stringify(hitPath),
+  )
+
+  let probes = 0
+  const lazyProbe = () => {
+    probes += 1
+    return pnpmBinDir
+  }
+  resolveDshInvocation({
+    env: { PATH: pathDir },
+    platform: 'win32',
+    home: dir,
+    pnpmGlobalBinDir: lazyProbe,
+  })
+  check('resolveDshInvocation: PATH 命中时不探测 pnpm 全局 bin', probes === 0, 'probes ' + probes)
+
+  const hitGlobalBin = resolveDshInvocation({
+    env: { PATH: emptyDir },
+    platform: 'win32',
+    home: dir,
+    pnpmGlobalBinDir: lazyProbe,
+  })
+  check(
+    'resolveDshInvocation: PATH 无 dsh 时回退 pnpm 全局 bin 目录',
+    hitGlobalBin?.command === join(pnpmBinDir, 'dsh.cmd') &&
+      hitGlobalBin.source === 'pnpm-global-bin',
+    JSON.stringify(hitGlobalBin),
+  )
+  check('resolveDshInvocation: 回退路径确实做了惰性探测', probes === 1, 'probes ' + probes)
+
+  // pnpm 12 实测：全局 bin 目录不在 PATH 时连 `pnpm bin -g` 都拒绝执行
+  // （ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH），所以 ③ 必须自带 pnpm 默认位置
+  const defaultLocalAppData = join(dir, 'default-localappdata')
+  const defaultPnpmBin = join(defaultLocalAppData, 'pnpm', 'bin')
+  mkdirSync(defaultPnpmBin, { recursive: true })
+  writeFileSync(join(defaultPnpmBin, 'dsh.cmd'), '@echo off\r\n')
+  const hitDefaultBin = resolveDshInvocation({
+    env: { PATH: emptyDir, LOCALAPPDATA: defaultLocalAppData },
+    platform: 'win32',
+    home: dir,
+    pnpmGlobalBinDir: () => undefined,
+  })
+  check(
+    'resolveDshInvocation: pnpm bin -g 不可用时回退 pnpm 默认全局 bin 目录',
+    hitDefaultBin?.command === join(defaultPnpmBin, 'dsh.cmd') &&
+      hitDefaultBin.source === 'pnpm-global-bin',
+    JSON.stringify(hitDefaultBin),
+  )
+
+  const viaBinEnv = resolveDshInvocation({
+    env: { PATH: emptyDir, DSH_BIN: npmBinJs },
+    platform: 'win32',
+    home: dir,
+  })
+  check(
+    'resolveDshInvocation: DSH_BIN 指向 bin.js 时用 node 直调',
+    viaBinEnv?.command === process.execPath &&
+      viaBinEnv.prefixArgs.join(',') === npmBinJs &&
+      viaBinEnv.shell === false &&
+      viaBinEnv.source === 'DSH_BIN',
+    JSON.stringify(viaBinEnv),
+  )
+
+  const hitNpmGlobal = resolveDshInvocation({
+    env: { PATH: emptyDir, APPDATA: npmGlobal },
+    platform: 'win32',
+    home: dir,
+  })
+  check(
+    'resolveDshInvocation: 回退 npm 全局安装（%APPDATA%/npm/node_modules）',
+    hitNpmGlobal?.prefixArgs.join(',') === npmBinJs &&
+      hitNpmGlobal.source === 'global-install' &&
+      hitNpmGlobal.shell === false,
+    JSON.stringify(hitNpmGlobal),
+  )
+
+  const hitPnpmGlobal = resolveDshInvocation({
+    env: { PATH: emptyDir, APPDATA: join(dir, 'no-npm'), LOCALAPPDATA: localAppData },
+    platform: 'win32',
+    home: dir,
+  })
+  check(
+    'resolveDshInvocation: 回退 pnpm 全局安装（global/<v>/<slot>）',
+    hitPnpmGlobal?.prefixArgs.join(',') === slotBinJs && hitPnpmGlobal.source === 'global-install',
+    JSON.stringify(hitPnpmGlobal),
+  )
+
+  check(
+    'resolveDshInvocation: 都找不到返回 null',
+    resolveDshInvocation({
+      env: { PATH: emptyDir, APPDATA: join(dir, 'no-npm'), LOCALAPPDATA: join(dir, 'no-local') },
+      platform: 'win32',
+      home: join(dir, 'no-home'),
+    }) === null,
+    '',
+  )
+
+  // 换包管理器后 dsh 的全局包位置（bun / 探测到的自定义全局根）
+  const bunHome = join(dir, 'bun-home')
+  const bunBinJs = join(
+    bunHome,
+    '.bun',
+    'install',
+    'global',
+    'node_modules',
+    '@deepseek-ai',
+    'dsh',
+    'lib',
+    'bin.js',
+  )
+  mkdirSync(dirname(bunBinJs), { recursive: true })
+  writeFileSync(bunBinJs, '\n')
+  const hitBun = resolveDshInvocation({
+    env: { PATH: emptyDir, APPDATA: join(dir, 'no-npm'), LOCALAPPDATA: join(dir, 'no-local') },
+    platform: 'win32',
+    home: bunHome,
+  })
+  check(
+    'resolveDshInvocation: 回退 bun 全局安装（~/.bun/install/global）',
+    hitBun?.prefixArgs.join(',') === bunBinJs && hitBun.source === 'global-install',
+    JSON.stringify(hitBun),
+  )
+
+  const customRoot = join(dir, 'custom-prefix')
+  const customBinJs = join(customRoot, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+  mkdirSync(dirname(customBinJs), { recursive: true })
+  writeFileSync(customBinJs, '\n')
+  let rootProbes = 0
+  const lazyRoots = () => {
+    rootProbes += 1
+    return [customRoot]
+  }
+  resolveDshInvocation({
+    env: { PATH: pathDir },
+    platform: 'win32',
+    home: dir,
+    extraPackageRoots: lazyRoots,
+  })
+  check(
+    'resolveDshInvocation: PATH 命中时不探测额外全局根',
+    rootProbes === 0,
+    'probes ' + rootProbes,
+  )
+  const hitCustom = resolveDshInvocation({
+    env: { PATH: emptyDir, APPDATA: join(dir, 'no-npm'), LOCALAPPDATA: join(dir, 'no-local') },
+    platform: 'win32',
+    home: join(dir, 'no-home'),
+    pnpmGlobalBinDir: () => undefined,
+    extraPackageRoots: lazyRoots,
+  })
+  check(
+    'resolveDshInvocation: 回退 extraPackageRoots（探测到的自定义全局根）',
+    hitCustom?.prefixArgs.join(',') === customBinJs && hitCustom.source === 'global-install',
+    JSON.stringify(hitCustom),
+  )
+  check(
+    'resolveDshInvocation: 回退路径确实探测了额外全局根',
+    rootProbes === 1,
+    'probes ' + rootProbes,
+  )
+
+  // ---- resolveDshHome（$DSH_HOME 对齐官方语义）------------------------------
+  // 回归（2026-09-15 实测）：脚本原来硬编码 <homedir>/.dsh/profiles/<name>，而 dsh 用
+  // $DSH_HOME 决定 home（实测 `DSH_HOME=/tmp/probe dsh plugin --profile web ls`
+  // → initialized profile at /tmp/probe\profiles\web）。两者不一致时脚本会把
+  // overrides / lockfile 操作写到旧 profile，而 dsh 装进真 profile——**不报错的静默失效**
+  // （不清 lockfile 又掉回 pnpm 写回错位的坑，壳 overrides 写错地方则壳包装不上）。
+  check(
+    'resolveDshHome: 未设置回退 ~/.dsh',
+    resolveDshHome({}, 'C:/fake-home') === resolve('C:/fake-home/.dsh'),
+    resolveDshHome({}, 'C:/fake-home'),
+  )
+  check(
+    'resolveDshHome: DSH_HOME 优先',
+    resolveDshHome({ DSH_HOME: 'F:/dsh-home' }, 'C:/fake-home') === resolve('F:/dsh-home'),
+    resolveDshHome({ DSH_HOME: 'F:/dsh-home' }, 'C:/fake-home'),
+  )
+  check(
+    'resolveDshHome: 空白 DSH_HOME 视为未设置',
+    resolveDshHome({ DSH_HOME: '   ' }, 'C:/fake-home') === resolve('C:/fake-home/.dsh'),
+    resolveDshHome({ DSH_HOME: '   ' }, 'C:/fake-home'),
+  )
+  check(
+    'resolveDshHome: ~ 展开到 home',
+    resolveDshHome({ DSH_HOME: '~/dsh' }, 'C:/fake-home') === resolve('C:/fake-home/dsh'),
+    resolveDshHome({ DSH_HOME: '~/dsh' }, 'C:/fake-home'),
+  )
+  check(
+    'resolveDshHome: 相对路径按 cwd 绝对化（官方 resolve 语义）',
+    resolveDshHome({ DSH_HOME: 'rel-home' }, 'C:/fake-home') === resolve('rel-home'),
+    resolveDshHome({ DSH_HOME: 'rel-home' }, 'C:/fake-home'),
   )
 } finally {
   rmSync(dir, { recursive: true, force: true })

@@ -162,6 +162,12 @@ pnpm install:local           # 目标电脑：一键安装 dist-tgz/ 下全部�
   overrides 重定向到本地 tarball），无需单独操作；需先构建过壳
   （`pnpm run build:shell:win` 等）
 - 目标 profile 默认 `web`，可 `--profile <name>` 指定；`--dry-run` 预览全部命令
+- **dsh 找不到时**：脚本按 `DSH_BIN` → PATH → pnpm 全局 bin 目录 → npm/pnpm 全局安装位置
+  依次解析 dsh（dsh 换成 pnpm 全局安装后 PATH 里可能没有它），每次运行都会打印实际用的是
+  哪一条（`[dsh] PATH: …`）；装在非标准位置时用 `DSH_BIN=<dsh.cmd 或 lib/bin.js 绝对路径>` 覆盖
+- **profile 位置**：脚本按 dsh 的 `$DSH_HOME`（默认 `~/.dsh`）定位 profile，与 `dsh plugin`
+  完全一致（每次运行打印 `[profile] …`）；指向全新 home（profile 未初始化）时脚本会先让
+  dsh 初始化再安装
 - 与 git 直装二选一：tarball 适合快速迭代；git 直装适合有网络时保持多机一致
 
 ## 环境补丁（scripts/）
@@ -208,6 +214,5 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
   可复用的官方资产：`@deepseek-ai/dsh-app-boot` 的 `initProfile` / `readProfileManifest` /
   `writeProfileManifest` / `resolveProfileDir` / `resolveBundleDir`；CLI 的 bundle
   reconcile 逻辑仅约 40 行（`apps/cli/src/plugin.ts`）。
-
 
 > **环境补丁**：rc.7 起无需（白名单已移除），见上文「环境补丁（scripts/）」。

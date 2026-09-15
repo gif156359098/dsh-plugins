@@ -358,23 +358,23 @@ file:…壳.tgz}`、version/cpu/os 也变成壳包的，壳包自己的条目消
   ① **只升一个包会炸**：仅给 dsh-desktop 升 rc.2 时，pnpm 把其他插件里 `^0.1.5-alpha.1`
   形态的 peer 也解析到 rc.2（同 minor.patch 的预发布版本互相满足），于是 `dsh-session`
   在仓库里出现两个副本、`SessionId` 品牌类型互不兼容（dsh-input-history 当场 4 处 TS2345
-  + `Invalid module name in augmentation`）。**要升就整仓库升**：`packages/*/package.json`
-  全量替换后一次根 `pnpm install`，随后 `pnpm typecheck` 立刻恢复全绿。
-  ② **rc.2 的客户端 UI 包发布时 dependencies 被整体剥掉**（官方打包回归）：
-  `dsh-client-ui-primitives` 在 alpha.1 声明了 19 个依赖（anser / clsx / katex / shiki /
-  micromark 全家），rc.2 一个都没有，但 `lib/index.js` 照旧 `import "anser"` →
-  vitest/Vite 报 `Failed to resolve import "anser" from .../dsh-client-ui-primitives/lib/index.js`；
-  同批 `dsh-client-ui-settings-plugins` / `-input-trigger`（clsx）、`-renderer`
-  （use-sync-external-store）、`-conversation`（clsx + lexical 栈）同样缺失。修复：
-  `pnpm-workspace.yaml` 新增 `packageExtensions` 按 alpha.1 的声明复原这些依赖
-  （只影响本地开发/测试解析；插件构建把 `@deepseek-ai/*` 视为外部依赖，运行时由官方前端
-  提供，不受影响），官方修复发布后删除该段。**排查特征：升版后 vitest 报
-  "Failed to resolve import <裸包名> from …/@deepseek-ai/<pkg>/lib/index.js" 时，
-  先 `npm view <pkg>@<ver> dependencies` 与上一版对比，不要怀疑自己的 vitest 配置。**
-  ③ **根 `pnpm test` 并行跑 10 个包时偶发假失败**（本机资源竞争：dsh-desktop 的
-  shortcut 用例超时、个别包整包 Failed），串行 `pnpm -r --workspace-concurrency=1
-  --filter=!@gif156359098/dsh-desktop-shell test` 全绿（实测 8 包 992 用例）。
-  **判定测试失败前先串行复跑，别据并行输出下结论。**
+  - `Invalid module name in augmentation`）。**要升就整仓库升**：`packages/*/package.json`
+    全量替换后一次根 `pnpm install`，随后 `pnpm typecheck` 立刻恢复全绿。
+    ② **rc.2 的客户端 UI 包发布时 dependencies 被整体剥掉**（官方打包回归）：
+    `dsh-client-ui-primitives` 在 alpha.1 声明了 19 个依赖（anser / clsx / katex / shiki /
+    micromark 全家），rc.2 一个都没有，但 `lib/index.js` 照旧 `import "anser"` →
+    vitest/Vite 报 `Failed to resolve import "anser" from .../dsh-client-ui-primitives/lib/index.js`；
+    同批 `dsh-client-ui-settings-plugins` / `-input-trigger`（clsx）、`-renderer`
+    （use-sync-external-store）、`-conversation`（clsx + lexical 栈）同样缺失。修复：
+    `pnpm-workspace.yaml` 新增 `packageExtensions` 按 alpha.1 的声明复原这些依赖
+    （只影响本地开发/测试解析；插件构建把 `@deepseek-ai/*` 视为外部依赖，运行时由官方前端
+    提供，不受影响），官方修复发布后删除该段。**排查特征：升版后 vitest 报
+    "Failed to resolve import <裸包名> from …/@deepseek-ai/<pkg>/lib/index.js" 时，
+    先 `npm view <pkg>@<ver> dependencies` 与上一版对比，不要怀疑自己的 vitest 配置。**
+    ③ **根 `pnpm test` 并行跑 10 个包时偶发假失败**（本机资源竞争：dsh-desktop 的
+    shortcut 用例超时、个别包整包 Failed），串行 `pnpm -r --workspace-concurrency=1
+--filter=!@gif156359098/dsh-desktop-shell test` 全绿（实测 8 包 992 用例）。
+    **判定测试失败前先串行复跑，别据并行输出下结论。**
 
 - **2026-09-12（dsh-desktop 通知回归：异步注入的结果被同步求值）**：9-11 那次重构把「待用户
   交互」信号源从**同步可读的会话列表行字段**（`summary.pendingInteraction`）换成**异步注入的
@@ -390,8 +390,8 @@ file:…壳.tgz}`、version/cpu/os 也变成壳包的，壳包自己的条目消
   路径，故未暴露）；同一处的 `remote` 三目也被冻结成 undefined → `hasActivitySource` 恒 false、
   纪元退回本地边沿 → **9-11 想修的「重复任务完成」其实并未生效**。
   **修复：把桥的创建移进注入回调内部** —— `ctx.inject(['remote','uiSession'], (injected) => {
-  const bridge = createNotifyBridge({ remote: {on: (e,h) => injected.remote.$on(e,h)}, pending:
-  injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(), '…') })`：
+const bridge = createNotifyBridge({ remote: {on: (e,h) => injected.remote.$on(e,h)}, pending:
+injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(), '…') })`：
   回调内取到的服务必然就绪；服务永久缺席时通知不可用，但设置卡片/首启弹窗/沉浸联动照常
   （与官方 `ui-approval` 的 `inject = ['sessions','remote','uiSession','slots','locale']` 同义）。
   **教训：`x ?? 兜底` 与三目都在「写这一行」的时刻求值；当 x 来自 `ctx.inject` 回调、订阅回调
@@ -404,3 +404,42 @@ file:…壳.tgz}`、version/cpu/os 也变成壳包的，壳包自己的条目消
   `$DSH_HOME/profiles/web/node_modules/<pkg>/lib/`，但**文件是硬链接（NTFS），必须先删再拷**，
   否则会连带改写 pnpm store 里的副本。客户端 bundle 由 `dsh web` **按请求就读**，换文件后刷新
   页面即生效，**无需重启**（宿主侧改动才需要重启）。
+
+- **2026-09-15（dsh 迁到 pnpm 全局后 `pnpm install:local` 报「'dsh' 不是内部或外部命令」）**：
+  用户把 dsh 从 npm 全局改成 pnpm 全局安装后，本地安装脚本失效：cmd 报
+  `'dsh' is not recognized as an internal or external command`，脚本报
+  `install-local: xxx.tgz 安装失败（dsh plugin add 退出码 1）`。根因既不是 pnpm 也不是
+  profile：`scripts/install-local.mjs` 用 `spawnSync('dsh', …, { shell: true })` **裸依赖
+  PATH 解析**，而 dsh 的 bin 目录随安装方式变了——npm 全局在 `%APPDATA%\npm`（早已存在于
+  PATH，所以这个假设从不暴露），pnpm 全局在 `%LOCALAPPDATA%\pnpm\bin`（随 pnpm 安装才
+  出现的**新**目录；迁移当时的终端用的是启动快照里的 PATH，不含它）。实测复现/验证：从
+  PATH 去掉该目录 → 复现同样的报错；修复后同一 PATH 下 7 包全装。修复：新增
+  `resolveDshInvocation` 多路解析——① `DSH_BIN` 环境变量 → ② PATH 扫描（Windows 只认
+  `.cmd/.exe/.bat`，`.ps1` 与无扩展名 sh 脚本 cmd 执行不了）→ ③ pnpm 全局 bin 目录
+  （`pnpm bin -g` 结果 **+ pnpm 默认位置**）→ ④ npm/pnpm 全局安装里的
+  `@deepseek-ai/dsh/lib/bin.js`（命中则 `node <bin.js>` 直调）；②命中时行为与改动前
+  完全一致。**附带发现：pnpm 12 在全局 bin 目录不在 PATH 时连 `pnpm bin -g` 都拒绝执行
+  （`ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH`，"Run pnpm setup to update your shell
+  configuration"）——最需要兜底的场景恰好是这条探测罢工的场景，所以 ③ 必须自带 pnpm
+  默认位置。** 教训：**「命令名 + PATH」是对被调工具的隐式假设；该工具的安装方式一变
+  （npm 全局 ↔ pnpm 全局、换包管理器、换机器），假设就静默失效，而这时的报错只会说
+  "命令不存在"，看上去与被改的脚本毫无关系。跨机器/跨包管理器复用的开发脚本必须显式
+  解析目标可执行文件（已知安装位置兜底 + 环境变量覆盖），并打印实际用的是哪一条。**
+  回归钉子 `scripts/install-local.test.mjs` 的 `resolveDshInvocation` 9 条用例（PATH 命中 /
+  惰性探测不误触发 / pnpm 默认 bin / npm 全局 / pnpm 全局槽 / DSH_BIN 两种形态 / 全空返 null）。
+
+  **同日扩修（同一类假设的另外三处）**：① **profile 位置**原来硬编码 `homedir()/.dsh`，
+  与 dsh 的 `$DSH_HOME`（默认 `~/.dsh`）不一致——home 换位置时脚本会去清理**旧的**
+  profile，而 `dsh plugin add` 装进**新的**，**且不报错**（lockfile 没清就又掉回 pnpm
+  写回错位的坑，overrides 写错地方则壳包装不上）。实测 `DSH_HOME=/tmp/probe dsh plugin
+--profile web ls` → `initialized profile web at /tmp/probe\profiles\web`。修复：
+  `resolveDshHome` 逐字对齐官方 `@deepseek-ai/dsh-home-paths`（trim 后非空才用但取值
+  用原值、`~` 展开、`resolve()` 绝对化），每次运行打印 `[profile] …`。② **全局位置
+  白名单**除 npm/pnpm 外补 bun（`~/.bun/install/global`）与 yarn classic，并支持
+  `npm prefix -g` 探测自定义 prefix；volta 这类不是「根 + node_modules」布局的仍靠 PATH /
+  `DSH_BIN`。③ **全新 `$DSH_HOME` 下 profile 未初始化**时脚本原来会撞 ENOENT（往不存在的
+  目录写 pnpm-workspace.yaml）——现在先让 dsh 自己初始化（`dsh plugin ls` 触发官方
+  `initProfile`）再写 overrides；顺序不能反（反了要么 ENOENT，要么被初始化覆盖）。
+  端到端验证：`DSH_HOME=/tmp/dshhome-e2e` 真装 1 包成功、真 profile 的
+  package.json mtime 未变（未被误动）；三条解析链（PATH / pnpm-global-bin / pnpm 默认
+  位置兜底）与 `resolveDshHome` 5 条 + bun / extraPackageRoots 用例全绿。

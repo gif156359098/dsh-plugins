@@ -42,6 +42,22 @@
 //      dsh-desktop-shell.exe 被 Windows 锁定无法替换（os error 32），此时请退出
 //      桌面壳后重跑（shellProcessRunning 检测并提示，脚本不阻断其余流程，
 //      非 Windows / 壳已退出时无此限制）。
+//   5. dsh 自身的位置（2026-09-15：dsh 从 npm 全局迁到 pnpm 全局后暴露）：
+//      脚本原来 spawnSync('dsh', …) 裸依赖 PATH 解析。dsh 在 npm 全局时落在
+//      %APPDATA%\npm（老早就在 PATH 里），迁到 pnpm 全局后落在
+//      %LOCALAPPDATA%\pnpm\bin——该目录随 pnpm 安装才出现，而迁移当时所在
+//      终端用的是启动快照里的 PATH（不含它），于是 cmd 报
+//      "'dsh' is not recognized as an internal or external command"，脚本报
+//      "install-local: xxx.tgz 安装失败（dsh plugin add 退出码 1）"。
+//      现改为 resolveDshInvocation 多路解析（DSH_BIN → PATH → pnpm 全局 bin
+//      目录（含 pnpm 默认位置，因为 pnpm 12 在该目录不在 PATH 时连 pnpm bin -g 都
+//      拒绝执行）→ npm/pnpm 全局安装里的 @deepseek-ai/dsh/lib/bin.js），不裸依赖 PATH。
+//      2026-09-15 同批修掉的另外两处同类假设：(a) profile 位置原来硬编码
+//      homedir()/.dsh，现按 dsh 的 $DSH_HOME（默认 ~/.dsh）解析（resolveDshHome，
+//      逐字对齐官方 @deepseek-ai/dsh-home-paths）——不一致时脚本会清理错的 profile
+//      而 dsh 装进真的那个，且不报错；(b) ④ 的全局位置白名单补 bun 与 yarn classic，
+//      并支持 `npm prefix -g` 探测到的自定义 npm prefix（volta 等非「根 +
+//      node_modules」布局仍用 DSH_BIN）。
 //
 // 用法：
 //   node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
@@ -385,6 +401,263 @@ export function repairBrokenLockfile(profileDir, dryRun) {
   return true
 }
 
+// ---- dsh 可执行解析：不裸依赖 PATH ----------------------------------------
+// 回归（2026-09-15 实测）：本脚本原来直接 spawnSync('dsh', …) 靠 PATH 解析。dsh 从
+// npm 全局（%APPDATA%\npm\dsh.cmd）迁到 pnpm 全局（%LOCALAPPDATA%\pnpm\bin\dsh.cmd）
+// 后这个假定就破了——迁移当时所在终端用的是启动快照里的 PATH，不含 pnpm 的全局 bin
+// 目录（该目录是随 pnpm 自己的安装/升级才出现的），cmd 于是报
+//   'dsh' is not recognized as an internal or external command
+// 脚本随之报 "install-local: xxx.tgz 安装失败（dsh plugin add 退出码 1）"；
+// npm 时代 dsh 落在一直存在于 PATH 的 %APPDATA%\npm，所以该脆弱点从不暴露。
+// 解析顺序（命中即止——宁可多找几条路，也不让整批安装因环境差异失败）：
+//   ① DSH_BIN 环境变量：显式指定；.js/.mjs/.cjs 视为入口脚本（node 直调），其余
+//      视为可执行 shim。路径不存在则忽略并继续往下找。
+//   ② 当前 PATH 扫描：与 shell 的解析语义一致（Windows 只认 .cmd/.exe/.bat——
+//      .ps1 与无扩展名的 sh 脚本 cmd.exe 执行不了；非 Windows 认 dsh）。
+//   ③ pnpm 全局 bin 目录：由调用方用 `pnpm bin -g` 惰性探测后传入
+//      （detectPnpmGlobalBin）；dsh 装在 pnpm 全局时就在那里。
+//   ④ 已知全局安装位置里的 @deepseek-ai/dsh/lib/bin.js：npm 全局
+//      （%APPDATA%\npm\node_modules）与 pnpm 全局（<pnpm home>/global/<major>/<slot>/
+//      node_modules，pnpm 每个全局安装槽一个目录，如 global/v11/499c6f07…）。
+// ②命中时行为与改动前完全一致（走 shim，让 shim 自己解析入口）；③④命中说明 PATH 里
+// 根本没有 dsh，此时 `node <bin.js> …` 直调——这正是 shim 内部做的事，且不经过 shell。
+const DSH_PACKAGE_BIN = ['node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js']
+const WIN_SHIM_NAMES = ['dsh.cmd', 'dsh.exe', 'dsh.bat']
+const POSIX_SHIM_NAMES = ['dsh']
+
+/** 列目录（不可读时返回空数组）。 */
+function listDirs(dir) {
+  try {
+    return readdirSync(dir).map((name) => join(dir, name))
+  } catch {
+    return []
+  }
+}
+
+/** 环境变量取值（空串按未设置处理）。 */
+function envOr(value, fallback) {
+  return typeof value === 'string' && value !== '' ? value : fallback
+}
+
+/** 在若干目录里按候选文件名找 dsh shim，返回首个命中路径。 */
+function findShimInDirs(dirs, names, exists) {
+  for (const dir of dirs) {
+    if (typeof dir !== 'string' || dir === '') continue
+    for (const name of names) {
+      const candidate = join(dir, name)
+      if (exists(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
+/** 拆 PATH（Windows 用 ; 分隔，去掉包裹引号；空条目由 findShimInDirs 跳过）。 */
+function pathEntries(env, platform) {
+  const raw = env.PATH ?? env.Path ?? env.path ?? ''
+  return raw
+    .split(platform === 'win32' ? ';' : ':')
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+}
+
+/**
+ * pnpm 全局 bin 目录候选：`pnpm bin -g` 的探测结果（若有）+ pnpm 的默认位置。
+ * 默认位置必须留着——实测 pnpm 12：全局 bin 目录不在 PATH 时连 `pnpm bin -g` 都拒绝执行
+ * （ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH，"Run pnpm setup to update your shell
+ * configuration"），而那恰恰是本脚本最需要兜底的场景（dsh 刚迁到 pnpm 全局、
+ * 终端 PATH 还是旧快照）。
+ */
+function pnpmGlobalBinCandidates(probed, env, platform, home) {
+  const out = [probed]
+  if (platform === 'win32') {
+    out.push(join(envOr(env.LOCALAPPDATA, join(home, 'AppData', 'Local')), 'pnpm', 'bin'))
+    return out
+  }
+  out.push(join(home, 'Library', 'pnpm')) // macOS
+  out.push(join(home, '.local', 'share', 'pnpm')) // Linux
+  return out
+}
+
+/**
+ * 已知全局安装位置里的 dsh 入口脚本候选：各包管理器的「全局包根」（其下直接是
+ * node_modules/…，npm / bun / yarn 都是这个语义）+ pnpm 的「<global>/<major>/<slot>」
+ * 布局 + 调用方探测到的额外根（如 `npm prefix -g` 的自定义值）。
+ * 列的都是确定性路径，命中条件是 <根>/node_modules/@deepseek-ai/dsh/lib/bin.js 真实
+ * 存在，所以多列几个没有误判风险；volta 这类不是「根 + node_modules」布局的走 PATH /
+ * DSH_BIN（volta 本来就会把工具 shim 进 PATH）。
+ */
+function globalBinJsCandidates(env, platform, home, extraRoots = []) {
+  const packageRoots = []
+  const pnpmGlobalRoots = []
+  if (platform === 'win32') {
+    const appData = envOr(env.APPDATA, join(home, 'AppData', 'Roaming'))
+    const localAppData = envOr(env.LOCALAPPDATA, join(home, 'AppData', 'Local'))
+    packageRoots.push(join(appData, 'npm')) // npm 默认 prefix
+    packageRoots.push(join(home, '.bun', 'install', 'global')) // bun
+    packageRoots.push(join(localAppData, 'Yarn', 'Data', 'global')) // yarn classic
+    pnpmGlobalRoots.push(join(localAppData, 'pnpm', 'global'))
+  } else {
+    packageRoots.push('/usr/local/lib', '/usr/lib') // 系统 node（/usr/local/lib/node_modules/…）
+    packageRoots.push(join(home, '.bun', 'install', 'global'))
+    packageRoots.push(join(home, '.config', 'yarn', 'global'))
+    pnpmGlobalRoots.push(
+      join(home, 'Library', 'pnpm', 'global'), // macOS
+      join(home, '.local', 'share', 'pnpm', 'global'), // Linux
+    )
+  }
+  packageRoots.push(...extraRoots)
+  const out = packageRoots.map((root) => join(root, ...DSH_PACKAGE_BIN))
+  for (const globalRoot of pnpmGlobalRoots) {
+    for (const versionRoot of listDirs(globalRoot)) {
+      for (const slot of listDirs(versionRoot)) out.push(join(slot, ...DSH_PACKAGE_BIN))
+    }
+  }
+  return out
+}
+
+/**
+ * 解析 dsh 的调用方式（优先级见上方注释）。
+ * @param {object} [opts] - 注入点（测试用）。
+ * @param {Record<string, string | undefined>} [opts.env] - 环境变量（默认 process.env）。
+ * @param {string} [opts.platform] - 目标平台（默认 process.platform）。
+ * @param {(path: string) => boolean} [opts.exists] - 存在性探测（默认 existsSync）。
+ * @param {string} [opts.home] - 用户主目录（默认 homedir()）。
+ * @param {string} [opts.nodePath] - node 可执行文件（默认 process.execPath）。
+ * @param {string | (() => string | undefined)} [opts.pnpmGlobalBinDir] - pnpm 全局 bin
+ *   目录；传函数则仅在 ①② 都未命中时才求值（避免每次运行都起一个 pnpm 子进程）。
+ * @param {string[] | (() => string[])} [opts.extraPackageRoots] - 额外的「全局包根」
+ *   （其下直接是 node_modules/…），同为惰性；用于 `npm prefix -g` 探测到的自定义 prefix。
+ * @returns {{ command: string, prefixArgs: string[], shell: boolean, source: string } | null}
+ *   命中方式；command 为可执行文件、prefixArgs 为其前置参数（node 直调时为入口脚本）。
+ */
+export function resolveDshInvocation(opts = {}) {
+  const {
+    env = process.env,
+    platform = process.platform,
+    exists = existsSync,
+    home = homedir(),
+    nodePath = process.execPath,
+    pnpmGlobalBinDir,
+    extraPackageRoots,
+  } = opts
+  const shell = platform === 'win32'
+  const names = shell ? WIN_SHIM_NAMES : POSIX_SHIM_NAMES
+
+  // ① DSH_BIN
+  const explicit = (env.DSH_BIN ?? '').trim()
+  if (explicit !== '' && exists(explicit)) {
+    return /\.(?:js|mjs|cjs)$/i.test(explicit)
+      ? { command: nodePath, prefixArgs: [explicit], shell: false, source: 'DSH_BIN' }
+      : { command: explicit, prefixArgs: [], shell, source: 'DSH_BIN' }
+  }
+
+  // ② PATH
+  const fromPath = findShimInDirs(pathEntries(env, platform), names, exists)
+  if (fromPath !== undefined) return { command: fromPath, prefixArgs: [], shell, source: 'PATH' }
+
+  // ③ pnpm 全局 bin 目录（惰性探测 + pnpm 默认位置，见 pnpmGlobalBinCandidates）
+  const globalBin = typeof pnpmGlobalBinDir === 'function' ? pnpmGlobalBinDir() : pnpmGlobalBinDir
+  const fromGlobalBin = findShimInDirs(
+    pnpmGlobalBinCandidates(globalBin, env, platform, home),
+    names,
+    exists,
+  )
+  if (fromGlobalBin !== undefined) {
+    return { command: fromGlobalBin, prefixArgs: [], shell, source: 'pnpm-global-bin' }
+  }
+
+  // ④ 已知全局安装位置的入口脚本（各包管理器全局根 + 调用方探测到的额外根）
+  const extraRoots =
+    typeof extraPackageRoots === 'function' ? extraPackageRoots() : (extraPackageRoots ?? [])
+  for (const binJs of globalBinJsCandidates(env, platform, home, extraRoots)) {
+    if (exists(binJs)) {
+      return { command: nodePath, prefixArgs: [binJs], shell: false, source: 'global-install' }
+    }
+  }
+  return null
+}
+
+/** 打印一条命令行（含空格的参数加引号，仅为可读性）。 */
+export function formatInvocation(invocation, args = []) {
+  return [invocation.command, ...invocation.prefixArgs, ...args]
+    .map((part) => (/\s/.test(part) ? JSON.stringify(part) : part))
+    .join(' ')
+}
+
+/**
+ * 跑一条「输出一个目录」的命令并取最后一行非空输出；命令缺席、非零退出、输出不是已
+ * 存在的目录都返回 undefined。探测失败一律不作致命错误——下面两条命令只是
+ * resolveDshInvocation 的加分项，④ 的确定性路径才是兜底。
+ * @param {string} command - 可执行文件名。
+ * @param {string[]} args - 参数。
+ * @returns {string | undefined}
+ */
+function probeCommandDir(command, args) {
+  const res = spawnSync(command, args, {
+    stdio: ['ignore', 'pipe', 'ignore'],
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  })
+  if (res.status !== 0 || typeof res.stdout !== 'string') return undefined
+  const lines = res.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+  const dir = lines.at(-1)
+  return dir !== undefined && existsSync(dir) ? dir : undefined
+}
+
+/**
+ * 用 `pnpm bin -g` 问出 pnpm 的全局 bin 目录（dsh 装在 pnpm 全局时就在那里，但该
+ * 目录不一定出现在当前进程的 PATH 里——见 resolveDshInvocation）。常见失败：全局 bin
+ * 目录不在 PATH 时 pnpm 12 直接拒绝执行（ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH），
+ * 此时由 ③ 的 pnpm 默认位置与 ④ 的已知安装位置兜底。
+ * @returns {string | undefined}
+ */
+export function detectPnpmGlobalBin() {
+  return probeCommandDir('pnpm', ['bin', '-g'])
+}
+
+/**
+ * 用 `npm prefix -g` 问出 npm 的全局 prefix（其下就是 node_modules；用户改过 npm
+ * prefix 时猜 `%APPDATA%\npm` 会猜空）。
+ * @returns {string | undefined}
+ */
+export function detectNpmGlobalPrefix() {
+  return probeCommandDir('npm', ['prefix', '-g'])
+}
+
+/** dsh 默认 home 目录名（与官方 DSH_HOME_DIR_NAME 一致）。 */
+const DSH_HOME_DIR_NAME = '.dsh'
+
+/**
+ * dsh 的 home 目录（逐字复刻官方 @deepseek-ai/dsh-home-paths 的 resolveDshHome /
+ * expandHomePath 语义，2026-09-15 对照 dsh 0.1.5-rc.2）：`$DSH_HOME`（按 trim 后非空
+ * 判断、取值用原值）→ `~/.dsh`，再做 `~` 展开与 resolve()。
+ * 为什么必须对齐：脚本要操作 <home>/profiles/<name> 下的 pnpm-workspace.yaml /
+ * lockfile / overrides，而 `dsh plugin add` 也作用于同一个 home——两者一旦不一致，
+ * 脚本会去清理**旧的** profile 而 dsh 装进**新的**：**静默失效**（lockfile 没清就又掉
+ * 回 pnpm 写回错位的坑；overrides 写错地方则壳包装不上），全程没有任何报错。
+ * 实测（2026-09-15）：
+ *   DSH_HOME=/tmp/dshhome-probe dsh plugin --profile web ls
+ *   → dsh: initialized profile web at /tmp/dshhome-probe\profiles\web
+ * @param {Record<string, string | undefined>} [env] - 环境变量（默认 process.env）。
+ * @param {string} [home] - OS home（默认 homedir()）。
+ * @returns {string} 规范化后的绝对路径。
+ */
+export function resolveDshHome(env = process.env, home = homedir()) {
+  const fromEnv = env.DSH_HOME
+  const raw =
+    fromEnv !== undefined && fromEnv.trim().length > 0 ? fromEnv : join(home, DSH_HOME_DIR_NAME)
+  return resolve(expandHomePath(raw, home))
+}
+
+/** `~` / `~/` / `~\` 展开（官方 expandHomePath 同构）。 */
+function expandHomePath(path, home) {
+  if (path === '~') return home
+  if (path.startsWith('~/') || path.startsWith('~\\')) return join(home, path.slice(2))
+  return path
+}
+
 // 检测桌面壳进程（dsh-desktop-shell.exe）是否正在运行——Windows 下运行中的
 // exe 被锁定，pnpm 无法 swap 壳包目录（os error 32 / EPERM），安装前给出提示。
 export function shellProcessRunning() {
@@ -485,8 +758,50 @@ if (isMain) {
   const shellTarball = shellPlatform
     ? tarballs.find((t) => t.startsWith('gif156359098-dsh-desktop-shell-' + shellPlatform))
     : undefined
-  const profileDir = join(homedir(), '.dsh', 'profiles', flags.profile)
+  // ---- dsh 可执行解析：不裸依赖 PATH（dsh 迁到 pnpm 全局后 PATH 里可能没有它）----
+  // 先解析工具、再定位目标：下面 profile 的初始化与全部安装都靠它。
+  const dsh = resolveDshInvocation({
+    pnpmGlobalBinDir: detectPnpmGlobalBin,
+    extraPackageRoots: () => {
+      const prefix = detectNpmGlobalPrefix()
+      return prefix === undefined ? [] : [prefix]
+    },
+  })
+  if (dsh === null) {
+    console.error(
+      'install-local: 未找到 dsh 可执行文件——依次尝试 DSH_BIN、PATH、pnpm 全局 bin' +
+        '（pnpm bin -g）、npm/pnpm 全局安装的 @deepseek-ai/dsh/lib/bin.js 均未命中。' +
+        '若 dsh 装在非标准位置，请用 DSH_BIN=<dsh.cmd 或 lib/bin.js 的绝对路径> 重跑',
+    )
+    process.exit(1)
+  }
+  console.log('  [dsh] ' + dsh.source + ': ' + formatInvocation(dsh))
+
+  // profile 位置必须与 dsh 自己的解析一致（$DSH_HOME → ~/.dsh），见 resolveDshHome：
+  // 不一致时脚本会去清理**旧的** profile，而 dsh plugin add 装进**新的**，且不报错。
+  const profileDir = join(resolveDshHome(), 'profiles', flags.profile)
   const wsPath = join(profileDir, 'pnpm-workspace.yaml')
+  const dshHomeEnv = (process.env.DSH_HOME ?? '').trim()
+  console.log('  [profile] ' + profileDir + (dshHomeEnv !== '' ? '（来自 $DSH_HOME）' : ''))
+
+  // profile 还没初始化（全新机器 / 刚改过 $DSH_HOME）时先让 dsh 自己初始化：官方
+  // initProfile 会写 package.json + pnpm-workspace.yaml + 内置 bundles 层，而下面的
+  // overrides 与各项设置是**追加**进那个文件的——顺序反了要么 ENOENT（目录都不存在），
+  // 要么被初始化覆盖。dry-run 不落盘，跳过。
+  if (!flags.dryRun && !existsSync(join(profileDir, 'package.json'))) {
+    console.log('  [profile] 尚未初始化，先让 dsh 初始化 profile "' + flags.profile + '"')
+    const init = spawnSync(
+      dsh.command,
+      [...dsh.prefixArgs, 'plugin', '--profile', flags.profile, 'ls'],
+      { stdio: 'inherit', shell: dsh.shell },
+    )
+    if (init.status !== 0) {
+      console.error(
+        'install-local: 初始化 profile 失败（dsh plugin ls 退出码 ' + init.status + '）',
+      )
+      process.exit(1)
+    }
+  }
   if (needsShell && shellPlatform) {
     if (shellTarball) {
       const spec = 'file:' + join(stageDir, shellTarball).replace(/\\/g, '/')
@@ -595,7 +910,6 @@ if (isMain) {
     }
   }
 
-  const onWin = process.platform === 'win32'
   console.log(`== 安装 ${targets.length} 个包到 profile "${flags.profile}" ==`)
   for (const tarball of targets) {
     const spec = join(stageDir, tarball)
@@ -609,12 +923,16 @@ if (isMain) {
     }
     const cmdArgs = ['plugin', '--profile', flags.profile, 'add', spec]
     if (flags.dryRun) {
-      console.log(`  dsh ${cmdArgs.join(' ')}`)
+      console.log('  ' + formatInvocation(dsh, cmdArgs))
       continue
     }
-    const res = spawnSync('dsh', cmdArgs, { stdio: 'inherit', shell: onWin })
+    const res = spawnSync(dsh.command, [...dsh.prefixArgs, ...cmdArgs], {
+      stdio: 'inherit',
+      shell: dsh.shell,
+    })
     if (res.status !== 0) {
-      console.error(`install-local: ${tarball} 安装失败（dsh plugin add 退出码 ${res.status}）`)
+      const reason = res.error !== undefined ? res.error.message : '退出码 ' + res.status
+      console.error(`install-local: ${tarball} 安装失败（dsh plugin add ${reason}）`)
       if (needsShell && shellPlatform) {
         console.error(
           'install-local: 提示：若上方 pnpm 错误为 "另一个程序正在使用此文件 / os error 32"，' +
