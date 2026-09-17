@@ -13,6 +13,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // SettingsPluginItemOwnerProps 已随该版移除）
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
+// 类型级 import：声明 SlotMap['plugins.bundle.config']（0.1.6-alpha.2 起插件自带配置的落点，
+// 由侧栏「插件」页声明；不 import 则 slot 名不在 SlotMap 里，注册处直接编译失败）
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
   StatusPatcher,
   DEFAULT_OFFICIAL_STATUS_TEXTS,
@@ -81,16 +84,16 @@ export function apply(ctx: ClientContext): void {
     return () => patcher.dispose()
   }, 'dsh-turn-status: status patcher')
 
-  ctx.slots.inject('settings.plugins.tab', () =>
+  ctx.slots.inject('plugins.bundle.config', () =>
     ctx.slots.register(
       {
-        name: 'settings.plugins.tab',
-        // 0.1.6-alpha.2 契约：设置分区的插件入口改为 list slot（官方 ui-settings 声明，
-        // ui-settings-plugin-inventory 贡献只读清单标签页）；旧的 keyed settings.plugin.item
-        // 随该版移除。list 用 id/order/label，label 由注册方本地化（官方 inventory 同款）。
-        id: 'turn-status',
-        order: 20,
-        label: () => t('tab.label'),
+        name: 'plugins.bundle.config',
+        // 0.1.6-alpha.2 契约：插件自带的配置注册在侧栏「插件」页声明的 keyed slot，
+        // 键为组合包名（本包在 profile 的 dsh.profile.bundles 里，patch 行 id 即包名），
+        // 渲染在该组合包页面的描述与行之间；设置里的「插件」分区只保留只读清单
+        // （官方 ui-settings-plugin-inventory）。旧的 keyed settings.plugin.item 与
+        // 上一版误用的 settings.plugins.tab 都不再承载插件配置。
+        key: '@gif156359098/dsh-turn-status',
         locale: NS,
         // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
         // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。

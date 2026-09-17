@@ -15,11 +15,11 @@ import { UsageTrigger } from './trigger'
 import { Dashboard } from './dashboard'
 import { UsageCard } from './usage-card'
 import type { Range, UsageApiResult } from './usage-api'
-// SlotMap['settings.plugins.tab'] 声明方（0.1.6-alpha.2 起设置分区的插件页槽位由
-// dsh-client-ui-settings 声明；旧的 keyed settings.plugin.item 与 SettingsPluginItemOwnerProps
-// 已随该版移除）。删除会使插槽键类型检查失败。
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
-import type { SettingsPluginsTabOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
+// 类型级 import：声明 SlotMap['plugins.bundle.config']（0.1.6-alpha.2 起插件自带配置的落点，
+// 由侧栏「插件」页声明；旧的 keyed settings.plugin.item 与 SettingsPluginItemOwnerProps 已随
+// 该版移除）。**注意**：本文件的 ctx 是手写结构类型（slots.inject 收 string），slot 名不受
+// 编译器保护 —— 改槽位时必须手工核对该常量（见 AGENTS.md 2026-09-17 教训记录）。
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 
 // module 级共享 open store（模块缓存单例，重载插件后状态保留）
 const store = createOpenStore()
@@ -124,15 +124,15 @@ export function apply(ctx: {
       Dashboard,
     ),
   )
-  ctx.slots.inject('settings.plugins.tab', () =>
+  ctx.slots.inject('plugins.bundle.config', () =>
     ctx.slots.register(
       {
-        name: 'settings.plugins.tab',
-        // 0.1.6-alpha.2 契约：设置分区的插件入口改为 list slot（官方 ui-settings 声明）；
-        // 旧的 keyed settings.plugin.item 随该版移除。list 用 id/order/label。
-        id: 'usage-stats',
-        order: 22,
-        label: () => t('tab.label'),
+        name: 'plugins.bundle.config',
+        // 0.1.6-alpha.2 契约：插件自带的配置注册在侧栏「插件」页声明的 keyed slot，
+        // 键为组合包名，渲染在该组合包页面的描述与行之间；设置里的「插件」分区
+        // 只保留只读清单（官方 ui-settings-plugin-inventory）。旧 keyed
+        // settings.plugin.item 与上一版误用的 settings.plugins.tab 都不再承载插件配置。
+        key: '@gif156359098/dsh-usage-stats',
         locale: NS,
         inject: () => ({ t, model, prefs: prefsStore }),
       },

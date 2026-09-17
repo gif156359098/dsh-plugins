@@ -12,17 +12,23 @@ const allCss = () =>
   ['usage-card', 'trigger', 'dashboard', 'charts'].map((n) => readCss(n + '.module.css')).join('\n')
 
 describe('样式 token 红线（.module.css 源文件）', () => {
-  it('使用官方 label-error token，绝不使用废弃的 state-error token', () => {
+  it('表单错误态用官方 token（保存失败 label-error / 字段校验 state-error-primary）', () => {
     const text = allCss()
+    // 官方 PluginConfigForm.failed 用 label-error，fields.invalid 用 state-error-primary
+    // （0.1.6-alpha.2 起 state-error-primary 是新基准，不再是禁用 token）
     expect(text).toContain('var(--dsw-alias-label-error)')
-    expect(text).not.toContain('var(--dsw-alias-state-error-primary)')
+    expect(readCss('usage-card.module.css')).toContain('var(--dsw-alias-state-error-primary)')
   })
-  it('卡片 hover/open 态保持在官方边框/底色 token 上', () => {
+  it('表单外壳保持在官方 PluginConfigForm 基准上（0.1.6-alpha.2 已删卡片外壳）', () => {
     const css = readCss('usage-card.module.css')
-    expect(css).toContain('.card:hover')
-    expect(css).toContain('border-color: var(--dsw-alias-label-dimmed)')
-    expect(css).toContain('.cardOpen')
-    expect(css).toContain('background: var(--dsw-alias-bg-layer-2)')
+    expect(css).toContain('.form')
+    expect(css).toContain('.footer')
+    expect(css).toContain('padding-top: 16px')
+    expect(css).toContain('background: var(--dsw-alias-label-primary)')
+    // 回归守卫：官方 PluginCard.module.css 随 alpha.2 删除，卡片外壳 / 折叠头 /
+    // 「放弃修改」控件都不得回到设置表单里
+    expect(css).not.toContain('.card')
+    expect(css).not.toContain('.discard')
   })
   it('峰/闲胶囊保持图表蓝色系（浅色基准硬编码 65,118,230；闲时走官方中性 token）', () => {
     const css = readCss('dashboard.module.css')

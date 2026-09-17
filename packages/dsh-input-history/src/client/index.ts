@@ -12,11 +12,12 @@ import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // 同上：ctx.sessions 声明由 dsh-api-session-controller/client 提供
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-// 类型级 import：Context.settingsScope + SettingsScope 类型，以及 SlotMap['settings.plugins.tab']
-// （0.1.6-alpha.2 起设置分区的插件页槽位由本包声明；旧的 keyed settings.plugin.item 与
-// SettingsPluginItemOwnerProps 已随该版移除）
+// 类型级 import：Context.settingsScope + SettingsScope 类型
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
 import type { SettingsScopeBinder, SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
+// 类型级 import：声明 SlotMap['plugins.bundle.config']（0.1.6-alpha.2 起插件自带配置的落点，
+// 由侧栏「插件」页声明；不 import 则 slot 名不在 SlotMap 里，注册处直接编译失败）
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { NS, en, zh } from './locales.js'
 import { NavStore } from './navStore.js'
 import { HistoryBadge } from './HistoryBadge.js'
@@ -107,15 +108,16 @@ export function apply(ctx: ClientContext): void {
     ),
   )
 
-  // ── 设置页（官方 settings.plugins.tab 槽位，0.1.6-alpha.2 起）────
-  ctx.slots.inject('settings.plugins.tab', () =>
+  // ── 配置页（官方 plugins.bundle.config 槽位，0.1.6-alpha.2 起）────
+  ctx.slots.inject('plugins.bundle.config', () =>
     ctx.slots.register(
       {
-        name: 'settings.plugins.tab',
-        // list slot：id/order/label（label 由注册方本地化），旧的 keyed settings.plugin.item 已移除
-        id: 'input-history',
-        order: 21,
-        label: () => t('tab.label'),
+        name: 'plugins.bundle.config',
+        // keyed slot：键为组合包名（本包在 profile 的 dsh.profile.bundles 里，patch 行 id
+        // 即包名），渲染在该组合包页面的描述与行之间；设置里的「插件」分区只保留只读
+        // 清单（官方 ui-settings-plugin-inventory）。旧 keyed settings.plugin.item 与
+        // 上一版误用的 settings.plugins.tab 都不再承载插件配置。
+        key: '@gif156359098/dsh-input-history',
         locale: NS,
         inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string } => ({
           scope: settings,

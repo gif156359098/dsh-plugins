@@ -69,9 +69,10 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={t} model={model} prefs={stubPrefs()} />)
     await settle()
-    const card = host.querySelector('li.' + styles.card)!
-    expect(card).toBeTruthy()
-    // 0.1.6-alpha.2：设置入口改为专属标签页 settings.plugins.tab，卡片默认展开
+    // 0.1.6-alpha.2：配置渲染在侧栏「插件」页的组合包页面上（plugins.bundle.config），
+    // 条目只提供表单本体——旧卡片外壳/折叠头/放弃按钮都不再存在
+    const form = host.querySelector('.' + styles.form)!
+    expect(form).toBeTruthy()
     await settle()
     expect(host.querySelector('input[type=checkbox]')).toBeTruthy()
     expect(host.querySelectorAll('input[type=checkbox]').length).toBe(2)

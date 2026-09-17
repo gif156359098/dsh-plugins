@@ -32,6 +32,11 @@ export function createCardModel(deps: CardModelDeps): CardModel {
 }
 
 export interface CardViewProps {
+  /**
+   * 页面索取的视图。`plugins.bundle.config` 只在 `page` 请求（表单本体）；
+   * 保留该参数是为了对齐官方 `PluginConfigViewProps` 契约。
+   */
+  view?: 'summary' | 'page'
   /** 由 slot 注册注入：ctx.locale.bind(NS) 去前缀后的翻译函数（相对键，支持 {param} 插值）。 */
   t: (key: string, params?: Record<string, unknown>) => string
   /** 由 slot 注册注入：配置 get/set 模型。 */
@@ -50,25 +55,6 @@ type HintKey = '' | 'card.saved' | 'card.saveFailed' | 'card.actionFailed' | 'ca
 interface Hint {
   key: HintKey
   detail?: string
-}
-
-/** 官方 chevron 图标（IconChevronDownOutline14 同款 fill path，PluginCard 同款）。 */
-function Chevron(): JSX.Element {
-  return (
-    <svg
-      className="dsd-chevron"
-      width={14}
-      height={14}
-      viewBox="0 0 14 14"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path
-        d="M11.8486 5.5L11.4238 5.92383L8.69727 8.65137C8.44157 8.90706 8.21562 9.13382 8.01172 9.29785C7.79912 9.46883 7.55595 9.61756 7.25 9.66602C7.08435 9.69222 6.91565 9.69222 6.75 9.66602C6.44405 9.61756 6.20088 9.46883 5.98828 9.29785C5.78438 9.13382 5.55843 8.90706 5.30273 8.65137L2.57617 5.92383L2.15137 5.5L3 4.65137L3.42383 5.07617L6.15137 7.80273C6.42595 8.07732 6.59876 8.24849 6.74023 8.3623C6.87291 8.46904 6.92272 8.47813 6.9375 8.48047C6.97895 8.48703 7.02105 8.48703 7.0625 8.48047C7.07728 8.47813 7.12709 8.46904 7.25977 8.3623C7.40124 8.24849 7.57405 8.07732 7.84863 7.80273L10.5762 5.07617L11 4.65137L11.8486 5.5Z"
-        fill="currentColor"
-      />
-    </svg>
-  )
 }
 
 function ToggleRow(props: {
@@ -98,13 +84,13 @@ function ToggleRow(props: {
  * 服务/通知两组开关（改动即保存，成功提示 t("card.saved")；失败等保存链排空后重读服务端快照）。
  */
 export function CardView({
+  view,
   t,
   model,
   shortcutStatus,
   shortcutAction,
   serviceStatus,
-}: CardViewProps): JSX.Element {
-  const [open, setOpen] = useState(false)
+}: CardViewProps): JSX.Element | null {
   const [channelOpen, setChannelOpen] = useState(false)
   const [config, setConfig] = useState<DesktopConfig | null>(null)
   const [shortcutCreated, setShortcutCreated] = useState<boolean | null>(null)
@@ -133,10 +119,9 @@ export function CardView({
     }
   }, [model, shortcutStatus])
 
-  // 展开时查询当前服务状态：地址随壳动态端口变化（每次壳启动可能不同），
-  // 每次展开拿最新（壳导航成功即回写 service.json）。
+  // 挂载时查询当前服务状态：地址随壳动态端口变化（每次壳启动可能不同），
+  // 配置表单默认展开（官方 plugins.bundle.config 页面直接显示表单），故挂载即查询。
   useEffect(() => {
-    if (!open) return
     let alive = true
     void serviceStatus().then((r) => {
       if (alive && r.ok && r.value) setService(r.value)
@@ -144,7 +129,7 @@ export function CardView({
     return () => {
       alive = false
     }
-  }, [open, serviceStatus])
+  }, [serviceStatus])
 
   const flash = (key: Exclude<HintKey, ''>, detail?: string): void => {
     setHint({ key, detail })
@@ -219,221 +204,205 @@ export function CardView({
         ? 'success'
         : 'muted'
 
+  // bundle 配置只被索取 page 视图；summary 由页面自绘的标题承担
+  if (view === 'summary') return null
   return (
-    <li className="dsd-card" data-open={open || undefined}>
-      <button
-        type="button"
-        className="dsd-header"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="dsd-headText">
-          <span className="dsd-name">{t('card.title')}</span>
-          <span className="dsd-description">{t('card.description')}</span>
-        </span>
-        <Chevron />
-      </button>
-      {open && (
-        <div className="dsd-body">
-          {config === null ? (
-            <p className="dsd-status" data-tone="muted">
-              …
-            </p>
-          ) : (
-            <>
-              <div className="dsd-row">
-                <span className="dsd-rowLabel">{t('card.shortcutStatus')}</span>
-                <span className="dsd-chip" data-state={created ? 'success' : undefined}>
-                  {shortcutCreated === null
-                    ? '…'
-                    : created
-                      ? t('card.shortcutCreated')
-                      : t('card.shortcutMissing')}
+    <div className="dsd-form">
+      {config === null ? (
+        <p className="dsd-status" data-tone="muted">
+          …
+        </p>
+      ) : (
+        <>
+          <div className="dsd-row">
+            <span className="dsd-rowLabel">{t('card.shortcutStatus')}</span>
+            <span className="dsd-chip" data-state={created ? 'success' : undefined}>
+              {shortcutCreated === null
+                ? '…'
+                : created
+                  ? t('card.shortcutCreated')
+                  : t('card.shortcutMissing')}
+            </span>
+            {created ? (
+              <button
+                type="button"
+                className="dsd-btn dsd-btnSecondary"
+                disabled={busy}
+                onClick={() => void runShortcutAction('remove')}
+              >
+                {t('card.btnRemove')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dsd-btn dsd-btnPrimary"
+                disabled={busy}
+                onClick={() => void runShortcutAction('create')}
+              >
+                {t('card.btnCreate')}
+              </button>
+            )}
+          </div>
+
+          <div className="dsd-group">
+            <p className="dsd-groupTitle">{t('card.groupServer')}</p>
+          </div>
+          <div className="dsd-row">
+            <span className="dsd-rowLabel">{t('card.serviceAddress')}</span>
+            {service === null ? (
+              <span className="dsd-status" data-tone="muted">
+                …
+              </span>
+            ) : service.running && service.url !== undefined ? (
+              <>
+                <span className="dsd-chip" data-state="success">
+                  {t('card.serviceRunning')}
                 </span>
-                {created ? (
-                  <button
-                    type="button"
-                    className="dsd-btn dsd-btnSecondary"
-                    disabled={busy}
-                    onClick={() => void runShortcutAction('remove')}
-                  >
-                    {t('card.btnRemove')}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="dsd-btn dsd-btnPrimary"
-                    disabled={busy}
-                    onClick={() => void runShortcutAction('create')}
-                  >
-                    {t('card.btnCreate')}
-                  </button>
-                )}
-              </div>
+                <span className="dsd-url" title={service.url}>
+                  {service.url}
+                </span>
+                <button
+                  type="button"
+                  className="dsd-btnCopy"
+                  onClick={() => copyUrl(service.url as string)}
+                >
+                  {t('card.serviceCopy')}
+                </button>
+              </>
+            ) : (
+              <span className="dsd-status" data-tone="muted">
+                {t('card.serviceNotRunning')}
+              </span>
+            )}
+          </div>
+          <ToggleRow
+            id="dsh-desktop-server-auto-start"
+            label={t('card.autoStart')}
+            checked={config.server.autoStart}
+            onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, autoStart: v } }))}
+          />
+          <ToggleRow
+            id="dsh-desktop-server-close-to-tray"
+            label={t('card.closeToTray')}
+            checked={config.server.closeToTray}
+            onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, closeToTray: v } }))}
+          />
 
-              <div className="dsd-group">
-                <p className="dsd-groupTitle">{t('card.groupServer')}</p>
-              </div>
-              <div className="dsd-row">
-                <span className="dsd-rowLabel">{t('card.serviceAddress')}</span>
-                {service === null ? (
-                  <span className="dsd-status" data-tone="muted">
-                    …
-                  </span>
-                ) : service.running && service.url !== undefined ? (
-                  <>
-                    <span className="dsd-chip" data-state="success">
-                      {t('card.serviceRunning')}
-                    </span>
-                    <span className="dsd-url" title={service.url}>
-                      {service.url}
-                    </span>
-                    <button
-                      type="button"
-                      className="dsd-btnCopy"
-                      onClick={() => copyUrl(service.url as string)}
-                    >
-                      {t('card.serviceCopy')}
-                    </button>
-                  </>
-                ) : (
-                  <span className="dsd-status" data-tone="muted">
-                    {t('card.serviceNotRunning')}
-                  </span>
-                )}
-              </div>
-              <ToggleRow
-                id="dsh-desktop-server-auto-start"
-                label={t('card.autoStart')}
-                checked={config.server.autoStart}
-                onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, autoStart: v } }))}
-              />
-              <ToggleRow
-                id="dsh-desktop-server-close-to-tray"
-                label={t('card.closeToTray')}
-                checked={config.server.closeToTray}
-                onChange={(v) => patch((c) => ({ ...c, server: { ...c.server, closeToTray: v } }))}
-              />
+          <div className="dsd-group">
+            <p className="dsd-groupTitle">{t('card.groupNotify')}</p>
+          </div>
+          <ToggleRow
+            id="dsh-desktop-notify-enabled"
+            label={t('card.notifyEnabled')}
+            checked={config.notifications.enabled}
+            onChange={(v) =>
+              patch((c) => ({ ...c, notifications: { ...c.notifications, enabled: v } }))
+            }
+          />
+          <ToggleRow
+            id="dsh-desktop-notify-approval"
+            label={t('card.notifyApproval')}
+            checked={config.notifications.approval}
+            onChange={(v) =>
+              patch((c) => ({ ...c, notifications: { ...c.notifications, approval: v } }))
+            }
+          />
+          <ToggleRow
+            id="dsh-desktop-notify-question"
+            label={t('card.notifyQuestion')}
+            checked={config.notifications.question}
+            onChange={(v) =>
+              patch((c) => ({ ...c, notifications: { ...c.notifications, question: v } }))
+            }
+          />
+          <ToggleRow
+            id="dsh-desktop-notify-task-done"
+            label={t('card.notifyTaskDone')}
+            checked={config.notifications.taskDone}
+            onChange={(v) =>
+              patch((c) => ({ ...c, notifications: { ...c.notifications, taskDone: v } }))
+            }
+          />
+          <ToggleRow
+            id="dsh-desktop-notify-task-fail"
+            label={t('card.notifyTaskFail')}
+            checked={config.notifications.taskFail}
+            onChange={(v) =>
+              patch((c) => ({ ...c, notifications: { ...c.notifications, taskFail: v } }))
+            }
+          />
+          <ToggleRow
+            id="dsh-desktop-notify-wait-subagents"
+            label={t('card.notifyWaitSubagents')}
+            checked={config.notifications.waitForSubagents}
+            onChange={(v) =>
+              patch((c) => ({
+                ...c,
+                notifications: { ...c.notifications, waitForSubagents: v },
+              }))
+            }
+          />
+          <div className="dsd-row">
+            <span className="dsd-rowLabel">{t('card.notifyChannel')}</span>
+            <Menu
+              open={channelOpen}
+              portal
+              align="end"
+              items={[
+                { id: 'shell', label: t('card.channelShell') },
+                { id: 'shell+browser', label: t('card.channelBoth') },
+              ]}
+              selectedId={config.notifications.channel}
+              onSelect={(id) => {
+                patch((c) => ({
+                  ...c,
+                  notifications: {
+                    ...c.notifications,
+                    channel: id as 'shell' | 'shell+browser',
+                  },
+                }))
+                setChannelOpen(false)
+              }}
+              onClose={() => setChannelOpen(false)}
+              anchor={
+                <button
+                  type="button"
+                  className="dsd-selector"
+                  data-open={channelOpen}
+                  aria-haspopup="menu"
+                  aria-expanded={channelOpen}
+                  onClick={() => setChannelOpen((v) => !v)}
+                >
+                  {t(
+                    config.notifications.channel === 'shell'
+                      ? 'card.channelShell'
+                      : 'card.channelBoth',
+                  )}
+                  <IconChevronDownOutline14 size={14} />
+                </button>
+              }
+            />
+          </div>
 
-              <div className="dsd-group">
-                <p className="dsd-groupTitle">{t('card.groupNotify')}</p>
-              </div>
-              <ToggleRow
-                id="dsh-desktop-notify-enabled"
-                label={t('card.notifyEnabled')}
-                checked={config.notifications.enabled}
-                onChange={(v) =>
-                  patch((c) => ({ ...c, notifications: { ...c.notifications, enabled: v } }))
-                }
-              />
-              <ToggleRow
-                id="dsh-desktop-notify-approval"
-                label={t('card.notifyApproval')}
-                checked={config.notifications.approval}
-                onChange={(v) =>
-                  patch((c) => ({ ...c, notifications: { ...c.notifications, approval: v } }))
-                }
-              />
-              <ToggleRow
-                id="dsh-desktop-notify-question"
-                label={t('card.notifyQuestion')}
-                checked={config.notifications.question}
-                onChange={(v) =>
-                  patch((c) => ({ ...c, notifications: { ...c.notifications, question: v } }))
-                }
-              />
-              <ToggleRow
-                id="dsh-desktop-notify-task-done"
-                label={t('card.notifyTaskDone')}
-                checked={config.notifications.taskDone}
-                onChange={(v) =>
-                  patch((c) => ({ ...c, notifications: { ...c.notifications, taskDone: v } }))
-                }
-              />
-              <ToggleRow
-                id="dsh-desktop-notify-task-fail"
-                label={t('card.notifyTaskFail')}
-                checked={config.notifications.taskFail}
-                onChange={(v) =>
-                  patch((c) => ({ ...c, notifications: { ...c.notifications, taskFail: v } }))
-                }
-              />
-              <ToggleRow
-                id="dsh-desktop-notify-wait-subagents"
-                label={t('card.notifyWaitSubagents')}
-                checked={config.notifications.waitForSubagents}
-                onChange={(v) =>
-                  patch((c) => ({
-                    ...c,
-                    notifications: { ...c.notifications, waitForSubagents: v },
-                  }))
-                }
-              />
-              <div className="dsd-row">
-                <span className="dsd-rowLabel">{t('card.notifyChannel')}</span>
-                <Menu
-                  open={channelOpen}
-                  portal
-                  align="end"
-                  items={[
-                    { id: 'shell', label: t('card.channelShell') },
-                    { id: 'shell+browser', label: t('card.channelBoth') },
-                  ]}
-                  selectedId={config.notifications.channel}
-                  onSelect={(id) => {
-                    patch((c) => ({
-                      ...c,
-                      notifications: {
-                        ...c.notifications,
-                        channel: id as 'shell' | 'shell+browser',
-                      },
-                    }))
-                    setChannelOpen(false)
-                  }}
-                  onClose={() => setChannelOpen(false)}
-                  anchor={
-                    <button
-                      type="button"
-                      className="dsd-selector"
-                      data-open={channelOpen}
-                      aria-haspopup="menu"
-                      aria-expanded={channelOpen}
-                      onClick={() => setChannelOpen((v) => !v)}
-                    >
-                      {t(
-                        config.notifications.channel === 'shell'
-                          ? 'card.channelShell'
-                          : 'card.channelBoth',
-                      )}
-                      <IconChevronDownOutline14 size={14} />
-                    </button>
-                  }
-                />
-              </div>
+          <div className="dsd-group">
+            <p className="dsd-groupTitle">{t('card.groupSplash')}</p>
+          </div>
+          <ToggleRow
+            id="dsh-desktop-splash-bing-wallpaper"
+            label={t('card.bingWallpaper')}
+            checked={config.splash.bingWallpaper}
+            onChange={(v) => patch((c) => ({ ...c, splash: { ...c.splash, bingWallpaper: v } }))}
+          />
 
-              <div className="dsd-group">
-                <p className="dsd-groupTitle">{t('card.groupSplash')}</p>
-              </div>
-              <ToggleRow
-                id="dsh-desktop-splash-bing-wallpaper"
-                label={t('card.bingWallpaper')}
-                checked={config.splash.bingWallpaper}
-                onChange={(v) =>
-                  patch((c) => ({ ...c, splash: { ...c.splash, bingWallpaper: v } }))
-                }
-              />
-
-              {hint.key !== '' && (
-                <p role="status" className="dsd-status" data-tone={tone}>
-                  {hint.key === 'card.actionFailed' && hint.detail
-                    ? t('card.actionFailedReason', { reason: hint.detail })
-                    : t(hint.key)}
-                </p>
-              )}
-            </>
+          {hint.key !== '' && (
+            <p role="status" className="dsd-status" data-tone={tone}>
+              {hint.key === 'card.actionFailed' && hint.detail
+                ? t('card.actionFailedReason', { reason: hint.detail })
+                : t(hint.key)}
+            </p>
           )}
-        </div>
+        </>
       )}
-    </li>
+    </div>
   )
 }

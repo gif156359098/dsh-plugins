@@ -1,98 +1,19 @@
 /* dsh-input-history
-   PluginCard chrome + fields.module.css mirrored verbatim (官方运行时只导出
-   类型，组件不可 import——逐字镜像结构/design token，读作原生兄弟卡片)。
-   0.1.6-alpha.2：卡片改挂在设置分区的 settings.plugins.tab 页内，外层列表容器
-   逐字镜像官方 PluginsSettingsSection.module.css 的 .cards。 */
-.list {
+   PluginConfigForm.module.css + fields.module.css 的官方逐字镜像（官方运行时只导出
+   类型，组件不可 import——逐字镜像结构/design token，读作原生兄弟）。
+
+   0.1.6-alpha.2 起插件配置渲染在侧栏「插件」页的组合包页面上（plugins.bundle.config，
+   只在 view: 'page' 请求）：页面自绘标题、图标与面包屑，条目只提供表单本体 ——
+   官方 PluginCard.module.css 已随该版删除，卡片外壳、折叠头、chevron、「未保存」徽标
+   都不再属于这套 UI；官方表单也没有「放弃修改」控件（离开页面即丢弃暂存编辑）。 */
+.form {
   flex-direction: column;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
   display: flex;
 }
-.card {
-  list-style: none;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-3);
-  overflow: hidden;
-  transition:
-    border-color 0.16s,
-    background 0.16s;
-}
-.cardOpen {
-  background: var(--dsw-alias-bg-layer-2);
-  border-color: var(--dsw-alias-label-dimmed);
-}
-.header {
-  appearance: none;
-  width: 100%;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-}
-.header:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: -2px;
-}
-.headText {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-.name {
-  color: var(--dsw-alias-label-primary);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.description {
+.readOnly,
+.unavailable {
   color: var(--dsw-alias-label-tertiary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.pending {
-  white-space: nowrap;
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-secondary);
-  border-radius: 999px;
-  flex: none;
-  padding: 1px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 17px;
-}
-.chevron {
-  display: block;
-  color: var(--dsw-alias-label-tertiary);
-  flex: none;
-  transition: transform 0.16s;
-}
-.chevronOpen {
-  transform: rotate(180deg);
-}
-.body {
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  margin: 0 16px;
-  padding: 0 0 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-.readOnly {
-  color: var(--dsw-alias-label-tertiary);
-  margin: 12px 0 0;
+  margin: 0 0 12px;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -104,7 +25,7 @@
   display: flex;
 }
 .field + .field {
-  border-top: 1px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 .head {
   align-items: center;
@@ -137,7 +58,7 @@
   opacity: 0.5;
 }
 .input {
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l4);
   background: var(--dsw-alias-bg-layer-3);
   height: 34px;
   font: inherit;
@@ -171,11 +92,9 @@
   line-height: 1.5;
 }
 .footer {
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  justify-content: flex-end;
   align-items: center;
   gap: 8px;
-  padding: 12px 0 4px;
+  padding-top: 16px;
   display: flex;
 }
 .failed {
@@ -186,45 +105,23 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.discard,
 .save {
   appearance: none;
   font: inherit;
   cursor: pointer;
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-3);
   border: 1px solid transparent;
   border-radius: 8px;
   padding: 5px 14px;
   font-size: 13px;
   line-height: 1.5;
 }
-.discard {
-  border-color: var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-secondary);
-  background: transparent;
-}
-.save {
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
-}
-.discard:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  border-color: var(--dsw-alias-label-dimmed);
-}
-.discard:focus-visible,
-.save:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.discard:disabled,
 .save:disabled {
   opacity: 0.4;
   cursor: default;
 }
-@media (prefers-reduced-motion: reduce) {
-  .card,
-  .header,
-  .chevron,
-  .chevronOpen {
-    transition: none;
-  }
+.save:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
 }

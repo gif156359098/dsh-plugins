@@ -62,49 +62,67 @@
 
 ## UI 一致性（最高优先级，反复犯错项）
 
-**所有插件 UI（尤其是「设置 → 插件配置」里的设置卡片）必须与 DSH 官方 Web UI 风格一致**，
-任何新写/重写的卡片、弹窗、按钮、徽标都不得自行发明样式。
+**所有插件 UI（尤其是「插件」页里的插件配置表单）必须与 DSH 官方 Web UI 风格一致**，
+任何新写/重写的表单、弹窗、按钮、徽标都不得自行发明样式。
 
 ### 正确做法
 
+0. **插件配置的落点是侧栏「插件」页的 `plugins.bundle.config`（0.1.6-alpha.2 起）**：本仓库每个
+   插件本身就是一个组合包（package.json 的 `dsh.bundle.patch` + 在 profile 的
+   `dsh.profile.bundles` 里），按**组合包名**注册即可，配置渲染在该组合包页面的「描述与行
+   之间」；官方同时提供 `plugins.row.config`（键 `<包名>#<行 id>`，用于组合包内**某一行**的
+   配置，该行会多出一个「配置」控件）与 `plugins.item`（list，**官方插件专用**，已被
+   ui-settings-plugins 的四个宿主平面配置页占用）。**设置里的「插件」分区只保留只读清单**
+   （官方 ui-settings-plugin-inventory）——插件配置不放那里。注册样板：
+   `ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config',
+   key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
+   `@deepseek-ai/dsh-client-ui-plugin-manager/client` 做 **type-only import** 拉入
+   `SlotMap['plugins.bundle.config']` 声明（不加则注册处编译失败）。
 1. 官方样式来源：`@deepseek-ai/dsh-client-ui-settings-plugins`（`node_modules/.pnpm/.../lib/client.js`
    中 `fields.module.css` + `PluginConfigForm.module.css` 的编译产物，以及 `lib/types/client/*.d.ts`）。
    该包运行时只导出类型，组件不可 import，因此做法是**逐字镜像其 CSS**（结构与设计 token 完全一致），
    以 `.module.css` 源码 + 构建期哈希 scoping 承载（见「UI 代码风格统一」样式条目），类名无需插件前缀。
-   **0.1.6-alpha.2 起官方已删除 `PluginCard.module.css`**（设置分区插件配置页整体改版，见教训记录）：
-   卡片列表容器改用 `PluginsSettingsSection.module.css` 的 `.cards`（官方只读清单标签页内也是
-   卡片列表）；配置表单页脚/主按钮在 `PluginConfigForm.module.css`（**无「放弃修改」按钮**的形态）；
-   `fields.module.css` 仍在，但输入框边框改 `--dsw-alias-border-l4`、错误色改
-   `--dsw-alias-state-error-primary`，并新增 `helpButton`/`help`。官方新卡片外壳（inventory 页）
-   是 `box-shadow: var(--dsw-elevation-stroke)` + 14px 圆角、无边框；**本仓库三个插件的卡片外壳
-   目前仍是旧 PluginCard 镜像（`1px solid border-l2` + 12px 圆角）——已可用，但重做设置 UI 时以
-   新基准为准。**
-2. 已获批准的参考模板（照抄即可，均 2026-08-25 迁移完成、官方同构哈希类名）：
-   - `packages/dsh-turn-status/src/client/card.module.css` + `dialog.module.css`；
-     对应 TSX：`StatusCard.tsx` + `generate-dialog.tsx`
-   - 其余插件：`dsh-at-file`/`dsh-settings-sync`/`dsh-turn-fold` 的 `card.module.css`；
+   **0.1.6-alpha.2 起官方已删除 `PluginCard.module.css`**（插件配置页整体改版，见教训记录）：
+   配置表单的页脚/主按钮在 `PluginConfigForm.module.css`（**无「放弃修改」按钮**的形态）；
+   `fields.module.css` 仍在，但字段分隔线与输入框边框改 `0.5px`（`--dsw-alias-border-l2` /
+   `--dsw-alias-border-l4`）、错误色改 `--dsw-alias-state-error-primary`，并新增
+   `helpButton`/`help`。**本仓库四个插件的配置表单已全部改为 PluginConfigForm 同构
+   （无卡片外壳）**。
+2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
+   - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css`
+     + `StatusCard.tsx`；同款的还有 `dsh-input-history`（`settings-card.module.css` +
+     `settings-card.tsx`）、`dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）、
+     `dsh-desktop`（非 CSS Modules，走 `official.ts` 的全局 `dsd-*`，见该文件注释）
+   - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`；
      `dsh-mcp-manager` 按组件拆 `mcp-section/mcp-row/mcp-editor/mcp-modal/mcp-test-dialog.module.css`；
      `dsh-usage-stats` 按组件拆 `usage-card/trigger/dashboard/charts.module.css`
      （recharts 第三方类用 `:global(...)` 包裹）
    - 全局样式参考：`packages-archived/dsh-turn-fold/src/client/fold-bar.css`（非 module，类名不哈希）
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
-   - 卡片容器：`--dsw-alias-border-l2`、`--dsw-alias-bg-layer-3`、展开态 `--dsw-alias-bg-layer-2`、
-     hover 边框 `--dsw-alias-label-dimmed`、`border-radius: 12px`
+   - 表单容器：`.form { flex-direction: column; display: flex }`（**无边框、无底色、无圆角**）
+   - 字段行：`.field { gap: 6px; padding: 12px 0; display: flex }`；`.field + .field` 用
+     `0.5px solid var(--dsw-alias-border-l2)` 分隔；footer 用 `padding-top: 16px`
+   - 输入框：`0.5px solid var(--dsw-alias-border-l4)` + `--dsw-alias-bg-layer-3`、`height: 34px`、
+     `border-radius: 8px`；focus-visible 边框 `--dsw-alias-brand-primary`
    - 文字：`--dsw-alias-label-primary`（标题/正文）、`--dsw-alias-label-secondary`、
      `--dsw-alias-label-tertiary`（描述/提示）
    - 强调/焦点：`--dsw-alias-brand-primary`（focus-visible outline）、checkbox `accent-color:
 var(--dsw-alias-button-info-fill)`
    - 徽标/胶囊：`--dsw-alias-bg-module-platform` + `--dsw-alias-label-secondary`、
      `border-radius: 999px`、11px/500/17px
-   - 主按钮：`background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-3)`，
-     `border-radius: 8px`、padding 5px 14px、13px/1.5；次要按钮透明底 + `--dsw-alias-border-l2`
-   - 错误：`--dsw-alias-label-error`
-4. 必须保留的交互细节：header hover/focus-visible outline、字段间 `border-top` 分隔、
-   body 顶部与 footer 顶部 `border-top`、reset 为无边框链接式按钮（hover 变 `label-primary`）、
-   disabled 态（opacity 0.4~0.6）、`prefers-reduced-motion` 时关闭 transition。
-5. 卡片 JSX 结构：`<li class="*-card">` + header 按钮（name/description/pending 徽标/chevron 图标，
-   chevron 用官方 `IconChevronDownOutline14` 同款 path 内联）+ 展开 body（readOnly 提示、
-   字段行、footer 的 discard/save 按钮）。命名空间未就绪时静默不渲染。
+   - 主按钮：`background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-3)`、
+     `border: 1px solid transparent`、`border-radius: 8px`、padding 5px 14px、13px/1.5；
+     次要/链接式按钮（如「恢复默认」）透明无边框 + `--dsw-alias-label-secondary`
+   - 错误：保存失败 `--dsw-alias-label-error`（`PluginConfigForm.failed`）、字段校验
+     `--dsw-alias-state-error-primary`（`fields.invalid`）
+4. 必须保留的交互细节：字段间 `0.5px` `border-top` 分隔、保存按钮 disabled 态（opacity 0.4）、
+   链接式按钮 hover 变 `label-primary`、focus-visible outline。
+5. 配置表单 JSX 结构（官方 PluginConfigForm 同构）：`<div class="*-form">` + **可选**的 readOnly
+   提示（`<p role="status">`）+ 字段行 + footer（失败提示 `<p role="status">` + 主按钮 `.save`）。
+   **没有折叠头、没有 chevron、没有「未保存」徽标、没有「放弃修改」按钮** —— 官方契约是
+   「只有保存才写入；离开页面即丢弃全部暂存编辑」，故模型随组件挂载/卸载生灭，`.save` 的
+   disabled 条件是 `!dirty || invalid || saving`。命名空间未就绪时渲染 `unavailable` 文案
+   （`<p role="status">`）而不是静默不渲染。**表单不自绘标题/图标/面包屑**——那是页面的职责。
 
 ### 禁止（旧风格，已废弃）
 
@@ -515,15 +533,14 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   （keyed，key = settings namespace）与 `SettingsPluginItemOwnerProps` 随
   `ConfigurablePluginsTab`/`PluginCard`/`tab-store`/`slot-contract` 一起被删除。官方把插件配置
   搬到**侧栏「插件」页**（`ui-plugin-manager` 的 `plugins.item` / `plugins.bundle.config` /
-  `plugins.row.config`），设置里的「插件」分区退化为只读清单。**第三方独立插件（非 bundle）唯一
-  可用落点是 `settings.plugins.tab`**（由 `ui-settings` 的 `contract/slots.d.ts` 声明，list slot，
-  选项 `id`/`order`/`label`，owner props 为空 `{children?: never}`——tab 内容全自绘；官方
-  `ui-settings-plugin-inventory` 用同款注册只读清单，可作样板）。本仓库三处（turn-status /
-  usage-stats / input-history）已迁到该槽：`key:` 换成 `id:`+`order:`+`label: () => t('tab.label')`，
-  卡片外层补官方 `.cards` 列表容器，**默认展开**（专属 tab 里再点一次 header 是多余交互，且
-  测试里那些「点 header 展开」的步骤会反过来把卡片收起而集体失败——两个包的测试都中招）。
-  **注意：`dsh-usage-stats` 的 `apply(ctx)` 是手写结构类型，slot 名不受编译器保护——改槽位时
-  必须手工核对该包，typecheck 不会报错（这正是「手写结构面导致静默失效」的又一例）。**
+  `plugins.row.config`），设置里的「插件」分区退化为只读清单。（**注：本条原写作「第三方独立
+  插件（非 bundle）唯一可用落点是 `settings.plugins.tab`」——该结论同日已被推翻：本仓库每个插件
+  本身就是组合包，正确落点是 `plugins.bundle.config`，见本文末「2026-09-17（同日纠正…）」与
+  「UI 一致性」第 0 条。**）本仓库四个插件（turn-status / usage-stats / input-history / desktop）
+  最终都迁到了该槽。
+  **注意：`dsh-usage-stats` 与 `dsh-desktop` 的 `apply(ctx)` 是手写结构类型，slot 名不受编译器
+  保护——改槽位时必须手工核对这些包，typecheck 不会报错（`dsh-desktop` 因此在本版静默失效过，
+  这正是「手写结构面导致静默失效」的又一例）。**
   ② **会话状态源合并（同一事实第三次搬家）**：会话行字段 `completed`（完成提醒）与
   `ctx.uiSession.pendingInteractions`（待交互）双双移除，合并为 `ctx.uiSession.sessionStatus`
   （`HostObservable<SessionStatusSnapshot>` = `ReadonlyMap<SessionId, {running, pendingInteraction,
@@ -540,3 +557,41 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   再判断；把输出套进 `| Select-Object -Last N` 会缓冲到进程结束，等于自断观察手段。
   验证基线：`pnpm typecheck` / `pnpm build` / `pnpm lint` 全绿，串行 `pnpm test` 105 个文件
   1008 个用例全通过。
+- **2026-09-17（同日纠正：插件配置的落点是 `plugins.bundle.config`，不是 `settings.plugins.tab`）**：
+  上一条记录里「第三方独立插件（非 bundle）唯一可用落点是 `settings.plugins.tab`」是**错的**。
+  用户实测后指出「插件的设置配置项好像没有迁移到新的插件设置中心的 UI 标准」。复盘：
+  ① **错在把「不是官方插件」当成了「不是组合包」**。官方三个配置 slot 按**谁是注册方**划分：
+  `plugins.item` 是 list、**官方插件专用**（已被 ui-settings-plugins 的四个宿主平面配置页占满）；
+  `plugins.bundle.config`（keyed，键 = **组合包名**）给组合包自己的配置；`plugins.row.config`
+  （keyed，键 = `<包名>#<行 id>`）给组合包内**某一行**的配置（该行会多出一个「配置」控件）。
+  本仓库每个插件**本来就是组合包**——`packages/*/package.json` 有 `dsh.bundle.patch`，profile 的
+  `dsh.profile.bundles` 里逐个列着它们，patch 的行 id 就是包名。**核查手法（30 秒）**：读
+  `~/.dsh/profiles/<name>/package.json` 的 `dsh.profile.bundles`——自己的包在不在里面，直接决定
+  能不能用 bundle / row 两个 slot，不用猜。
+  ② **换 slot 必须同时换 UI 形态**。官方 `PluginConfigForm` 的契约是「页面自绘标题/图标/面包屑，
+  条目只提供表单本体」「只有保存才写入，离开页面即丢弃全部暂存编辑，**没有放弃控件**」：所以旧
+  PluginCard 的折叠头、chevron、「未保存」徽标、「放弃修改」按钮**全部要删**；页脚只剩
+  `[失败提示][保存]`，保存的 disabled 条件是 `!dirty || invalid || saving`；命名空间未就绪时渲染
+  `unavailable` 文案而不是静默不渲染。CSS 也整体对齐官方新基准：`.form` 无边框无底色无圆角、
+  字段分隔与输入框边框改 `0.5px`（`border-l2` / `border-l4`）、字段校验错误色改
+  `state-error-primary`（保存失败仍是 `label-error`，两个 token 官方并用）。
+  ③ **注册要拉 `SlotMap` 声明**：`ctx.slots.inject('plugins.bundle.config', …)` 想通过编译，必须从
+  `@deepseek-ai/dsh-client-ui-plugin-manager/client` 做 type-only import（`import type {} from …`），
+  否则 tsc 报 slot 名「not assignable to parameter of type …」。四个包的 devDependencies 都加了该包
+  （它同时带来 `PluginConfigViewProps` 契约类型）。
+  ④ **迁移一口气暴露三处「手写结构面」**：`dsh-desktop/src/client/index.tsx` 的 `ClientCtx` 与
+  `dsh-usage-stats/src/client/index.ts` 的 `apply(ctx: {…})` 都是手写 interface、
+  `slots.inject(slot: string)` —— `dsh-desktop` 因此**在 alpha.2 下静默失效**（仍注册已删除的
+  `settings.plugin.item`），而 `pnpm typecheck` 全绿。**这是同一个坑的第三、四例**；根治办法是改用
+  官方 `Context as ClientContext`，在改到之前**至少**把 `slot: string` 收紧为 `keyof SlotMap`
+  （两包待办）。
+  ⑤ **删变量后必须 grep 残留引用**：`dsh-desktop/src/client/card.tsx` 原先靠
+  `useEffect(…, [open, serviceStatus])` + `if (!open) return` 实现「展开时查询服务地址」，删掉
+  `open` 状态后该标识符**静默解析成全局 `window.open`**（恒真、不报错）——改成挂载即查询，
+  并把对应测试从「每次展开重新查询」改成「重新挂载后重新查询」。**「没报错」不等于「没用到」。**
+  ⑥ **flaky 与真失败要分开**：本轮串行全量跑出现过 1 次 `dsh-usage-stats/test/sync-wiring.test.ts`
+  失败，复跑（整包 + 单文件）全绿——与 2026-09-11 记录一致，判定失败前先复跑。
+  验证基线：`pnpm typecheck` / `pnpm build` / `pnpm lint` 全绿，串行 `pnpm test` 1008 用例通过
+  （偶发 1 例 flaky 已复跑确认）；`pnpm pack:local && pnpm install:local` 部署后，profile 内四个插件
+  的 client bundle 均含 `plugins.bundle.config`，官方 `ui-plugin-manager` 亦声明该 slot。
+

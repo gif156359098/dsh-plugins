@@ -1,96 +1,14 @@
 /* dsh-usage-stats
-   设置卡片（UsageCard）样式：官方 PluginCard/fields.module.css 同款 design token，
-   由 card-styles.ts 字符串迁移而来（规则体/值/顺序逐字保留，类名去 ust- 前缀）。
-   0.1.6-alpha.2：卡片改挂在设置分区的 settings.plugins.tab 页内，外层列表容器
-   逐字镜像官方 PluginsSettingsSection.module.css 的 .cards。 */
-.list {
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-}
-.card {
-  list-style: none;
-  box-sizing: border-box;
-  background: var(--dsw-alias-bg-layer-3);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  overflow: hidden;
-  transition:
-    border-color 0.16s,
-    background 0.16s;
-}
-.card:hover {
-  border-color: var(--dsw-alias-label-dimmed);
-}
-.cardOpen {
-  background: var(--dsw-alias-bg-layer-2);
-  border-color: var(--dsw-alias-label-dimmed);
-}
-.cardHead {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 14px 16px;
-  background: none;
-  border: none;
-  border-radius: 12px;
-  cursor: pointer;
-  font: inherit;
-  color: var(--dsw-alias-label-primary);
-  text-align: left;
-}
-.cardHead:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: -2px;
-}
-.cardTitle {
+   设置表单（UsageCard）样式：官方 PluginConfigForm.module.css + fields.module.css 同款
+   design token，由 card-styles.ts 字符串迁移而来（规则体/值/顺序逐字保留，类名去 ust- 前缀）。
+
+   0.1.6-alpha.2 起插件配置渲染在侧栏「插件」页的组合包页面上（plugins.bundle.config，
+   只在 view: 'page' 请求）：页面自绘标题、图标与面包屑，条目只提供表单本体 ——
+   官方 PluginCard.module.css 已随该版删除，卡片外壳、折叠头、chevron、「未保存」徽标
+   都不再属于这套 UI；官方表单也没有「放弃修改」控件（离开页面即丢弃暂存编辑）。 */
+.form {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-.cardName {
-  color: var(--dsw-alias-label-primary);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.cardDesc {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
-}
-.unsaved {
-  white-space: nowrap;
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-secondary);
-  border-radius: 999px;
-  flex: none;
-  padding: 1px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 17px;
-}
-.cardChevron {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-  transition: transform 0.15s;
-}
-.cardOpen .cardChevron {
-  transform: rotate(180deg);
-}
-.cardBody {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  margin: 0 16px;
-  padding-bottom: 8px;
 }
 .field {
   display: flex;
@@ -190,7 +108,7 @@
   cursor: default;
 }
 .inputInvalid {
-  border-color: var(--dsw-alias-label-error);
+  border-color: var(--dsw-alias-state-error-primary);
 }
 .textarea {
   box-sizing: border-box;
@@ -274,33 +192,19 @@
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
-.cardFooter {
-  display: flex;
-  justify-content: flex-end;
+.footer {
   align-items: center;
   gap: 8px;
-  padding: 12px 0 4px;
-  border-top: 1px solid var(--dsw-alias-border-l2);
+  padding-top: 16px;
+  display: flex;
 }
-.discard {
-  appearance: none;
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: transparent;
-  cursor: pointer;
-  font-size: 13px;
+.failed {
+  min-width: 0;
+  color: var(--dsw-alias-label-error);
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
   line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
-  font-family: inherit;
-  border-radius: 8px;
-  padding: 5px 14px;
-}
-.discard:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.discard:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  border-color: var(--dsw-alias-label-dimmed);
 }
 .save {
   appearance: none;
@@ -323,12 +227,8 @@
   outline-offset: 1px;
 }
 
-/* prefers-reduced-motion：关闭卡片全部过渡（模板同款） */
+/* prefers-reduced-motion：关闭分段控件的过渡（卡片过渡已随外壳一并移除） */
 @media (prefers-reduced-motion: reduce) {
-  .card,
-  .cardHead,
-  .cardChevron,
-  .cardOpen .cardChevron,
   .segItem {
     transition: none;
   }

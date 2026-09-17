@@ -8,7 +8,9 @@
 // 本包 UI 用与官方插件相同的方式注入 CSS：apply() 时挂一个
 // <style data-plugin-css="@gif156359098/dsh-desktop/dsh-desktop.css">，
 // 类名统一 dsd- 前缀。规则逐条对照官方组件 CSS：
-//  - 设置卡片 = 官方 settings.plugin.item 的 PluginCard.module.css
+//  - 插件配置表单 = 侧栏「插件」页 plugins.bundle.config 页面内的
+//    PluginConfigForm.module.css + fields.module.css（0.1.6-alpha.2：设置里的
+//    settings.plugin.item 与官方 PluginCard.module.css 均已删除）
 //  - 字段行/按钮/徽标 = PluginCard + ValueField 字段样式
 //  - 首次弹窗 = 官方 primitives Modal.module.css + Button.module.css
 //  - 错误文案（status/dialogError）用官方 PluginCard/fields 同款 label-error；
@@ -19,19 +21,12 @@
 export const UI_CSS_TAG = '@gif156359098/dsh-desktop/dsh-desktop.css'
 
 export const uiCss = `
-/* ===== 设置卡片（官方 PluginCard.module.css 1:1） ===== */
-.dsd-card{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);border-radius:12px;list-style:none;transition:border-color .16s,background .16s}
-.dsd-card:hover{border-color:var(--dsw-alias-label-dimmed)}
-.dsd-card[data-open=true]{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-label-dimmed)}
-.dsd-header{appearance:none;width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer;background:0 0;border:0;border-radius:12px;align-items:center;gap:12px;padding:14px 16px;display:flex}
-.dsd-header:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
-.dsd-headText{flex-direction:column;flex:1;gap:4px;min-width:0;display:flex}
-.dsd-name{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.4}
-.dsd-description{color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1.5}
-.dsd-chevron{color:var(--dsw-alias-label-tertiary);flex:none;transition:transform .16s}
-.dsd-card[data-open=true] .dsd-chevron{transform:rotate(180deg)}
-.dsd-body{border-top:1px solid var(--dsw-alias-border-l2);margin:0 16px;padding-bottom:8px}
-.dsd-body .dsd-row + .dsd-row,.dsd-body .dsd-row + .dsd-group,.dsd-body .dsd-group + .dsd-row,.dsd-body .dsd-group + .dsd-group{border-top:1px solid var(--dsw-alias-border-l2)}
+/* ===== 配置表单（官方 PluginConfigForm.module.css + fields.module.css 基准） =====
+   0.1.6-alpha.2 起插件配置渲染在侧栏「插件」页的组合包页面上（plugins.bundle.config，
+   只在 view: 'page' 请求）：页面自绘标题、图标与面包屑，条目只提供表单本体 ——
+   官方 PluginCard.module.css 已随该版删除，卡片外壳/折叠头/chevron 都不属于这套 UI。 */
+.dsd-form{flex-direction:column;display:flex}
+.dsd-form .dsd-row + .dsd-row,.dsd-form .dsd-row + .dsd-group,.dsd-form .dsd-group + .dsd-row,.dsd-form .dsd-group + .dsd-group{border-top:.5px solid var(--dsw-alias-border-l2)}
 .dsd-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:12px 0}
 .dsd-rowLabel{min-width:0;color:var(--dsw-alias-label-primary);flex:1;font-size:13px;font-weight:500;line-height:1.5}
 .dsd-rowValue{color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.5}

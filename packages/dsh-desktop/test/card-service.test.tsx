@@ -123,9 +123,12 @@ describe('CardView 服务地址行', () => {
     })
   }
 
-  async function openCard(): Promise<void> {
+  /**
+   * 0.1.6-alpha.2：配置表单默认展开（官方 plugins.bundle.config 页面直接显示表单），
+   * 服务地址随挂载即查询，不再有「展开」动作；这里只补一轮事件循环让查询落地。
+   */
+  async function settleCard(): Promise<void> {
     await act(async () => {
-      ;(container.querySelector('button[aria-expanded]') as HTMLButtonElement).click()
       await flush()
     })
   }
@@ -134,7 +137,7 @@ describe('CardView 服务地址行', () => {
 
   it('未运行：显示"未启动"，无 URL/复制按钮', async () => {
     await mountCard()
-    await openCard()
+    await settleCard()
     expect(container.textContent).toContain('card.serviceAddress')
     expect(container.textContent).toContain('card.serviceNotRunning')
     expect(urlText()).toBeNull()
@@ -144,7 +147,7 @@ describe('CardView 服务地址行', () => {
   it('运行中：显示 URL + 运行中徽标 + 复制按钮', async () => {
     serviceValue = { running: true, url: 'http://127.0.0.1:43987', port: 43987, source: 'shell' }
     await mountCard()
-    await openCard()
+    await settleCard()
     expect(urlText()).toBe('http://127.0.0.1:43987')
     expect(container.textContent).toContain('card.serviceRunning')
     expect(container.querySelector('.dsd-btnCopy')).not.toBeNull()
@@ -154,7 +157,7 @@ describe('CardView 服务地址行', () => {
   it('查询失败：保持占位（…），不误报未启动', async () => {
     serviceFail = true
     await mountCard()
-    await openCard()
+    await settleCard()
     expect(container.textContent).not.toContain('card.serviceNotRunning')
     expect(urlText()).toBeNull()
   })
@@ -162,7 +165,7 @@ describe('CardView 服务地址行', () => {
   it('复制按钮写入剪贴板并提示已复制', async () => {
     serviceValue = { running: true, url: 'http://127.0.0.1:43987', port: 43987 }
     await mountCard()
-    await openCard()
+    await settleCard()
     await act(async () => {
       ;(container.querySelector('.dsd-btnCopy') as HTMLButtonElement).click()
       await flush()
@@ -172,18 +175,15 @@ describe('CardView 服务地址行', () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe('card.copied')
   })
 
-  it('每次展开重新查询（拿到最新动态端口地址）', async () => {
+  it('重新挂载后重新查询（拿到最新动态端口地址）', async () => {
     serviceValue = { running: false }
     await mountCard()
-    await openCard()
+    await settleCard()
     expect(container.textContent).toContain('card.serviceNotRunning')
-    // 收起再展开：service 状态变化（壳重启换了端口）
+    // 壳重启换了端口 → 重新挂载（表单默认展开，查询随之重跑）
     serviceValue = { running: true, url: 'http://127.0.0.1:51234', port: 51234, source: 'shell' }
-    await act(async () => {
-      ;(container.querySelector('button[aria-expanded]') as HTMLButtonElement).click()
-      await flush()
-    })
-    await openCard()
+    await mountCard()
+    await settleCard()
     expect(urlText()).toBe('http://127.0.0.1:51234')
   })
 })

@@ -1,4 +1,4 @@
-// 客户端装配 — settings.plugin.item 设置卡片（Task 4）+ 会话通知桥与首次运行
+// 客户端装配 — plugins.bundle.config 配置表单（Task 4）+ 会话通知桥与首次运行
 // 弹窗（Task 5）。数据走插件自注册的 webServer 精确路由
 // （/api/dsh-desktop/config、/status、/shortcut），零 CLI 补丁。
 //
@@ -43,7 +43,7 @@ import { injectUiCss } from './official'
 // 会话的 running / pendingInteraction / completionUnread 统一由 sessionStatus 提供）
 import type { UiSession } from '@deepseek-ai/dsh-client-ui-session/client'
 
-// settings.plugin.item 槽位契约要求的注入集（与 dsh-turn-status 一致）+ sessions
+// plugins.bundle.config 槽位契约要求的注入集（与 dsh-turn-status 一致）+ sessions
 // （ctx.sessions 由 client-runtime 以 provide("sessions", ...) 挂载，client.js:8953；
 // apply 内读取 ctx.sessions.list / binding(id).session，必须在 inject 中声明等待）。
 export const inject = ['slots', 'locale', 'settingsScope', 'sessions']
@@ -241,13 +241,16 @@ export function apply(ctx: ClientCtx): void {
     },
   })
 
-  ctx.slots.inject('settings.plugin.item', () =>
+  ctx.slots.inject('plugins.bundle.config', () =>
     ctx.slots.register(
       {
-        name: 'settings.plugin.item',
-        // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
-        // keyed 无 order/label（list 专属）
-        key: 'desktop',
+        name: 'plugins.bundle.config',
+        // 0.1.6-alpha.2 契约：插件自带的配置注册在侧栏「插件」页声明的 keyed slot，键为
+        // 组合包名（本包在 profile 的 dsh.profile.bundles 里，patch 行 id 即包名）；
+        // 旧的 keyed settings.plugin.item（键为 settings namespace）随该版删除，
+        // 设置里的「插件」分区只保留只读清单。**注意**：本文件的 ClientCtx 是手写结构
+        // 类型，slot 名不受编译器保护 —— 改槽位时必须手工核对该常量。
+        key: '@gif156359098/dsh-desktop',
         locale: NS,
         inject: () => ({ t, model, shortcutStatus, shortcutAction, serviceStatus }),
       },

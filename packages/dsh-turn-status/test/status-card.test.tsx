@@ -51,7 +51,8 @@ function renderCard(options: { writable?: boolean; phrases?: string[] } = {}) {
 /** createRoot 首次挂载也是调度异步（macrotask），与 Task 7 同款 waitFor 驱动。 */
 async function waitForCard(host: HTMLElement): Promise<void> {
   await vi.waitFor(() => {
-    expect(host.querySelector('.' + styles.header)).toBeTruthy()
+    // 0.1.6-alpha.2：表单本体（官方 PluginConfigForm 同构）取代旧卡片外壳
+    expect(host.querySelector('.' + styles.form)).toBeTruthy()
   })
 }
 
@@ -107,9 +108,9 @@ describe('StatusCard AI generate integration', () => {
     await vi.waitFor(() => {
       const textarea = host.querySelector('#dts-turn-status-phrases') as HTMLTextAreaElement
       expect(textarea.value).toBe(okValue.phrases.join('\n'))
-      // 卡片的 dirty 是内部 model 的状态，外部拿不到该实例；其 DOM 表现是
-      // header 的「未保存」徽标（styles.pending）——断言语义不变。
-      expect(host.querySelector('.' + styles.pending)).toBeTruthy()
+      // 表单的 dirty 是内部 model 的状态，外部拿不到该实例；其 DOM 表现是
+      // 保存按钮解除禁用（官方 blocked = !dirty || invalid || saving）——语义不变。
+      expect((host.querySelector('.' + styles.save) as HTMLButtonElement).disabled).toBe(false)
       expect(host.querySelector('.' + dialogStyles.dialog)).toBeNull()
       expect((host.querySelector('.' + styles.hint) as HTMLElement).textContent).toBe(
         'card.phrasesHint',
