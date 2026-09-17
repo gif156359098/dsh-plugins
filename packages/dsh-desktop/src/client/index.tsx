@@ -39,6 +39,9 @@ import type { PromptResult, PromptView } from './prompt'
 import type { DesktopConfig } from '../config-store'
 // 官方 UI 样式（dsd-* 类 + dsw 令牌），apply 时注入一次
 import { injectUiCss } from './official'
+// 官方会话 UI 状态类型（type-only；0.1.6-alpha.2 起 pendingInteractions 移除，
+// 会话的 running / pendingInteraction / completionUnread 统一由 sessionStatus 提供）
+import type { UiSession } from '@deepseek-ai/dsh-client-ui-session/client'
 
 // settings.plugin.item 槽位契约要求的注入集（与 dsh-turn-status 一致）+ sessions
 // （ctx.sessions 由 client-runtime 以 provide("sessions", ...) 挂载，client.js:8953；
@@ -47,7 +50,9 @@ export const inject = ['slots', 'locale', 'settingsScope', 'sessions']
 
 // ctx.sessions 直接使用官方类型（type-only import，运行时不引入依赖）：
 // 官方字段改名/消失会变成编译错误 —— 教训：0.1.5 起客户端会话行已无 pendingInteraction
-// （迁到 uiSession.pendingInteractions），此前手写结构面让「权限申请/提问」通知静默失效。
+// （迁到 uiSession.pendingInteractions），0.1.6-alpha.2 起该 observable 又被移除、行字段
+// completed 也被移除（两者合并进 uiSession.sessionStatus），手写结构面会让「权限申请/
+// 提问/完成」通知静默失效 —— 故 uiSession 侧同样以官方 UiSession 类型断言。
 type SessionsFace = ISessions
 
 /** 官方转发事件通道（@deepseek-ai/dsh-api-gateway 提供 remote 服务）。 */
@@ -55,11 +60,12 @@ interface RemoteFace {
   $on(event: string, fn: (...args: never[]) => void): () => void
 }
 
-/** 官方待用户交互快照（dsh-client-ui-session 的 ctx.uiSession.pendingInteractions）。 */
-interface PendingFace {
-  getSnapshot(): ReadonlyMap<string, { kind: string }>
-  subscribe(fn: () => void): () => void
-}
+/**
+ * 官方会话 UI 状态源（dsh-client-ui-session 的 ctx.uiSession.sessionStatus）。
+ * 类型直接取自官方 UiSession，字段改名即编译错误。0.1.6-alpha.2 起取代
+ * pendingInteractions（待用户交互）与会话行的 completed（完成未读）。
+ */
+type StatusFace = UiSession['sessionStatus']
 
 // apply 的 ctx 结构面：沿用现有手写模式（Task 4），仅扩展 effect + sessions。
 interface ClientCtx {
@@ -257,17 +263,18 @@ export function apply(ctx: ClientCtx): void {
   // 0.1.5-rc.2：remote / uiSession 比插件 apply 晚 4~6ms 才到达），在回调外同步
   // 读取只能永久拿到「服务缺席」的兜底值 —— 2026-09-11 重构引入的「权限申请 /
   // AI 提问通知静默失效」正源于此（旧版从同步的会话列表行直读，不受此时序影响）。
-  const startNotify = (remote: RemoteFace, pending: PendingFace): void => {
+  const startNotify = (remote: RemoteFace, status: StatusFace): void => {
     const bridge = createNotifyBridge({
       // 列表适配：官方 SessionListState → 判定事实（signals.buildListState 归一化）
       list: {
-        getSnapshot: () => buildListState(ctx.sessions.list.getSnapshot()),
+        // 行事实 + 官方会话 UI 状态（完成未读 completionUnread 由 sessionStatus 提供）
+        getSnapshot: () => buildListState(ctx.sessions.list.getSnapshot(), status.getSnapshot()),
         subscribe: (fn) => ctx.sessions.list.subscribe(fn),
       },
       // 官方转发事件通道（api-gateway 的 remote.$on，事件名见 session-controller 客户端）
       remote: { on: (event, handler) => remote.$on(event, handler) },
-      // 官方待用户交互快照（ctx.uiSession.pendingInteractions）
-      pending,
+      // 官方会话 UI 状态源（ctx.uiSession.sessionStatus）
+      status,
       session: (id) => {
         // binding 可能为 undefined（未列出 / 未 scope 的会话）→ 视为无失败信息
         const binding = ctx.sessions.binding(id as SessionId)
@@ -306,11 +313,8 @@ export function apply(ctx: ClientCtx): void {
   // 注入回调内创建 = 服务就绪后才建桥；服务永久缺席时通知不可用，但插件其余功能
   // （设置卡片 / 首启弹窗 / 沉浸联动）照常 —— 与官方 ui-approval 的 inject 语义一致。
   ctx.inject(['remote', 'uiSession'], (injected) => {
-    startNotify(
-      (injected as { remote: RemoteFace }).remote,
-      (injected as { uiSession: { pendingInteractions: PendingFace } }).uiSession
-        .pendingInteractions,
-    )
+    const ui = (injected as { uiSession: UiSession }).uiSession
+    startNotify((injected as { remote: RemoteFace }).remote, ui.sessionStatus)
   })
 
   // ---- shell.overlay 沉浸联动（过渡期自包含实现，见 overlay-observer.ts）----

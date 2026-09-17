@@ -3,13 +3,27 @@
 // 信号源（全部官方、0.1.5-rc.2 起可用）：
 //  - ctx.sessions.list（会话行 + host 全量投影 + jobsBySession + 家族聚合，见 signals.ts）；
 //  - ctx.remote 的 api-session/activity（仅真人消息）/ status（运行位）/ error（失败）；
-//  - ctx.uiSession.pendingInteractions（待用户交互）。
+//  - ctx.uiSession.sessionStatus（待用户交互 + 完成未读；0.1.6-alpha.2 起取代 pendingInteractions）。
 // remote / pending 缺失时降级：仍可凭列表边沿与家族聚合工作（见 policy.hasActivitySource）。
 //
 // 失败信息（lastError）采用惰性读取：仅在 run/completed 变化或已有错误记录时读一次
 // binding(id).session 快照（保留旧实现的 B3 惰性精神），错误未清除前持续压制「任务完成」。
+import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 import { createPolicy, type NotifyConfig, type PolicyAction, type PolicyEvent } from './policy'
 import { todoProgress, type NotifyListState, type NotifyRow } from './signals'
+
+/**
+ * 官方会话 UI 状态 → 判定层「待用户交互」窄面（kind 缺席即无交互）。
+ * 0.1.6-alpha.2：ctx.uiSession.pendingInteractions 已移除，改由 sessionStatus 快照派生。
+ */
+function pendingFrom(status: SessionStatusSnapshot): ReadonlyMap<string, { kind: string }> {
+  const out = new Map<string, { kind: string }>()
+  for (const [id, st] of status) {
+    const kind = st.pendingInteraction?.kind
+    if (typeof kind === 'string' && kind !== '') out.set(id, { kind })
+  }
+  return out
+}
 
 declare global {
   interface Window {
@@ -39,9 +53,13 @@ export interface NotifyDep {
   remote?: {
     on(event: RemoteEventName, fn: (...args: unknown[]) => void): () => void
   }
-  /** 待用户交互快照（官方 ctx.uiSession.pendingInteractions）。 */
-  pending: {
-    getSnapshot(): ReadonlyMap<string, { kind: string }>
+  /**
+   * 官方会话 UI 状态源（dsh-client-ui-session 的 ctx.uiSession.sessionStatus）。
+   * 0.1.6-alpha.2 起 pendingInteractions 已移除：待用户交互（pendingInteraction）
+   * 与完成未读（completionUnread）统一由该快照按 sessionId 提供。
+   */
+  status: {
+    getSnapshot(): SessionStatusSnapshot
     subscribe(fn: () => void): () => void
   }
   /** 失败信息兜底（官方 binding(id).session.getSnapshot().lastAgentError）。 */
@@ -197,7 +215,7 @@ export function createNotifyBridge(deps: NotifyDep) {
     const events: PolicyEvent[] = [{ kind: 'list' }]
     const actions = policy.step({
       state,
-      pending: deps.pending.getSnapshot(),
+      pending: pendingFrom(deps.status.getSnapshot()),
       config: deps.config(),
       lastError: errors,
       hasActivitySource: deps.remote !== undefined,
@@ -212,7 +230,7 @@ export function createNotifyBridge(deps: NotifyDep) {
       refresh()
       const unsubscribes: Array<() => void> = []
       unsubscribes.push(deps.list.subscribe(() => refresh()))
-      unsubscribes.push(deps.pending.subscribe(() => refresh()))
+      unsubscribes.push(deps.status.subscribe(() => refresh()))
       const remote = deps.remote
       if (remote !== undefined) {
         const bind = (event: RemoteEventName, handler: (...args: unknown[]) => void): void => {
@@ -226,7 +244,7 @@ export function createNotifyBridge(deps: NotifyDep) {
           const id = String(sessionId)
           const actions = policy.step({
             state: deps.list.getSnapshot(),
-            pending: deps.pending.getSnapshot(),
+            pending: pendingFrom(deps.status.getSnapshot()),
             config: deps.config(),
             lastError: errors,
             hasActivitySource: true,
@@ -241,7 +259,7 @@ export function createNotifyBridge(deps: NotifyDep) {
           syncError(id)
           const actions = policy.step({
             state: deps.list.getSnapshot(),
-            pending: deps.pending.getSnapshot(),
+            pending: pendingFrom(deps.status.getSnapshot()),
             config: deps.config(),
             lastError: errors,
             hasActivitySource: true,

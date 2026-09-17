@@ -3,6 +3,7 @@ export const NS = 'usage-stats'
 export function dictionaries(): Record<string, Record<string, string>> {
   return {
     zh: {
+      'tab.label': '用量统计',
       title: '用量统计',
       open: '用量统计',
       close: '关闭',
@@ -131,6 +132,7 @@ export function dictionaries(): Record<string, Record<string, string>> {
       configLoadFailed: '配置加载失败',
     },
     en: {
+      'tab.label': 'Usage Stats',
       title: 'Usage Stats',
       open: 'Usage Stats',
       close: 'Close',

@@ -8,6 +8,19 @@ import {
   todoProgress,
   type NotifyRow,
 } from '../src/client/notify/signals'
+import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
+
+/**
+ * 官方会话 UI 状态快照工厂（0.1.6-alpha.2 契约）。
+ * @param completed - sessionId → completionUnread；其余事实按缺省。
+ */
+function statusOf(completed: Record<string, boolean> = {}): SessionStatusSnapshot {
+  const out = new Map()
+  for (const [id, unread] of Object.entries(completed)) {
+    out.set(id, { running: undefined, pendingInteraction: undefined, completionUnread: unread })
+  }
+  return out as unknown as SessionStatusSnapshot
+}
 
 /** 判定行工厂（默认：空闲、无投影事实）。 */
 const row = (over: Partial<NotifyRow> & { id: string }): NotifyRow => ({
@@ -107,7 +120,6 @@ describe('buildListState（快照归一化）', () => {
         s1: summary({
           id: 's1',
           running: true,
-          completed: true,
           updatedAt: 9,
           projectionValues: {
             todos: [{ content: 'A', status: 'completed' }],
@@ -118,7 +130,9 @@ describe('buildListState（快照归一化）', () => {
       },
       jobsBySession: { s1: [{ status: 'running' }] },
     })
-    const state = buildListState(snap)
+    // 0.1.6-alpha.2：完成未读不再来自会话行（行字段 completed 已移除），
+    // 改由 ctx.uiSession.sessionStatus 快照按 id 传入。
+    const state = buildListState(snap, statusOf({ s1: true }))
     const r = state.rows[0]
     expect(r.id).toBe('s1')
     expect(r.title).toBe('会话s1')
@@ -128,6 +142,20 @@ describe('buildListState（快照归一化）', () => {
     expect(r.goalActive).toBe(true)
     expect(r.todos).toHaveLength(1)
     expect(state.runningJobs.get('s1')).toBe(1)
+  })
+
+  it('status 快照缺席时完成未读按 false（降级语义）', () => {
+    const snap = snapshot({
+      byId: {
+        s1: summary({ id: 's1', running: false }),
+        s2: summary({ id: 's2', running: false }),
+      },
+    })
+    expect(buildListState(snap).rows.every((r) => r.completed === false)).toBe(true)
+    expect(buildListState(snap, statusOf()).rows.every((r) => r.completed === false)).toBe(true)
+    const one = buildListState(snap, statusOf({ s2: true })).rows
+    expect(one.find((r) => r.id === 's1')?.completed).toBe(false)
+    expect(one.find((r) => r.id === 's2')?.completed).toBe(true)
   })
 
   it('投影缺席 / goal=null 时按「无该事实」处理', () => {

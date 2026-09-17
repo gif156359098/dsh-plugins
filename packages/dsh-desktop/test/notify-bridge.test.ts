@@ -7,6 +7,7 @@ import {
   type NotifyRow,
 } from '../src/client/notify/signals'
 import { MAX_HOLD_MS, SETTLE_MS } from '../src/client/notify/constants'
+import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 
 const cfg = (over: Partial<NotifyConfig> = {}): NotifyConfig => ({
   enabled: true,
@@ -52,6 +53,23 @@ function listOf(specs: Spec[], jobs: Record<string, number> = {}): NotifyListSta
   }
 }
 
+/**
+ * 测试便利面：{kind} 映射 → 官方 SessionStatus 快照。
+ * 0.1.6-alpha.2 起待用户交互 / 完成未读统一由 ctx.uiSession.sessionStatus 提供
+ * （取代 pendingInteractions 与会话行 completed）。
+ */
+function statusFrom(map: Map<string, { kind: string }>): SessionStatusSnapshot {
+  const out = new Map()
+  for (const [id, value] of map) {
+    out.set(id, {
+      running: undefined,
+      pendingInteraction: { key: `pending:${id}`, kind: value.kind, sessionId: id },
+      completionUnread: false,
+    })
+  }
+  return out as unknown as SessionStatusSnapshot
+}
+
 interface HarnessOptions {
   config?: NotifyConfig | null
   /** false = 模拟 remote 服务缺席（降级部署）。 */
@@ -88,8 +106,8 @@ function harness(options: HarnessOptions = {}) {
               return () => remoteHandlers.delete(event)
             },
           },
-    pending: {
-      getSnapshot: () => pending,
+    status: {
+      getSnapshot: () => statusFrom(pending),
       subscribe: (fn) => {
         pendingSubs.push(fn)
         return () => pendingSubs.splice(pendingSubs.indexOf(fn), 1)
@@ -329,7 +347,7 @@ describe('notify/bridge：调度与文案', () => {
           return () => handlers.delete(event)
         },
       },
-      pending: { getSnapshot: () => new Map(), subscribe: () => () => {} },
+      status: { getSnapshot: () => statusFrom(new Map()), subscribe: () => () => {} },
       session: () => ({ getSnapshot: () => ({ lastAgentError: null }) }),
       config: () => config,
       notify: (payload) => calls.push(payload),
@@ -377,7 +395,7 @@ describe('notify/bridge：调度与文案', () => {
         },
       },
       remote: undefined,
-      pending: { getSnapshot: () => new Map(), subscribe: () => () => {} },
+      status: { getSnapshot: () => statusFrom(new Map()), subscribe: () => () => {} },
       session: () => ({
         getSnapshot: () => {
           reads += 1

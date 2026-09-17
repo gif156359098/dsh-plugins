@@ -15,10 +15,11 @@ import { UsageTrigger } from './trigger'
 import { Dashboard } from './dashboard'
 import { UsageCard } from './usage-card'
 import type { Range, UsageApiResult } from './usage-api'
-// SlotMap['settings.plugin.item'] 声明方（rc.7 keyed 契约由声明方包提供；同 dsh-at-file 模式）。
-// 删除会使插槽键类型检查失败。
+// SlotMap['settings.plugins.tab'] 声明方（0.1.6-alpha.2 起设置分区的插件页槽位由
+// dsh-client-ui-settings 声明；旧的 keyed settings.plugin.item 与 SettingsPluginItemOwnerProps
+// 已随该版移除）。删除会使插槽键类型检查失败。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
-import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
+import type { SettingsPluginsTabOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
 
 // module 级共享 open store（模块缓存单例，重载插件后状态保留）
 const store = createOpenStore()
@@ -123,13 +124,15 @@ export function apply(ctx: {
       Dashboard,
     ),
   )
-  ctx.slots.inject('settings.plugin.item', () =>
+  ctx.slots.inject('settings.plugins.tab', () =>
     ctx.slots.register(
       {
-        name: 'settings.plugin.item',
-        // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
-        // keyed 无 order/label（list 专属），t 由 locale seat 提供
-        key: 'usage-stats',
+        name: 'settings.plugins.tab',
+        // 0.1.6-alpha.2 契约：设置分区的插件入口改为 list slot（官方 ui-settings 声明）；
+        // 旧的 keyed settings.plugin.item 随该版移除。list 用 id/order/label。
+        id: 'usage-stats',
+        order: 22,
+        label: () => t('tab.label'),
         locale: NS,
         inject: () => ({ t, model, prefs: prefsStore }),
       },

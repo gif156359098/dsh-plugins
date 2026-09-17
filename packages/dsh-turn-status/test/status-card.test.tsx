@@ -66,7 +66,7 @@ describe('StatusCard AI generate integration', () => {
   it('渲染 ✨ AI 生成 按钮（只读时禁用）', async () => {
     const a = renderCard()
     await waitForCard(a.host)
-    ;(a.host.querySelector('.' + styles.header) as HTMLButtonElement).click()
+    // 0.1.6-alpha.2：设置入口改为专属标签页，卡片默认展开（点击 header 会收起）
     await vi.waitFor(() => {
       expect(a.host.querySelector('.' + styles.gen)).toBeTruthy()
     })
@@ -76,7 +76,6 @@ describe('StatusCard AI generate integration', () => {
     a.host.remove()
     const b = renderCard({ writable: false })
     await waitForCard(b.host)
-    ;(b.host.querySelector('.' + styles.header) as HTMLButtonElement).click()
     await vi.waitFor(() => {
       expect(b.host.querySelector('.' + styles.gen)).toBeTruthy()
     })
@@ -94,7 +93,6 @@ describe('StatusCard AI generate integration', () => {
     )
     const { host, root } = renderCard()
     await waitForCard(host)
-    ;(host.querySelector('.' + styles.header) as HTMLButtonElement).click()
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.gen)).toBeTruthy()
     })
@@ -123,7 +121,6 @@ describe('StatusCard AI generate integration', () => {
   it('空配置 → hint 显示内置默认短语文案（card.phrasesBuiltinHint）', async () => {
     const { host, root } = renderCard()
     await waitForCard(host)
-    ;(host.querySelector('.' + styles.header) as HTMLButtonElement).click()
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.hint)).toBeTruthy()
     })

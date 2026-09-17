@@ -1,6 +1,7 @@
 export const NS = 'turn-status'
 
 export const zh = {
+  'tab.label': '状态提示语',
   'card.title': '状态提示语',
   'card.description': '把 AI 工作状态提示语换成随机趣味短语',
   'card.enabled': '启用趣味提示语',
@@ -43,6 +44,7 @@ export const zh = {
 export type TurnStatusLocaleKey = keyof typeof zh
 
 export const en = {
+  'tab.label': 'Turn status',
   'card.title': 'Turn status',
   'card.description': 'Replaces the AI working status text with playful random phrases',
   'card.enabled': 'Enable playful status',

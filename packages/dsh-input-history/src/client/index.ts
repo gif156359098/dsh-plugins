@@ -12,12 +12,11 @@ import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // 同上：ctx.sessions 声明由 dsh-api-session-controller/client 提供
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-// 类型级 import：Context.settingsScope + SettingsScope 类型
+// 类型级 import：Context.settingsScope + SettingsScope 类型，以及 SlotMap['settings.plugins.tab']
+// （0.1.6-alpha.2 起设置分区的插件页槽位由本包声明；旧的 keyed settings.plugin.item 与
+// SettingsPluginItemOwnerProps 已随该版移除）
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
 import type { SettingsScopeBinder, SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
-// 类型级 import：SlotMap['settings.plugin.item']（设置插件卡片槽位）
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 settings 槽位契约
-import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { NS, en, zh } from './locales.js'
 import { NavStore } from './navStore.js'
 import { HistoryBadge } from './HistoryBadge.js'
@@ -108,12 +107,15 @@ export function apply(ctx: ClientContext): void {
     ),
   )
 
-  // ── 设置卡片（官方 settings.plugin.item 槽位）──────────────
-  ctx.slots.inject('settings.plugin.item', () =>
+  // ── 设置页（官方 settings.plugins.tab 槽位，0.1.6-alpha.2 起）────
+  ctx.slots.inject('settings.plugins.tab', () =>
     ctx.slots.register(
       {
-        name: 'settings.plugin.item',
-        key: 'input-history',
+        name: 'settings.plugins.tab',
+        // list slot：id/order/label（label 由注册方本地化），旧的 keyed settings.plugin.item 已移除
+        id: 'input-history',
+        order: 21,
+        label: () => t('tab.label'),
         locale: NS,
         inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string } => ({
           scope: settings,

@@ -1,6 +1,16 @@
 /* dsh-usage-stats
    设置卡片（UsageCard）样式：官方 PluginCard/fields.module.css 同款 design token，
-   由 card-styles.ts 字符串迁移而来（规则体/值/顺序逐字保留，类名去 ust- 前缀）。 */
+   由 card-styles.ts 字符串迁移而来（规则体/值/顺序逐字保留，类名去 ust- 前缀）。
+   0.1.6-alpha.2：卡片改挂在设置分区的 settings.plugins.tab 页内，外层列表容器
+   逐字镜像官方 PluginsSettingsSection.module.css 的 .cards。 */
+.list {
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+}
 .card {
   list-style: none;
   box-sizing: border-box;

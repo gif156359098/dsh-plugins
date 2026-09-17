@@ -8,10 +8,11 @@ import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 // 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
+// 类型级 import：声明 Context.settingsScope 与 SlotMap['settings.plugins.tab']
+// （0.1.6-alpha.2 起设置分区的插件页槽位由本包声明；旧的 keyed settings.plugin.item 与
+// SettingsPluginItemOwnerProps 已随该版移除）
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 SlotMap['settings.plugin.item']
-import type { SettingsPluginItemOwnerProps } from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import {
   StatusPatcher,
   DEFAULT_OFFICIAL_STATUS_TEXTS,
@@ -80,13 +81,16 @@ export function apply(ctx: ClientContext): void {
     return () => patcher.dispose()
   }, 'dsh-turn-status: status patcher')
 
-  ctx.slots.inject('settings.plugin.item', () =>
+  ctx.slots.inject('settings.plugins.tab', () =>
     ctx.slots.register(
       {
-        name: 'settings.plugin.item',
-        // rc.7 契约：keyed slot 以 settings namespace 为 key（owner 按 entryKey 派发）；
-        // keyed 无 order/label（list 专属），t 由 locale seat 提供
-        key: 'turn-status',
+        name: 'settings.plugins.tab',
+        // 0.1.6-alpha.2 契约：设置分区的插件入口改为 list slot（官方 ui-settings 声明，
+        // ui-settings-plugin-inventory 贡献只读清单标签页）；旧的 keyed settings.plugin.item
+        // 随该版移除。list 用 id/order/label，label 由注册方本地化（官方 inventory 同款）。
+        id: 'turn-status',
+        order: 20,
+        label: () => t('tab.label'),
         locale: NS,
         // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
         // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。

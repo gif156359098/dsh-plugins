@@ -6,8 +6,8 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.6-alpha.1**（2026-09-15 由 rc.2 全量升级；
-  官方自 0.1.5-rc.2 起客户端 UI 包发布时 dependencies 被整体剥掉（0.1.6-alpha.1 实测仍未修复），
+- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.6-alpha.2**（2026-09-17 由 alpha.1 全量升级；
+  官方自 0.1.5-rc.2 起客户端 UI 包发布时 dependencies 被整体剥掉（0.1.6-alpha.2 实测仍未修复），
   靠 `pnpm-workspace.yaml` 的 `packageExtensions` 复原——**每次升级都要同步该段的版本键，
   并重扫官方包新增的裸导入**，见教训记录）、cordis 4.0.2、schemastery 3.18.2。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
@@ -68,9 +68,17 @@
 ### 正确做法
 
 1. 官方样式来源：`@deepseek-ai/dsh-client-ui-settings-plugins`（`node_modules/.pnpm/.../lib/client.js`
-   中 `PluginCard.module.css` + `fields.module.css` 的编译产物，以及 `lib/types/client/*.d.ts`）。
+   中 `fields.module.css` + `PluginConfigForm.module.css` 的编译产物，以及 `lib/types/client/*.d.ts`）。
    该包运行时只导出类型，组件不可 import，因此做法是**逐字镜像其 CSS**（结构与设计 token 完全一致），
    以 `.module.css` 源码 + 构建期哈希 scoping 承载（见「UI 代码风格统一」样式条目），类名无需插件前缀。
+   **0.1.6-alpha.2 起官方已删除 `PluginCard.module.css`**（设置分区插件配置页整体改版，见教训记录）：
+   卡片列表容器改用 `PluginsSettingsSection.module.css` 的 `.cards`（官方只读清单标签页内也是
+   卡片列表）；配置表单页脚/主按钮在 `PluginConfigForm.module.css`（**无「放弃修改」按钮**的形态）；
+   `fields.module.css` 仍在，但输入框边框改 `--dsw-alias-border-l4`、错误色改
+   `--dsw-alias-state-error-primary`，并新增 `helpButton`/`help`。官方新卡片外壳（inventory 页）
+   是 `box-shadow: var(--dsw-elevation-stroke)` + 14px 圆角、无边框；**本仓库三个插件的卡片外壳
+   目前仍是旧 PluginCard 镜像（`1px solid border-l2` + 12px 圆角）——已可用，但重做设置 UI 时以
+   新基准为准。**
 2. 已获批准的参考模板（照抄即可，均 2026-08-25 迁移完成、官方同构哈希类名）：
    - `packages/dsh-turn-status/src/client/card.module.css` + `dialog.module.css`；
      对应 TSX：`StatusCard.tsx` + `generate-dialog.tsx`
@@ -498,3 +506,37 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   （browser 进程），再考虑杀壳。**验证手法**（壳无测试设施）：`SuspendThread` 挂起主线程 12s →
   看门狗应在 2 次采样（6s）内 dump 且只 dump 一次；日常运行零 dump。临时脚本在
   `/tmp/dsh-shell-perf\`（不入库）。
+
+- **2026-09-17（dsh 0.1.6-alpha.2 升级：设置入口换槽位 + 会话状态源第三次搬家）**：
+  alpha.1 → alpha.2 只隔 2.5 天，但包面很大（74 个子包全量发版；新增 6 个：`dsh-hmr` /
+  `dsh-plugin-manager` / `ui-plugin-manager` / `ui-sidebar-browser` / `workspace-changes` /
+  `office-to-pdf`）。**逐包 tarball diff 后，仓库只有两处真破坏**：
+  ① **设置分区的插件页槽位改名（keyed → list，且换了声明方）**：`settings.plugin.item`
+  （keyed，key = settings namespace）与 `SettingsPluginItemOwnerProps` 随
+  `ConfigurablePluginsTab`/`PluginCard`/`tab-store`/`slot-contract` 一起被删除。官方把插件配置
+  搬到**侧栏「插件」页**（`ui-plugin-manager` 的 `plugins.item` / `plugins.bundle.config` /
+  `plugins.row.config`），设置里的「插件」分区退化为只读清单。**第三方独立插件（非 bundle）唯一
+  可用落点是 `settings.plugins.tab`**（由 `ui-settings` 的 `contract/slots.d.ts` 声明，list slot，
+  选项 `id`/`order`/`label`，owner props 为空 `{children?: never}`——tab 内容全自绘；官方
+  `ui-settings-plugin-inventory` 用同款注册只读清单，可作样板）。本仓库三处（turn-status /
+  usage-stats / input-history）已迁到该槽：`key:` 换成 `id:`+`order:`+`label: () => t('tab.label')`，
+  卡片外层补官方 `.cards` 列表容器，**默认展开**（专属 tab 里再点一次 header 是多余交互，且
+  测试里那些「点 header 展开」的步骤会反过来把卡片收起而集体失败——两个包的测试都中招）。
+  **注意：`dsh-usage-stats` 的 `apply(ctx)` 是手写结构类型，slot 名不受编译器保护——改槽位时
+  必须手工核对该包，typecheck 不会报错（这正是「手写结构面导致静默失效」的又一例）。**
+  ② **会话状态源合并（同一事实第三次搬家）**：会话行字段 `completed`（完成提醒）与
+  `ctx.uiSession.pendingInteractions`（待交互）双双移除，合并为 `ctx.uiSession.sessionStatus`
+  （`HostObservable<SessionStatusSnapshot>` = `ReadonlyMap<SessionId, {running, pendingInteraction,
+  completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`buildListState(snapshot, status)`
+  读 `completionUnread`，`pendingFrom(status)` 折算 `pendingInteraction.kind`；`uiSession` 侧
+  改用官方 `UiSession` 类型断言（`type StatusFace = UiSession['sessionStatus']`），**字段再改名
+  即编译错误**，不再重演「行字段 → pendingInteractions → sessionStatus」每次都静默失效的循环。
+  打包侧两个坑：③ `packageExtensions` 版本键照例同步（官方剥 dependencies 到 alpha.2 仍未修），
+  且 **primitives 又新增裸导入 `simple-icons`**（SiteGlyph / LinkIcon 的已知站点标记），不补则
+  vitest 报无法解析；④ **改过 `packageExtensions` 后 `CI=true` 会撞
+  `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`**（packageExtensionsChecksum 失配，CI 默认冻结 lockfile）——
+  升级安装必须 `pnpm install --no-frozen-lockfile`。另：本机 pnpm 下载官方包实测慢到 12 KiB/s
+  （simple-icons 6.5MB 下了数分钟），**没有输出不等于死锁**，用 `--reporter=append-only` 落盘日志
+  再判断；把输出套进 `| Select-Object -Last N` 会缓冲到进程结束，等于自断观察手段。
+  验证基线：`pnpm typecheck` / `pnpm build` / `pnpm lint` 全绿，串行 `pnpm test` 105 个文件
+  1008 个用例全通过。

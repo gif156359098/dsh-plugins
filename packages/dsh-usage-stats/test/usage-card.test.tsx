@@ -71,8 +71,7 @@ describe('UsageCard', () => {
     await settle()
     const card = host.querySelector('li.' + styles.card)!
     expect(card).toBeTruthy()
-    // official cards are collapsed by default; expand before asserting fields
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
+    // 0.1.6-alpha.2：设置入口改为专属标签页 settings.plugins.tab，卡片默认展开
     await settle()
     expect(host.querySelector('input[type=checkbox]')).toBeTruthy()
     expect(host.querySelectorAll('input[type=checkbox]').length).toBe(2)
@@ -96,7 +95,6 @@ describe('UsageCard', () => {
     const model = createCardModel(b)
     root.render(<UsageCard t={t} model={model} prefs={stubPrefs()} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     const textarea = host.querySelector('textarea') as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
@@ -126,7 +124,6 @@ describe('UsageCard', () => {
     const model = createCardModel(b)
     root.render(<UsageCard t={t} model={model} prefs={stubPrefs()} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     const boxes = host.querySelectorAll('input[type=checkbox]')
     expect(boxes.length).toBe(2)
@@ -156,7 +153,6 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     // 行编辑里写坏第二行（1-based 行号 2）
     setValue(host.querySelector('textarea') as HTMLTextAreaElement, 'm1 daily 1 2 3\nbad line')
@@ -185,7 +181,6 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {
@@ -217,7 +212,6 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {
@@ -251,7 +245,6 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {
@@ -304,7 +297,6 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {
@@ -404,7 +396,6 @@ describe('UsageCard', () => {
     const prefs = stubPrefs()
     root.render(<UsageCard t={tZh} model={model} prefs={prefs} usage={usage} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {
@@ -457,7 +448,6 @@ describe('UsageCard', () => {
     }))
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {
@@ -527,7 +517,6 @@ describe('UsageCard', () => {
     })
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => expect(host.querySelector('.' + tableStyles.table)).toBeTruthy())
@@ -566,7 +555,6 @@ describe('UsageCard', () => {
     }))
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {
@@ -608,7 +596,6 @@ describe('UsageCard', () => {
     )
     root.render(<UsageCard t={tZh} model={model} prefs={stubPrefs()} usage={usage} />)
     await settle()
-    ;(host.querySelector('.' + styles.cardHead) as HTMLButtonElement).click()
     await settle()
     clickView(host, '表格')
     await vi.waitFor(() => {

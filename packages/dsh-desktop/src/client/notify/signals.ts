@@ -1,9 +1,11 @@
 // 通知桥信号层：把官方 SessionListState 快照归一化为判定所需的事实（纯函数，无 IO）。
 //
-// 官方事实（0.1.5-rc.2，改动前先核对该包类型）：
+// 官方事实（0.1.6-alpha.2，改动前先核对该包类型）：
 //  - 每个会话行携带 host 计算的投影值（projectionValues: Partial<SessionProjectionMap>），
 //    本模块消费其中的 inbox / goal / todos；
-//  - 行字段：{ id, displayTitle, title?, running, completed?, parentId?, origin?, updatedAt }；
+//  - 行字段：{ id, displayTitle, title?, running, parentId?, origin?, updatedAt }；
+//    （0.1.6-alpha.2 移除了行字段 completed：完成提醒迁到 ui-session 的
+//     SessionStatus.completionUnread，随 ctx.uiSession.sessionStatus 快照按 id 传入）；
 //  - jobsBySession[sessionId] = 该会话可见的后台 jobs（continuable 子代理不在其中）；
 //  - 「运行中的子代理后代」聚合按官方 indexSubagentDescendants 的语义实现
 //    （只统计 origin==='subagent' 的行，沿 parentId 链向上为每级祖先累加，带 seen 防环）。
@@ -11,6 +13,7 @@ import type {
   SessionListState,
   SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 
 /**
  * 本插件消费的投影键（官方 SessionProjectionMap 的合并键，来源：dsh-tool-todo 的 todos、
@@ -98,8 +101,15 @@ export function indexRunningJobs(
   return indexed
 }
 
-/** 把官方列表快照折算为判定输入（投影缺省 = 能力缺席，按「无该事实」处理）。 */
-export function buildListState(snapshot: SessionListState): NotifyListState {
+/**
+ * 把官方列表快照折算为判定输入（投影缺省 = 能力缺席，按「无该事实」处理）。
+ * @param status - 官方会话 UI 状态快照（ctx.uiSession.sessionStatus）；缺席时
+ * 「完成未读」按 false 处理（降级为只看 running 边沿）。
+ */
+export function buildListState(
+  snapshot: SessionListState,
+  status?: SessionStatusSnapshot,
+): NotifyListState {
   const rows: NotifyRow[] = []
   for (const summary of Object.values(snapshot.byId)) {
     if (summary === undefined) continue
@@ -109,7 +119,8 @@ export function buildListState(snapshot: SessionListState): NotifyListState {
       id: summary.id,
       title: titleOf(summary),
       running: summary.running === true,
-      completed: summary.completed === true,
+      // 0.1.6-alpha.2：行字段 completed 已移除，完成提醒迁到 SessionStatus.completionUnread
+      completed: status?.get(summary.id)?.completionUnread === true,
       origin: summary.origin,
       parentId: summary.parentId,
       updatedAt: summary.updatedAt,

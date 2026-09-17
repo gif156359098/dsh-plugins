@@ -2,6 +2,7 @@
 export const NS = 'dsh-input-history'
 
 export const zh = {
+  'tab.label': '输入历史',
   'badge.history': '历史',
   'badge.hint.restore': '再按 ↓ 恢复草稿',
   'settings.title': '输入历史',
@@ -19,6 +20,7 @@ export const zh = {
 }
 
 export const en = {
+  'tab.label': 'Input history',
   'badge.history': 'History',
   'badge.hint.restore': 'Press ↓ to restore your draft',
   'settings.title': 'Input history',
