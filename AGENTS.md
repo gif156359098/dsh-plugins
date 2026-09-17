@@ -464,3 +464,37 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   `packageExtensions` 会让 pnpm 重建 node_modules，Windows 上若报
   `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR`（拒绝访问）多半是 VS Code 扩展瞬时占用，
   **直接重试即可**（探测法：对该目录 `Rename-Item` 能成功说明已无占用）。
+
+- **2026-09-17（dsh-desktop-shell 整壳冻结：WebView2 browser 进程自旋 + 宿主主线程被同步调用冻死）**：
+  用户报「多个会话任务进行时（会话里还有子代理）客户端壳偶尔卡住、无法交互，同一页面在浏览器里
+  正常」。现场靠**外部脚本采样**才看出（壳自身当时零证据），实测：
+  ① 壳的 `msedgewebview2.exe` **browser 进程单个 UI 线程持续 100% 单核 Running 35 分钟**
+  （累计 2097s CPU），其余 59 个线程全 0；renderer 8–24%、GPU 0–2%；
+  ② 页面**整体冻结**（相隔 7 秒两张窗口截图逐点比对 0% 变化、无新帧合成）；
+  ③ 窗口消息泵一开始正常（`WM_NULL` 11ms 应答、`IsHungAppWindow=false`），但用户实测
+  **拖拽/最小化同样失效**——`decorations:false` 下标题栏是注入的 HTML，输入也走 WebView2 分发；
+  ④ 之后宿主主线程**也**被冻死：`IsHungAppWindow=true`、`WM_NULL` 超时，而**宿主 CPU 冻结在
+  9.23s 不增长**——CPU 不涨说明是**阻塞在同步 WebView2 调用**里而非忙（`Resized` →
+  `set_bounds` 最可疑，时间上与一次 `ShowWindow(SW_RESTORE)` 吻合）；
+  ⑤ 宿主 6 小时累计 CPU 仅 9.11s → **不是 tauri invoke/IPC 风暴**；句柄稳定（1386）→ 与
+  WebView2Feedback#5672 的 handle leak 形态不同，但该 issue（UWP `EmbeddedBrowserWebView.dll`
+  自我维持 `0x401/kMsgHaveWork` 消息循环、缺 CAS 去重、Runtime 113/151 复现）行为特征高度一致；
+  **宿主类型不同（UWP 进程内 vs 我们 Win32 进程外），不可直接确诊**；#5672 一个多月零人工回复、
+  #4792（Win10 UI 100% CPU）两年零评论 → **等官方修复不能当计划**。
+  **0.1.1 处置：只加埋点、不改行为**（新增 `src-tauri/src/health.rs` + lib.rs 17 处接入）：主线程
+  跨进程调用埋点（名称 + 起始时刻，可答「卡在哪一次调用、已多久」）、独立线程健康采样（主线程 ping +
+  WebView2 全进程 CPU/内存/线程/句柄，60s 环形缓冲）、窗口事件环形缓冲、异常 dump（**含卡死前历史**，
+  写 `logs/shell-health.log`，日常零输出）。**踩到的两个坑**：① **只按 `parent == shell_pid` 过滤
+  进程只能找到 1 个 WebView2 进程**——只有 browser 是壳 spawn 的，gpu/utility/renderer 由 browser
+  再 spawn，必须取全量快照后从壳做**后代遍历**（修复后实测 7 个：browser 65 线程 / gpu 42 /
+  2×utility / 2×renderer，与外部脚本观测一致）；② **`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 环境
+  变量无效**——wry 自己设置了 `AdditionalBrowserArguments`，会覆盖它，要开调试端口必须在代码里加
+  （wry `with_devtools` / tauri devtools 配置）。**另两条现场教训**：③ tauri 2.11.5 的
+  `Window::set_effects` 把内部错误 `let _ =` 丢弃、恒返回 `Ok` → `lib.rs` 里
+  `if set_effects(Mica).is_err() { …Acrylic… }` 的**回退分支是死代码**（Win10 上既无 Mica 也无
+  Acrylic，「纯色兜底」日志永不出现；`GetWindowCompositionAttribute` 无 accent policy 印证）；
+  ④ **强杀壳会连带杀死它 spawn 的 dsh 服务**（实测：杀 `dsh-desktop-shell.exe` 后 node 服务一并
+  消失、正在跑的大任务中断）——卡死恢复顺序应是**先结束 CPU 最高的 `msedgewebview2.exe`**
+  （browser 进程），再考虑杀壳。**验证手法**（壳无测试设施）：`SuspendThread` 挂起主线程 12s →
+  看门狗应在 2 次采样（6s）内 dump 且只 dump 一次；日常运行零 dump。临时脚本在
+  `/tmp/dsh-shell-perf\`（不入库）。
