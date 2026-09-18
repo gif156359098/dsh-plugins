@@ -1,58 +1,25 @@
 /* dsh-mcp-manager
-   服务器列表行（非镜像，仅官方 design token；badge 为官方 fields.module.css
-   镜像）。2026-08-25 由 card-styles.ts 迁移为 CSS Modules（推广阶段）。 */
+   服务器列表行：官方页面的行语言（border-bottom 0.5px hairline、padding 12px 2px、
+   末行无分隔），交互控件来自官方 primitives（Switch/Button/Tag/StateDot），
+   本文件只留布局与少量覆盖，且只使用官方 design token。 */
 .row {
   position: relative; /* sr-only 状态文本的定位锚点 */
-  border-top: 1px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   align-items: center;
   gap: 8px;
-  padding: 10px 0;
+  padding: 12px 2px;
   display: flex;
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 1.5;
 }
-.row:first-child {
-  border-top: 0;
+.row:last-child {
+  border-bottom: 0;
 }
-.dot {
-  position: relative;
-  width: 10px;
-  height: 10px;
-  display: inline-block;
-  flex: none;
-}
-.dot::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.1;
-}
-.dot::after {
-  content: '';
-  position: absolute;
-  top: 20%;
-  right: 20%;
-  bottom: 20%;
-  left: 20%;
-  border-radius: 50%;
-  background: currentColor;
-}
-.dotOnline {
-  color: var(--dsw-alias-state-success-primary);
-}
-.dotOffline {
-  color: var(--dsw-alias-label-tertiary);
-}
-.dotInvalid {
-  color: var(--dsw-alias-state-error-primary);
-}
-.dotUnknown {
-  color: var(--dsw-alias-label-tertiary);
-}
-.dotUnknown::after {
+/* unknown（尚未探活）与 offline 同为官方 idle 灰：把官方 StateDot 的实心核心改成虚线环，
+   外观可区分，语义仍由 sr-only 文本 + title 承载。
+   双类名提高特异性：官方 primitives 的 .dot::after 是单类，注入顺序不定。 */
+.dotUnknown.dotUnknown::after {
   background: transparent;
   border: 1px dashed currentColor;
 }
@@ -76,29 +43,6 @@
     opacity: 1;
   }
 }
-.action {
-  appearance: none;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  cursor: pointer;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  padding: 4px 10px;
-}
-.action:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-}
-.action:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.action:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .serverName {
   min-width: 0;
   flex: 1;
@@ -107,30 +51,10 @@
   white-space: nowrap;
   font-weight: 500;
 }
-/* fields — official fields.module.css verbatim（本插件仅用 badge 一条） */
-.badge {
-  white-space: nowrap;
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-secondary);
-  border-radius: 999px;
-  padding: 1px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 17px;
-}
-.switch {
-  accent-color: var(--dsw-alias-button-info-fill);
-  margin: 0;
-  cursor: pointer;
-  flex: none;
-}
-.switch:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.danger:hover:not(:disabled) {
-  color: var(--dsw-alias-label-error);
-  border-color: var(--dsw-alias-label-error);
+/* 危险动作：官方插件页同款做法（在官方 Button 上叠一个危险色类）。
+   双类名提高特异性，避免与官方 .button 的 color 打架。 */
+.danger.danger {
+  color: var(--dsw-alias-state-error-primary);
 }
 .confirmBar {
   display: flex;
@@ -139,7 +63,7 @@
   margin-left: auto;
 }
 .confirmText {
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 1.5;
   margin: 0;
@@ -157,7 +81,7 @@
   flex: none;
 }
 .exportFailed {
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 1.5;
   flex: none;

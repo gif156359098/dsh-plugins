@@ -1,12 +1,19 @@
+import { Button, StateDot, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { McpServerEntry } from '../model.js'
 import type { ServerStatus } from '../status-tracker.js'
 import styles from './mcp-row.module.css'
 
-const DOT_CLASS: Record<ServerStatus, string> = {
-  online: styles.dot + ' ' + styles.dotOnline,
-  offline: styles.dot + ' ' + styles.dotOffline,
-  invalid: styles.dot + ' ' + styles.dotInvalid,
-  unknown: styles.dot + ' ' + styles.dotUnknown,
+/**
+ * 状态 → 官方 StateDot 语义（green done / amber warning / red error / grey idle）。
+ * unknown（尚未探活）与 offline 同为 idle 灰，靠 dashed 类区分外观、
+ * 靠 sr-only 文本与 title 区分语义。
+ */
+const DOT_STATE: Record<ServerStatus, StateDotState> = {
+  online: 'done',
+  offline: 'idle',
+  invalid: 'error',
+  unknown: 'idle',
 }
 
 export interface McpServerRowProps {
@@ -59,85 +66,72 @@ export function McpServerRow({
   onConfirmDelete,
 }: McpServerRowProps): JSX.Element {
   const editable = !readOnly
+  const locked = busy || suspended
   return (
     <div className={styles.row}>
       {/* 状态点纯装饰（title 给鼠标提示）；sr-only 文本承载状态语义（SR 播报） */}
-      <span className={DOT_CLASS[status]} title={t(STATUS_KEY[status])} aria-hidden="true" />
+      <StateDot
+        state={DOT_STATE[status]}
+        className={status === 'unknown' ? styles.dotUnknown : undefined}
+      />
       <span className={styles.srOnly}>{t(STATUS_KEY[status])}</span>
-      <span className={styles.serverName}>{entry.serverName}</span>
-      <span className={styles.badge}>{entry.transport}</span>
-      {entry.disabled && <span className={styles.badge}>{t('card.disabled')}</span>}
+      <span className={styles.serverName} title={entry.serverName}>
+        {entry.serverName}
+      </span>
+      <Tag tone="neutral">{entry.transport}</Tag>
+      {entry.disabled && <Tag tone="outline">{t('card.disabled')}</Tag>}
       <span className={styles.actions}>
         {editable && (
-          <input
-            type="checkbox"
-            className={styles.switch}
+          <Switch
             checked={!entry.disabled}
-            aria-label={entry.disabled ? t('row.enable') : t('row.disable')}
+            label={entry.disabled ? t('row.enable') : t('row.disable')}
             title={entry.disabled ? t('row.enable') : t('row.disable')}
-            disabled={busy || suspended}
-            onChange={onToggle}
+            disabled={locked}
+            onChange={() => onToggle()}
           />
         )}
         {editable && (
-          <button
-            type="button"
-            className={styles.action}
-            onClick={onEdit}
-            disabled={busy || suspended}
-          >
+          <Button size="sm" variant="ghost" onClick={onEdit} disabled={locked}>
             {t('card.edit')}
-          </button>
+          </Button>
         )}
-        {/* 只读（fileError）时仍保留测试按钮：测试连接是排查配置错误的唯一途径 */}
-        <button
-          type="button"
-          className={styles.action + ' dmm-test'}
-          disabled={busy || suspended}
-          onClick={onTest}
-        >
+        {/* 只读（fileError）时仍保留测试按钮：测试连接是排查配置错误的唯一途径。
+            `dmm-test` 是回归测试的稳定钩子（官方组件不保证类名，但我们自己的标记类可以）。 */}
+        <Button size="sm" variant="ghost" className="dmm-test" disabled={locked} onClick={onTest}>
           {t('card.test')}
-        </button>
+        </Button>
         {editable && (
-          <button
-            type="button"
-            className={styles.action}
-            onClick={onExport}
-            disabled={busy || suspended}
-          >
+          <Button size="sm" variant="ghost" onClick={onExport} disabled={locked}>
             {t('card.export')}
-          </button>
+          </Button>
         )}
         {editable &&
           (confirming ? (
             <span className={styles.confirmBar}>
               <span className={styles.confirmText}>{t('row.confirmDelete')}</span>
-              <button
-                type="button"
-                className={styles.action + ' ' + styles.danger}
+              <Button
+                size="sm"
+                variant="ghost"
+                className={styles.danger}
                 onClick={onConfirmDelete}
-                disabled={busy || suspended}
+                disabled={locked}
               >
                 {busy ? t('row.deleting') : t('card.delete')}
-              </button>
-              <button
-                type="button"
-                className={styles.action}
-                onClick={onCancelDelete}
-                disabled={busy || suspended}
-              >
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onCancelDelete} disabled={locked}>
                 {t('row.cancelDelete')}
-              </button>
+              </Button>
             </span>
           ) : (
-            <button
-              type="button"
-              className={styles.action + ' ' + styles.danger}
+            <Button
+              size="sm"
+              variant="ghost"
+              className={styles.danger}
               onClick={onStartDelete}
-              disabled={busy || suspended}
+              disabled={locked}
             >
               {t('card.delete')}
-            </button>
+            </Button>
           ))}
       </span>
       {(exported || exportFailed) && (

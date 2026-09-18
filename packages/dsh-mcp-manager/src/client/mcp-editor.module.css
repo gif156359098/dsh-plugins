@@ -1,19 +1,12 @@
 /* dsh-mcp-manager
-   编辑表单（官方 fields.module.css 镜像 + Task 12 追加类，追加部分仅用官方
-   design token；dialogActions 为死代码保留，其规则引用同文件的 save/discard）。
-   2026-08-25 由 card-styles.ts 迁移为 CSS Modules（推广阶段）。 */
+   编辑表单：字段语言逐字对齐官方 fields.module.css（0.1.6-alpha.2 基准：0.5px 边框、
+   --dsw-alias-border-l4、bg-layer-3、34px、13px），交互控件用官方 primitives
+   （Button / Input / Checkbox），本文件只留布局与必要的几何对齐。 */
 .editor {
   width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-}
-.editorTitle {
-  color: var(--dsw-alias-label-primary);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  margin: 12px 0 0;
 }
 /* fields — official fields.module.css verbatim */
 .field {
@@ -23,12 +16,7 @@
   display: flex;
 }
 .field + .field {
-  border-top: 1px solid var(--dsw-alias-border-l2);
-}
-.head {
-  align-items: center;
-  gap: 8px;
-  display: flex;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 .label {
   min-width: 0;
@@ -38,74 +26,36 @@
   font-weight: 500;
   line-height: 1.5;
 }
-.badges {
-  align-items: center;
-  gap: 8px;
-  display: inline-flex;
-}
-.reset {
-  font: inherit;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-size: 12px;
-  line-height: 1.5;
-}
-.reset:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-}
-.reset:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.checkRow {
-  min-width: 0;
+/* 官方 primitives 的 Input 是工具条/搜索框形态（32px / bg-layer-1 / 14px），
+   而同屏官方配置表单的字段是 fields.module.css 形态（34px / bg-layer-3 / 13px）。
+   表单字段按后者对齐：双类名提高特异性覆盖官方 .wrap 的几何与底色；
+   焦点、禁用、placeholder、无障碍属性仍全部由官方组件提供。 */
+.fieldInput {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  cursor: pointer;
-  margin: 0;
+  width: 100%;
 }
-.checkRow input {
-  accent-color: var(--dsw-alias-button-info-fill);
-  margin: 0;
-  cursor: pointer;
-}
-.checkRow input:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.input {
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-3);
+.fieldInput.fieldInput {
   height: 34px;
-  font: inherit;
-  color: var(--dsw-alias-label-primary);
-  border-radius: 8px;
+  /* 官方字段是原生 input（border-box）；官方 Input 的 wrapper 是 span（content-box），
+     不显式声明会比官方字段高 1px（边框计入） */
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-layer-3);
   padding: 0 12px;
+}
+.fieldInput.fieldInput input {
   font-size: 13px;
   line-height: 1.5;
 }
-.input:focus-visible {
-  border-color: var(--dsw-alias-brand-primary);
-  outline: none;
-}
-.input:disabled {
+.fieldInput input:disabled {
   color: var(--dsw-alias-label-tertiary);
-  cursor: default;
 }
-.inputInvalid {
-  border-color: var(--dsw-alias-label-error);
+/* 校验错误态（fields.invalid）：三连类名压过官方 .wrap:focus-within 的品牌色，
+   错误优先级高于聚焦（与官方 fields.module.css 的声明顺序同义）。 */
+.inputInvalid.inputInvalid.inputInvalid {
+  border-color: var(--dsw-alias-state-error-primary);
 }
 .invalid {
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
@@ -116,8 +66,9 @@
   font-size: 12px;
   line-height: 1.5;
 }
+/* 官方 primitives 没有 Textarea：按同屏字段基准自绘（仅官方 token） */
 .textarea {
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l4);
   background: var(--dsw-alias-bg-layer-3);
   font: inherit;
   color: var(--dsw-alias-label-primary);
@@ -138,78 +89,13 @@
   color: var(--dsw-alias-label-tertiary);
   cursor: default;
 }
-.footer {
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 0 4px;
-  display: flex;
-}
-.discard,
-.save {
-  appearance: none;
-  font: inherit;
-  cursor: pointer;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 5px 14px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.discard {
-  border-color: var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-secondary);
-  background: transparent;
-}
-.save {
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
-}
-.discard:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  border-color: var(--dsw-alias-label-dimmed);
-}
-.discard:focus-visible,
-.save:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.discard:disabled,
-.save:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-/* 弹窗基础区 dialogActions（死代码保留，规则引用同文件 save/discard） */
-.dialogActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.dialogActions .save:disabled,
-.dialogActions .discard:disabled {
-  opacity: 0.5;
-  cursor: default;
+/* 官方 Checkbox 自带 label 容器与 14px/20px 文本，这里只补布局 */
+.checkRow {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
 }
 /* -- 追加类（非镜像，仅官方 token）-- */
-.add {
-  font: inherit;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  align-self: flex-start;
-}
-.add:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-}
-.add:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
 .testOk {
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -225,7 +111,6 @@
   font-size: 12px;
   line-height: 1.5;
 }
-/* -- Task 12 编辑表单追加类（非镜像，仅官方 token）-- */
 .transportRow {
   display: flex;
   gap: 16px;
@@ -259,81 +144,23 @@
 .kvRow + .kvRow {
   margin-top: 8px;
 }
+/* 官方 Input 的 className 落在 wrapper 上，故 flex 比例写在 wrapper 上 */
 .kvKey {
   flex: 1;
 }
 .kvValue {
   flex: 1.5;
 }
-.maskToggle {
-  appearance: none;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.5;
-  cursor: pointer;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  padding: 4px 10px;
-  flex: none;
-}
-.maskToggle:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-}
-.maskToggle:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.maskToggle:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+/* 以下是官方 Button 上的布局类（按钮外观全部来自 primitives） */
+.maskToggle,
 .removeRow {
-  appearance: none;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  cursor: pointer;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  padding: 4px 10px;
   flex: none;
-}
-.removeRow:hover:not(:disabled) {
-  color: var(--dsw-alias-label-error);
-  border-color: var(--dsw-alias-label-error);
-}
-.removeRow:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.removeRow:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .addRow {
-  font: inherit;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-size: 13px;
-  line-height: 1.5;
   align-self: flex-start;
 }
-.addRow:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-}
-.addRow:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
 .advanced {
-  border-top: 1px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
   margin: 0;
   padding: 12px 0;
 }
@@ -379,9 +206,9 @@
   line-height: 1.5;
   word-break: break-all;
 }
-/* -- 弹窗扩展底部（dialogOverlay/dialog 之上扩展头部与底部）-- */
+/* -- 弹窗底部（Field 序列之后的动作行）-- */
 .dialogFoot {
-  border-top: 1px solid var(--dsw-alias-border-l2);
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -395,33 +222,9 @@
   min-width: 0;
 }
 .dialogFoot .discard,
-.dialogFoot .save {
-  flex: none;
-}
+.dialogFoot .save,
 .testBtn {
-  appearance: none;
-  font: inherit;
-  cursor: pointer;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  padding: 5px 14px;
-  font-size: 13px;
-  line-height: 1.5;
   flex: none;
-}
-.testBtn:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  border-color: var(--dsw-alias-label-dimmed);
-}
-.testBtn:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
-}
-.testBtn:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 .testResult {
   margin: 8px 0 0;

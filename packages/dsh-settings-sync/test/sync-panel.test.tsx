@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { SyncSection } from '../src/client/SyncSection.js'
+import { SyncPanel } from '../src/client/SyncPanel.js'
 import type { SyncApi } from '../src/client/api.js'
 import { zh } from '../src/client/locales.js'
-import styles from '../src/client/card.module.css'
 
 const t = (k: string, params?: Record<string, string>): string => {
   let s = zh[k as keyof typeof zh] ?? k
@@ -51,17 +51,30 @@ function api(over: Partial<SyncApi> = {}): SyncApi {
   }
 }
 
+const mounted: { host: HTMLElement; root: Root }[] = []
+
 function render(node: React.ReactElement): HTMLElement {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   flushSync(() => root.render(node))
+  mounted.push({ host, root })
   return host
 }
 
-describe('SyncSection', () => {
+// 弹层内容由官方 Modal portal 到 document.body：只 remove host 不解绑根节点会留下
+// 上一个用例的 [role="dialog"]（其中还带着上一轮的输入与 role=alert），
+// 后续用例查 document 时会命中残留 DOM，故每个用例结束都卸载根节点。
+afterEach(() => {
+  for (const { host, root } of mounted.splice(0)) {
+    flushSync(() => root.unmount())
+    host.remove()
+  }
+})
+
+describe('SyncPanel', () => {
   it('未登录 → 显示登录按钮与 client_id 引导', async () => {
-    const host = render(<SyncSection close={() => {}} api={api()} t={t} />)
+    const host = render(<SyncPanel api={api()} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     expect(host.textContent).toContain('使用 GitHub 登录')
@@ -85,7 +98,7 @@ describe('SyncSection', () => {
         syncing: false,
       },
     })
-    const host = render(<SyncSection close={() => {}} api={api({ status })} t={t} />)
+    const host = render(<SyncPanel api={api({ status })} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     expect(host.textContent).toContain('同步冲突')
@@ -109,7 +122,7 @@ describe('SyncSection', () => {
       ok: true as const,
       value: { autoSync: true, encryption: { enabled: false, passphrase: null }, clientId: 'cid' },
     })
-    const host = render(<SyncSection close={() => {}} api={api({ startLogin, getConfig })} t={t} />)
+    const host = render(<SyncPanel api={api({ startLogin, getConfig })} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     const loginBtn = Array.from(host.querySelectorAll('button')).find(
@@ -157,9 +170,7 @@ describe('SyncSection', () => {
       ok: false,
       error: { code: 'internal', message: '口令错误' },
     }))
-    const host = render(
-      <SyncSection close={() => {}} api={api({ status, getConfig, history, restore })} t={t} />,
-    )
+    const host = render(<SyncPanel api={api({ status, getConfig, history, restore })} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     // 加密态：点历史「还原」→ 弹层
@@ -168,7 +179,9 @@ describe('SyncSection', () => {
     )
     restoreLink!.click()
     flushSync(() => {})
-    const input = host.querySelector('input[type="password"]') as HTMLInputElement
+    const input = document.querySelector(
+      '[role="dialog"] input[type="password"]',
+    ) as HTMLInputElement
     // React 受控 input：须用 native setter 绕过 value tracker 才能触发 onChange
     const setValue = Object.getOwnPropertyDescriptor(
       window.HTMLInputElement.prototype,
@@ -177,15 +190,15 @@ describe('SyncSection', () => {
     setValue.call(input, 'wrong')
     input.dispatchEvent(new Event('input', { bubbles: true }))
     flushSync(() => {})
-    // 弹层内确认还原
+    // 弹层内确认还原（官方 Modal 的 footer 也在 [role="dialog"] 内）
     const confirmBtn = Array.from(
-      host.querySelectorAll<HTMLButtonElement>(`.${styles.modalBox} button`),
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ).find((b) => b.textContent === '还原')
     confirmBtn!.click()
     await new Promise((resolve) => setTimeout(resolve, 20))
     flushSync(() => {})
     // 错误显示在弹层内（role=alert），账号区仍为「已登录」
-    const alert = host.querySelector('[role="alert"]')
+    const alert = document.querySelector('[role="dialog"] [role="alert"]')
     expect(alert).not.toBeNull()
     expect(alert!.textContent).toContain('还原失败')
     expect(alert!.textContent).toContain('口令错误')
@@ -216,9 +229,7 @@ describe('SyncSection', () => {
       ok: false,
       error: { code: 'internal', message: '口令错误' },
     }))
-    const host = render(
-      <SyncSection close={() => {}} api={api({ status, getConfig, setConfig })} t={t} />,
-    )
+    const host = render(<SyncPanel api={api({ status, getConfig, setConfig })} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     const clearBtn = Array.from(host.querySelectorAll('button')).find(
@@ -226,7 +237,9 @@ describe('SyncSection', () => {
     )
     clearBtn!.click()
     flushSync(() => {})
-    const input = host.querySelector('input[type="password"]') as HTMLInputElement
+    const input = document.querySelector(
+      '[role="dialog"] input[type="password"]',
+    ) as HTMLInputElement
     const setValue = Object.getOwnPropertyDescriptor(
       window.HTMLInputElement.prototype,
       'value',
@@ -235,19 +248,19 @@ describe('SyncSection', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
     flushSync(() => {})
     const convertBtn = Array.from(
-      host.querySelectorAll<HTMLButtonElement>(`.${styles.modalBox} button`),
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ).find((b) => b.textContent === '转换为明文')
     convertBtn!.click()
     await new Promise((resolve) => setTimeout(resolve, 20))
     flushSync(() => {})
-    const alert = host.querySelector('[role="alert"]')
+    const alert = document.querySelector('[role="dialog"] [role="alert"]')
     expect(alert).not.toBeNull()
     expect(alert!.textContent).toContain('转换失败')
     expect(alert!.textContent).toContain('口令错误')
     expect(alert!.textContent).not.toContain('还原失败')
   })
   it('命名空间未就绪（status 为 null）→ 仍渲染（页面自管就绪）', async () => {
-    const host = render(<SyncSection close={() => {}} api={api()} t={t} />)
+    const host = render(<SyncPanel api={api()} t={t} />)
     expect(host.textContent).toContain('设置同步')
   })
   it('加密态点「清除口令」→ 弹出转换确认（convertHint）', async () => {
@@ -270,7 +283,7 @@ describe('SyncSection', () => {
       },
     })
     const getConfig = async () => ({ ok: true as const, value: encrypted })
-    const host = render(<SyncSection close={() => {}} api={api({ status, getConfig })} t={t} />)
+    const host = render(<SyncPanel api={api({ status, getConfig })} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     const clearBtn = Array.from(host.querySelectorAll('button')).find(
@@ -279,8 +292,11 @@ describe('SyncSection', () => {
     expect(clearBtn).toBeDefined()
     clearBtn!.click()
     flushSync(() => {})
-    expect(host.textContent).toContain('云端当前为加密备份')
-    expect(host.textContent).toContain('转换为明文')
+    // 弹层内容 portal 到 document.body，断言改查 document
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.textContent).toContain('云端当前为加密备份')
+    expect(dialog!.textContent).toContain('转换为明文')
   })
   it('Client ID 暂存：逐键输入不提交，失焦才发一次 PUT', async () => {
     const setConfig = vi.fn<SyncApi['setConfig']>()
@@ -288,7 +304,7 @@ describe('SyncSection', () => {
       ok: true,
       value: { autoSync: true, encryption: { enabled: false, passphrase: null }, clientId: 'abc' },
     })
-    const host = render(<SyncSection close={() => {}} api={api({ setConfig })} t={t} />)
+    const host = render(<SyncPanel api={api({ setConfig })} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     const input = host.querySelector('#dss-client-id') as HTMLInputElement
@@ -313,7 +329,6 @@ describe('SyncSection', () => {
     await vi.waitFor(() => {
       expect(setConfig).toHaveBeenCalledTimes(1)
     })
-    host.remove()
   })
   it('弹层：role=dialog + aria-modal，Esc 关闭', async () => {
     const encrypted = {
@@ -338,7 +353,7 @@ describe('SyncSection', () => {
       ok: true as const,
       value: [{ version: 'v1', committedAt: '2026-01-01T00:00:00Z' }],
     })
-    const host = render(<SyncSection close={() => {}} api={api({ status, history })} t={t} />)
+    const host = render(<SyncPanel api={api({ status, history })} t={t} />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     flushSync(() => {})
     const restoreBtn = Array.from(host.querySelectorAll('button')).find(
@@ -346,13 +361,12 @@ describe('SyncSection', () => {
     )
     restoreBtn!.click()
     flushSync(() => {})
-    const dialog = host.querySelector('[role="dialog"]') as HTMLElement
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
     expect(dialog).toBeTruthy()
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     // Esc 关闭弹层
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     flushSync(() => {})
-    expect(host.querySelector('[role="dialog"]')).toBeNull()
-    host.remove()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 })

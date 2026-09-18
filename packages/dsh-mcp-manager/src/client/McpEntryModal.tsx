@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import styles from './mcp-modal.module.css'
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 
 export interface McpEntryModalProps {
   /** 弹窗标题（新增/编辑文案由调用方决定） */
@@ -13,9 +13,15 @@ export interface McpEntryModalProps {
 }
 
 /**
- * 新增/编辑服务器的弹窗壳：遮罩 + 居中容器 + 标题 + 关闭按钮。
- * 表单本体（EntryEditor）由调用方作为 children 传入；Esc 与遮罩点击关闭，
- * 忙碌时两者均被禁用，避免保存/测试进行中被丢弃。
+ * 新增/编辑服务器的弹窗：外观与语义来自官方 primitives 的 Modal（portal 到 body、
+ * 遮罩点击与 Esc 关闭、role=dialog + aria-modal + aria-label）。
+ *
+ * 官方 Modal 不做焦点管理，故这里补两件它没做的事：
+ * - 打开时聚焦对话框，关闭（卸载）时把焦点还原到打开前的元素；
+ * - Tab 在对话框内循环（含官方自绘的关闭按钮），不逃逸到背景页面。
+ *
+ * busy（保存/测试进行中）时把 onClose 换成 no-op：官方 Modal 的 Esc 与遮罩点击
+ * 都走同一个 onClose，一处即可同时禁用两者。
  */
 export function McpEntryModal({
   title,
@@ -24,30 +30,27 @@ export function McpEntryModal({
   onClose,
   children,
 }: McpEntryModalProps): JSX.Element {
-  const dialogRef = useRef<HTMLDivElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
   // 打开前的活动元素：关闭（卸载）时还原焦点，键盘用户不丢失位置
   const restoreRef = useRef<HTMLElement | null>(null)
 
-  // 打开时聚焦弹窗容器（键盘用户直接进入表单），关闭时还原
   useEffect(() => {
     restoreRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
-    dialogRef.current?.focus()
+    const dialog = boxRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null
+    dialog?.setAttribute('tabindex', '-1')
+    dialog?.focus()
     return () => {
       restoreRef.current?.focus()
       restoreRef.current = null
     }
   }, [])
 
-  // Esc 关闭 + Tab 焦点陷阱（在弹窗内循环，不逃逸到背景页面）
+  // Tab 焦点陷阱（在对话框内循环，不逃逸到背景页面）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && !busy) {
-        onClose()
-        return
-      }
       if (e.key !== 'Tab') return
-      const dialog = dialogRef.current
+      const dialog = boxRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null
       if (dialog === null) return
       const focusables = dialog.querySelectorAll<HTMLElement>(
         'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
@@ -65,39 +68,11 @@ export function McpEntryModal({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [busy, onClose])
+  }, [])
 
   return (
-    <div
-      className={styles.dialogOverlay}
-      role="presentation"
-      onClick={() => {
-        if (!busy) onClose()
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className={styles.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className={styles.dialogHead}>
-          <h2 className={styles.dialogTitle}>{title}</h2>
-          <button
-            type="button"
-            className={styles.dialogClose}
-            aria-label={closeLabel}
-            disabled={busy}
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Modal open title={title} closeLabel={closeLabel} onClose={busy ? () => {} : onClose}>
+      <div ref={boxRef}>{children}</div>
+    </Modal>
   )
 }

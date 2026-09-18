@@ -99,12 +99,14 @@ describe('EntryEditor', () => {
   })
   it('密钥值默认掩码，点击显示切换为明文', async () => {
     const { host, root } = render({ env: { API_KEY: 'secret' } })
-    const value = host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement
+    const value = host.querySelector('.' + editorStyles.kvValue + ' input') as HTMLInputElement
     expect(value.type).toBe('password')
     const toggle = host.querySelector('.' + editorStyles.maskToggle) as HTMLButtonElement
     toggle.click()
     await vi.waitFor(() => {
-      expect((host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement).type).toBe('text')
+      expect(
+        (host.querySelector('.' + editorStyles.kvValue + ' input') as HTMLInputElement).type,
+      ).toBe('text')
     })
     root.unmount()
     host.remove()
@@ -215,12 +217,14 @@ describe('EntryEditor', () => {
     // 敏感值掩码 + 显示切换仍可用（查看场景需要主动查看）
     const toggle = host.querySelector('.' + editorStyles.maskToggle) as HTMLButtonElement
     expect(toggle).toBeTruthy()
-    expect((host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement).type).toBe(
-      'password',
-    )
+    expect(
+      (host.querySelector('.' + editorStyles.kvValue + ' input') as HTMLInputElement).type,
+    ).toBe('password')
     toggle.click()
     await vi.waitFor(() => {
-      expect((host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement).type).toBe('text')
+      expect(
+        (host.querySelector('.' + editorStyles.kvValue + ' input') as HTMLInputElement).type,
+      ).toBe('text')
     })
     root.unmount()
     host.remove()
@@ -259,8 +263,8 @@ describe('EntryEditor', () => {
     expect(host.querySelector('label[for="dmm-args"]')?.textContent).toBe('form.args')
     expect(host.querySelector('label[for="dmm-cwd"]')?.textContent).toBe('form.cwd')
     // kvRow 输入有 aria-label（键/值）
-    const key = host.querySelector('.' + editorStyles.kvKey) as HTMLInputElement
-    const value = host.querySelector('.' + editorStyles.kvValue) as HTMLInputElement
+    const key = host.querySelector('.' + editorStyles.kvKey + ' input') as HTMLInputElement
+    const value = host.querySelector('.' + editorStyles.kvValue + ' input') as HTMLInputElement
     expect(key.getAttribute('aria-label')).toBe('form.envKey')
     expect(value.getAttribute('aria-label')).toBe('form.envValue')
     root.unmount()

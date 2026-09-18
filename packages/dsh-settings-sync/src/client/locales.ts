@@ -1,10 +1,8 @@
-/** Settings section 导航与页面文案（中英）。 */
+/** 插件页组合包配置（plugins.bundle.config）的导航与页面文案（中英）。 */
 export const NS = 'settings-sync'
 
 export const zh = {
   nav: '设置同步',
-  intro:
-    '登录 GitHub 账号，自动同步 DSH 完整环境（设置、插件配置、MCP 配置、插件清单）到私有 Gist；换新电脑一键还原。',
   // 登录区
   'login.title': '账号',
   'login.clientIdMissing': '首次使用需注册一个 GitHub OAuth App 并填入 Client ID。',
@@ -31,6 +29,8 @@ export const zh = {
   'sync.syncNow': '立即同步',
   'sync.autoSync': '自动同步',
   'sync.encryption': '加密口令',
+  'sync.encryptionOn': '已启用',
+  'sync.encryptionOff': '未启用',
   'sync.encryptionHint': '设置口令后，上传内容将加密（AES-256-GCM），云端无法读取。',
   'sync.passphraseLabel': '口令',
   'sync.passphrasePlaceholder': '留空则明文存储',
@@ -67,15 +67,13 @@ export const zh = {
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** dsh-settings-sync settings.section 页面文案（扁平点分键）。 */
+    /** dsh-settings-sync 组合包配置页面文案（扁平点分键）。 */
     'settings-sync': keyof typeof zh
   }
 }
 
 export const en = {
   nav: 'Settings Sync',
-  intro:
-    'Sign in with GitHub to automatically sync your DSH environment (settings, plugin configs, MCP configs, plugin list) to a private Gist; one-click restore on a new machine.',
   'login.title': 'Account',
   'login.clientIdMissing': 'Register a GitHub OAuth App and enter its Client ID to get started.',
   'login.clientIdLabel': 'Client ID',
@@ -100,6 +98,8 @@ export const en = {
   'sync.syncNow': 'Sync now',
   'sync.autoSync': 'Auto sync',
   'sync.encryption': 'Encryption passphrase',
+  'sync.encryptionOn': 'Enabled',
+  'sync.encryptionOff': 'Off',
   'sync.encryptionHint':
     'With a passphrase, uploaded data is encrypted (AES-256-GCM); the cloud cannot read it.',
   'sync.passphraseLabel': 'Passphrase',

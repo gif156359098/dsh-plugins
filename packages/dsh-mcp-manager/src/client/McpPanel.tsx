@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { McpApi } from './api.js'
 import { createListModel } from './list-model.js'
 import { McpEntryModal } from './McpEntryModal.js'
 import { EntryEditor } from './EntryEditor.js'
 import { McpServerRow } from './McpServerRow.js'
 import { McpTestDialog } from './McpTestDialog.js'
+import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { McpServerEntry } from '../model.js'
-import styles from './mcp-section.module.css'
+import styles from './mcp-panel.module.css'
 
-export interface McpSettingsSectionProps {
-  /** Owner share (SettingsSectionOwnerProps): close the settings panel. */
-  close: () => void
-  /** 命名空间就绪判定：status !== 'ready' 时静默不渲染（官方 section 同款行为） */
+export interface McpPanelProps extends Omit<PluginConfigViewProps, 'view'> {
+  /**
+   * 页面索取的视图（官方 `PluginConfigViewProps`）：`plugins.bundle.config` 只索取
+   * `page`（管理台本体）；`summary` 是页面自绘标题下的那一行，本组件不输出。
+   */
+  view?: PluginConfigViewProps['view']
+  /** 命名空间就绪判定：status !== 'ready' 时不渲染管理台（host 未加载/未启用） */
   scope: {
     getSnapshot(): { status: string }
     subscribe(fn: () => void): () => void
@@ -36,15 +41,14 @@ async function copyEntry(entry: McpServerEntry): Promise<boolean> {
 }
 
 /**
- * The dsh-mcp-manager settings page, mounted as a `settings.section` entry
- * (sidebar nav "MCP servers"): toolbar + unified server list (all MCP servers
- * from ~/.dsh/cordis.patch.yml — managed and hand-written alike, no
- * managed/external distinction). Add/edit open a modal (EntryEditor inside
- * McpEntryModal); test results open McpTestDialog; delete is a two-stage
- * inline confirm. Saving an entry physically moves it into the managed block
- * so the config file never holds duplicate ids.
+ * dsh-mcp-manager 的管理台，注册在侧栏「插件」页的 `plugins.bundle.config`，
+ * 渲染在该组合包详情页的「描述」与「包含的组件」之间：
+ * 工具栏 + 统一服务器列表（~/.dsh/cordis.patch.yml 里的全部 MCP 服务器，
+ * 托管与手写一视同仁）。新增/编辑走弹窗（EntryEditor 套 McpEntryModal），
+ * 测试结果走 McpTestDialog，删除是两段式行内确认；保存会把条目物理搬进托管块，
+ * 配置文件里永不出现重复 id。
  */
-export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSectionProps) {
+export function McpPanel({ view, scope, t, api, locale }: McpPanelProps) {
   // rc.2 起 settingsScope 的 getSnapshot/subscribe 是类原型方法（依赖 this），
   // 直接裸引用传给 useSyncExternalStore 会丢失 this 绑定导致崩溃
   // （"Cannot read properties of undefined (reading 'store')"）；闭包包装保持绑定。
@@ -60,8 +64,9 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const exportedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  // 命名空间未就绪（host 未加载/未启用）时静默不渲染（官方 section 同款行为）
   const ready = scopeState.status === 'ready'
+  // 组合包配置只被索取 page 视图；summary 由页面自绘的标题承担，这里保持无输出
+  const summaryView = view === 'summary'
 
   useEffect(() => {
     if (!ready) return undefined
@@ -77,7 +82,17 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
     }
   }, [])
 
-  if (!ready) return null
+  // 组合包页面只索取 page 视图；summary 由页面自绘标题承担，这里保持无输出
+  if (summaryView) return null
+  // 命名空间未就绪（host 未加载 / 组合包被停用）：给可读占位，
+  // 不能静默留白——页面「描述」与「包含的组件」之间的空白无法自证原因。
+  if (!ready) {
+    return (
+      <p className={styles.unavailable} role="status">
+        {t('card.unavailable')}
+      </p>
+    )
+  }
 
   const readOnly = snapshot.fileError !== undefined
   const entries = snapshot.entries
@@ -92,26 +107,23 @@ export function McpSettingsSection({ scope, t, api, locale }: McpSettingsSection
 
   return (
     <div className={styles.section}>
-      <h2 className={styles.heading}>{t('nav')}</h2>
-      <p className={styles.intro}>{t('section.intro')}</p>
+      {/* 操作区标题（官方 section-head 基准：14px/500 标题 + 12px secondary 计数）。
+          页面自己已绘制包名与描述，这里只交代「这是管理台」，不再自绘页面标题。 */}
+      <div className={styles.head}>
+        <h2 className={styles.title}>{t('nav')}</h2>
+        <span className={styles.count}>{entries.length}</span>
+        <span className={styles.headFill} />
+        {!readOnly && (
+          <Button variant="primary" size="sm" onClick={model.beginAdd} disabled={snapshot.busy}>
+            {t('card.add')}
+          </Button>
+        )}
+      </div>
       {snapshot.fileError !== undefined && (
         <p className={styles.fileError} role="alert">
           {t('card.fileError', { message: snapshot.fileError })}
         </p>
       )}
-      <div className={styles.toolbar}>
-        <span className={styles.groupLabel}>{t('section.list')}</span>
-        {!readOnly && (
-          <button
-            type="button"
-            className={styles.primaryBtn}
-            onClick={model.beginAdd}
-            disabled={snapshot.busy}
-          >
-            {t('card.add')}
-          </button>
-        )}
-      </div>
       <div className={styles.listBox}>
         {entries.length === 0 && <p className={styles.empty}>{t('card.empty')}</p>}
         {entries.map((entry) => (

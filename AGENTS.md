@@ -75,7 +75,7 @@
    ui-settings-plugins 的四个宿主平面配置页占用）。**设置里的「插件」分区只保留只读清单**
    （官方 ui-settings-plugin-inventory）——插件配置不放那里。注册样板：
    `ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config',
-   key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
+key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    `@deepseek-ai/dsh-client-ui-plugin-manager/client` 做 **type-only import** 拉入
    `SlotMap['plugins.bundle.config']` 声明（不加则注册处编译失败）。
 1. 官方样式来源：`@deepseek-ai/dsh-client-ui-settings-plugins`（`node_modules/.pnpm/.../lib/client.js`
@@ -90,9 +90,9 @@
    （无卡片外壳）**。
 2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
    - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css`
-     + `StatusCard.tsx`；同款的还有 `dsh-input-history`（`settings-card.module.css` +
-     `settings-card.tsx`）、`dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）、
-     `dsh-desktop`（非 CSS Modules，走 `official.ts` 的全局 `dsd-*`，见该文件注释）
+     - `StatusCard.tsx`；同款的还有 `dsh-input-history`（`settings-card.module.css` +
+       `settings-card.tsx`）、`dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）、
+       `dsh-desktop`（非 CSS Modules，走 `official.ts` 的全局 `dsd-*`，见该文件注释）
    - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`；
      `dsh-mcp-manager` 按组件拆 `mcp-section/mcp-row/mcp-editor/mcp-modal/mcp-test-dialog.module.css`；
      `dsh-usage-stats` 按组件拆 `usage-card/trigger/dashboard/charts.module.css`
@@ -123,6 +123,31 @@ var(--dsw-alias-button-info-fill)`
    「只有保存才写入；离开页面即丢弃全部暂存编辑」，故模型随组件挂载/卸载生灭，`.save` 的
    disabled 条件是 `!dirty || invalid || saving`。命名空间未就绪时渲染 `unavailable` 文案
    （`<p role="status">`）而不是静默不渲染。**表单不自绘标题/图标/面包屑**——那是页面的职责。
+6. **交互原子一律 import 官方 primitives（不再逐字镜像 CSS）**：`@deepseek-ai/dsh-client-ui-primitives`
+   的运行时组件可直接用，**第三方插件 bundle 在运行时也能解析它**（2026-09-18 真机验证，console 零报错）：
+   `Button`（primary/ghost/outline/toolbar × md36/sm28）、`Input`、`Checkbox`、`Switch`、`Tag`、
+   `StateDot`、`Modal`、`Icon*Outline16`；自己的 `.module.css` 只写布局 + 必要的几何对齐。
+   五个坑：
+   1. **`Input` 的 `className` 落在最外层 wrapper `<span>` 上**（原生 input 在里面）——flex 比例等
+      布局写在 wrapper 上；测试里查询也要改成 `.kvKey input`。
+   2. **`Input` wrapper 是 `content-box`**：要贴官方字段的 `height:34px` 必须显式
+      `box-sizing:border-box`（否则比同屏官方字段高 1px）。错误态边框用 `.inputInvalid.inputInvalid.inputInvalid`
+      压过官方 `.wrap:focus-within`（错误优先于聚焦）。**primitives 的 Input 是工具条形态**
+      （32px / `bg-layer-1` / 14px），**表单字段要按同屏官方配置表单 `fields.module.css` 基准**
+      （34px / `bg-layer-3` / 13px）覆盖几何与底色，否则同一页上下两种输入框高矮不一。
+   3. **官方 `Modal` 没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）：保留自己的焦点包装
+      ——打开聚焦对话框、关闭还原焦点、Tab 陷阱用 `boxRef.current.closest('[role="dialog"]')` 拿到
+      官方对话框（这样官方自绘的关闭按钮也在陷阱内）、busy 时把 `onClose` 换成 no-op（一处同时禁用
+      Esc 与遮罩点击）。样板：`packages/dsh-mcp-manager/src/client/McpEntryModal.tsx`。
+   4. **vitest 必须 inline 官方 client-ui 包**：它们自带 `.module.css`，被 externalize 后交给 Node 原生
+      ESM 会报 `Unknown file extension ".css"`；`test.server.deps.inline: [/@deepseek-ai\/dsh-client-ui-/]`
+      即可（代价：整包测试慢到 ~2 分钟）。
+   5. **`StateDot`/`Tag`/`Switch` 不接受任意透传属性**（签名很窄）：别指望 `data-*` 穿透，断言用它们
+      自己的 `data-state`/`data-tone`/`role="switch"`；自己的测试标记类直接 `className` 传。
+7. **「管理台」型页面（不是配置表单）的形态**：页面已自绘包名/描述，条目只画**操作区标题行**（14px/500
+   标题 + 12px secondary 计数 + 右侧主按钮）、行列表（`border-bottom: 0.5px` hairline、padding 12px 2px、
+   末行无分隔）、空态与未就绪占位（`<p role="status">`，不静默留白）。行内动作用
+   `Button size="sm" variant="ghost"`，危险动作是同款 + 本地 `.danger` 色类（双类名提高特异性）。
 
 ### 禁止（旧风格，已废弃）
 
@@ -544,7 +569,7 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   ② **会话状态源合并（同一事实第三次搬家）**：会话行字段 `completed`（完成提醒）与
   `ctx.uiSession.pendingInteractions`（待交互）双双移除，合并为 `ctx.uiSession.sessionStatus`
   （`HostObservable<SessionStatusSnapshot>` = `ReadonlyMap<SessionId, {running, pendingInteraction,
-  completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`buildListState(snapshot, status)`
+completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`buildListState(snapshot, status)`
   读 `completionUnread`，`pendingFrom(status)` 折算 `pendingInteraction.kind`；`uiSession` 侧
   改用官方 `UiSession` 类型断言（`type StatusFace = UiSession['sessionStatus']`），**字段再改名
   即编译错误**，不再重演「行字段 → pendingInteractions → sessionStatus」每次都静默失效的循环。
@@ -595,3 +620,40 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   （偶发 1 例 flaky 已复跑确认）；`pnpm pack:local && pnpm install:local` 部署后，profile 内四个插件
   的 client bundle 均含 `plugins.bundle.config`，官方 `ui-plugin-manager` 亦声明该 slot。
 
+- **2026-09-18（mcp-manager / settings-sync 补齐迁移：先落点、后视觉两阶段）**：9-17 那次迁移只改了
+  四个插件，`dsh-mcp-manager` 与 `dsh-settings-sync` 漏了（用户判据：「有几个插件遗漏了」）——
+  **盘点要按 profile 的 `dsh.profile.bundles` 逐个核，不能凭印象**（两个包当时仍在注册
+  `settings.section`）。两阶段：① 落点（注册改 `plugins.bundle.config`、文件/组件改名
+  `McpSettingsSection`→`McpPanel`/`SyncSection`→`SyncPanel`、删掉只服务于旧卡片的 `close` prop、
+  加注册钉子测试）；② 视觉（交互原子换官方 primitives、删自绘标题、行/字段对齐官方基准）。
+  踩到并修掉的（多数是**「没有任何报错」的失效**）：
+  ① **「编译通过但静默没注册」是这类迁移的头号风险**（槽位名在手写结构面里不受编译器保护）：
+  注册钉子必须断言 `inject('plugins.bundle.config')` + `key === 包名` + **没有** `settings.section`，
+  部署后再对**已安装产物**（profile 里的 `lib/client.js`）grep 一次，并与仓库构建**比 SHA256**。
+  ② **CSS Modules 类名引用不会被 typecheck 抓到**：把 `<input>` 换成官方 `Input` 后残留的
+  `styles.input`（类已删）渲染成字面量 `className="undefined"`，UI 静默走形。新增
+  `test/style-guards.test.ts`（类名定义 ↔ `styles.X` 引用双向校验、0.5px 边框、禁旧 token、
+  禁硬编码色、禁死类）当场抓到一处；两个包各一份。
+  ③ **官方 primitives 的 `Input` 与官方配置表单字段不是同一个基准**（详见「UI 一致性」第 6 条）：
+  primitives 是工具条形态（32px/bg-layer-1/14px），同屏官方配置表单是 34px/bg-layer-3/13px；
+  表单字段按后者覆盖几何与底色，否则同一页上下两种输入框高矮不一（还差 1px 的 content-box 陷阱）。
+  ④ **浏览器把 0.5px 报成 1px**：`getComputedStyle().borderTopWidth` 在 DPR=1 下对 0.5px 返回
+  `1px`（官方「卸载」按钮同样报 1px）。**别据计算值判定「用了 1px 边框」**，要看源码/构建产物；
+  样式守卫里也只拦 `border: 1px solid`（虚线/点线装饰除外）。
+  ⑤ **`pnpm install:local` 会被运行中的桌面壳卡住**（Windows 锁 `dsh-desktop-shell-win32-x64`）：
+  脚本在装该包时以 exit 1 退出，但**其余包通常已装完**——别看到 exit 1 就以为部署没生效，
+  逐个 grep 产物核对即可；**也不要为了重装去强杀壳**（会连带杀死它 spawn 的 dsh 服务）。
+  ⑥ **`Copy-Item` 覆盖 profile 里的 bundle 必须加 `-ErrorAction Stop` 并断言字节数**——PowerShell 的
+  非终止错误会让「复制失败」看起来像成功（本次实测：第二次定点替换静默失败、页面仍是旧 bundle，
+  靠字节数比对才发现）。定点替换（先删再拷，NTFS 硬链接会连带改写 pnpm store）是验证 UI 的最短
+  路径：刷新页面即生效，不必打包安装。
+  ⑦ **官方 primitives 在第三方 bundle 的运行时可用**（真机验证：console 零报错），但**官方
+  `Modal` 没有焦点管理**、`StateDot/Tag/Switch` 不接受任意透传属性——三条都写进了「UI 一致性」第 6 条。
+  ⑧ **vitest 里 inline 官方包的粒度会影响性能**：宽匹配 `/@deepseek-ai\/dsh-client-ui-/` 会把整条官方
+  UI 依赖链塞进 Vite 管线，transform 负载能把别的包的 5s 超时用例压爆（子代理实测连续 2 次各挂 2 例）；
+  收窄成实际用到的包名后连续 4 次全绿。
+  验证基线：`pnpm typecheck`/`pnpm build`/`pnpm lint` 全绿；串行全量（`--no-bail`）8 包 108 文件
+  1022 用例通过（`dsh-desktop` 的 bing-wallpaper 一例网络 flaky，复跑通过——与 9-11/9-17 记录一致）；
+  部署后 profile 内两个 bundle 与仓库构建 **SHA256 逐字节一致**，真机（CDP）断言：两条详情页
+  `[data-plugin-config]` 为真、控制台渲染、设置弹窗导航只剩「通用设置/模型/内置插件/Agent 预设/
+  已归档会话」、页面 console 零错误。

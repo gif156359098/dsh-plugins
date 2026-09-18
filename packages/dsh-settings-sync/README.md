@@ -11,7 +11,7 @@ DSH 设置同步（类 VSCode Settings Sync）：GitHub 账号 + 私有 Gist，�
 ## 工作原理（简要）
 
 - **host 全权**：同步引擎、GitHub 设备码登录、私有 Gist 存储、冲突检测、历史版本、插件安装全部在 host 侧（`src/`），通过 `/dsh-settings-sync/*` 路由（status / login / sync-now / conflicts / history / restore / config 等）供页面调用
-- **设置页面**：官方设置弹窗侧边栏的「设置同步」页面（`settings.section` slot，order 22，紧跟 MCP 服务），纯展示与操作入口，不参与同步逻辑
+- **管理台页面**：侧栏「插件」页里本组合包详情页的配置区（`plugins.bundle.config` slot，键 = 组合包名 `@gif156359098/dsh-settings-sync`，渲染在「描述」与「包含的组件」之间），纯展示与操作入口，不参与同步逻辑
 - **数据目录**：`~/.dsh/plugins/dsh-settings-sync/`
   - `config.json`：Client ID、autoSync、加密口令
   - `state.json`：machineId、gistId、同步基线、最近同步时间、冲突标记

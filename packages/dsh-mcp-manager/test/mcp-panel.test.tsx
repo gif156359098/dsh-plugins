@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
-import { McpSettingsSection } from '../src/client/McpSettingsSection.js'
+import { McpPanel } from '../src/client/McpPanel.js'
 import { createMcpApi } from '../src/client/api.js'
 import rowStyles from '../src/client/mcp-row.module.css'
-import sectionStyles from '../src/client/mcp-section.module.css'
-import modalStyles from '../src/client/mcp-modal.module.css'
+import sectionStyles from '../src/client/mcp-panel.module.css'
 import editorStyles from '../src/client/mcp-editor.module.css'
 import testStyles from '../src/client/mcp-test-dialog.module.css'
 
@@ -47,8 +46,8 @@ const listValue = {
 }
 
 // 命名空间就绪判定的 fake scope：getSnapshot 返回稳定引用（useSyncExternalStore 要求）
-function fakeScope() {
-  const state = { status: 'ready' }
+function fakeScope(status = 'ready') {
+  const state = { status }
   const listeners = new Set<() => void>()
   return {
     getSnapshot: () => state,
@@ -64,18 +63,13 @@ function fakeScope() {
 function renderSection(
   fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
   locale: 'zh' | 'en' = 'zh',
+  status = 'ready',
 ) {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   root.render(
-    <McpSettingsSection
-      close={() => {}}
-      t={t}
-      locale={locale}
-      api={createMcpApi(fetchImpl)}
-      scope={fakeScope()}
-    />,
+    <McpPanel t={t} locale={locale} api={createMcpApi(fetchImpl)} scope={fakeScope(status)} />,
   )
   return { host, root }
 }
@@ -97,11 +91,27 @@ async function waitRows(host: HTMLElement): Promise<void> {
   })
 }
 
+/** 弹窗改用官方 primitives Modal：内容 portal 到 document.body，不在 host 子树里 */
+function dialogRoot(): HTMLElement {
+  return document.querySelector('[role="dialog"]') as HTMLElement
+}
+
+function inDialog<T extends Element = HTMLElement>(selector: string): T | null {
+  return dialogRoot()?.querySelector<T>(selector) ?? null
+}
+
+/** 官方 Button 不保证类名：按可见文案定位（测试的 t() 返回 key 本身） */
+function findByText(root: ParentNode, text: string): HTMLButtonElement {
+  return Array.from(root.querySelectorAll('button')).find(
+    (b) => b.textContent === text,
+  ) as HTMLButtonElement
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('McpSettingsSection', () => {
+describe('McpPanel', () => {
   it('统一列表渲染：全部条目一行（无外部徽标/分组），状态点 + transport 胶囊', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
@@ -110,18 +120,35 @@ describe('McpSettingsSection', () => {
     const first = rows[0] as HTMLElement
     expect(first.textContent).toContain('exa')
     // transport 胶囊（不再有「外部」徽标）
-    expect(first.querySelector('.' + rowStyles.badge)?.textContent).toBe('streamable-http')
+    expect(first.querySelector('[data-tone="neutral"]')?.textContent).toBe('streamable-http')
     const second = rows[1] as HTMLElement
     expect(second.textContent).toContain('handmade')
-    expect(second.querySelector('.' + rowStyles.badge)?.textContent).toBe('stdio')
-    expect(host.querySelector('.' + rowStyles.dotOnline)).toBeTruthy()
-    expect(host.querySelector('.' + rowStyles.dotOffline)).toBeTruthy()
-    // 单分组标签 + 页面结构
-    expect(host.querySelector('.' + sectionStyles.heading)?.textContent).toBe('nav')
-    expect(host.querySelectorAll('.' + sectionStyles.groupLabel)).toHaveLength(1)
-    // 手写条目同样可编辑（统一管理）：有编辑/删除/开关按钮
-    expect(second.querySelector('.' + rowStyles.action)?.textContent).toBe('card.edit')
-    expect(second.querySelector('.' + rowStyles.switch)).toBeTruthy()
+    expect(second.querySelector('[data-tone="neutral"]')?.textContent).toBe('stdio')
+    // 官方 StateDot 语义：online → done，offline → idle
+    expect(host.querySelector('[data-state="done"]')).toBeTruthy()
+    expect(host.querySelector('[data-state="idle"]')).toBeTruthy()
+    // 操作区标题（官方 section-head）+ 服务器计数
+    expect(host.querySelector('.' + sectionStyles.title)?.textContent).toBe('nav')
+    expect(host.querySelector('.' + sectionStyles.count)?.textContent).toBe('2')
+    // 手写条目同样可编辑（统一管理）：有编辑按钮 + 官方开关
+    const editBtn = Array.from(second.querySelectorAll('button')).find(
+      (b) => b.textContent === 'card.edit',
+    )
+    expect(editBtn).toBeTruthy()
+    expect(second.querySelector('button[role="switch"]')).toBeTruthy()
+    root.unmount()
+    host.remove()
+  })
+  it('命名空间未就绪 → role=status 占位（不静默留白），且不发请求', async () => {
+    const fetchImpl = listFetch()
+    const { host, root } = renderSection(fetchImpl, 'zh', 'loading')
+    await vi.waitFor(() => {
+      expect(host.querySelector('.' + sectionStyles.unavailable)?.textContent).toBe(
+        'card.unavailable',
+      )
+    })
+    expect(host.querySelector('.' + rowStyles.row)).toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
     root.unmount()
     host.remove()
   })
@@ -131,7 +158,9 @@ describe('McpSettingsSection', () => {
     )
     await waitRows(host)
     expect(host.querySelector('.' + sectionStyles.fileError)).toBeTruthy()
-    expect(host.querySelector('.' + sectionStyles.primaryBtn)).toBeNull()
+    expect(
+      Array.from(host.querySelectorAll('button')).some((b) => b.textContent === 'card.add'),
+    ).toBe(false)
     // 只读模式下测试按钮仍可用（排查配置错误的唯一途径）
     expect(host.querySelector('.dmm-test')).toBeTruthy()
     root.unmount()
@@ -150,18 +179,18 @@ describe('McpSettingsSection', () => {
   it('点击添加 → 弹窗打开（不内联在列表中）', async () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
-    expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
-    ;(host.querySelector('.' + sectionStyles.primaryBtn) as HTMLButtonElement).click()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    findByText(host, 'card.add').click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+      expect(document.querySelector('[role="dialog"]')).toBeTruthy()
     })
-    expect(host.querySelector('.' + editorStyles.editor)).toBeTruthy()
+    expect(inDialog('.' + editorStyles.editor)).toBeTruthy()
     // 弹窗内是编辑器（含保存按钮），列表行数不变
     expect(host.querySelectorAll('.' + rowStyles.row)).toHaveLength(2)
     // Esc 关闭弹窗
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
     })
     root.unmount()
     host.remove()
@@ -185,11 +214,11 @@ describe('McpSettingsSection', () => {
     await waitRows(host)
     const testBtn = host.querySelector('.dmm-test') as HTMLButtonElement
     testBtn.click()
-    // 弹窗出现，工具以胶囊列表展示在弹窗内
+    // 弹窗出现，工具以胶囊列表展示在弹窗内（官方 Modal portal 到 body）
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + testStyles.toolChips)).toBeTruthy()
+      expect(inDialog('.' + testStyles.toolChips)).toBeTruthy()
     })
-    const chips = host.querySelectorAll('.' + testStyles.toolChip)
+    const chips = dialogRoot().querySelectorAll('.' + testStyles.toolChip)
     expect(chips).toHaveLength(2)
     expect((chips[0] as HTMLElement).textContent).toBe('web_search')
     expect((chips[1] as HTMLElement).textContent).toBe('web_fetch')
@@ -199,7 +228,7 @@ describe('McpSettingsSection', () => {
     // Esc 关闭弹窗
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
     })
     root.unmount()
     host.remove()
@@ -223,9 +252,9 @@ describe('McpSettingsSection', () => {
     await waitRows(host)
     ;(host.querySelector('.dmm-test') as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + testStyles.toolChips)).toBeTruthy()
+      expect(inDialog('.' + testStyles.toolChips)).toBeTruthy()
     })
-    const chips = host.querySelectorAll('.' + testStyles.toolChip)
+    const chips = dialogRoot().querySelectorAll('.' + testStyles.toolChip)
     expect(chips).toHaveLength(2)
     expect((chips[0] as HTMLElement).textContent).toBe('web_search')
     root.unmount()
@@ -250,12 +279,12 @@ describe('McpSettingsSection', () => {
     await waitRows(host)
     ;(host.querySelector('.dmm-test') as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + testStyles.testSummaryError)).toBeTruthy()
+      expect(inDialog('.' + testStyles.testSummaryError)).toBeTruthy()
     })
-    expect((host.querySelector('.' + testStyles.testSummaryError) as HTMLElement).textContent).toBe(
+    expect((inDialog('.' + testStyles.testSummaryError) as HTMLElement).textContent).toBe(
       'test.failSummary',
     )
-    expect((host.querySelector('.' + testStyles.testError) as HTMLElement).textContent).toContain(
+    expect((inDialog('.' + testStyles.testError) as HTMLElement).textContent).toContain(
       'ECONNREFUSED boom',
     )
     root.unmount()
@@ -270,12 +299,12 @@ describe('McpSettingsSection', () => {
     ) as HTMLButtonElement
     editBtn.click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+      expect(document.querySelector('[role="dialog"]')).toBeTruthy()
     })
     // 表单字段可编辑且值完整
-    expect((host.querySelector('#dmm-serverName') as HTMLInputElement).value).toBe('handmade')
-    expect((host.querySelector('#dmm-command') as HTMLInputElement).value).toBe('npx')
-    const fields = host.querySelectorAll(
+    expect((inDialog('#dmm-serverName') as HTMLInputElement).value).toBe('handmade')
+    expect((inDialog('#dmm-command') as HTMLInputElement).value).toBe('npx')
+    const fields = dialogRoot().querySelectorAll(
       '.' + editorStyles.editor + ' input, .' + editorStyles.editor + ' textarea',
     )
     expect(fields.length).toBeGreaterThan(0)
@@ -351,7 +380,7 @@ describe('McpSettingsSection', () => {
     })
     const { host, root } = renderSection(fetchImpl)
     await waitRows(host)
-    ;(host.querySelector('.' + rowStyles.switch) as HTMLInputElement).click()
+    ;(host.querySelector('button[role="switch"]') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       const put = fetchImpl.mock.calls.find(([, init]) => init?.method === 'PUT')
       expect(put).toBeTruthy()
@@ -364,11 +393,9 @@ describe('McpSettingsSection', () => {
     const { host, root } = renderSection(listFetch())
     await waitRows(host)
     // 打开编辑弹窗
-    ;(
-      host.querySelectorAll('.' + rowStyles.row)[0].querySelectorAll('button')[0] as HTMLElement
-    ).click()
+    findByText(host.querySelectorAll('.' + rowStyles.row)[0], 'card.edit').click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+      expect(document.querySelector('[role="dialog"]')).toBeTruthy()
     })
     const rows = host.querySelectorAll('.' + rowStyles.row)
     for (const row of Array.from(rows)) {
@@ -376,7 +403,7 @@ describe('McpSettingsSection', () => {
       for (const b of btns) {
         expect((b as HTMLButtonElement).disabled, '弹窗打开时行按钮应禁用').toBe(true)
       }
-      const sw = row.querySelector('.' + rowStyles.switch) as HTMLInputElement
+      const sw = row.querySelector('button[role="switch"]') as HTMLButtonElement
       expect(sw.disabled).toBe(true)
     }
     // 行内测试按钮同样挂起
@@ -384,7 +411,7 @@ describe('McpSettingsSection', () => {
     // Esc 关闭后恢复可操作
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
     })
     await vi.waitFor(() => {
       expect((host.querySelector('.dmm-test') as HTMLButtonElement).disabled).toBe(false)
@@ -418,26 +445,26 @@ describe('McpSettingsSection', () => {
       el.dispatchEvent(new Event('input', { bubbles: true }))
     }
     // 打开新增弹窗，填 serverName / id / command（stdio 必填）后保存（PUT 失败）
-    ;(host.querySelector('.' + sectionStyles.primaryBtn) as HTMLButtonElement).click()
+    findByText(host, 'card.add').click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+      expect(document.querySelector('[role="dialog"]')).toBeTruthy()
     })
-    setValue(host.querySelector('#dmm-serverName') as HTMLInputElement, 'newsvc')
-    setValue(host.querySelector('#dmm-id') as HTMLInputElement, 'mcp-newsvc')
-    setValue(host.querySelector('#dmm-command') as HTMLInputElement, 'npx')
-    ;(host.querySelector('.' + editorStyles.save) as HTMLButtonElement).click()
+    setValue(inDialog('#dmm-serverName') as HTMLInputElement, 'newsvc')
+    setValue(inDialog('#dmm-id') as HTMLInputElement, 'mcp-newsvc')
+    setValue(inDialog('#dmm-command') as HTMLInputElement, 'npx')
+    ;(inDialog('.' + editorStyles.save) as HTMLButtonElement).click()
     await vi.waitFor(() => {
       // 错误在弹窗内（editor 顶部 role=alert），而非被遮罩遮挡的列表底部
-      const alertInModal = host.querySelector('.' + modalStyles.dialog + ' [role="alert"]')
+      const alertInModal = document.querySelector('[role="dialog"] [role="alert"]')
       expect(alertInModal).toBeTruthy()
       expect(alertInModal?.textContent).toBe('editor.saveFailed')
     })
     // 弹窗仍打开（保留用户输入）
-    expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeTruthy()
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy()
     // 关闭弹窗 → 错误随弹窗清除，底部无残留
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + modalStyles.dialogOverlay)).toBeNull()
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
     })
     expect(host.querySelector('.' + sectionStyles.failed)).toBeNull()
     root.unmount()

@@ -30,6 +30,8 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.2",
     "@deepseek-ai/dsh-client-locale": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.1.6-alpha.2",
     "@deepseek-ai/dsh-client-ui-renderer": "0.1.6-alpha.2",
     "@deepseek-ai/dsh-client-ui-settings": "0.1.6-alpha.2",
     "@deepseek-ai/dsh-client-ui-slots": "0.1.6-alpha.2",
@@ -47,7 +49,7 @@
     "typescript": "^5.6.0",
     "vitest": "^3.0.0"
   },
-  "description": "DSH settings sync via GitHub Gist (类 VSCode 设置同步：GitHub 账号备份/还原 DSH 完整环境)",
+  "description": "DSH settings sync via GitHub Gist: login, backup, conflicts, history, restore (设置同步台：GitHub 账号登录 / 备份 / 冲突处理 / 历史 / 还原，类 VSCode 设置同步)",
   "repository": {
     "type": "git",
     "url": "https://github.com/gif156359098/dsh-plugins.git"

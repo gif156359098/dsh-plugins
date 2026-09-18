@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
+import {
+  Button,
+  IconCopyOutline16,
+  IconRightUpOutline16,
+  Input,
+  Modal,
+  StateDot,
+  Switch,
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { SyncApi } from './api.js'
 import { createCardModel } from './card-model.js'
-import styles from './card.module.css'
+import styles from './sync-panel.module.css'
 
-export interface SyncSectionProps {
-  /** Owner share（SettingsSectionOwnerProps）：关闭设置弹窗。 */
-  close: () => void
+export interface SyncPanelProps extends Omit<PluginConfigViewProps, 'view'> {
+  /**
+   * 页面索取的视图（官方 `PluginConfigViewProps`）：`plugins.bundle.config` 只索取
+   * `page`（管理台本体）；`summary` 是页面自绘标题下的那一行，本组件不输出。
+   */
+  view?: PluginConfigViewProps['view']
   /** Injected：fetch-backed sync API。 */
   api: SyncApi
   /** Injected：locale 绑定（key → 文案，{param} 替换）。 */
@@ -15,7 +30,7 @@ export interface SyncSectionProps {
   locale?: 'zh' | 'en'
 }
 
-/** 页面标题（设置弹窗侧边栏导航同款 heading）。 */
+/** 时间格式化：跟随 DSH 语言而非浏览器语言（locale 缺省时用浏览器默认）。 */
 function formatTime(iso: string | null, fallback: string, locale?: 'zh' | 'en'): string {
   if (iso === null) return fallback
   const d = new Date(iso)
@@ -24,19 +39,48 @@ function formatTime(iso: string | null, fallback: string, locale?: 'zh' | 'en'):
 }
 
 /**
- * 口令/确认弹层壳：遮罩 + 居中容器 + 焦点管理（打开聚焦容器、Tab 陷阱、
- * Esc/遮罩点击关闭——busy 时禁用、关闭还原焦点）。口令输入弹层与确认弹层共用。
+ * 头部状态点语义（官方 StateDot 的五态）：冲突或出错 → error；请求进行中 →
+ * ongoing；曾成功同步 → done；其余（未登录/从未同步）→ idle。
+ */
+function dotStateOf(
+  conflict: boolean,
+  error: boolean,
+  running: boolean,
+  synced: boolean,
+): StateDotState {
+  if (conflict || error) return 'error'
+  if (running) return 'ongoing'
+  if (synced) return 'done'
+  return 'idle'
+}
+
+/**
+ * 弹层壳：外观与语义来自官方 primitives 的 Modal（内容 portal 到 document.body、
+ * 遮罩点击与 Esc 关闭、role=dialog + aria-modal + aria-label）。
+ *
+ * 官方 Modal 不做焦点管理，故这里补三件它没做的事：
+ * - 打开时聚焦对话框，关闭（卸载）时把焦点还原到打开前的元素；
+ * - Tab 在对话框内循环（含官方自绘的关闭按钮），不逃逸到背景页面。
+ *
+ * busy（请求进行中）时把 onClose 换成 no-op：官方 Modal 的 Esc 与遮罩点击都走同一个
+ * onClose，一处即可同时禁用两者。
  */
 function SyncModal({
-  label,
+  title,
+  description,
+  closeLabel,
   busy,
   onClose,
+  footer,
   children,
 }: {
-  label: string
+  title: string
+  description: string
+  closeLabel: string
   busy: boolean
   onClose: () => void
-  children: ReactNode
+  footer: ReactNode
+  children?: ReactNode
 }) {
   const boxRef = useRef<HTMLDivElement>(null)
   // 打开前的活动元素：关闭（卸载）时还原焦点，键盘用户不丢失位置
@@ -45,24 +89,22 @@ function SyncModal({
   useEffect(() => {
     restoreRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
-    boxRef.current?.focus()
+    const dialog = boxRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null
+    dialog?.setAttribute('tabindex', '-1')
+    dialog?.focus()
     return () => {
       restoreRef.current?.focus()
       restoreRef.current = null
     }
   }, [])
 
-  // Esc 关闭 + Tab 焦点陷阱（弹窗内循环，不逃逸到背景页面）
+  // Tab 焦点陷阱（在对话框内循环，不逃逸到背景页面）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && !busy) {
-        onClose()
-        return
-      }
       if (e.key !== 'Tab') return
-      const box = boxRef.current
-      if (box === null) return
-      const focusables = box.querySelectorAll<HTMLElement>(
+      const dialog = boxRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null
+      if (dialog === null) return
+      const focusables = dialog.querySelectorAll<HTMLElement>(
         'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
       )
       if (focusables.length === 0) return
@@ -78,36 +120,31 @@ function SyncModal({
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [busy, onClose])
+  }, [])
 
   return (
-    <div
-      className={styles.modal}
-      role="presentation"
-      onClick={() => {
-        if (!busy) onClose()
-      }}
+    <Modal
+      open
+      title={title}
+      description={description}
+      closeLabel={closeLabel}
+      onClose={busy ? () => {} : onClose}
+      footer={footer}
     >
-      <div
-        ref={boxRef}
-        className={styles.modalBox}
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div ref={boxRef} className={styles.modalBody}>
         {children}
       </div>
-    </div>
+    </Modal>
   )
 }
 
 /**
- * dsh-settings-sync 设置页面（settings.section "设置同步"，order 22）：
+ * dsh-settings-sync 的同步管理台，注册在侧栏「插件」页的 `plugins.bundle.config`，
+ * 渲染在该组合包详情页的「描述」与「包含的组件」之间：
  * 登录区 / 同步状态区 / 冲突区 / 历史区 / 安装结果区。
+ * 页面自己已绘制包名与描述，这里不再自绘页面标题。
  */
-export function SyncSection({ api, t, locale }: SyncSectionProps) {
+export function SyncPanel({ view, api, t, locale }: SyncPanelProps) {
   const model = useMemo(() => createCardModel(api), [api])
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot)
   const [history, setHistory] = useState<{ version: string; committedAt: string }[]>([])
@@ -149,80 +186,118 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
     }
   }
 
+  // 组合包配置只被索取 page 视图；summary 由页面自绘的标题承担，这里保持无输出
+  if (view === 'summary') return null
+
+  // 头部状态：最近同步时间（有云端时间时并列），文本随 DSH 语言
+  const remoteStatus =
+    st !== null && st.lastRemoteAt !== null
+      ? t('sync.remote', { time: formatTime(st.lastRemoteAt, '', locale) })
+      : null
+  const dotState = dotStateOf(
+    conflict !== null,
+    st?.error !== null && st?.error !== undefined,
+    snapshot.busy || st?.syncing === true,
+    st?.lastSyncAt !== null && st?.lastSyncAt !== undefined,
+  )
+
   return (
     <div className={styles.section}>
-      <h2 className={styles.heading}>{t('nav')}</h2>
-      <p className={styles.intro}>{t('intro')}</p>
+      {/* 操作区标题行（官方 sectionHead 同构：14px/500 标题 + 12px secondary 状态 +
+          右侧动作）。页面自己已绘制包名与描述，这里不再自绘页面标题。 */}
+      <div className={styles.head}>
+        <h2 className={styles.title}>{t('nav')}</h2>
+        <span className={styles.status}>
+          <StateDot state={dotState} />
+          {st === null
+            ? t('sync.never')
+            : t('sync.lastSync', { time: formatTime(st.lastSyncAt, t('sync.never'), locale) })}
+          {remoteStatus !== null && ` · ${remoteStatus}`}
+        </span>
+        {conflict !== null && <Tag tone="danger">{t('conflict.title')}</Tag>}
+        <span className={styles.headFill} />
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => void model.actions.syncNow()}
+          disabled={snapshot.busy || !loggedIn}
+        >
+          {snapshot.busy ? t('common.busy') : t('sync.syncNow')}
+        </Button>
+      </div>
 
       {/* 登录区 */}
-      <span className={styles.groupLabel}>{t('login.title')}</span>
-      <div className={styles.loginBox}>
+      <div className={styles.group}>
+        <span className={styles.groupLabel}>{t('login.title')}</span>
         {snapshot.login.state === 'authorizing' && snapshot.login.userCode !== undefined ? (
-          <>
-            <p className={styles.deviceTitle}>{t('login.deviceTitle')}</p>
-            <p className={styles.deviceStep}>{t('login.deviceStep')}</p>
+          <div className={styles.field}>
+            <div className={styles.fieldHead}>
+              <span className={styles.label}>{t('login.deviceTitle')}</span>
+            </div>
+            <p className={styles.hint}>{t('login.deviceStep')}</p>
             <p className={styles.deviceCode} role="status">
               {snapshot.login.userCode}
             </p>
-            <div className={styles.row}>
+            <p className={styles.hint}>{t('login.waiting')}</p>
+            <div className={styles.actions}>
               <a
-                className={styles.linkBtn}
+                className={styles.link}
                 href={snapshot.login.verificationUri}
                 target="_blank"
                 rel="noreferrer"
               >
                 {t('login.openVerification')}
+                <IconRightUpOutline16 size={14} />
               </a>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<IconCopyOutline16 size={14} />}
                 onClick={() => void copy(snapshot.login.userCode ?? '')}
               >
                 {copyOk ? t('login.copied') : t('login.copyCode')}
-              </button>
+              </Button>
             </div>
-            <p className={styles.waiting}>{t('login.waiting')}</p>
-          </>
+          </div>
         ) : snapshot.login.state === 'failed' ? (
-          <>
+          <div className={styles.field}>
             <p className={styles.failed} role="alert">
               {t('login.failed', { error: snapshot.login.error ?? '' })}
             </p>
-            <div className={styles.row}>
-              <button
-                type="button"
-                className={styles.primaryBtn}
+            <div className={styles.actions}>
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() => void model.actions.retryLogin()}
                 disabled={snapshot.busy}
               >
                 {snapshot.busy ? t('common.busy') : t('login.retry')}
-              </button>
+              </Button>
             </div>
-          </>
+          </div>
         ) : loggedIn ? (
           <div className={styles.row}>
             <span className={styles.account}>
               {t('login.loggedInAs', { login: st?.account ?? '' })}
             </span>
-            <button
-              type="button"
-              className={styles.secondaryBtn}
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => void model.actions.logout()}
               disabled={snapshot.busy}
             >
               {t('login.logout')}
-            </button>
+            </Button>
           </div>
         ) : (
           <>
-            {cfg !== null && cfg.clientId === '' && (
-              <p className={styles.hint}>{t('login.clientIdMissing')}</p>
-            )}
-            <div className={styles.row}>
-              <label className={styles.fieldLabel} htmlFor="dss-client-id">
-                {t('login.clientIdLabel')}
-              </label>
-              <input
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label className={styles.label} htmlFor="dss-client-id">
+                  {t('login.clientIdLabel')}
+                </label>
+              </div>
+              <Input
                 id="dss-client-id"
                 className={styles.input}
                 value={clientId}
@@ -233,19 +308,23 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
                   if (clientIdDirty) void model.actions.setClientId(clientIdDraft)
                 }}
               />
+              {cfg !== null && cfg.clientId === '' && (
+                <p className={styles.hint}>{t('login.clientIdMissing')}</p>
+              )}
             </div>
-            <div className={styles.row}>
+            <div className={styles.actions}>
               <a
-                className={styles.linkBtn}
+                className={styles.link}
                 href="https://github.com/settings/developers"
                 target="_blank"
                 rel="noreferrer"
               >
                 {t('login.openRegister')}
+                <IconRightUpOutline16 size={14} />
               </a>
-              <button
-                type="button"
-                className={styles.primaryBtn}
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() => {
                   const start = async (): Promise<void> => {
                     await commitClientId()
@@ -256,68 +335,58 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
                 disabled={snapshot.busy || clientId === ''}
               >
                 {snapshot.busy ? t('common.busy') : t('login.button')}
-              </button>
+              </Button>
             </div>
           </>
         )}
       </div>
 
       {/* 同步状态区 */}
-      <span className={styles.groupLabel}>{t('sync.title')}</span>
-      <div className={styles.syncBox}>
-        <div className={styles.row}>
-          <span className={styles.muted}>
-            {st === null
-              ? t('sync.never')
-              : t('sync.lastSync', { time: formatTime(st.lastSyncAt, t('sync.never'), locale) })}
-            {st !== null &&
-              st.lastRemoteAt !== null &&
-              ` · ${t('sync.remote', { time: formatTime(st.lastRemoteAt, '', locale) })}`}
-          </span>
-          <button
-            type="button"
-            className={styles.primaryBtn}
-            onClick={() => void model.actions.syncNow()}
-            disabled={snapshot.busy || !loggedIn}
-          >
-            {snapshot.busy ? t('common.busy') : t('sync.syncNow')}
-          </button>
-        </div>
-        <div className={styles.row}>
-          <label className={styles.fieldLabel} htmlFor="dss-autosync">
-            {t('sync.autoSync')}
-          </label>
-          <input
-            id="dss-autosync"
-            type="checkbox"
+      <div className={styles.group}>
+        <span className={styles.groupLabel}>{t('sync.title')}</span>
+        <div className={styles.field}>
+          <div className={styles.fieldHead}>
+            <span className={styles.label}>{t('sync.autoSync')}</span>
+          </div>
+          <Switch
             checked={cfg?.autoSync ?? true}
-            onChange={(e) => void model.actions.setAutoSync(e.target.checked)}
+            label={t('sync.autoSync')}
             disabled={snapshot.busy || !loggedIn}
+            onChange={(next) => void model.actions.setAutoSync(next)}
           />
         </div>
-        <div className={styles.row}>
-          <span className={styles.fieldLabel}>{t('sync.encryption')}</span>
+        <div className={styles.field}>
+          <div className={styles.fieldHead}>
+            <span className={styles.label}>{t('sync.encryption')}</span>
+            <Tag tone={cfg?.encryption.enabled === true ? 'success' : 'outline'}>
+              {cfg?.encryption.enabled === true ? t('sync.encryptionOn') : t('sync.encryptionOff')}
+            </Tag>
+          </div>
           {cfg?.encryption.enabled === true ? (
-            <button
-              type="button"
-              className={styles.linkBtn}
-              onClick={() => model.actions.setPassphraseConvertPrompt(true)}
-              disabled={snapshot.busy}
-            >
-              {t('sync.clearPassphrase')}
-            </button>
+            <div className={styles.actions}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles.danger}
+                onClick={() => model.actions.setPassphraseConvertPrompt(true)}
+                disabled={snapshot.busy}
+              >
+                {t('sync.clearPassphrase')}
+              </Button>
+            </div>
           ) : (
-            <>
-              <input
-                className={`${styles.input} ${styles.passphrase}`}
+            <div className={styles.actions}>
+              <Input
+                id="dss-passphrase"
+                className={styles.input}
                 type="password"
                 value={snapshot.passphraseInput}
                 placeholder={t('sync.passphrasePlaceholder')}
                 onChange={(e) => model.actions.setPassphraseInput(e.target.value)}
               />
-              <button
-                type="button"
-                className={styles.secondaryBtn}
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() =>
                   void model.actions.setPassphrase(
                     snapshot.passphraseInput === '' ? null : snapshot.passphraseInput,
@@ -326,65 +395,68 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
                 disabled={snapshot.busy}
               >
                 {t('sync.savePassphrase')}
-              </button>
-            </>
+              </Button>
+            </div>
           )}
+          <p className={styles.hint}>{t('sync.encryptionHint')}</p>
         </div>
-        <p className={styles.hint}>{t('sync.encryptionHint')}</p>
         {st?.error !== null && st?.error !== undefined && (
-          <p className={styles.failed} role="status">
-            {t('sync.error', { message: st.error ?? '' })}
-          </p>
+          <div className={styles.field}>
+            <p className={styles.failed} role="status">
+              {t('sync.error', { message: st.error ?? '' })}
+            </p>
+          </div>
         )}
       </div>
 
       {/* 冲突区 */}
       {conflict !== null && (
-        <>
+        <div className={styles.group}>
           <span className={styles.groupLabel}>{t('conflict.title')}</span>
-          <div className={styles.conflictBox}>
+          <div className={styles.field}>
             <p className={styles.failed} role="alert">
               {t('conflict.desc', {
                 localAt: formatTime(conflict.localAt, '', locale),
                 remoteAt: formatTime(conflict.remoteAt, '', locale),
               })}
             </p>
-            <div className={styles.row}>
-              <button
-                type="button"
-                className={styles.primaryBtn}
+            <div className={styles.actions}>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => void model.actions.resolveConflict('local')}
                 disabled={snapshot.busy}
               >
                 {snapshot.busy ? t('common.busy') : t('conflict.useLocal')}
-              </button>
-              <button
-                type="button"
-                className={styles.primaryBtn}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => void model.actions.resolveConflict('remote')}
                 disabled={snapshot.busy}
               >
                 {snapshot.busy ? t('common.busy') : t('conflict.useRemote')}
-              </button>
+              </Button>
             </div>
           </div>
-        </>
+        </div>
       )}
 
       {/* 历史区 */}
-      <span className={styles.groupLabel}>{t('history.title')}</span>
-      <div className={styles.historyBox}>
+      <div className={styles.group}>
+        <span className={styles.groupLabel}>{t('history.title')}</span>
         {history.length === 0 ? (
           <p className={styles.muted}>{t('history.empty')}</p>
         ) : (
           history.slice(0, 20).map((h) => (
-            <div className={`${styles.row} ${styles.historyRow}`} key={h.version}>
+            <div className={styles.row} key={h.version}>
               <span className={styles.muted}>
                 {formatTime(h.committedAt, h.committedAt, locale)}
               </span>
-              <button
-                type="button"
-                className={styles.linkBtn}
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles.danger}
                 disabled={snapshot.busy}
                 onClick={() => {
                   if (cfg?.encryption.enabled === true) {
@@ -399,21 +471,41 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
                 }}
               >
                 {snapshot.restoring !== null ? t('common.busy') : t('history.restore')}
-              </button>
+              </Button>
             </div>
           ))
         )}
       </div>
 
-      {/* 口令确认弹层（还原加密版本） */}
+      {/* 口令弹层（还原加密版本）：失败时保持打开并显示错误，成功时由模型关闭 */}
       {snapshot.passphrasePrompt !== null && (
         <SyncModal
-          label={t('sync.passphraseLabel')}
+          title={t('sync.passphraseLabel')}
+          description={t('history.passphrasePrompt')}
+          closeLabel={t('common.close')}
           busy={snapshot.busy}
           onClose={() => model.actions.setPassphrasePrompt(null)}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => model.actions.setPassphrasePrompt(null)}>
+                {t('common.close')}
+              </Button>
+              <Button
+                variant="ghost"
+                className={styles.danger}
+                disabled={snapshot.passphraseInput === '' || snapshot.busy}
+                onClick={() => {
+                  const v = snapshot.passphrasePrompt
+                  if (v === null) return
+                  void model.actions.restore(v, snapshot.passphraseInput)
+                }}
+              >
+                {snapshot.busy ? t('common.busy') : t('history.restore')}
+              </Button>
+            </>
+          }
         >
-          <p>{t('history.passphrasePrompt')}</p>
-          <input
+          <Input
             className={styles.input}
             type="password"
             value={snapshot.passphraseInput}
@@ -425,71 +517,66 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
               {t('sync.restoreError', { message: snapshot.errorMessage })}
             </p>
           )}
-          <div className={styles.row}>
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              disabled={snapshot.passphraseInput === '' || snapshot.busy}
-              onClick={() => {
-                const v = snapshot.passphrasePrompt
-                if (v === null) return
-                // 不预先关闭弹层：失败时保持打开并显示错误，成功时由模型关闭
-                void model.actions.restore(v, snapshot.passphraseInput)
-              }}
-            >
-              {snapshot.busy ? t('common.busy') : t('history.restore')}
-            </button>
-            <button
-              type="button"
-              className={styles.secondaryBtn}
-              onClick={() => model.actions.setPassphrasePrompt(null)}
-            >
-              {t('common.close')}
-            </button>
-          </div>
         </SyncModal>
       )}
 
       {/* 还原确认弹层（明文版本） */}
       {confirmRestore !== null && (
         <SyncModal
-          label={t('history.restore')}
+          title={t('history.restore')}
+          description={t('history.restoreConfirm', { time: confirmRestore.time })}
+          closeLabel={t('common.close')}
           busy={snapshot.busy}
           onClose={() => setConfirmRestore(null)}
-        >
-          <p>{t('history.restoreConfirm', { time: confirmRestore.time })}</p>
-          <div className={styles.row}>
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              disabled={snapshot.busy}
-              onClick={() => {
-                void model.actions.restore(confirmRestore.version)
-                setConfirmRestore(null)
-              }}
-            >
-              {snapshot.busy ? t('common.busy') : t('history.restore')}
-            </button>
-            <button
-              type="button"
-              className={styles.secondaryBtn}
-              onClick={() => setConfirmRestore(null)}
-            >
-              {t('common.close')}
-            </button>
-          </div>
-        </SyncModal>
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setConfirmRestore(null)}>
+                {t('common.close')}
+              </Button>
+              <Button
+                variant="ghost"
+                className={styles.danger}
+                disabled={snapshot.busy}
+                onClick={() => {
+                  void model.actions.restore(confirmRestore.version)
+                  setConfirmRestore(null)
+                }}
+              >
+                {snapshot.busy ? t('common.busy') : t('history.restore')}
+              </Button>
+            </>
+          }
+        />
       )}
 
       {/* 口令转换确认弹层（清除加密口令 → 输入当前口令转明文） */}
       {snapshot.passphraseConvertPrompt && (
         <SyncModal
-          label={t('sync.encryption')}
+          title={t('sync.encryption')}
+          description={t('sync.convertHint')}
+          closeLabel={t('common.close')}
           busy={snapshot.busy}
           onClose={() => model.actions.setPassphraseConvertPrompt(false)}
+          footer={
+            <>
+              <Button
+                variant="outline"
+                onClick={() => model.actions.setPassphraseConvertPrompt(false)}
+              >
+                {t('common.close')}
+              </Button>
+              <Button
+                variant="ghost"
+                className={styles.danger}
+                disabled={snapshot.passphraseInput === '' || snapshot.busy}
+                onClick={() => void model.actions.convertToPlain(snapshot.passphraseInput)}
+              >
+                {snapshot.busy ? t('common.busy') : t('sync.convertConfirm')}
+              </Button>
+            </>
+          }
         >
-          <p>{t('sync.convertHint')}</p>
-          <input
+          <Input
             className={styles.input}
             type="password"
             value={snapshot.passphraseInput}
@@ -501,29 +588,12 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
               {t('sync.convertError', { message: snapshot.errorMessage })}
             </p>
           )}
-          <div className={styles.row}>
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              disabled={snapshot.passphraseInput === '' || snapshot.busy}
-              onClick={() => void model.actions.convertToPlain(snapshot.passphraseInput)}
-            >
-              {snapshot.busy ? t('common.busy') : t('sync.convertConfirm')}
-            </button>
-            <button
-              type="button"
-              className={styles.secondaryBtn}
-              onClick={() => model.actions.setPassphraseConvertPrompt(false)}
-            >
-              {t('common.close')}
-            </button>
-          </div>
         </SyncModal>
       )}
 
       {/* 安装结果区 */}
       {snapshot.installResult !== null && (
-        <div className={styles.installBox} role="status">
+        <div className={styles.result} role="status">
           <p className={styles.ok}>
             {t('history.restoreDone', {
               installed: String(snapshot.installResult.installed),
@@ -534,15 +604,16 @@ export function SyncSection({ api, t, locale }: SyncSectionProps) {
             <>
               <p className={styles.failed}>{t('install.failedTitle')}</p>
               <pre className={styles.pre}>{snapshot.failedSpecs.join('\n')}</pre>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<IconCopyOutline16 size={14} />}
                 onClick={() =>
                   void copy(snapshot.failedSpecs.map((s) => s.split(' (')[0]).join('\n'))
                 }
               >
                 {copyOk ? t('install.copied') : t('install.copyCommands')}
-              </button>
+              </Button>
             </>
           )}
         </div>
