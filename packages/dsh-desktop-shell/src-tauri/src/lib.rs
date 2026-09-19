@@ -10,7 +10,6 @@ mod tray_hint;
 #[path = "aumid-brand.rs"]
 mod aumid_brand;
 pub mod server;
-mod health;
 
 use launcher::{default_launcher_path, load_launcher, LauncherConfig};
 use notify_rust::NotificationResponse;
@@ -81,10 +80,9 @@ fn should_hide_on_close(config: Option<&LauncherConfig>, tray_ok: bool) -> bool 
 /// 窗口恢复统一序列（托盘单击/菜单/通知点击/单实例共用）：show + unminimize + set_focus。
 fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_window("main") {
-        // 健康埋点（0.1.1）：窗口操作同样跨进程，登记以便卡死时定位。
-        let _ = health::traced("window.show", || w.show());
-        let _ = health::traced("window.unminimize", || w.unminimize());
-        let _ = health::traced("window.set_focus", || w.set_focus());
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
     }
 }
 
@@ -139,11 +137,9 @@ fn titlebar_action(webview: tauri::Webview, action: String) -> Result<(), String
 #[tauri::command]
 fn shell_theme_sync(app: tauri::AppHandle, scheme: String) -> Result<(), String> {
     if let Some(wv) = app.get_webview("main") {
-        let _ = health::traced("eval:theme_sync", || {
-            wv.eval(&format!(
-                "window.__setShellScheme && window.__setShellScheme({scheme:?})"
-            ))
-        });
+        let _ = wv.eval(&format!(
+            "window.__setShellScheme && window.__setShellScheme({scheme:?})"
+        ));
     }
     Ok(())
 }
@@ -347,7 +343,7 @@ fn push_state(app: &AppHandle, state: serde_json::Value) {
         .current_state = Some(state.clone());
     if let Some(wv) = app.get_webview("content") {
         let js = format!("window.__onShellState({state})");
-        let _ = health::traced("eval:push_state", || wv.eval(&js));
+        let _ = wv.eval(&js);
     }
 }
 
@@ -1003,7 +999,7 @@ fn shell_navigate(app: AppHandle, url: String) -> Result<(), String> {
     let Some(wv) = app.get_webview("content") else {
         return Err("content webview 不存在".into());
     };
-    health::traced("navigate:content", || wv.navigate(u)).map_err(|e| e.to_string())?;
+    wv.navigate(u).map_err(|e| e.to_string())?;
     append_log(&format!("navigate: 已导航 {url}"));
     Ok(())
 }
@@ -1618,7 +1614,7 @@ fn on_notification_clicked(app: &AppHandle, payload: &NotifyPayload) {
         let js = format!(
             "window.dispatchEvent(new CustomEvent('dsh-desktop:focus', {{ detail: {detail} }}))"
         );
-        let _ = health::traced("eval:notify_click", || wv.eval(&js));
+        let _ = wv.eval(&js);
     }
 }
 
@@ -1702,16 +1698,8 @@ pub fn run() {
                     radius: None,
                     color: None,
                 };
-                if health::traced("set_effects:mica", || {
-                    window.set_effects(effects(vec![Effect::Mica]))
-                })
-                .is_err()
-                {
-                    if health::traced("set_effects:acrylic", || {
-                        window.set_effects(effects(vec![Effect::Acrylic]))
-                    })
-                    .is_err()
-                    {
+                if window.set_effects(effects(vec![Effect::Mica])).is_err() {
+                    if window.set_effects(effects(vec![Effect::Acrylic])).is_err() {
                         append_log("titlebar: Mica/Acrylic 均不可用，使用纯色兜底");
                         let _ = app.get_webview("main").map(|w| {
                             w.eval("const f=()=>{const b=document.getElementById('bar');if(b)b.classList.add('solid')};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',f):f()")
@@ -1731,11 +1719,9 @@ pub fn run() {
             // 内容 webview 由 add_child 创建（label content，加载 skeleton.html）。
             // （tauri 2.11：WebviewBuilder 无 build()，须用 Window::add_child(builder, position, size)；
             //   WebviewBuilder / Manager::get_webview / Window::add_child 均需 tauri "unstable" feature，见 SPIKE.md）
-            health::traced("set_bounds:titlebar:setup", || {
-                app.get_webview("main")
-                    .expect("main webview missing")
-                    .set_bounds(titlebar_bounds)
-            })?;
+            app.get_webview("main")
+                .expect("main webview missing")
+                .set_bounds(titlebar_bounds)?;
 
             // 桥注入（Task 5）：创建时链式 .initialization_script(BRIDGE_SCRIPT)，
             // Webview2 AddScriptToExecuteOnDocumentCreated 语义——骨架页与远程
@@ -1836,7 +1822,7 @@ pub fn run() {
                     if hide {
                         api.prevent_close();
                         if let Some(w) = app_handle.get_window("main") {
-                            let _ = health::traced("window.hide:close", || w.hide());
+                            let _ = w.hide();
                         }
                         // 托盘首次隐藏提示（2026-08-31，P1-4；2026-09-01 持久化）：
                         // 安装后第一次关闭到托盘时弹系统通知，告知"仍在后台运行、
@@ -1929,22 +1915,16 @@ pub fn run() {
                         .unwrap_or(1.0);
                     let logical = size.to_logical::<f64>(scale);
                     let (tb, ct) = layout_bounds(logical.width, logical.height);
-                    // 健康埋点：窗口尺寸变化只进环形缓冲（不写盘），异常 dump 时回放。
-                    health::note_window_event(
-                        "Resized",
-                        format!("{}x{}", logical.width, logical.height),
-                    );
                     if let (Some(titlebar_wv), Some(content_wv)) = (
                         app_handle.get_webview("main"),
                         app_handle.get_webview("content"),
                     ) {
-                        let _ = health::traced("set_bounds:titlebar", || titlebar_wv.set_bounds(tb));
-                        let _ = health::traced("set_bounds:content", || content_wv.set_bounds(ct));
+                        let _ = titlebar_wv.set_bounds(tb);
+                        let _ = content_wv.set_bounds(ct);
                     }
                     maybe_save_window_state(&app_handle);
                 }
                 if let WindowEvent::Moved(_) = event {
-                    health::note_window_event("Moved", String::new());
                     maybe_save_window_state(&app_handle);
                 }
             });
@@ -1994,9 +1974,7 @@ pub fn run() {
                                 .map(|w| w.is_visible().unwrap_or(false))
                                 .unwrap_or(false);
                             if visible {
-                                let _ = app
-                                    .get_window("main")
-                                    .map(|w| health::traced("window.hide:tray", || w.hide()));
+                                let _ = app.get_window("main").map(|w| w.hide());
                             } else {
                                 show_window(app);
                             }
@@ -2023,18 +2001,6 @@ pub fn run() {
 
             // 启动状态机（后台线程）：探测端口 → 必要时拉起服务 → 就绪后导航内容 webview。
             append_log("setup: 完成（窗口与 webview 就绪）");
-            // 健康埋点（0.1.1，2026-09-17）：日志 + 看门狗线程。本版只观测、不干预
-            // ——不改既有行为，目的是下次 WebView2 卡死时留下壳内视角的现场。
-            {
-                let mut health_log = log_path();
-                health_log.set_file_name("shell-health.log");
-                health::init(health_log, std::process::id());
-                #[cfg(windows)]
-                match window.hwnd() {
-                    Ok(hwnd) => health::start_watchdog(hwnd.0 as isize),
-                    Err(e) => append_log(&format!("health: 取 hwnd 失败，看门狗未启动: {e}")),
-                }
-            }
             run_startup(app.handle().clone());
             Ok(())
         })

@@ -550,6 +550,22 @@ injected.uiSession.pendingInteractions, ... }); ctx.effect(() => bridge.start(),
   看门狗应在 2 次采样（6s）内 dump 且只 dump 一次；日常运行零 dump。临时脚本在
   `/tmp/dsh-shell-perf\`（不入库）。
 
+  **2026-09-18 收尾（0.1.2）：上面这套 0.1.1 埋点已整体移除**——删掉 `src-tauri/src/health.rs`
+  整块（607 行）、lib.rs 全部接入（14 处 `traced` + 2 处 `note_window_event` + `mod health;` +
+  setup 里的看门狗线程与 `shell-health.log` 初始化），Cargo.toml 的
+  `Win32_System_Threading` / `Win32_System_Diagnostics_ToolHelp` / `Win32_System_ProcessStatus`
+  三个 feature 一并回退；壳行为回到 0.1.0，只保留 `shell.log` 的基础日志（启动 / 导航 / 通知 /
+  托盘 / 窗口焦点 / 错误），够后续排查其它问题。**同时修正本条的两处结论**：
+  「句柄稳定 → 不是 #5672」**不成立**（起旋瞬间句柄 +64/+4、结束后回落，是伴随量不是判据）；
+  「一旦自旋就不会自愈」**也不成立**（自旋随上游负载停止而结束，09-17 那次 33 分钟是「刚停又被
+  点着」的首尾相接形态，实测 12:18–12:20 五连发、间隔仅 3~5 秒）。根因最终定性在壳之外：
+  **Chromium browser 进程忙循环**，Chrome 153.0.8010.52 / Edge 153.0.4234.32 / WebView2
+  153.0.4234.32 三宿主线程级形态同构（单个 tid `Running`+`AboveNormal` 吃满单核、其余线程
+  全 Wait、句柄不动、renderer 只是正常重渲染），触发器是 DSH 前端「拖滚动条 / 拖分栏手柄」这条
+  未节流的高频 `pointermove` 路径（干净 profile、移除全部第三方插件后仍复现）；0.1.3 里那版
+  「ShowWindow 隐藏+显示打断自旋」的自动干预随本次清理一并移除。**取证一律走壳外脚本**
+  （`/tmp/dsh-shell-perf\`，不入库）；需要再观测时优先扩展外部脚本，不要再往壳里加埋点。
+
 - **2026-09-17（dsh 0.1.6-alpha.2 升级：设置入口换槽位 + 会话状态源第三次搬家）**：
   alpha.1 → alpha.2 只隔 2.5 天，但包面很大（74 个子包全量发版；新增 6 个：`dsh-hmr` /
   `dsh-plugin-manager` / `ui-plugin-manager` / `ui-sidebar-browser` / `workspace-changes` /
