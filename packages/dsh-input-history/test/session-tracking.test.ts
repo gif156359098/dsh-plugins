@@ -1,0 +1,141 @@
+// 2026-09-20 回归钉子：真实 apply 的会话接线（插件不得「静默变哑」）。
+//
+// 事故背景：0.1.6-alpha.2 起 list 快照无 current，插件读不到当前会话 →
+// ① 从不请求 /api/dsh-input-history；② keydown 处理器拿不到 SessionInput；
+// ③ 菜单守卫恒 false 直接放行。三处都是「无异常、无日志、纯静默」，
+// 因此必须由接线测试钉死：**只要列表里有 mainView 持有的会话，就必须发起拉取**。
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type {
+  SessionListState,
+  SessionSummary,
+} from '@deepseek-ai/dsh-api-session-controller/client'
+import { apply } from '../src/client/index'
+
+describe('客户端接线：当前会话解析与历史拉取', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+  let listeners: Record<string, Array<(event: unknown) => void>>
+  let listSnapshot: SessionListState
+
+  beforeEach(() => {
+    listeners = {}
+    // 只桩掉 apply 用到的两个 DOM 入口（测试不覆盖按键手势本身，
+    // 按键端到端行为由 scripts/probes 的真实页面断言覆盖）。
+    vi.stubGlobal('document', {
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        ;(listeners[type] ??= []).push(fn)
+      },
+      removeEventListener: () => {},
+    })
+    fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ entries: [], total: 0, hasMore: false }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    listSnapshot = makeList([{ id: 'sess-1', mainView: 1 }])
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function makeList(rows: Array<{ id: string; mainView?: number }>): SessionListState {
+    const byId: Record<string, SessionSummary> = {}
+    for (const r of rows) {
+      byId[r.id] = {
+        id: r.id,
+        displayTitle: r.id,
+        running: false,
+        blank: false,
+        updatedAt: 0,
+        retainedBy: r.mainView === undefined ? {} : { mainView: r.mainView },
+      } as unknown as SessionSummary
+    }
+    return {
+      ids: rows.map((r) => r.id),
+      byId,
+      phase: 'ready',
+      subagentsByParent: {},
+      jobsBySession: {},
+    } as unknown as SessionListState
+  }
+
+  function makeCtx() {
+    const effects: string[] = []
+    let notify = () => {}
+    const ctx = {
+      locale: { register: () => () => {}, bind: () => (key: string) => key },
+      settingsScope: { bind: () => ({ getSnapshot: () => ({ value: { maxEntries: 256 } }) }) },
+      slots: {
+        inject: (_key: string, run: () => unknown) => {
+          run()
+          return () => {}
+        },
+        register: () => () => {},
+      },
+      sessions: {
+        list: {
+          getSnapshot: () => listSnapshot,
+          subscribe: (fn: () => void) => {
+            notify = fn
+            return () => {}
+          },
+        },
+        scope: () => ({ tag: 'agent-scope' }),
+      },
+      uiConversation: {
+        binding: () => ({
+          target: () => ({
+            getSnapshot: () => ({ legacy: { nodes: [] } }),
+            subscribe: () => () => {},
+          }),
+        }),
+      },
+      conversation: { input: { for: () => ({ setDraft: () => {} }) } },
+      inputTriggers: { sessionOf: () => ({ menu: { getSnapshot: () => ({ open: false }) } }) },
+      effect: (fn: () => (() => void) | void, name?: string) => {
+        effects.push(name ?? '')
+        return fn()
+      },
+    }
+    return { ctx, effects, notify: () => notify() }
+  }
+
+  const requestedUrls = (): string[] => fetchMock.mock.calls.map((call) => String(call[0]))
+
+  it('apply 后必须为 mainView 持有的会话拉取历史（旧代码恒不拉取）', async () => {
+    const h = makeCtx()
+    apply(h.ctx as never)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(requestedUrls()[0]).toBe('/api/dsh-input-history?sessionId=sess-1&limit=256')
+  })
+
+  it('空白新会话（无 mainView 持有）→ 不拉取（与旧 current 的空白语义一致）', async () => {
+    listSnapshot = makeList([])
+    const h = makeCtx()
+    apply(h.ctx as never)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('会话切换到另一个 mainView 持有的会话 → 重新拉取（订阅生效）', async () => {
+    const h = makeCtx()
+    apply(h.ctx as never)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    listSnapshot = makeList([{ id: 'sess-2', mainView: 1 }])
+    h.notify()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(requestedUrls()[1]).toBe('/api/dsh-input-history?sessionId=sess-2&limit=256')
+  })
+
+  it('两个接线 effect 都已注册（会话跟踪 + 全局按键）', () => {
+    const h = makeCtx()
+    apply(h.ctx as never)
+    expect(h.effects).toContain('dsh-input-history: session tracking')
+    expect(h.effects).toContain('dsh-input-history: listeners')
+    expect(listeners.keydown?.length).toBe(1)
+    expect(listeners.input?.length).toBe(1)
+  })
+})

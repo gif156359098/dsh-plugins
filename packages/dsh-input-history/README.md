@@ -54,8 +54,9 @@ pnpm test         # 纯函数核心单测（56 用例）
 | 层 | 职责 |
 | --- | --- |
 | host `src/input-index.ts` | 订阅 `session/event` firehose 增量 fold 每会话用户输入索引（完整文本、LRU 16 会话）；冷启动用 `session.snapshotEvents()` 全量补齐 |
-| host `src/api.ts` | `connection.fetch.register` 注册 `GET /api/dsh-input-history?sessionId=&limit=`（官方认证自动生效；log-export 同款扩展点），返回 `{entries, total, hasMore:false}` |
+| host `src/api.ts` | `connection.fetch.register` 注册 `GET /api/dsh-input-history?sessionId=&limit=`（官方认证自动生效；`/api/file` 同款扩展点），返回 `{entries, total, hasMore:false}`。**注册必须带 `requestBody: 'buffered'`**：官方 `ConnectionFetchRoute` 该字段必填但漏填不报错，缺了会让 bridge 对 GET 走 streaming 分支（构造带 body 的 `Request` 抛 TypeError），路由恒返回一个无 body 的裸 400——详见 `src/index.ts` 的 `ConnectionFetchLike` 注释 |
 | host `src/index.ts` | 组装：事件订阅（global）+ manifest 设置项 `input-history.maxEntries`（`ctx.inject(['settings'])` 官方异步注入） |
+| client `session-current.ts` | **当前主视图会话判据**：0.1.6-alpha.2 起官方 `SessionListState` 已无 `current`（导航归视图所有者），改判「被 `mainView` 引用的会话」（官方 ui-layout / ui-workspace / ui-cordis 同款）。漏改会让插件全程静默失效（不拉取、不拦键、零报错） |
 | client `cache.ts` | 打开会话时拉取最近 `maxEntries` 条 + **chat 快照增量**（新发送消息在窗口尾部，同步追加） |
 | client `visual-line.ts` | 视觉行判定（pure `lineFromRects` + DOM 薄层 `resolveVisualLine`） |
 | client `settings-card.tsx` | 官方 PluginCard 同构设置卡片（CSS Modules + design token） |

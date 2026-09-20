@@ -39,12 +39,30 @@ export interface InputHistoryConfig {
   maxEntries: number
 }
 
-/** connection.fetch 的最小运行时形状（duck-type，避免 import 官方根类型）。 */
+/**
+ * connection.fetch 的最小运行时形状（duck-type，避免 import 官方根类型）。
+ *
+ * **`requestBody` 是必填项**（官方 `ConnectionFetchRoute.requestBody`：'buffered' |
+ * 'streaming'，见 dsh-client-connection/lib/types/rpc.d.ts）。漏填不会报错，但
+ * 会让路由彻底不可用——失败链（2026-09-20 实测）：
+ *   1. `registerFetchRoute` 原样存下 `requestBody: undefined`；
+ *   2. `createSharedFetchHandler.requestBodyMode()` 在「路径 + 方法命中」时
+ *      **返回该字段本身**（不是回退到 'buffered'）→ `undefined`；
+ *   3. bridge 的 `bodyMode === 'buffered'` 判定失败 → 走 streaming 分支
+ *      `new Request(url, { method: 'GET', body: Readable.toWeb(req), duplex: 'half' })`；
+ *   4. WHATWG Request 构造器抛 TypeError（"Request with GET/HEAD method cannot
+ *      have body"）→ 被 dsh-host-webserver 的兜底 catch 成 `res.writeHead(400)`
+ *      ——一个**无 body、无 content-type** 的裸 400。
+ * 现场特征：`/api/file`（官方同款路由，带 'buffered'）返回的是带 body 的业务
+ * 400，未注册路径返回 404 "not found"，而本路由恒为裸 400。
+ */
 interface ConnectionFetchLike {
   fetch: {
     register(route: {
       path: string
-      methods: readonly ('GET' | 'HEAD')[]
+      methods: readonly ('GET' | 'HEAD' | 'POST')[]
+      /** 必填：GET 只读路由用 'buffered'（`api/file` 同款）。 */
+      requestBody: 'buffered' | 'streaming'
       fetch(request: Request): Promise<Response>
     }): () => Promise<void>
   }
@@ -71,6 +89,8 @@ function createRouteRegistrar(get: (name: string) => unknown) {
     connection.fetch.register({
       path: '/api/dsh-input-history',
       methods: ['GET'],
+      // 见 ConnectionFetchLike 注释：漏掉 requestBody 会让本路由恒返回裸 400
+      requestBody: 'buffered',
       fetch: createHistoryHandler({
         maxEntries,
         entriesOf: (id) =>
@@ -153,17 +173,7 @@ export function apply(ctx: Context, config: InputHistoryConfig): void {
   eventBus.on(
     'session/event',
     (session, event) => {
-      const ev = event as SessionEvent
-      if (ev.type === 'user/message' || ev.type === 'turn/start' || ev.type === 'turn/end') {
-        const data = ev.data as { content?: { text?: string }[]; turn?: number } | undefined
-        const text =
-          ev.type === 'user/message'
-            ? (data?.content?.map((c) => c.text).filter(Boolean).join('|') ?? '')
-            : ''
-        // eslint-disable-next-line no-console
-        console.log('[dih-host]', (session as { id: string }).id.slice(0, 12), ev.seq, ev.type, String(text).slice(0, 30))
-      }
-      store.apply((session as { id: string }).id, ev)
+      store.apply((session as { id: string }).id, event as SessionEvent)
     },
     { global: true },
   )

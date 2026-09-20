@@ -10,8 +10,11 @@ import type { InputTriggerServiceContract } from '@deepseek-ai/dsh-client-ui-inp
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 // 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// 同上：ctx.sessions 声明由 dsh-api-session-controller/client 提供
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+// 同上：ctx.sessions 声明由 dsh-api-session-controller/client 提供。
+// 具名引入 SessionListState（0.1.6-alpha.2 起官方列表快照已无 current，
+// 当前会话判据见 session-current.ts）；具名类型 import 同时保证该包的
+// declare module 增强真的进入本 tsc 程序（空绑定的 `import type {}` 会被省略）。
+import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 // 类型级 import：Context.settingsScope + SettingsScope 类型
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
 import type { SettingsScopeBinder, SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -24,6 +27,7 @@ import { HistoryBadge } from './HistoryBadge.js'
 import { SettingsCard } from './settings-card.jsx'
 import { DEFAULT_MAX_ENTRIES } from './settings-model.js'
 import { InputHistoryCache, type HistoryRecord } from './cache.js'
+import { currentSessionId } from './session-current.js'
 import { arrowAllowed, resolveVisualLine, type VisualLine } from './visual-line.js'
 import {
   deriveEntries,
@@ -190,7 +194,6 @@ export function apply(ctx: ClientContext): void {
       if (recs.length > 0) {
         recs.sort((a, b) => a.seq - b.seq)
         cache.applyTail(recs)
-        // console.log('[dih] incr', recs.map((r) => r.seq + ':' + r.text.slice(0, 12)).join(','), '-> total', cache.records().length)
       }
     }
     sync()
@@ -199,8 +202,13 @@ export function apply(ctx: ClientContext): void {
 
   // 会话切换/首次解析：切换数据面（nav/cache 重置 + 拉取 + 增量重绑）
   ctx.effect(() => {
-    const off = ctx.sessions.list.subscribe(() => {
-      const id = ctx.sessions.list.getSnapshot().current
+    const sync = () => {
+      // 0.1.6-alpha.2 起 list 快照不再有 current（导航归视图所有者），
+      // 当前会话改按「被 mainView 持有的会话」解析，详见 session-current.ts。
+      // ctx.sessions.list 在官方 d.ts 里退化成 any（ObservableSnapshot 的内层
+      // import 解析失败 + skipLibCheck 静默），故在此显式标注官方类型。
+      const state = ctx.sessions.list.getSnapshot() as SessionListState | undefined
+      const id = currentSessionId(state)
       if (id !== current) {
         current = id
         nav.reset()
@@ -208,12 +216,9 @@ export function apply(ctx: ClientContext): void {
         triggerLoad()
         rebindChatIncrement()
       }
-    })
-    current = ctx.sessions.list.getSnapshot().current
-    nav.reset()
-    cache.reset(current)
-    triggerLoad()
-    rebindChatIncrement()
+    }
+    const off = ctx.sessions.list.subscribe(sync)
+    sync()
     return off
   }, 'dsh-input-history: session tracking')
 
@@ -256,29 +261,6 @@ export function apply(ctx: ClientContext): void {
    * 主数据面：host 索引查询结果缓存（complete 文本、窗口无关、有限容量）。
    * 降级面：查询失败且缓存无数据 → chat 窗口节点派生（现状行为兜底）。
    */
-  // function debugNav(tag: string): void {
-  //   const snap = cache.snapshot()
-  //   console.log(
-  //     '[dih] ' + tag,
-  //     JSON.stringify({
-  //       nav: { cursor: nav.get().cursor, len: nav.get().entries.length },
-  //       cache: {
-  //         session: String(snap.sessionId),
-  //         total: snap.total,
-  //         entries: snap.loading ? 'loading' : cache.records().length,
-  //         error: snap.error,
-  //       },
-  //       texts: (() => {
-  //         try {
-  //           return cache.texts().length
-  //         } catch {
-  //           return -1
-  //         }
-  //       })(),
-  //       navEntries: nav.get().entries.slice(0, 5),
-  //     }),
-  //   )
-  // }
   function freshEntries(): readonly string[] {
     try {
       const snap = cache.snapshot()
@@ -381,12 +363,8 @@ export function apply(ctx: ClientContext): void {
 
       const input = currentInput()
       if (!input) return
-      // debugNav('pre-' + dir)
 
       const result = navStep(nav.get(), dir, surface.getDraft(), freshEntries())
-      // debugNav(
-      //   'post-' + dir + ' draft=' + (result.draft === null ? 'null' : JSON.stringify(result.draft)),
-      // )
       if (result.draft === null) return
 
       e.preventDefault()
