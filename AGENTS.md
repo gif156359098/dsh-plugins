@@ -701,3 +701,29 @@ completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`bui
   真正的问题是门控 `&& !historyIncomplete` 把长会话的折叠关掉了（详见
   `docs/dsh-local-perf-patches.md` 第十节）。**方法论教训：不要在「看起来等价」的机制上做推断
   （hidden 是否等于不渲染），要用最小对照实验定论——这次推断错误的方向还正好是更悲观的一侧。**
+- **2026-09-20（dsh-turn-fold 复活重写 0.2.0：官方 API 版窗口策略）**：把已归档的
+  `packages-archived/dsh-turn-fold`（0.1.1 的 DOM 折叠实现）复活并**整体重写**为 0.2.0：
+  自动续页 + 空闲回收 + 组合包配置，**不改官方 DOM、不注入样式、不包装官方对象方法**。
+  复活步骤：`git mv packages-archived/dsh-turn-fold packages/dsh-turn-fold` → 删 package.json 的
+  `dsh.retired` → 删旧实现源码与测试 → 根 `pnpm install`（归档目录不在 workspace，移回后
+  必须重装才会被纳入 workspace 与聚合命令）。实现要点与真机数据见
+  `docs/dsh-local-perf-patches.md` 第十一节。**四条可复用的经验**：
+  ① **会话级"零 UI 探针"要挂 list 槽，别挂 single 槽**：想拿"当前显示的会话"（官方
+  `SessionStandardProps` 提供 `sessionId`）最省事的办法是注册一个渲染 `null` 的组件进会话级槽位，
+  但 `conversation.session.header.corner` 是 **single 且官方已占用** —— 再注册会抛
+  `single slot "…" already has a registration at priority 0 …`，**表现为页面里的一条未捕获异常，
+  其余注册照常执行、功能表面正常**（本次实测：探针没挂上，只从 console 才发现）。改用
+  **list** 槽 `conversation.session.header.utilities`，且**list 槽注册项必须有 `id`**（缺则
+  tsc 直接报 `Property 'id' is missing`）。**槽位清单与 kind/scope 在官方包 .d.ts 里可直接枚举**
+  （`'<name>': { kind: 'single'|'list'|'chain', scope: … }`），别靠猜。
+  ② **官方按钮按结构定位，不按文案**：官方「加载更早」按钮在 `[data-chat-flow]` 下**不属于任何
+  `data-chat-flow-key` 行**的包裹层里 —— 该结构跨语言稳定，文案（`chat.loadOlder`）会随 locale 变。
+  ③ **在途/运行状态用官方快照字段**：`SessionSnapshot` 有 `loadingOlder` 与 `running`，
+  比自己用"按钮 disabled / 找 DOM 标志"判断准确得多（本次先用后者，核实 .d.ts 后改为前者）。
+  ④ **profile 是 live 加载，装插件不需要重启 `dsh web`**：`dsh.profile.patchReload: "live"` 实测生效 ——
+  `pnpm install:local`（或定点替换 profile 内的 `lib/*.js`）后刷新页面即可：新插件的 client bundle
+  立刻出现在页面 `/plugins/??…` 资源列表里，host 半边的设置命名空间也随之注册，组合包配置卡片
+  当场可见。**这解除了"新插件必须重启服务、而服务正托管当前会话"的死结**（重启会杀掉正在进行的工作）。
+  验证手法：CDP 无头脚本（`/tmp/dsh-shell-perf\cdp.mjs` + `tf-verify.mjs`）驱动真实长会话，
+  断言「滚到顶部后 `scrollHeight` 增长（自动续页）」「回到底部空闲 90s 后 `scrollHeight` 回落且
+  `scrollTop` 精确贴底（回收无漂移）」「console 零异常」——三项实测通过（5033→14630→5033）。

@@ -20,6 +20,7 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | `packages/dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）            |
 | `packages/dsh-search-lib/`    | DSH 插件共享搜索库：MCP 直连（exa/通用搜索类）+ 算法预选（cordis.patch.yml 解析/工具识别/评分/缓存）                                                                      |
 | `packages/dsh-session-tools/` | DSH 会话工具：三点菜单 AI 重命名（按当前会话内容重新生成标题）+ 工作区清空会话（批量归档）                                                                                |
+| `packages/dsh-turn-fold/`     | 长会话窗口策略（官方 API 实现）：滚动接近顶部自动续页（等效点击官方「加载更早」，复用官方锚定）+ 空闲回收（`session.resync()`）；配置在侧栏「插件」页组合包配置           |
 | `packages/dsh-settings-sync/` | DSH settings sync via GitHub Gist（类 VSCode 设置同步：GitHub 账号备份/还原 DSH 完整环境）                                                                                |
 | `packages/dsh-desktop/`       | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下）                                                                                     |
 | `packages/dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 `optionalDependencies` 随 dsh-desktop 解析安装（未上架 npm） |
@@ -34,7 +35,6 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages-archived/dsh-at-file/`       | ~~输入框 `@` 快捷引用工作区文件/目录~~（**已退役**：官方 ui-reference 已覆盖 @ 文件/目录/会话引用，含下钻）                                                                                                                           |
 | `packages-archived/dsh-chat-timeline/` | ~~DeepSeek 官网式对话时间线导航栏（ScrollNav 复刻）~~（**已退役**：官方 0.1.2 起已内置对话时间线导航（ScrollNav），不再推荐使用）                                                                                                     |
-| `packages-archived/dsh-turn-fold/`     | ~~回合完成后自动折叠工具调用与思考过程~~（**已退役**：官方 0.1.2 起默认折叠过程内容与 System prompt）                                                                                                                                 |
 | `packages-archived/dsh-memsearch/`     | ~~持久跨 agent 记忆（capture/inject/recall + 记忆中心 UI）~~（**已废弃**：官方已提供第三方记忆 MCP 服务方案（Memorix），见 [连接第三方记忆 MCP 服务](https://deepseek-harness.github.io/deepseek-harness/guide/mcp-memory#启用一个)） |
 
 ### 其他目录

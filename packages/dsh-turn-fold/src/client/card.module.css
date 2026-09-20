@@ -1,0 +1,207 @@
+/* dsh-turn-status
+   PluginConfigForm.module.css + fields.module.css 的官方逐字镜像（官方包运行时只导出
+   类型，组件不可 import，故以同构 CSS Modules + 同款 token 承载）。
+
+   0.1.6-alpha.2 起插件配置渲染在侧栏「插件」页的组合包页面上（plugins.bundle.config，
+   只在 view: 'page' 请求）：页面自绘标题、图标与面包屑，条目只提供表单本体 ——
+   官方 PluginCard.module.css 已随该版删除，卡片外壳、折叠头、chevron、「未保存」徽标
+   全部不再属于这套 UI。官方表单也没有「放弃修改」控件：离开页面即丢弃暂存编辑。 */
+.form {
+  flex-direction: column;
+  display: flex;
+}
+.readOnly,
+.unavailable {
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.footer {
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  display: flex;
+}
+.failed {
+  min-width: 0;
+  color: var(--dsw-alias-label-error);
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.save {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-3);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 5px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.save:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+/* fields — official fields.module.css verbatim */
+.field {
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  display: flex;
+}
+.field + .field {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.head {
+  align-items: center;
+  gap: 8px;
+  display: flex;
+}
+.label {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.badges {
+  align-items: center;
+  gap: 8px;
+  display: inline-flex;
+}
+.badge {
+  white-space: nowrap;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+}
+.reset {
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.reset:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+.reset:disabled {
+  cursor: default;
+}
+.checkRow {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  margin: 0;
+}
+.checkRow input {
+  accent-color: var(--dsw-alias-button-info-fill);
+  margin: 0;
+  cursor: pointer;
+}
+.checkRow input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.input {
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-bg-layer-3);
+  height: 34px;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.input:focus-visible {
+  border-color: var(--dsw-alias-brand-primary);
+  outline: none;
+}
+.input:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+.inputInvalid {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+.invalid {
+  color: var(--dsw-alias-state-error-primary);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.hint {
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* 自有控件（官方 fields 无多行文本与 AI 入口）：沿用同一套 token 与边框基准 */
+.textarea {
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-bg-layer-3);
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 96px;
+  resize: vertical;
+}
+.textarea:focus-visible {
+  border-color: var(--dsw-alias-brand-primary);
+  outline: none;
+}
+.textarea:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+.gen {
+  appearance: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  padding: 1px 10px;
+  flex: none;
+}
+.gen:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.gen:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
