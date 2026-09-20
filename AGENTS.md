@@ -693,5 +693,11 @@ completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`bui
   `scripts/verify-dsh-local-patches.mjs`（自签 cookie 校验**服务端真的在发补丁后的 bundle**，四项全 ✓ 才算生效）。
   完整说明（升级后重放流程、判定阈值、浏览器控制台自检片段、官方修复后的收尾）见
   `docs/dsh-local-perf-patches.md`；上游报告与零 JS 复现页在 `/tmp/dsh-shell-perf\`（不入库）。
-  **教训：`hidden`/`display:none`/`content-visibility` 都是「节点还在」，对「节点重量」型卡顿无效；
-  要降重量必须让节点真的不进 DOM（窗口化或条件渲染）。**
+  **教训（2026-09-20 已修正，原判断被实测推翻）**：冻结压力 ∝ **被绘制/可命中测试**的 DOM 子树，
+  与「DOM 里有多少节点」无关 —— 零 JS 对照实验（`/tmp/dsh-shell-perf\lab-hide`，端口 3102）显示：
+  同一份 8,321 元素的重 DOM，**可见时卡死**，而 `display:none` / `visibility:hidden` /
+  `content-visibility:hidden` / `hidden="until-found"`（官方折叠同款）**四种隐藏方式全都不卡**
+  （`visibility:hidden` 连 layout 都照做也不卡 ⇒ 与 layout 成本无关）。因此**官方折叠本身是有效的**，
+  真正的问题是门控 `&& !historyIncomplete` 把长会话的折叠关掉了（详见
+  `docs/dsh-local-perf-patches.md` 第十节）。**方法论教训：不要在「看起来等价」的机制上做推断
+  （hidden 是否等于不渲染），要用最小对照实验定论——这次推断错误的方向还正好是更悲观的一侧。**
