@@ -673,3 +673,25 @@ completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`bui
   部署后 profile 内两个 bundle 与仓库构建 **SHA256 逐字节一致**，真机（CDP）断言：两条详情页
   `[data-plugin-config]` 为真、控制台渲染、设置弹窗导航只剩「通用设置/模型/内置插件/Agent 预设/
   已归档会话」、页面 console 零错误。
+
+- **2026-09-20（长会话「拖拽即卡死」定性为 Chromium UI 线程忙循环 → 三个本地性能补丁 + 重放文档）**：
+  用户在大会话里拖滚动条/分栏手柄/宽度手柄时整个浏览器冻结 30–140 秒（自愈、不丢数据）。外部采样定性：
+  浏览器主进程**单线程 100% 单核**、线程起始地址 `chrome.exe+0x21A170`、优先级 AboveNormal、
+  RIP 稳定落在 `chrome.dll+0xAD1xxxx` / `+0x3A86xxx`；期间 renderer CPU 几乎不增长、`IsHungAppWindow=true`。
+  Chrome/Edge/WebView2 153.x 全复现，干净 profile 同样复现。**六个零 JS 静态页对照实验**把变量拆开：
+  与前端 JS 无关（拖**原生滚动条**——不派发页面事件——照样冻结）、与 CSS 无关（同一份 DOM 删光样式仍冻结），
+  决定性变量是 **DOM 深度重量 = 元素数 × 平均嵌套深度**：≤2.1 万从不冻结、≥7.2 万稳定冻结（大会话 ≈9.2 万）。
+  已实测无效：rAF 合并、限频 8 次/秒、消除强制重排、回合级 `content-visibility`（主线程 −37%）、
+  去掉自定义 `::-webkit-scrollbar`（−33%）、外部最小化/还原、SuspendThread(热点线程)、杀 renderer 进程
+  （忙循环自我维持，只能自行耗尽）。**根因在 Chromium，本地只能做「数量级削减」**，故直改官方客户端逻辑：
+  ① `dsh-api-session-controller` 会话可见窗口 50→12（`maxMessages`，含 `loadOlder`；`loadThrough` 200→100）；
+  ② `dsh-client-ui-chat` 折叠门控去掉 `&& !historyIncomplete`（官方只要有更早历史未加载就把整篇折叠关掉，
+  思维链/工具行全部展开渲染 —— 用户可见的官方缺陷）；
+  ③ 折叠改**真卸载**（官方 `useSearchableHidden` 只挂 `hidden="until-found"`，**节点仍在 DOM**，
+  所以官方折叠对本次卡顿毫无帮助）。工具与流程：`scripts/dsh-local-patches.mjs --apply|--revert|--version`
+  （自动发现 pnpm 各代际、锚点失配明确告警、备份到 `~/.dsh/patches/dsh-local-patches/`）+
+  `scripts/verify-dsh-local-patches.mjs`（自签 cookie 校验**服务端真的在发补丁后的 bundle**，四项全 ✓ 才算生效）。
+  完整说明（升级后重放流程、判定阈值、浏览器控制台自检片段、官方修复后的收尾）见
+  `docs/dsh-local-perf-patches.md`；上游报告与零 JS 复现页在 `/tmp/dsh-shell-perf\`（不入库）。
+  **教训：`hidden`/`display:none`/`content-visibility` 都是「节点还在」，对「节点重量」型卡顿无效；
+  要降重量必须让节点真的不进 DOM（窗口化或条件渲染）。**
