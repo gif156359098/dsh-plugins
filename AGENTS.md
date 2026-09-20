@@ -863,3 +863,22 @@ completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`bui
   真实可见窗口里同一次拖拽能把 `Input.dispatchMouseEvent` 堵到 **>15s**。⇒ 冻结/卡顿类问题**必须在真实可见窗口里
   复现**，headless 只能做功能断言；而"我自己 launch 的 headful 窗口可能根本不上屏合成"，所以这类复现要么请用户
   亲自开一个带 `--remote-debugging-port` 的窗口，要么明确说明无法复现。
+
+- **2026-09-21（"冻结没管住布局"：width 被 flex-basis 忽略；顺带把探针 profile 的种数据自动化）**：
+  用户实测反馈"dragFreeze 效果不明显，拖拽中正文照样重排（3 行变 2 行）"。根因：冻结只写了内联
+  `width`，而 `[data-chat-flow]` 是 **flex 子项**，主轴尺寸由 `flex-basis` 决定 ⇒ `width`
+  被布局忽略。**教训：给容器"钉尺寸"必须钉布局实际采用的那一维**——flex 子项要
+  `flex-grow/shrink/basis`，grid 子项要 `grid-area`/`justify-self`，只写 `width` 在 block
+  布局里对、在 flex 里静默失效（注意冻结瞬间宽度确实等于原值，肉眼与 `getBoundingClientRect`
+  都看不出问题，只有拖动后才暴露）。另：**一律用 flex 长手属性**——简写 `flex` 的
+  `removeProperty('flex')` 清不干净（jsdom 里长手残留，单测当场抓出）。
+  验收指标也要选对：**"正文容器宽度是否跟随列宽"才是判据，"行数"只在跨过换行边界时才变**
+  （本次 A/B：冻结关掉时容器 835→745，行数却仍是 19 行 ⇒ 只看行数会把"没生效"误判成"生效"）。
+  同时把探针 profile 的种数据全自动化（`scripts/probes/drag-freeze.mjs`，不再需要用户手点）：
+  ① hero 判定 = `[data-composer-seat] button[aria-label="选择工作区"]` 是否存在，点击后
+  **弹窗不是 `role=dialog`**，条目是 `button[class*="_item_"]`（hero 上那个同名按钮是
+  `pXSMma_workspace`，按 innerText 找会点错）；② 会话行是 `[class*="sessionRow"]`，选行必须
+  **同时排除"进行中"与"最近几分钟"**（第一行是"新会话"、没有时间戳，只按"无进行中"过滤会点到它
+  ⇒ 打开空白会话、断言全灭）；③ **`--keep-open` 的窗口跨 pwsh 调用留不住**（工具调用结束即回收
+  子进程、调试端口随之关闭）⇒ 种数据与断言必须在**同一次运行**内完成，不能"先种好再分步迭代"；
+  ④ 探针 Chrome 每次跑完自动退出，所以"端口无响应"是正常现象，不是崩溃。

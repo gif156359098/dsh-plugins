@@ -45,10 +45,21 @@ describe('installDragFreeze', () => {
     expect(freeze.active()).toBe(true)
     expect(flow?.style.width).toBe('640px')
     expect(flow?.style.contain).toBe('layout paint style')
+    // 只写 width 会被 flex 布局忽略（第一版实测"看起来冻结了、正文照样重排"）⇒ 必须同时钉住 flex
+    expect(flow?.style.flexGrow).toBe('0')
+    expect(flow?.style.flexShrink).toBe('0')
+    expect(flow?.style.flexBasis).toBe('640px')
+    expect(flow?.style.minWidth).toBe('640px')
+    expect(flow?.style.maxWidth).toBe('640px')
     fire('pointerup', handle)
     expect(freeze.active()).toBe(false)
     expect(flow?.style.width).toBe('')
     expect(flow?.style.contain).toBe('')
+    expect(flow?.style.flexBasis).toBe('')
+    expect(flow?.style.flexGrow).toBe('')
+    expect(flow?.style.flexShrink).toBe('')
+    expect(flow?.style.minWidth).toBe('')
+    expect(flow?.style.maxWidth).toBe('')
     freeze.dispose()
   })
 
@@ -98,6 +109,28 @@ describe('installDragFreeze', () => {
     expect(freeze.active()).toBe(false)
     expect(flow?.style.width).toBe('')
     freeze.dispose()
+  })
+
+  it('手柄判定有 cursor: col-resize 兜底（官方换手柄结构时不至于失效）', () => {
+    const { handle, flow } = mount()
+    handle.setAttribute('role', 'separator')
+    const freeze = install({ enabled: () => true })
+    const view = document.defaultView as unknown as {
+      getComputedStyle: (el: Element) => CSSStyleDeclaration
+    }
+    const original = view.getComputedStyle
+    view.getComputedStyle = ((el: Element) =>
+      el === handle
+        ? ({ cursor: 'col-resize' } as unknown as CSSStyleDeclaration)
+        : original.call(window, el)) as typeof view.getComputedStyle
+    try {
+      handle.removeAttribute('role')
+      fire('pointerdown', handle)
+      expect(freeze.active()).toBe(true)
+      expect(flow?.style.width).toBe('640px')
+    } finally {
+      view.getComputedStyle = original
+    }
   })
 
   it('dispose 会还原样式并停止响应', () => {

@@ -35,10 +35,40 @@ export interface DragFreezeHandle {
 }
 
 const DEFAULT_TARGETS = ['[data-chat-flow]', '[data-conversation-content]'] as const
-const DEFAULT_HANDLES = ['[data-side]', '[role="separator"]'] as const
+/** 尺寸手柄：官方左侧栏手柄、通用 separator、dockkit 分栏手柄（另有 cursor 兜底）。 */
+const DEFAULT_HANDLES = [
+  '[data-side]',
+  '[role="separator"]',
+  '[data-dockkit-split-button]',
+  '[data-dockkit-split]',
+  '[data-dockkit-split-handle]',
+] as const
+/** 光标为"可拖拽调尺寸"形状时也视为手柄（官方换手柄结构时的兜底）。 */
+const RESIZE_CURSORS = new Set(['col-resize', 'ew-resize', 'row-resize', 'ns-resize'])
 const CONTAIN_VALUE = 'layout paint style'
+/**
+ * 冻结时写入的属性。
+ * **必须同时锁 flex**：flex 子项的主轴尺寸由 flex-basis 决定，只写 width 会被布局忽略
+ * （第一版即因此"看起来冻结了、正文照样重排"）。
+ */
+// 用 flex 长手属性而非 flex 简写：简写 removeProperty 不一定清得掉（jsdom 复现，浏览器同源风险）
+const FROZEN_PROPS = [
+  'width',
+  'min-width',
+  'max-width',
+  'flex-grow',
+  'flex-shrink',
+  'flex-basis',
+  'contain',
+] as const
 /** 冻结标记：还原时按标记查找，避免依赖捕获值（多实例/重载后也能自愈）。 */
 const FROZEN_ATTR = 'data-turn-fold-drag-frozen'
+
+interface SavedProp {
+  name: string
+  value: string
+  priority: string
+}
 
 /** 安装拖拽冻结；返回句柄用于查询状态与卸载。 */
 export function installDragFreeze(doc: Document, options: DragFreezeOptions): DragFreezeHandle {
@@ -47,7 +77,7 @@ export function installDragFreeze(doc: Document, options: DragFreezeOptions): Dr
   const maxHoldMs = options.maxHoldMs ?? 10_000
 
   let pointerId: number | null = null
-  let frozenCount = 0
+  let frozen: { element: HTMLElement; previous: SavedProp[] } | null = null
   let safety: ReturnType<typeof setTimeout> | null = null
   let disposed = false
 
@@ -62,7 +92,16 @@ export function installDragFreeze(doc: Document, options: DragFreezeOptions): Dr
   const matchesHandle = (node: EventTarget | null): boolean => {
     const element = node as Element | null
     if (element === null || typeof element.closest !== 'function') return false
-    return handles.some((selector) => element.closest(selector) !== null)
+    if (handles.some((selector) => element.closest(selector) !== null)) return true
+    // 兜底：官方换了手柄结构时，按 computed cursor 认（向上最多 4 层）
+    const view = doc.defaultView
+    if (view === null) return false
+    let current: Element | null = element
+    for (let depth = 0; current !== null && depth < 4; depth += 1) {
+      if (RESIZE_CURSORS.has(view.getComputedStyle(current).cursor)) return true
+      current = current.parentElement
+    }
+    return false
   }
 
   const release = (reason: string): void => {
@@ -71,14 +110,19 @@ export function installDragFreeze(doc: Document, options: DragFreezeOptions): Dr
       safety = null
     }
     pointerId = null
-    if (frozenCount === 0) return
-    frozenCount = 0
-    // 注意：tsconfig 未启用 DOM.Iterable，NodeList 不能直接 for...of
-    for (const element of Array.from(doc.querySelectorAll('[' + FROZEN_ATTR + ']'))) {
-      if (!(element instanceof HTMLElement)) continue
-      element.removeAttribute(FROZEN_ATTR)
-      element.style.width = ''
-      element.style.contain = ''
+    if (frozen === null) return
+    const { element, previous } = frozen
+    frozen = null
+    for (const prop of previous) {
+      if (prop.value === '') element.style.removeProperty(prop.name)
+      else element.style.setProperty(prop.name, prop.value, prop.priority)
+    }
+    element.removeAttribute(FROZEN_ATTR)
+    // 自愈：页面热更/旧实例卸载残留的冻结标记，一并清掉
+    for (const stale of Array.from(doc.querySelectorAll('[' + FROZEN_ATTR + ']'))) {
+      if (!(stale instanceof HTMLElement)) continue
+      stale.removeAttribute(FROZEN_ATTR)
+      for (const name of FROZEN_PROPS) stale.style.removeProperty(name)
     }
     options.log?.('拖拽结束（' + reason + '）：恢复正文重排')
   }
@@ -89,10 +133,24 @@ export function installDragFreeze(doc: Document, options: DragFreezeOptions): Dr
     // 空白会话没有正文可冻结：不进入冻结态，避免留下无意义的内联样式
     if (target === null) return false
     const width = Math.round(target.getBoundingClientRect().width)
+    const previous: SavedProp[] = FROZEN_PROPS.map((name) => ({
+      name,
+      value: target.style.getPropertyValue(name),
+      priority: target.style.getPropertyPriority(name),
+    }))
+    if (width > 0) {
+      const px = width + 'px'
+      // flex 布局下 width/min/max 都可能被 flex-basis 覆盖 ⇒ 同时钉住 flex 基础尺寸
+      target.style.setProperty('width', px, 'important')
+      target.style.setProperty('min-width', px, 'important')
+      target.style.setProperty('max-width', px, 'important')
+      target.style.setProperty('flex-grow', '0', 'important')
+      target.style.setProperty('flex-shrink', '0', 'important')
+      target.style.setProperty('flex-basis', px, 'important')
+    }
+    target.style.setProperty('contain', CONTAIN_VALUE, 'important')
     target.setAttribute(FROZEN_ATTR, '1')
-    if (width > 0) target.style.width = width + 'px'
-    target.style.contain = CONTAIN_VALUE
-    frozenCount = 1
+    frozen = { element: target, previous }
     safety = setTimeout(() => release('超时兜底'), maxHoldMs)
     options.log?.('拖拽开始：冻结正文宽度 ' + width + 'px（期间不重排）')
     return true
@@ -127,7 +185,7 @@ export function installDragFreeze(doc: Document, options: DragFreezeOptions): Dr
   doc.defaultView?.addEventListener('blur', onInterrupt)
 
   return {
-    active: () => frozenCount > 0,
+    active: () => frozen !== null,
     dispose() {
       if (disposed) return
       disposed = true
