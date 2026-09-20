@@ -15,6 +15,9 @@ export const zh = {
     '停留在最新内容且空闲后，把已加载窗口收回尾部一页（释放内存；向上滚动会再补齐）',
   'card.recycleDelaySeconds': '空闲多久后回收（秒）',
   'card.recycleDelaySecondsHint': '默认 90；越大越保守',
+  'card.dragFreeze': '拖拽手柄时冻结正文重排',
+  'card.dragFreezeHint':
+    '拖尺寸手柄期间正文不重排（宽度冻结，松手后一次性重排）；缓解流式输出时拖拽卡顿，默认关闭',
   'card.unavailable': '设置暂不可用（宿主未加载或未启用）',
   'card.readOnly': '当前只读，无法修改设置',
   'card.saveFailed': '保存失败，请重试',
@@ -24,6 +27,9 @@ export const zh = {
 }
 
 export const en = {
+  'card.dragFreeze': 'Freeze transcript reflow while dragging',
+  'card.dragFreezeHint':
+    'Keep the transcript from reflowing while dragging the resize handle (single reflow on release); mitigates stutter during streaming, off by default',
   'card.description':
     'Long-session protection: auto-paging and idle recycling on official APIs (no DOM rewriting)',
   'card.enabled': 'Enabled',

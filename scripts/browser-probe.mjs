@@ -63,6 +63,7 @@ function parseArgs(argv) {
     else if (arg === '--assert-no-errors') options.assertNoErrors = true
     else if (arg === '--quiet') options.quiet = true
     else if (arg === '--no-wait') options.waitForApp = false
+    else if (arg === '--no-navigate') options.noNavigate = true
     else if (arg === '--script') options.script = next()
     else if (arg === '--click-text') options.clickText = next()
     else if (arg === '--wait-text') options.waitText = next()
@@ -89,6 +90,7 @@ const HELP = [
   '  --script <file.mjs>              自定义场景脚本（default 导出 async ({ session, waitFor }) => …）',
   '  --click-text "<文案>"            按文案点击（配合 --wait-text 等待结果）',
   '  --wait-text "<文案>"             等待页面出现该文案',
+  '  --no-navigate                    不导航（挂到已打开的页面上读数据，保留页面内状态）',
   '',
   '选项: --origin --port --profile --chrome --headful --keep-open --json --assert-no-errors --quiet',
 ].join('\n')
@@ -121,7 +123,7 @@ async function main() {
     return 0
   }
 
-  const session = await openApp(options)
+  const session = await openApp({ ...options, navigate: options.noNavigate !== true })
   let exitCode = 0
   try {
     // 页面是异步渲染的：先等外壳就绪，避免 --eval 撞上 document.body === null

@@ -20,6 +20,7 @@ export interface CardSnapshot {
   recycle: boolean
   recycleDelaySecondsText: string
   recycleDelaySecondsInvalid: boolean
+  dragFreeze: boolean
   /** 暂存值与已提交设置是否不同。 */
   dirty: boolean
 }
@@ -32,6 +33,7 @@ export interface CardModel {
   setLoadTriggerScreensText(value: string): void
   setRecycle(value: boolean): void
   setRecycleDelaySecondsText(value: string): void
+  setDragFreeze(value: boolean): void
   save(): Promise<void>
 }
 
@@ -82,10 +84,12 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       recycle,
       recycleDelaySecondsText: delayText,
       recycleDelaySecondsInvalid: delay === null,
+      dragFreeze,
       dirty:
         enabled !== committed.enabled ||
         autoLoadOlder !== committed.autoLoadOlder ||
         recycle !== committed.recycle ||
+        dragFreeze !== committed.dragFreeze ||
         triggerText !== committedTrigger ||
         delayText !== committedDelay,
     }
@@ -100,6 +104,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   let enabled: boolean
   let autoLoadOlder: boolean
   let recycle: boolean
+  let dragFreeze: boolean
   let triggerText: string
   let delayText: string
 
@@ -108,6 +113,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
     enabled = committed.enabled
     autoLoadOlder = committed.autoLoadOlder
     recycle = committed.recycle
+    dragFreeze = committed.dragFreeze
     triggerText = String(committed.loadTriggerScreens)
     delayText = String(committed.recycleDelaySeconds)
   }
@@ -149,6 +155,10 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       recycle = value
       publish()
     },
+    setDragFreeze(value) {
+      dragFreeze = value
+      publish()
+    },
     setRecycleDelaySecondsText(value) {
       delayText = value
       publish()
@@ -165,6 +175,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
         await scope.set('loadTriggerScreens', trigger)
         await scope.set('recycle', recycle)
         await scope.set('recycleDelaySeconds', delay)
+        await scope.set('dragFreeze', dragFreeze)
         status = ''
       } catch {
         status = 'error'

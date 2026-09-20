@@ -802,3 +802,64 @@ completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`bui
   验证手法：CDP 无头脚本（`/tmp/dsh-shell-perf\cdp.mjs` + `tf-verify.mjs`）驱动真实长会话，
   断言「滚到顶部后 `scrollHeight` 增长（自动续页）」「回到底部空闲 90s 后 `scrollHeight` 回落且
   `scrollTop` 精确贴底（回收无漂移）」「console 零异常」——三项实测通过（5033→14630→5033）。
+- **2026-09-20（dsh-input-history 在 0.1.6-alpha.2 静默失效：会话状态源又搬了一次家 + host 漏填必填的 requestBody）**：
+  用户报「↑ 回忆历史输入在新版本里完全失效」。真实页面复现：会话有 25 行、composer 已聚焦、连按 ↑ 三次——
+  草稿恒为 `""`、徽标不出现、**零页面异常、零 console**。两处独立根因：
+  ① **客户端读了一个已不存在的字段**：`SessionListState.current` 在 0.1.6-alpha.2 被移除（导航归视图所有者），
+  `ctx.sessions.list.getSnapshot().current` 恒 `undefined` → 会话 id 恒空 → `cache.reset(undefined)` 提前返回 →
+  `currentInput()` 解析不到 SessionInput → 按键守卫直接放行按键：**不发请求、不报错、功能全灭**。官方本版的
+  「当前会话」idiomatic 写法：`Object.values(state.byId).find((s) => (s.retainedBy.mainView ?? 0) > 0)?.id`
+  （ui-layout / ui-workspace / ui-cordis / settings-general 同款）。修复落点
+  `packages/dsh-input-history/src/client/session-current.ts`。**编译期为什么没拦住**：`import type {}`
+  空绑定不保证把该包的模块增强带进 TS program，且 `skipLibCheck: true` 会把「内层 .d.ts 解析不到」静默降级成
+  `any`——读一个不存在的字段照样 typecheck 全绿。**消费官方客户端结构一律用「具名」type-only import**
+  （同 2026-09-11 那条）。② **host 半边漏填必填的 `ConnectionFetchRoute.requestBody`**（`'buffered'|'streaming'`）：
+  官方 `createSharedFetchHandler.requestBodyMode()` 是「路径+方法命中就返回该字段本身」，拿到 `undefined` →
+  走 streaming 分支 → `new Request(url, { method: 'GET', body: Readable.toWeb(req), duplex: 'half' })` 抛
+  `TypeError: Request with GET/HEAD method cannot have body.` → webserver 捕获后 `res.writeHead(400); res.end()`。
+  **判别特征：插件路由返回「裸 400」——无 body、无 content-type、无 CSP 头**；同机对照官方 `/api/file` 的 400
+  带 body（`missing path`）+ 完整头，不存在的路由是 404 `not found`。官方代码运行时取证（临时脚本调真实
+  `HostConnectionService.prototype.registerFetchRoute`）：修前 `requestBodyMode = undefined` /
+  bridge `{branch:'streaming', threw:true}`，修后 `'buffered'` / `{branch:'buffered', threw:false}`；
+  顺带确认 `assertFetchRoute` **不校验**该字段，所以漏填只有运行时才炸。**duck-typed 接口抄官方签名时，
+  必填字段漏一个就是一个静默的运行时 400。**
+  回归钉子：`scripts/probes/input-history.mjs`（场景：打开有历史的会话 → 真实鼠标点 composer → ↑ → 断言
+  「插件确实请求了 `/api/dsh-input-history`」「草稿被换成历史文本」「`历史 n/m` 徽标出现」「零页面异常」）
+  - 9 个单测（`test/session-current.test.ts`、`test/session-tracking.test.ts`，后者用真实 `apply()` +
+    记录式假 ctx）。**反向验证**：改回读 `.current` → 5 个用例失败；把修复前的 `client.js` 放回 profile →
+    场景 `ok:false` + `插件发起过API请求:false`（静默失效原样复现）。**修完 host 必须重启 `dsh web`**：
+    客户端 bundle 按请求读、刷新页面即生效，但 host 路由注册在进程内存里——只换文件不重启，
+    `/api/dsh-input-history` 仍是那个裸 400（插件降级到「窗口内可见历史」的旧路径，表面能用、拿不到完整历史）。
+- **2026-09-20（浏览器探针两个新坑：会话行/工作区行同为 treeitem；composer 草稿按会话持久化）**：
+  ① **`[role=treeitem]` 同时匹配工作区（project）行与会话行**：project 行带 `aria-expanded`、session 行带
+  `aria-selected`（**用 aria 属性区分，别用哈希类名**）。探针候选若不过滤会点到分组头——**点它只折叠/展开分组、
+  不切会话**，于是「打开会话」的断言在**上一个会话**上照常通过，看起来一切正常（实测
+  `打开的会话: "Downloads"` 其实是工作区名）。修复：候选与点击一律用 `[role=treeitem][aria-selected]`。
+  ② **composer 草稿按会话持久化在 `localStorage['dsh.conversation.<sessionId>']`（`{"draft":…}`）**，↑ 回忆
+  必然改草稿 → 探针会给用户留下残稿（本次确实污染了 3 个历史会话的输入框，事后逐一清空）。场景必须自带草稿
+  卫生：**草稿非空就跳过该会话**（绝不覆盖用户正在写的草稿）、跑完清回空、并**读 localStorage 核对「落盘值」
+  也空了**——只读 DOM 只能说「编辑器此刻是空的」，本次出现过「DOM 已空、重新打开又是旧草稿」的假绿。
+  另：**别去打开正在运行的会话**，页面要接流式内容，`Runtime.evaluate` 会被拖到 60s 超时（全量盘点草稿的
+  探针因此反复超时）。
+
+- **2026-09-21（拖拽尺寸手柄卡顿：官方其实已节流，成本在"每帧 resize 重渲染"；顺便踩到工装会劫持用户的窗口）**：
+  用户报"新会话只有一轮、AI 流式输出中拖会话区尺寸手柄就卡几秒"。**先纠正本文件 2026-09-18 收尾里的措辞**
+  ——那里写"触发器是 DSH 前端『拖滚动条 / 拖分栏手柄』这条**未节流**的高频 pointermove 路径"，
+  实测官方**是节流的**：`dsh-client-ui-layout` 的 `DragHandle` 注释即 "pointer capture, **rAF-throttled**
+  dx reports"，`onPointerMove` 用 `frame.current ??= requestAnimationFrame(...)`，`onPointerUp` 还会
+  `cancelAnimationFrame`。真正的成本在它下游：`AppFrame` 的 `ResizeObserver → actions.setViewportWidth(width)`，
+  而 `AppFrame` 订阅 `layoutInfo.viewportWidth` ⇒ **每拖拽帧都重渲染整棵三栏框架（含会话列）**；
+  同时 `dsh-client-ui-conversation` 里有 8 处 `flushSync`、全仓库 `startTransition`/`useDeferredValue`
+  **0 处** ⇒ 流式更新是同步优先级、不会给拖拽让路。**"某条交互路径卡"要先分清是"事件太密"还是
+  "每帧的渲染成本太高"——前者查节流，后者查订阅关系（本例就是 store 订阅把单列 resize 放大成全框架重渲染）。**
+  落地：`dsh-turn-fold` 0.3.0 增加 `dragFreeze` 开关（拖拽期间冻结正文重排，默认关闭，见
+  docs/dsh-local-perf-patches.md 第十二节）。
+  **工装侧两条硬教训**：① **对用户正在使用的窗口只能用 `--no-navigate`**——`Page.navigate` 会切会话、
+  清掉页面内状态，本次连续几次导航让用户看到"窗口老是切换会话"（我先误判成 DSH 的问题）；
+  ② `/json/list` 有多个标签时**必须优先选 DSH 那个标签**（否则挂到 about:blank 上，探针"装上了却读不到数据"），
+  `openApp` 已按 origin 前缀选目标。另：**遗留的无头探针实例会占着调试端口，使 `--headful` 启动被
+  "复用"而不产生窗口**（用户看不到窗口就是这个原因）——启动前先清掉端口上的旧实例。
+  **复现边界**：headless 合成拖拽（125Hz/2s）实测始终 ~10ms/次、57–60fps、零长任务，**复现不出真实窗口的卡顿**；
+  真实可见窗口里同一次拖拽能把 `Input.dispatchMouseEvent` 堵到 **>15s**。⇒ 冻结/卡顿类问题**必须在真实可见窗口里
+  复现**，headless 只能做功能断言；而"我自己 launch 的 headful 窗口可能根本不上屏合成"，所以这类复现要么请用户
+  亲自开一个带 `--remote-debugging-port` 的窗口，要么明确说明无法复现。

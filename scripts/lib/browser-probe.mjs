@@ -214,7 +214,10 @@ export async function openApp(options = {}) {
     extraArgs: options.extraArgs,
   })
   const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()
-  let page = list.find((target) => target.type === 'page')
+  // 优先选"正在打开 DSH 的标签"，避免多标签时挂到 about:blank 上（只读场景尤为重要）
+  let page =
+    list.find((target) => target.type === 'page' && String(target.url).startsWith(origin)) ??
+    list.find((target) => target.type === 'page')
   if (!page) {
     page = await (
       await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' })
@@ -235,7 +238,8 @@ export async function openApp(options = {}) {
     httpOnly: true,
     sameSite: 'Strict',
   })
-  await session.navigate(origin + (options.path ?? '/'))
+  // navigate: false —— 挂到"别人正在操作的页面"上读数据，不要重新加载（会清掉页面内状态）
+  if (options.navigate !== false) await session.navigate(origin + (options.path ?? '/'))
   return session
 }
 
