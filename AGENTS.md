@@ -43,6 +43,81 @@
 - 提交前 `pnpm lint && pnpm format` 须通过；全仓库代码已于 2026-08-21 一次性格式化，
   新代码同样受工具约束（docs/ 历史文档与 pnpm-lock.yaml 不在格式化范围）
 
+## 浏览器端自动验证（无头 Chrome + CDP）
+
+**客户端行为一律自己跑断言，不要让用户手动点开页面复现。** 这条已固化为一套入仓库的工装：
+`scripts/browser-probe.mjs`（CLI）+ `scripts/lib/browser-probe.mjs`（CDP/Chrome/场景库）+
+`scripts/lib/browser-auth.mjs`（认证 cookie 现签）+ `scripts/probes/conversation-window.mjs`
+（范例场景：自动续页 + 空闲回收）。它复用与 `verify-dsh-local-patches.mjs` 同一份认证逻辑，
+无第三方依赖（Node 内置 fetch/WebSocket）。
+
+### 为什么值得这么做
+
+- **运行时事实只有真实页面能给**：官方槽位是否已被占用、DOM 契约、滚动锚定、console 异常，
+  静态读代码全都看不到。本次实测就是靠**页面里的未捕获异常**才发现
+  `conversation.session.header.corner` 是已被占用的 single 槽（插件其余功能表面正常）。
+- **用户不必当测试机**：一条命令就能拿到"续页前/后 scrollHeight、行数、是否精确贴底"这类硬证据。
+- **可回归**：场景脚本入库后，改插件/改补丁都能重跑同一断言。
+
+### 常用命令
+
+```bash
+node scripts/browser-probe.mjs --check-auth                        # 自检：能现签认证 cookie（不打印任何密钥）
+node scripts/browser-probe.mjs --scenario conversation             # 当前会话视口指标（滚动位置/行数/折叠行/「加载更早」按钮）
+node scripts/browser-probe.mjs --scenario plugins-card --bundle dsh-turn-fold   # 打开侧栏「插件」页并断言配置表单
+node scripts/browser-probe.mjs --eval "document.title"             # 任意求值（默认先等应用外壳就绪，--no-wait 关闭）
+node scripts/browser-probe.mjs --wait "!!document.querySelector('[data-chat-flow-key]')"
+node scripts/browser-probe.mjs --poll "document.querySelectorAll('[data-chat-flow-key]').length" --seconds 120 --interval 10
+node scripts/browser-probe.mjs --click-text 插件 --wait-text 已安装
+node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs   # 复杂场景（多步 + 断言）
+```
+
+选项：`--origin`（默认 `http://127.0.0.1:3080`）、`--port`（Chrome 调试端口，默认 9333，同端口复用实例）、
+`--profile`、`--chrome`/`CHROME_PATH`、`--headful`（默认 `--headless=new`）、`--keep-open`、
+`--json`、`--assert-no-errors`（页面出现未捕获异常即退出码 1）、`--quiet`。
+`--script` 的脚本以 `default async ({ session, options, waitFor }) => 结果` 形式导出；
+未识别的 `--foo-bar 1` 会以 `options.fooBar` 透传给脚本。
+
+### 稳定 DOM 契约（用 data 属性，别用哈希类名）
+
+| 选择器                                                       | 含义                                                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `[data-conversation-scroll]`                                 | 会话滚动容器（`scrollTop/clientHeight/scrollHeight` 都在它身上） |
+| `[data-chat-flow]`                                           | 会话行容器；其子节点 `[data-chat-flow-key]` 是**会话行**         |
+| `[data-turn-process-hidden]`                                 | 被官方折叠隐藏的行                                               |
+| `[data-conversation-content]` / `data-content-phase`         | 会话主体与其阶段                                                 |
+| `[data-conversation-header-corner]` / `[data-composer-seat]` | header 角落与输入区席位                                          |
+| `[data-slot]`                                                | 官方槽位挂载点（每个 slot 一个）                                 |
+
+官方「加载更早」按钮的定位**按结构**：`[data-chat-flow]` 下**不属于任何 `data-chat-flow-key` 行**的
+包裹层里的第一个 `button`（按文案定位会随语言失效）。
+
+### 已知限制与对策
+
+- **DSH 没有会话 URL**：实测 shell bundle（`dsh-web-frontend/dist/assets/index-*.js`）里
+  `pushState`/`replaceState`/`location.pathname`/`#/` **全部 0 次命中** ⇒ 不能靠
+  `--path /session/<id>` 直达某个会话。**探针 profile 首次要手动种一次**：
+  `--headful --keep-open` 启动 → 点「选择工作区」→ 选工作区 → 打开一个**有历史**的会话 →
+  之后复用同一个 `--profile`（工作区与会话选择保存在客户端状态里，跨启动有效）。
+- **新 profile 打开的是"空白新会话"**：`[data-conversation-scroll]` 在、`[data-chat-flow-key]` 为 0。
+  场景脚本必须显式判断并给出原因（范例脚本就是这么做的），否则会把"没会话"误判成"功能失效"。
+- **页面是异步渲染的**：CLI 默认先等外壳就绪；页面刚导航完就 `document.body.innerText` 会撞 null。
+- **场景假设 UI 处于可达状态**：`--scenario plugins-card` 需要插件列表可达（侧栏「插件」按钮
+  首次点击有时只是聚焦侧栏，工装会补一次点击）；拿不到目标元素时场景**返回诊断**（例如
+  `visibleTitles`）而不是干等超时 —— 看到诊断就先 `--eval` 看页面当前状态，再决定怎么导航。
+- **冻结类复现必须用 `--headful`**：原生滚动条只在真实窗口里存在，headless 复现不了
+  browser 进程自旋；headless 用于功能断言（DOM/滚动位置/console）。
+
+### 铁律（安全与边界）
+
+- **绝不重启、也绝不结束用户的 `dsh web` 与浏览器**（会中断正在进行的工作）；工装只回收
+  **自己 launch** 的那个 Chrome（`--keep-open` 时保留复用，复用来的实例不杀）。
+- 清理临时实验服务器/窗口时按**端口查 PID**再结束，不要按进程名批量杀（`chrome.exe` 里有用户的浏览器）。
+- **认证 secret 只现签不落字**：任何诊断输出都不得包含 cookie 值（`--check-auth` 只报名字与长度）。
+- 探针 profile 放系统临时目录；实验页面/日志放 `/tmp/...`，**都不入库**。
+- 服务端与浏览器端是两件事：`verify-dsh-local-patches.mjs` 只证明"服务端发的是补丁后的 bundle"，
+  浏览器端行为一律用本节的工装断言 —— 两者互补，都要跑。
+
 ## UI 代码风格统一（React）
 
 - **所有插件 client 的 React UI 一律使用 JSX 语法糖，文件扩展名 `.tsx`**；禁止手写

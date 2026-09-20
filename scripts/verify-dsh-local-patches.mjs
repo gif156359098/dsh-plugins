@@ -4,38 +4,12 @@
  * 用法：node scripts/verify-dsh-local-patches.mjs
  * 前置：DSH 服务在 127.0.0.1:3080 运行（认证 cookie 由 credentials 现签，不打印任何密钥）。
  */
-import fs from 'node:fs'
-import path from 'node:path'
-import os from 'node:os'
-import crypto from 'node:crypto'
+import { mintAuthCookie } from './lib/browser-auth.mjs'
 
 const ORIGIN = process.env.DSH_ORIGIN || 'http://127.0.0.1:3080'
-const authority = ORIGIN.replace(/^https?:\/\//, '')
 
-/** 与 dsh-client-connection 的 BrowserAuth 同构：用 credentials 里的 secret 现签 cookie */
-function mintCookie() {
-  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
-  const credFile = path.join(home, '.credentials.yaml')
-  const raw = fs.readFileSync(credFile, 'utf8')
-  const block = raw.split(/\n(?=\S)/).find((b) => b.includes('client-connection/browser-session'))
-  const secretB64 = /secret:\s*([A-Za-z0-9_-]+)/.exec(block ?? '')?.[1]
-  if (!secretB64)
-    throw new Error('credentials 里找不到 client-connection/browser-session 的 secret')
-  const secret = Buffer.from(secretB64, 'base64url')
-  const body = Buffer.from(
-    JSON.stringify({
-      version: 1,
-      authority,
-      issuedAt: Date.now(),
-      expiresAt: Date.now() + 86400000,
-    }),
-  ).toString('base64url')
-  const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url')
-  const name = 'dsh-auth-' + crypto.createHash('sha256').update(authority).digest('base64url')
-  return [name, 'v1.' + body + '.' + sig]
-}
-
-const [cookieName, cookieValue] = mintCookie()
+// 认证 cookie 现签逻辑与 scripts/browser-probe.mjs 共用一份（scripts/lib/browser-auth.mjs）
+const { name: cookieName, value: cookieValue } = mintAuthCookie(ORIGIN)
 const headers = { cookie: cookieName + '=' + cookieValue }
 const html = await (await fetch(ORIGIN + '/', { headers })).text()
 const urls = [
