@@ -5,6 +5,8 @@ export interface FoldSettings {
   loadTriggerScreens: number
   recycle: boolean
   recycleDelaySeconds: number
+  /** 折叠锚定守卫：布局变化（折叠/展开）时把"视口顶部那一行"钉住，避免往回阅读时漂到别的轮次。 */
+  anchorGuard: boolean
 }
 
 /** 与 host schema 默认值保持一致。 */
@@ -14,6 +16,7 @@ export const DEFAULT_SETTINGS: FoldSettings = {
   loadTriggerScreens: 2,
   recycle: true,
   recycleDelaySeconds: 90,
+  anchorGuard: true,
 }
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number): number => {
@@ -40,5 +43,6 @@ export function parseFoldSettings(value: unknown): FoldSettings {
       3600,
       DEFAULT_SETTINGS.recycleDelaySeconds,
     ),
+    anchorGuard: v.anchorGuard !== false,
   }
 }

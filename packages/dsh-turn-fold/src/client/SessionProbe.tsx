@@ -5,6 +5,7 @@ import {
   type SessionFaceLike,
   type SessionWindowController,
 } from './window-controller.js'
+import { createFoldAnchorGuard } from './scroll-anchor.js'
 import type { FoldSettings } from './settings.js'
 
 /** 注入面由 index.ts 在 apply 时构造并闭包传入（不走 slot inject，避免依赖槽位的注入契约）。 */
@@ -30,6 +31,10 @@ export function createSessionProbe(face: SessionProbeFace) {
   return function SessionProbe({ sessionId }: SessionProbeProps): null {
     const controllerRef = useRef<SessionWindowController | null>(null)
     useEffect(() => {
+      // 日志带会话身份：多会话并存时才能判断"这些动作属于哪个会话"
+      const sessionTag = String(sessionId)
+        .replace(/^session-/, '')
+        .slice(0, 8)
       const controller = createSessionWindowController({
         sessionId,
         root: document,
@@ -38,22 +43,22 @@ export function createSessionProbe(face: SessionProbeFace) {
           const binding = face.sessions.binding(sessionId)
           return binding?.session as SessionFaceLike | undefined
         },
-        // 日志带会话身份：多会话并存时才能判断"这些动作属于哪个会话"
-        log: (message, detail) =>
-          face.log?.(
-            String(sessionId)
-              .replace(/^session-/, '')
-              .slice(0, 8) +
-              ' ' +
-              message,
-            detail,
-          ),
+        log: (message, detail) => face.log?.(sessionTag + ' ' + message, detail),
       })
       controllerRef.current = controller
       controller.start()
+      // 折叠锚定守卫：本地 fold-gate 补丁移除了官方的"历史未加载完就不折叠"门控，
+      // 这里补上那条门控保护的滚动稳定性——布局变化时钉住"视口顶部那一行"。
+      const guard = createFoldAnchorGuard({
+        root: document,
+        enabled: () => face.settings().anchorGuard,
+        log: (message, detail) => face.log?.(sessionTag + ' ' + message, detail),
+      })
+      guard.start()
       return () => {
         controllerRef.current = null
         controller.dispose()
+        guard.dispose()
       }
     }, [sessionId])
     return null

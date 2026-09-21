@@ -18,6 +18,7 @@ export interface CardSnapshot {
   loadTriggerScreensText: string
   loadTriggerScreensInvalid: boolean
   recycle: boolean
+  anchorGuard: boolean
   recycleDelaySecondsText: string
   recycleDelaySecondsInvalid: boolean
   /** 暂存值与已提交设置是否不同。 */
@@ -31,6 +32,7 @@ export interface CardModel {
   setAutoLoadOlder(value: boolean): void
   setLoadTriggerScreensText(value: string): void
   setRecycle(value: boolean): void
+  setAnchorGuard(value: boolean): void
   setRecycleDelaySecondsText(value: string): void
   save(): Promise<void>
 }
@@ -80,12 +82,14 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       loadTriggerScreensText: triggerText,
       loadTriggerScreensInvalid: trigger === null,
       recycle,
+      anchorGuard,
       recycleDelaySecondsText: delayText,
       recycleDelaySecondsInvalid: delay === null,
       dirty:
         enabled !== committed.enabled ||
         autoLoadOlder !== committed.autoLoadOlder ||
         recycle !== committed.recycle ||
+        anchorGuard !== committed.anchorGuard ||
         triggerText !== committedTrigger ||
         delayText !== committedDelay,
     }
@@ -100,6 +104,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
   let enabled: boolean
   let autoLoadOlder: boolean
   let recycle: boolean
+  let anchorGuard: boolean
   let triggerText: string
   let delayText: string
 
@@ -108,6 +113,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
     enabled = committed.enabled
     autoLoadOlder = committed.autoLoadOlder
     recycle = committed.recycle
+    anchorGuard = committed.anchorGuard
     triggerText = String(committed.loadTriggerScreens)
     delayText = String(committed.recycleDelaySeconds)
   }
@@ -149,6 +155,10 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
       recycle = value
       publish()
     },
+    setAnchorGuard(value) {
+      anchorGuard = value
+      publish()
+    },
     setRecycleDelaySecondsText(value) {
       delayText = value
       publish()
@@ -164,6 +174,7 @@ export function createCardModel(scope: SettingsScopeLike): CardModel {
         await scope.set('autoLoadOlder', autoLoadOlder)
         await scope.set('loadTriggerScreens', trigger)
         await scope.set('recycle', recycle)
+        await scope.set('anchorGuard', anchorGuard)
         await scope.set('recycleDelaySeconds', delay)
         status = ''
       } catch {

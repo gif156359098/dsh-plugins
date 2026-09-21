@@ -26,6 +26,11 @@ export const Config = z.object({
   recycle: z.boolean().default(true),
   /** 停留在底部且无操作多久后回收（秒）。 */
   recycleDelaySeconds: z.natural().max(3600).default(90),
+  /**
+   * 折叠锚定守卫：官方在"历史未加载完"时本来会一刀切关掉折叠（保证用户往回阅读时脚下不改高度），
+   * 本地 fold-gate 补丁移除了该门控 ⇒ 由本插件补上"布局变化时钉住视口顶部那一行"。
+   */
+  anchorGuard: z.boolean().default(true),
 })
 
 /**
@@ -39,6 +44,7 @@ export interface TurnFoldConfig {
   loadTriggerScreens: number
   recycle: boolean
   recycleDelaySeconds: number
+  anchorGuard: boolean
 }
 
 export function apply(ctx: Context, config: TurnFoldConfig): void {

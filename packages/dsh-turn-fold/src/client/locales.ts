@@ -8,6 +8,9 @@ export const zh = {
   'card.enabledHint': '总开关；关闭后本插件不做任何操作，行为完全等同官方',
   'card.autoLoadOlder': '自动续页',
   'card.autoLoadOlderHint': '滚动接近已加载内容顶部时自动加载更早历史（等效点击官方「加载更早」）',
+  'card.anchorGuard': '折叠锚定',
+  'card.anchorGuardHint':
+    '折叠/展开改变内容高度时，把视口顶部那一行钉在原处（官方在"还有更早历史"时会直接停用折叠，本项是该保护的替代实现）',
   'card.loadTriggerScreens': '触发距离（屏）',
   'card.loadTriggerScreensHint': '距顶部不足该屏数时开始续页，默认 2',
   'card.recycle': '空闲回收',
@@ -31,6 +34,9 @@ export const en = {
   'card.autoLoadOlder': 'Auto-load older history',
   'card.autoLoadOlderHint':
     'Load older history when scrolling near the top (same path as the official button)',
+  'card.anchorGuard': 'Fold anchoring',
+  'card.anchorGuardHint':
+    'Keep the row at the top of the viewport pinned when folding changes content height (stock disables folding entirely while older history remains; this replaces that protection)',
   'card.loadTriggerScreens': 'Trigger distance (screens)',
   'card.loadTriggerScreensHint': 'Start paging within this many screens of the top; default 2',
   'card.recycle': 'Idle recycling',

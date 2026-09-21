@@ -74,6 +74,21 @@ export function SettingsCard({ view, scope, t }: SettingsCardProps) {
         <p className={styles.hint}>{t('card.autoLoadOlderHint')}</p>
       </div>
       <div className={styles.field}>
+        <div className={styles.head}>
+          <label className={styles.checkRow} htmlFor="dtf-anchor-guard">
+            <input
+              id="dtf-anchor-guard"
+              type="checkbox"
+              checked={state.anchorGuard}
+              disabled={!state.writable}
+              onChange={(event) => model.setAnchorGuard(event.target.checked)}
+            />
+            {t('card.anchorGuard')}
+          </label>
+        </div>
+        <p className={styles.hint}>{t('card.anchorGuardHint')}</p>
+      </div>
+      <div className={styles.field}>
         <label className={styles.label} htmlFor="dtf-trigger">
           {t('card.loadTriggerScreens')}
         </label>
