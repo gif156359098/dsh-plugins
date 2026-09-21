@@ -54,7 +54,7 @@ const mount = (rows: FakeRow[], clientHeight = 800) => {
     }
     return null
   }
-  return { el, model, rows, anchorScreen }
+  return { el, model, rows, flow, anchorScreen }
 }
 
 const makeRows = (count: number, height = 300): FakeRow[] =>
@@ -121,6 +121,62 @@ describe('createFoldAnchorGuard', () => {
     rows[2]!.height = 50
     guard.check()
     expect(el.scrollTop).toBe(2000)
+    guard.dispose()
+  })
+
+  it('用户滚动后不再被拉回（基准随滚动刷新）', async () => {
+    const rows = makeRows(20)
+    const { el, model } = mount(rows)
+    model.scrollTop = 2000
+    const guard = createFoldAnchorGuard({ root: document, enabled: () => true })
+    guard.start()
+    // 用户往上滚：先有滚轮输入，再改 scrollTop 并派发 scroll（浏览器顺序）
+    document.dispatchEvent(new Event('wheel'))
+    model.scrollTop = 1500
+    el.dispatchEvent(new Event('scroll'))
+    await new Promise((resolve) => setTimeout(resolve, 350)) // 宽限窗口过去
+    // 没有任何布局变化，只是有一次检查：不得把用户按回滚动前的位置
+    guard.check()
+    expect(el.scrollTop).toBe(1500)
+    guard.dispose()
+  })
+
+  it('输出中（data-streaming）不介入，输出结束后的折叠仍会补偿', () => {
+    const rows = makeRows(20)
+    const { el, model } = mount(rows)
+    model.scrollTop = 2000
+    const guard = createFoldAnchorGuard({ root: document, enabled: () => true })
+    guard.start()
+    const streaming = document.createElement('div')
+    streaming.setAttribute('data-streaming', '')
+    document.body.appendChild(streaming)
+    rows[2]!.height = 50
+    rows[3]!.height = 50
+    guard.check()
+    expect(el.scrollTop).toBe(2000) // 输出中内容自己在长，交给官方
+    streaming.remove()
+    // 注意只折叠被追踪行（k6）**之上**的行：行自己的高度变化不影响它自己的顶端
+    rows[4]!.height = 50
+    rows[5]!.height = 50
+    guard.check()
+    expect(el.scrollTop).toBe(1500) // 输出结束后：-500 的折叠照样钉回
+    guard.dispose()
+  })
+
+  it('结构变更（插入行）不修正：官方自己会做锚定补偿，避免重复补偿', async () => {
+    const rows = makeRows(20)
+    const { el, model, flow } = mount(rows)
+    model.scrollTop = 2000
+    const guard = createFoldAnchorGuard({ root: document, enabled: () => true })
+    guard.start()
+    // 上方插入 200px 的内容，同时官方把 scrollTop 加 200（= 官方自己的锚定补偿）
+    rows[0]!.height = 500
+    model.scrollTop = 2200
+    const node = document.createElement('div')
+    node.setAttribute('data-chat-flow-key', 'inserted')
+    flow.appendChild(node) // 触发 childList 变更
+    await new Promise((resolve) => setTimeout(resolve, 0)) // 等 MutationObserver 回调
+    expect(el.scrollTop).toBe(2200)
     guard.dispose()
   })
 })

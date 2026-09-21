@@ -37,6 +37,8 @@ const MIN_SHIFT_PX = 2
 const SWEEP_MS = 1000
 /** 最近有过用户输入的宽限窗口：期间不介入（用户正在滚动时不该跟他抢滚动条）。 */
 const INPUT_GRACE_MS = 300
+/** 滚动落定判定：最后一次滚动事件之后这么久才允许修正（惯性滚动期间不动）。 */
+const SCROLL_SETTLE_MS = 250
 
 interface Anchor {
   key: string
@@ -53,6 +55,7 @@ export function createFoldAnchorGuard(deps: FoldAnchorGuardDeps): FoldAnchorGuar
   let observer: MutationObserver | null = null
   let timer: number | null = null
   let rafId: number | null = null
+  let scrollportEl: HTMLElement | null = null
   let baseline: Baseline | null = null
   /**
    * 最近一次用户输入（滚轮/按键/指针/触摸）的时间戳。
@@ -60,6 +63,9 @@ export function createFoldAnchorGuard(deps: FoldAnchorGuardDeps): FoldAnchorGuar
    * `scrollTop`（实测：每次检查都撞上"滚动位置变了"而被误判成用户滚动，守卫从不修正）。
    */
   let lastInputAt = 0
+  /** 上一次滚动事件时间：滚动落定（含惯性）之前不介入。 */
+  let lastScrollAt = 0
+  let inputSettleTimer: number | null = null
 
   const scrollport = (): HTMLElement | null =>
     deps.root.querySelector<HTMLElement>('[data-conversation-scroll]')
@@ -109,6 +115,39 @@ export function createFoldAnchorGuard(deps: FoldAnchorGuardDeps): FoldAnchorGuar
     return anchor === null ? null : { anchor, tracked: false }
   }
 
+  /**
+   * 只更新基准、不做修正。**用户停手后必须调用**——否则基准停在用户滚动前的位置，
+   * 用户自己滚上去之后第一条变更落地时，守卫会把"用户位移"当成布局位移，
+   * 把用户按回滚动前的位置（实测症状：向上滚一点就被劫持回当前节点的折叠起始处）。
+   */
+  const refreshBaseline = (): void => {
+    if (disposed || !deps.enabled()) {
+      baseline = null
+      return
+    }
+    const el = scrollport()
+    if (el === null || el.clientHeight <= 0) {
+      baseline = null
+      return
+    }
+    // 用户滚到了新位置 ⇒ 重新锚定到"当前视口顶部那一行"
+    const measured = measure(el, null)
+    if (measured === null) {
+      baseline = null
+      return
+    }
+    baseline = { key: measured.anchor.key, screen: measured.anchor.screen, scrollTop: el.scrollTop }
+  }
+
+  /** 只记时间戳（不测量）：滚动刚落定之前（含触摸惯性）不介入。 */
+  const onScroll = (): void => {
+    if (disposed) return
+    lastScrollAt = Date.now()
+  }
+
+  /** 输出中：内容自己在长，交给官方吸底/自身更新，守卫不介入。 */
+  const streaming = (): boolean => deps.root.querySelector('[data-streaming]') !== null
+
   const check = (): void => {
     rafId = null
     if (disposed || !deps.enabled()) {
@@ -137,16 +176,27 @@ export function createFoldAnchorGuard(deps: FoldAnchorGuardDeps): FoldAnchorGuar
     const { anchor } = measured
     const previous = baseline
     const interacting = Date.now() - lastInputAt < INPUT_GRACE_MS
-    if (previous === null || !measured.tracked || interacting) {
-      // 首次 / 追踪行已不在 DOM / 用户正在滚动 ⇒ 只更新基准
+    if (previous === null || !measured.tracked) {
       baseline = { key: anchor.key, screen: anchor.screen, scrollTop: el.scrollTop }
       return
     }
+    // 用户正在滚（输入宽限期）或滚动刚发生（含惯性）⇒ **什么都不做、也不改基准**：
+    // 基准由"输入停手后"的刷新负责跟上用户的新位置，这样用户自己的滚动永远不会被当成布局位移。
+    if (interacting || Date.now() - lastScrollAt < SCROLL_SETTLE_MS) return
+    if (streaming()) {
+      // 输出中内容自己在长：交给官方，基准跟上
+      baseline = { key: anchor.key, screen: anchor.screen, scrollTop: el.scrollTop }
+      return
+    }
+    // 判据：锚点行的**屏幕位置**相对基准变了多少。官方对"上方插入内容"的锚定补偿到位时
+    // 这个值为 0（不会重复补偿）；只有"改高度却没补偿"（折叠）才会留下残余位移。
     const shift = anchor.screen - previous.screen
-    baseline = { key: anchor.key, screen: anchor.screen, scrollTop: el.scrollTop }
-    if (Math.abs(shift) < MIN_SHIFT_PX) return
+    if (Math.abs(shift) < MIN_SHIFT_PX) {
+      baseline = { key: anchor.key, screen: anchor.screen, scrollTop: el.scrollTop }
+      return
+    }
     el.scrollTop = el.scrollTop + shift
-    baseline = { key: anchor.key, screen: previous.screen, scrollTop: el.scrollTop }
+    baseline = { key: anchor.key, screen: anchor.screen, scrollTop: el.scrollTop }
     deps.log?.('折叠位移补偿', Math.round(shift) + 'px')
   }
 
@@ -173,6 +223,16 @@ export function createFoldAnchorGuard(deps: FoldAnchorGuardDeps): FoldAnchorGuar
 
   const onInput = (): void => {
     lastInputAt = Date.now()
+    // 输入停手后把基准跟到用户的新位置（否则用户位移会被当成布局位移修正回去）
+    if (inputSettleTimer !== null) {
+      const win = view()
+      if (win !== null && typeof win.clearTimeout === 'function') win.clearTimeout(inputSettleTimer)
+    }
+    const win = view()
+    inputSettleTimer =
+      win !== null && typeof win.setTimeout === 'function'
+        ? win.setTimeout(refreshBaseline, INPUT_GRACE_MS)
+        : null
   }
 
   return {
@@ -183,6 +243,9 @@ export function createFoldAnchorGuard(deps: FoldAnchorGuardDeps): FoldAnchorGuar
       deps.root.addEventListener('pointerdown', onInput, { passive: true })
       deps.root.addEventListener('keydown', onInput)
       deps.root.addEventListener('touchmove', onInput, { passive: true })
+      scrollportEl = scrollport()
+      scrollportEl?.addEventListener('scroll', onScroll, { passive: true })
+
       observer = new MutationObserver(schedule)
       observer.observe(deps.root, {
         childList: true,
@@ -202,6 +265,15 @@ export function createFoldAnchorGuard(deps: FoldAnchorGuardDeps): FoldAnchorGuar
       deps.root.removeEventListener('pointerdown', onInput)
       deps.root.removeEventListener('keydown', onInput)
       deps.root.removeEventListener('touchmove', onInput)
+      scrollportEl?.removeEventListener('scroll', onScroll)
+      scrollportEl = null
+      if (inputSettleTimer !== null) {
+        const win = view()
+        if (win !== null && typeof win.clearTimeout === 'function')
+          win.clearTimeout(inputSettleTimer)
+        inputSettleTimer = null
+      }
+
       observer?.disconnect()
       observer = null
       const win = view()
