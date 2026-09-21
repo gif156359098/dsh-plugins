@@ -58,6 +58,7 @@ pnpm test         # 纯函数核心单测（56 用例）
 | host `src/index.ts` | 组装：事件订阅（global）+ manifest 设置项 `input-history.maxEntries`（`ctx.inject(['settings'])` 官方异步注入） |
 | client `session-current.ts` | **当前主视图会话判据**：0.1.6-alpha.2 起官方 `SessionListState` 已无 `current`（导航归视图所有者），改判「被 `mainView` 引用的会话」（官方 ui-layout / ui-workspace / ui-cordis 同款）。漏改会让插件全程静默失效（不拉取、不拦键、零报错） |
 | client `cache.ts` | 打开会话时拉取最近 `maxEntries` 条 + **chat 快照增量**（新发送消息在窗口尾部，同步追加） |
+| client `draft-source.ts` | **草稿读取来源**：优先官方 `SessionInput.state`（`InputState.draft`，空输入框就是 `""`），DOM `innerText` 仅兜底并统一做空白归一。用 innerText 当草稿会把「视觉为空」读成 `"\n"`：↓ 要多按一次（徽标 0/n 却仍显示最新条目），且写回时每次多一个空段（输入框越按越高） |
 | client `visual-line.ts` | 视觉行判定（pure `lineFromRects` + DOM 薄层 `resolveVisualLine`） |
 | client `settings-card.tsx` | 官方 PluginCard 同构设置卡片（CSS Modules + design token） |
 

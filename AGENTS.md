@@ -882,3 +882,20 @@ completionUnread}>`）。dsh-desktop 通知桥已改为从该快照派生：`bui
   ⇒ 打开空白会话、断言全灭）；③ **`--keep-open` 的窗口跨 pwsh 调用留不住**（工具调用结束即回收
   子进程、调试端口随之关闭）⇒ 种数据与断言必须在**同一次运行**内完成，不能"先种好再分步迭代"；
   ④ 探针 Chrome 每次跑完自动退出，所以"端口无响应"是正常现象，不是崩溃。
+- **2026-09-20（dsh-input-history 第二轮：↑/↓ 往返「第二次就不对」+ 空行越按越多，同一个根因）**：
+  用户报告两个现象：① 切会话后第一次 ↑/↓ 正常，第二次起 ↑→1/n、↓→**0/n 却仍显示最新条目**、要再按一次 ↓
+  才回空；② 反复往返到空输入框时，空行 1→2→3 越来越多（输入框越按越高）。
+  **根因：插件的草稿读的是 `editable.innerText`，而 Lexical 编辑面「视觉为空」时 innerText 是 `"\n"`
+  （官方草稿是 `""`——localStorage 的 `dsh.conversation.<id>` 镜像里就是 `{"draft":""}`）。**
+  于是 `liveDraft` 被捕获成非空：① `navStep` 在最新条目按 ↓ 时走「越过最新」哨兵位（cursor =
+  entries.length：徽标 0/n 但仍显示最新条目）；② 离开导航时把 `"\n"` 写回 Lexical → 每轮多一个空段
+  （实测 blocks 1→2→5→14、高度 36→52→124→340）。
+  **修复**：官方权威草稿是 `SessionInput.state`（`InputState.draft` = 编辑器的剪贴板文本投影），改为
+  「官方 store 优先 + DOM 兜底 + 统一空白归一」，并**空→空不写回**（官方 `setDraft('')` 会重建空段，
+  这种无意义写入正是空行的执行者）。新增 `src/client/draft-source.ts`（`normalizeDraft` / `readDraft` /
+  `shouldWriteDraft`，10 条单测）。
+  **探针必须做往返断言**（`scripts/probes/input-history.mjs`）：↑ 后**一次 ↓ 必须回到空草稿且徽标隐藏**，
+  且块数/高度不得随轮次增长——只断言「↑ 能回忆出文本」会漏掉整类状态机 off-by-one。红→绿证据：同一场景
+  在修复前 `ok:false`（↓ 后仍是最新条目、blocks 2/5/14、高度 52/124/340），修复后三轮逐项一致。
+  **教训：别用 `innerText` 当「用户输入的文本」——它把视觉为空读成 `"\n"`、把块结构读成额外换行；
+  能用官方状态就别读 DOM，读 DOM 也必须在边界处归一。**

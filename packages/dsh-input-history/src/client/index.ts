@@ -28,6 +28,7 @@ import { SettingsCard } from './settings-card.jsx'
 import { DEFAULT_MAX_ENTRIES } from './settings-model.js'
 import { InputHistoryCache, type HistoryRecord } from './cache.js'
 import { currentSessionId } from './session-current.js'
+import { readDraft, shouldWriteDraft, type DraftStateLike } from './draft-source.js'
 import { arrowAllowed, resolveVisualLine, type VisualLine } from './visual-line.js'
 import {
   deriveEntries,
@@ -59,10 +60,11 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
 
 /**
  * SessionInput 未从 @deepseek-ai/dsh-client-runtime/client 导出（0.1.0-rc.6 实测；
- * dsh-client-ui-conversation/client 亦未导出）。按 brief 注就地声明结构类型：
- * 本插件只用 setDraft 一个动词，运行时无差异。
+ * dsh-client-ui-conversation/client 亦未导出）。按 brief 注就地声明结构类型。
+ * `state` 是官方输入状态 store（`InputState.draft` 才是权威草稿，空输入框为 ""），
+ * 声明为可选：旧运行时缺席时 readDraft 会退回 DOM 读取，功能不中断。
  */
-interface SessionInputLike {
+interface SessionInputLike extends DraftStateLike {
   setDraft(text: string): void
 }
 
@@ -364,18 +366,24 @@ export function apply(ctx: ClientContext): void {
       const input = currentInput()
       if (!input) return
 
-      const result = navStep(nav.get(), dir, surface.getDraft(), freshEntries())
+      // 草稿以官方输入状态为准（DOM innerText 对空编辑面返回 "\n"，
+      // 会把空草稿当成有内容——见 draft-source.ts 的 2026-09-20 事故说明）。
+      const draft = readDraft(input, () => surface.getDraft())
+      const result = navStep(nav.get(), dir, draft, freshEntries())
       if (result.draft === null) return
 
       e.preventDefault()
       nav.set(result.state)
-      // React 受控输入栈在 value 更新时可能同步派发合成 input 事件；
-      // 置位期间 onInput 直接跳过，finally 保证按键结束即复位。
-      programmatic = true
-      try {
-        input.setDraft(result.draft)
-      } finally {
-        programmatic = false
+      // 空→空不写回：官方 setDraft('') 会重建空段，无意义的写入正是空行累积的来源。
+      if (shouldWriteDraft(result.draft, draft)) {
+        // React 受控输入栈在 value 更新时可能同步派发合成 input 事件；
+        // 置位期间 onInput 直接跳过，finally 保证按键结束即复位。
+        programmatic = true
+        try {
+          input.setDraft(result.draft)
+        } finally {
+          programmatic = false
+        }
       }
       // 光标定位交给官方 setDraft 自带语义（Lexical root.selectEnd()——
       // "the caret lands at the end"；textarea 表面同理 setSelectionRange 末尾）。
