@@ -15,7 +15,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // 类型级 import：声明 ctx.sessions 与 SessionId 品牌类型
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import { installDragFreeze } from './drag-freeze.js'
 import { SettingsCard } from './SettingsCard.js'
 import { createSessionProbe } from './SessionProbe.js'
 import { DEFAULT_SETTINGS, parseFoldSettings, type FoldSettings } from './settings.js'
@@ -51,17 +50,6 @@ export function apply(ctx: ClientContext): void {
   }
   refresh()
   ctx.effect(() => scope.subscribe(refresh), 'dsh-turn-fold: settings sync')
-
-  // 拖拽尺寸手柄期间冻结正文重排（默认关闭，见 drag-freeze.ts 顶部注释）。
-  // 每帧 resize 都会让官方框架重渲染，而流式输出是同步优先级 ⇒ 拖拽时正文不重排可显著减压。
-  // 无 DOM 环境（单测 / 宿主侧加载）直接跳过：客户端插件只在浏览器里跑，这里只为健壮性
-  if (typeof document !== 'undefined') {
-    const dragFreeze = installDragFreeze(document, {
-      enabled: () => config.enabled && config.dragFreeze,
-      log: (message) => console.debug('[dsh-turn-fold] ' + message),
-    })
-    ctx.effect(() => () => dragFreeze.dispose(), 'dsh-turn-fold: drag freeze')
-  }
 
   // 配置表单：侧栏「插件」页的组合包页面（键 = 组合包名）
   ctx.slots.inject('plugins.bundle.config', () =>

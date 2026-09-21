@@ -120,21 +120,6 @@ export function SettingsCard({ view, scope, t }: SettingsCardProps) {
         />
         <p className={styles.hint}>{t('card.recycleDelaySecondsHint')}</p>
       </div>
-      <div className={styles.field}>
-        <div className={styles.head}>
-          <label className={styles.checkRow} htmlFor="dtf-drag-freeze">
-            <input
-              id="dtf-drag-freeze"
-              type="checkbox"
-              checked={state.dragFreeze}
-              disabled={!state.writable}
-              onChange={(event) => model.setDragFreeze(event.target.checked)}
-            />
-            {t('card.dragFreeze')}
-          </label>
-        </div>
-        <p className={styles.hint}>{t('card.dragFreezeHint')}</p>
-      </div>
       <div className={styles.footer}>
         {invalid && (
           <p className={styles.invalid} role="status">

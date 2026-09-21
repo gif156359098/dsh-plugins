@@ -26,12 +26,6 @@ export const Config = z.object({
   recycle: z.boolean().default(true),
   /** 停留在底部且无操作多久后回收（秒）。 */
   recycleDelaySeconds: z.natural().max(3600).default(90),
-  /**
-   * 拖拽尺寸手柄期间冻结会话正文重排（默认关闭）。
-   * 官方每个拖拽帧都会经 ResizeObserver → setViewportWidth 重渲染整个框架，而流式输出
-   * 是同步优先级，二者叠加会抢主线程；打开后拖拽期间正文不重排，松手一次性重排。
-   */
-  dragFreeze: z.boolean().default(false),
 })
 
 /**
@@ -45,7 +39,6 @@ export interface TurnFoldConfig {
   loadTriggerScreens: number
   recycle: boolean
   recycleDelaySeconds: number
-  dragFreeze: boolean
 }
 
 export function apply(ctx: Context, config: TurnFoldConfig): void {

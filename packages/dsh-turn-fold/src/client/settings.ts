@@ -5,8 +5,6 @@ export interface FoldSettings {
   loadTriggerScreens: number
   recycle: boolean
   recycleDelaySeconds: number
-  /** 拖拽尺寸手柄期间冻结会话正文重排（默认关闭）。 */
-  dragFreeze: boolean
 }
 
 /** 与 host schema 默认值保持一致。 */
@@ -16,7 +14,6 @@ export const DEFAULT_SETTINGS: FoldSettings = {
   loadTriggerScreens: 2,
   recycle: true,
   recycleDelaySeconds: 90,
-  dragFreeze: false,
 }
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number): number => {
@@ -43,6 +40,5 @@ export function parseFoldSettings(value: unknown): FoldSettings {
       3600,
       DEFAULT_SETTINGS.recycleDelaySeconds,
     ),
-    dragFreeze: v.dragFreeze === true,
   }
 }
