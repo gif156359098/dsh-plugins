@@ -34,6 +34,11 @@ export interface SessionWindowController {
 
 const DEFAULT_TICK_MS = 5000
 
+/** 回收后"钉回底部"的观察窗口（毫秒）：覆盖 resync 重渲染 + 回合收尾折叠的落地时间。 */
+const REPIN_WINDOW_MS = 2000
+/** 连续多少帧高度不变即认为落地完成，停止钉底。 */
+const REPIN_STABLE_FRAMES = 3
+
 /**
  * 当前会话的窗口控制器（自动续页 + 空闲回收）。
  *
@@ -55,6 +60,13 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
    * 否则停在底部不动的会话会每隔 delayMs 被 resync 一次（实测 45 秒内 2 次）。
    */
   let needActivityToRecycle = false
+  /** 回收后"钉回底部"的观察窗口：resync 的重渲染与回合收尾折叠会分多次改动高度。 */
+  let repinUntil = 0
+  let repinStable = 0
+  let repinLastHeight = -1
+  let repinRafId: number | null = null
+  /** 上一次评估时看到的内容高度：高度还在变说明布局没稳定，不能算"空闲"。 */
+  let lastSeenHeight = -1
 
   const log = (message: string, detail?: unknown): void => deps.log?.(message, detail)
 
@@ -136,19 +148,59 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
 
   const streaming = (): boolean => deps.root.querySelector('[data-streaming]') !== null
 
+  const stopRepin = (): void => {
+    if (repinRafId !== null) {
+      window.cancelAnimationFrame(repinRafId)
+      repinRafId = null
+    }
+    repinUntil = 0
+    repinStable = 0
+    repinLastHeight = -1
+  }
+
+  /**
+   * 钉底循环：每帧把视口钉到底部，直到高度**连续 REPIN_STABLE_FRAMES 帧不变**（认为落地完成）
+   * 或超出 REPIN_WINDOW_MS 观察窗口。
+   *
+   * 单帧钉底不行——实测：resync 的重渲染与回合收尾折叠都在其后落地，那一帧量到的
+   * `scrollHeight` 是旧值，内容变矮/变高后视口就停在底部之上。
+   */
+  const repinStep = (): void => {
+    repinRafId = null
+    if (disposed || repinUntil === 0) return
+    const el = resolveScrollport()
+    if (el === null) {
+      stopRepin()
+      return
+    }
+    if (el.scrollHeight !== repinLastHeight) {
+      repinLastHeight = el.scrollHeight
+      repinStable = 0
+    } else {
+      repinStable += 1
+    }
+    el.scrollTop = el.scrollHeight
+    if (repinStable >= REPIN_STABLE_FRAMES || now() >= repinUntil) {
+      stopRepin()
+      return
+    }
+    repinRafId = window.requestAnimationFrame(repinStep)
+  }
+
+  const repinToBottom = (): void => {
+    stopRepin()
+    repinUntil = now() + REPIN_WINDOW_MS
+    repinRafId = window.requestAnimationFrame(repinStep)
+  }
+
   const recycle = (): void => {
     const session = deps.session()
     if (session === undefined) return
     log('回收会话窗口（resync）')
-    const el = resolveScrollport()
     void session.resync().then(
       () => {
-        // 用户本就在底部：resync 后把视口重新钉到底部，避免位置漂移
-        if (el !== null && el.isConnected) {
-          window.requestAnimationFrame(() => {
-            el.scrollTop = el.scrollHeight
-          })
-        }
+        // 用户本就在底部：resync 落地后把视口钉回底部（观察窗口内持续钉，见 repinStep）
+        if (!disposed) repinToBottom()
       },
       (error: unknown) => log('回收失败', error),
     )
@@ -161,6 +213,12 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
     const config = deps.settings()
     if (!config.enabled) return
     const view = metrics(el)
+    // 内容高度还在变（流式收尾、折叠落地、resync 重排）说明布局没稳定：
+    // 视为"有活动"，把空闲计时推后，避免在高度变动的瞬间做回收。
+    if (view.scrollHeight !== lastSeenHeight) {
+      lastSeenHeight = view.scrollHeight
+      lastActivity = now()
+    }
     const state = windowState()
     if (config.autoLoadOlder && shouldLoadOlder(view, state, config.loadTriggerScreens)) {
       triggerLoadOlder()
@@ -205,6 +263,7 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
    */
   const onUserIntent = (): void => {
     needActivityToRecycle = false
+    stopRepin()
     onActivity()
   }
 
@@ -225,6 +284,7 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
       disposed = true
       if (timer !== null) window.clearInterval(timer)
       if (rafId !== null) window.cancelAnimationFrame(rafId)
+      stopRepin()
       scrollport?.removeEventListener('scroll', onActivity)
       deps.root.removeEventListener('pointerdown', onUserIntent)
       deps.root.removeEventListener('keydown', onUserIntent)
