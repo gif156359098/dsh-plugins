@@ -25,13 +25,24 @@ export function loadThresholdPx(clientHeight: number, triggerScreens: number): n
   return Math.max(200, Math.max(0, clientHeight) * Math.max(1, triggerScreens))
 }
 
-/** 是否应触发自动续页。 */
+/**
+ * 是否应触发自动续页。
+ *
+ * 两个必须的否决条件（都是实测踩出来的）：
+ * ① **容器不可见/未布局**（会话被切到后台、`display:none`）时度量恒为 `0/0/0`，
+ *    而 `scrollTop(0) <= 阈值` 恒真 ⇒ 会在后台无意义地反复续页（实测 45 秒 27 次、
+ *    已加载行数 42→86）；
+ * ② **已经贴底** ⇒ 最新内容就在眼前，没有续页必要。短会话贴底时 `scrollTop` 也接近 0，
+ *    只看 `scrollTop` 会把它误判成"用户在顶部"。判断"是否在顶部"必须先排除"在底部"。
+ */
 export function shouldLoadOlder(
   metrics: ViewportMetrics,
   state: WindowState,
   triggerScreens: number,
 ): boolean {
   if (!state.hasMore || state.loading) return false
+  if (metrics.clientHeight <= 0 || metrics.scrollHeight <= 0) return false
+  if (atBottom(metrics)) return false
   return metrics.scrollTop <= loadThresholdPx(metrics.clientHeight, triggerScreens)
 }
 

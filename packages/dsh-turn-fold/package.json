@@ -1,6 +1,6 @@
 {
   "name": "@gif156359098/dsh-turn-fold",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

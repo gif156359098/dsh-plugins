@@ -50,6 +50,11 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
   let lastActivity = now()
   let loading = false
   let disposed = false
+  /**
+   * 回收过之后必须等用户再次交互（滚动/点击/按键）才允许再回收。
+   * 否则停在底部不动的会话会每隔 delayMs 被 resync 一次（实测 45 秒内 2 次）。
+   */
+  let needActivityToRecycle = false
 
   const log = (message: string, detail?: unknown): void => deps.log?.(message, detail)
 
@@ -164,6 +169,7 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
     if (!config.recycle) return
     const session = deps.session()
     const running = session?.getSnapshot().running === true || streaming()
+    if (needActivityToRecycle) return
     if (
       shouldRecycle({
         idleMs: now() - lastActivity,
@@ -174,6 +180,7 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
       })
     ) {
       lastActivity = now()
+      needActivityToRecycle = true
       recycle()
     }
   }
@@ -186,17 +193,29 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
     })
   }
 
+  /** 任意活动：只刷新空闲计时（scroll 可能是程序自己触发的，不足以当作"用户回来了"）。 */
   const onActivity = (): void => {
     lastActivity = now()
     schedule()
+  }
+
+  /**
+   * 用户意图：滚动/点击/按键/滚轮。回收闸门只由它清除——
+   * 否则 resync 自己那次 `scrollTop = scrollHeight` 会立刻把闸门打开，空闲会话就会每 delayMs 被 resync 一次。
+   */
+  const onUserIntent = (): void => {
+    needActivityToRecycle = false
+    onActivity()
   }
 
   return {
     start(): void {
       if (disposed) return
       resolveScrollport()?.addEventListener('scroll', onActivity, { passive: true })
-      deps.root.addEventListener('pointerdown', onActivity, { passive: true })
-      deps.root.addEventListener('keydown', onActivity)
+      deps.root.addEventListener('pointerdown', onUserIntent, { passive: true })
+      deps.root.addEventListener('keydown', onUserIntent)
+      deps.root.addEventListener('wheel', onUserIntent, { passive: true })
+      deps.root.addEventListener('touchmove', onUserIntent, { passive: true })
       timer = window.setInterval(evaluate, tickMs)
       evaluate()
     },
@@ -207,8 +226,10 @@ export function createSessionWindowController(deps: SessionWindowDeps): SessionW
       if (timer !== null) window.clearInterval(timer)
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       scrollport?.removeEventListener('scroll', onActivity)
-      deps.root.removeEventListener('pointerdown', onActivity)
-      deps.root.removeEventListener('keydown', onActivity)
+      deps.root.removeEventListener('pointerdown', onUserIntent)
+      deps.root.removeEventListener('keydown', onUserIntent)
+      deps.root.removeEventListener('wheel', onUserIntent)
+      deps.root.removeEventListener('touchmove', onUserIntent)
     },
   }
 }

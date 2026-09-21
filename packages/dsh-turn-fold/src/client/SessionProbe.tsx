@@ -38,7 +38,16 @@ export function createSessionProbe(face: SessionProbeFace) {
           const binding = face.sessions.binding(sessionId)
           return binding?.session as SessionFaceLike | undefined
         },
-        log: face.log,
+        // 日志带会话身份：多会话并存时才能判断"这些动作属于哪个会话"
+        log: (message, detail) =>
+          face.log?.(
+            String(sessionId)
+              .replace(/^session-/, '')
+              .slice(0, 8) +
+              ' ' +
+              message,
+            detail,
+          ),
       })
       controllerRef.current = controller
       controller.start()

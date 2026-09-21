@@ -34,6 +34,19 @@ describe('shouldLoadOlder', () => {
     expect(shouldLoadOlder(view(0), { hasMore: false, loading: false }, 2)).toBe(false)
     expect(shouldLoadOlder(view(0), { hasMore: true, loading: true }, 2)).toBe(false)
   })
+
+  it('容器不可见/未布局（度量为 0）→ 不续页（后台会话不该被评估）', () => {
+    // 实测回归：会话被切到后台时容器度量恒为 0/0/0，而 scrollTop(0) <= 阈值 恒真
+    // ⇒ 45 秒内在后台连打 27 次「加载更早」，已加载行数 42 → 86
+    expect(shouldLoadOlder(view(0, 0, 0), { hasMore: true, loading: false }, 2)).toBe(false)
+    expect(shouldLoadOlder(view(0, 0, 5000), { hasMore: true, loading: false }, 2)).toBe(false)
+  })
+
+  it('已经贴底 → 不续页（短会话贴底时 scrollTop≈0 不能被误判成"接近顶部"）', () => {
+    // 实测回归：视口 800、内容 900、滚到底（scrollTop=100）曾被判成"接近顶部"⇒ 每 5 秒续一页
+    expect(shouldLoadOlder(view(100, 800, 900), { hasMore: true, loading: false }, 2)).toBe(false)
+    expect(shouldLoadOlder(view(7200, 800, 8000), { hasMore: true, loading: false }, 2)).toBe(false)
+  })
 })
 
 describe('atBottom / worthRecycling', () => {
