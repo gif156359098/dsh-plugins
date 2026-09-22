@@ -2,8 +2,6 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { ConfigStore, normalizeConfig, type DesktopConfig } from './config-store'
 import {
@@ -28,14 +26,11 @@ import { serviceStatus } from './service-status'
 
 export const name = 'dsh-desktop'
 
-// rc.7 契约：settings.plugin.item 卡片按「宿主 serve 的 settings namespace」派发
-// （keyed slot，key = namespace）。本插件配置自管（config.json + HTTP 路由，不走
-// settings 系统），此处仅注册 namespace 让 Plugins 页能派发卡片；schema 为空对象，
-// 无读写，setSource/onChange 空转。
-export const NS = 'desktop'
-
-/** Presence schema（见上）：desktop 配置不经 settings 系统读写。 */
-export const Config = z.object({})
+// 0.1.7-alpha.1：官方 settings 服务重写（SettingsProvider → SettingsForms），
+// installSection 删除、settings namespace 改为 profile 条目 id。本插件配置自管
+// （插件数据目录 config.json + /desktop/* 路由），没有 settings schema，故这里既无
+// NS 也无 Config —— 旧版注册空 schema 只为让设置系统 serve 该 namespace；
+// 0.1.7 的插件页配置区完全由 plugins.bundle.config 槽位注册驱动。
 
 // FiberState.ACTIVE 的 const enum 值（fiber.d.ts：ACTIVE = 2）。const enum 编译期
 // 内联、cordis 无运行时导出（lib/index.js 不导出 FiberState），esbuild 无法 import，
@@ -102,15 +97,6 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const dir = home + '/plugins/dsh-desktop'
   const store = new ConfigStore(dir + '/config.json')
   let config: DesktopConfig = normalizeConfig(await store.load())
-  // ctx.inject: settings 是异步可用的 service（提供者需先加载文档），直接
-  // ctx.settings 访问会因未声明 inject 报错；回调在 settings 可用后执行，
-  // 加载时序无关（settings 缺席时仅无设置卡片，其余功能照常）。
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.installSection(ctx, NS, Config, config, {
-      setSource: () => {},
-      onChange: () => {},
-    })
-  })
   // 壳二进制定位基准：编译产物 lib/index.js 的绝对路径；resolveShellBinary 由此上溯
   // 到 @gif156359098 作用域找 sibling 平台包（dsh-desktop-shell-<platform>）。
   const pluginModulePath = fileURLToPath(import.meta.url)

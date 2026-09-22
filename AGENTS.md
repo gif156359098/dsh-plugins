@@ -8,8 +8,8 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.6-alpha.2**、cordis 4.0.2、schemastery 3.18.2。
-  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥掉**（0.1.6-alpha.2 仍未修复），
+- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.7-alpha.1**、cordis 4.0.3、schemastery 3.18.3。
+  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥掉**（0.1.7-alpha.1 仍未修复），
   靠 `pnpm-workspace.yaml` 的 `packageExtensions` 复原——**每次升级都要同步该段的版本键，
   并重扫官方包新增的裸导入**（扫法与踩过的坑见教训记录）。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
@@ -46,7 +46,7 @@
 **客户端行为一律自己跑断言，不要让用户手动点开页面复现。** 这条已固化为一套入仓库的工装：
 `scripts/browser-probe.mjs`（CLI）+ `scripts/lib/browser-probe.mjs`（CDP/Chrome/场景库）+
 `scripts/lib/browser-auth.mjs`（认证 cookie 现签）+ `scripts/probes/*.mjs`（场景：conversation-window /
-plugins-card / input-history / drag-freeze）。它复用 `verify-dsh-local-patches.mjs` 同一份认证逻辑，
+plugins-card / input-history / drag-freeze / turn-status）。它复用 `verify-dsh-local-patches.mjs` 同一份认证逻辑，
 无第三方依赖（Node 内置 fetch/WebSocket）。
 **理由**：运行时事实（槽位是否被占用、DOM 契约、滚动锚定、console 异常）静态读代码看不到；
 一条命令就能拿到硬证据，用户不必当测试机；场景脚本入库后改插件/改补丁都能重跑同一断言。
@@ -72,14 +72,15 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
 
 ### 稳定 DOM 契约（用 data 属性，别用哈希类名）
 
-| 选择器                                                       | 含义                                                             |
-| ------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `[data-conversation-scroll]`                                 | 会话滚动容器（`scrollTop/clientHeight/scrollHeight` 都在它身上） |
-| `[data-chat-flow]`                                           | 会话行容器；其子节点 `[data-chat-flow-key]` 是**会话行**         |
-| `[data-turn-process-hidden]`                                 | 被官方折叠隐藏的行                                               |
-| `[data-conversation-content]` / `data-content-phase`         | 会话主体与其阶段                                                 |
-| `[data-conversation-header-corner]` / `[data-composer-seat]` | header 角落与输入区席位                                          |
-| `[data-slot]`                                                | 官方槽位挂载点（每个 slot 一个）                                 |
+| 选择器                                                       | 含义                                                                                                                        |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `[data-conversation-scroll]`                                 | 会话滚动容器（`scrollTop/clientHeight/scrollHeight` 都在它身上）                                                            |
+| `[data-chat-flow]`                                           | 会话行容器；其子节点 `[data-chat-flow-key]` 是**会话行**                                                                    |
+| `[data-turn-process-hidden]`                                 | 被官方折叠隐藏的行                                                                                                          |
+| `[data-conversation-content]` / `data-content-phase`         | 会话主体与其阶段                                                                                                            |
+| `[data-conversation-header-corner]` / `[data-composer-seat]` | header 角落与输入区席位                                                                                                     |
+| `[data-slot]`                                                | 官方槽位挂载点（每个 slot 一个）                                                                                            |
+| `[data-turn-process] > span`                                 | 回合过程按钮内的**可见**状态文案（0.1.7 起；旧 `div[role=status][aria-live=polite]` 已缩成 visuallyHidden，仅供屏幕阅读器） |
 
 官方「加载更早」按钮的定位**按结构**：`[data-chat-flow]` 下**不属于任何 `data-chat-flow-key` 行**的
 包裹层里的第一个 `button`（按文案定位会随语言失效）。
@@ -149,6 +150,13 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    分隔线与输入框边框改 `0.5px`（`--dsw-alias-border-l2` / `--dsw-alias-border-l4`）、错误色改
    `--dsw-alias-state-error-primary`，并新增 `helpButton`/`help`。**本仓库四个插件的配置表单已全部
    改为 PluginConfigForm 同构（无卡片外壳）。**
+   **0.1.7-alpha.1 起官方把设置表单本身做成了 primitives 组件**：`SettingsForm`（外壳：unavailable
+   文案 / 只读提示 / 失败提示 / 保存按钮）+ `SettingsValueField`（文本·数字·密钥单行输入）+
+   `SettingsFormModel`（暂存·脏标记·覆盖标记·校验·保存·失败），全部从
+   `@deepseek-ai/dsh-client-ui-primitives` 具名导出（官方 dsh-client-ui-settings-web-search 即此形态）。
+   **有设置项的插件一律优先用它们，不要再自绘表单外壳与状态机**；官方控件只有「文本/数字/密钥」
+   三种形态——布尔开关、多行列表这类控件官方没有，此时保留自绘字段行（turn-status 即此例），
+   但外壳（保存/失败/只读/不可用）仍应尽可能交给 `SettingsForm`。
 2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
    - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css` +
      `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` + `settings-card.tsx`）、`dsh-usage-stats`
@@ -185,7 +193,15 @@ var(--dsw-alias-button-info-fill)`
 6. **交互原子一律 import 官方 primitives（不再逐字镜像 CSS）**：`@deepseek-ai/dsh-client-ui-primitives`
    的运行时组件可直接用，**第三方插件 bundle 在运行时也能解析它**（2026-09-18 真机验证，console 零报错）：
    `Button`（primary/ghost/outline/toolbar × md36/sm28）、`Input`、`Checkbox`、`Switch`、`Tag`、
-   `StateDot`、`Modal`、`Icon*Outline16`；自己的 `.module.css` 只写布局 + 必要的几何对齐。五个坑：
+   `StateDot`、`Modal`、`Icon*Outline*`、**`TextShimmer`（"运行中"扫光动效，
+   签名只有 `{ children: string; active: boolean; className?: string }`）**；自己的 `.module.css` 只写布局 +
+   必要的几何对齐。**动效要挂到官方自有 DOM 节点上时组件用不上**（它只能渲染自己的 span）——此时逐字镜像
+   它的 CSS，自己写 `data-text-shimmer` 与 `--dsh-text-shimmer-spread`（口径见教训记录 2026-09-22 扫光动效条）。
+   **0.1.7-alpha.1 图标改名**：旧 `IconXxxOutline14/16`（数字 = **画布网格**，14 网格一族 22 个图标
+   已整体删除、新版只剩 1 个）→ 新 `IconXxxOutlineRegular`（16 网格 / 1px 描边）与
+   `IconXxxOutlineMedium`（16 网格 / 1.3px 描边），**尺寸改走 `size` prop**（默认 16）。迁移口径：
+   `…Outline16` → `Regular`（画布与描边都对得上），`…Outline14` → `Medium`（画布没了，用重描边
+   近似）。五个坑：
    1. **`Input` 的 `className` 落在最外层 wrapper `<span>` 上**（原生 input 在里面）——flex 比例等布局
       写在 wrapper 上；测试里查询也要改成 `.kvKey input`。
    2. **`Input` wrapper 是 `content-box`**：要贴官方字段的 `height:34px` 必须显式 `box-sizing:border-box`
@@ -206,6 +222,34 @@ var(--dsw-alias-button-info-fill)`
    标题 + 12px secondary 计数 + 右侧主按钮）、行列表（`border-bottom: 0.5px` hairline、padding 12px 2px、
    末行无分隔）、空态与未就绪占位（`<p role="status">`，不静默留白）。行内动作用
    `Button size="sm" variant="ghost"`，危险动作是同款 + 本地 `.danger` 色类（双类名提高特异性）。
+
+8. **插件图标（「插件」页卡片与行首的图标）走 manifest 声明，不写代码**：`package.json` **顶层** `icon`
+   字段（官方 `DshPackageManifest.icon`），值是**相对 manifest 目录**的路径，扩展名限
+   `.svg/.png/.jpg/.jpeg/.webp`、**≤256 KiB**、realpath 解析后必须仍在包目录内。读取器是官方
+   `dsh-app-boot` 的 `readPluginMeta`/`iconOf`（经 dsh-plugin-manager 的 host 半下发给客户端），
+   产出 **base64 data URL**；客户端用 `<img className="packageImage" width={size}>` 渲染（卡片 36 /
+   行 30，外层是 48/40px + `border-radius:10px` 的瓦片，`object-fit:contain`）。**缺省或解码失败即
+   回落官方 `PluginArtworkDefault`（行首回落 `PluginArtworkSubagent`）**——忘了配不会报错。
+   三条硬约束：① **同时把图标加进 `files`**，否则 tarball 里根本没有；② 画布按官方 **36×36** 网格
+   （与 `PluginArtwork*` 同格）；③ **`<img>` 里的 SVG 拿不到 `currentColor`、也不跟随页面主题**
+   （DSH 主题不是 `prefers-color-scheme` 驱动）⇒ 颜色必须在 SVG 里定死，用**官方品牌色板**：
+   主形 `#67C7FE → #3F77D8` 蓝色线性渐变，点缀 `#45D9E7` 青 / `#F2AF63` 橙（板来自官方实验包的
+   `icon.svg` 实拍，非臆造）。**彩色图标一律纯填充、无描边**，形制抄那两个官方样例：单渐变整体填充
+   （voice-input）或多色块面 + 渐变（agent-team）。本仓库 7 个插件已按此补齐（`packages/*/icon.svg`）。
+
+9. **插件标题与描述的本地化走包内 `locale/<语言>.json`（官方 `readPluginMeta`），不是 README**：形状
+   `{ "meta": { "title": "…", "description": "…" } }`，放 `locale/en.json` + `locale/zh.json`。宿主以
+   `<包名>/locale/en.json` 为**锚点**、扫**同目录**下所有 `<语言>.json`（文件名须匹配
+   `/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/`），拼成 `{ en: 回退, zh: … }` 交给客户端按当前语言挑
+   （官方 `resolveText`：先 `zh` 后 `en`）。**两条硬约束**：① `exports` 必须有
+   `"./locale/*.json": "./locale/*.json"`——资源解析走 **Node 内部 ESM 解析器**，缺这条会
+   `ERR_PACKAGE_PATH_NOT_EXPORTED`，而该错误被**当作"没有元数据"静默回退**到 `package.json` 的
+   `description`（现象：图标、开关、插件本身都正常，只有文案还是中英混排）；② `files` 必须有
+   `locale/*.json`。`package.json.description` 只写英文（回退 + npm 展示那一条）。缺 `locale/` 时
+   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库 7 个插件已按此补齐，
+   钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
+   `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
+   与插件页显示的文案无关——别照着那个做。
 
 ### 禁止（旧风格，已废弃）
 
@@ -258,3 +302,14 @@ var(--dsw-alias-button-info-fill)`
 - **2026-09-21｜"往上滚动加载更早后停错轮次"= 翻页后继续折叠，官方门控正是为此存在**：用户报告"滚一点点想停在 49 轮，最终停在 44 轮"。工装 `scripts/probes/paging-fold-anchor.mjs`（**完全不滚动**、只点官方「加载更早」，量"停手瞬间视口顶部那一行"的屏幕位置漂移）实测：**补丁 ② 应用**时新增 1 行、折叠 +3 行 ⇒ 漂移 **−80px**（≈3 行折叠高度）；**回退 ②（官方 `!historyIncomplete` 门控）**时新增 **20 行**、折叠 +1 ⇒ 漂移 **0px** ⇒ **官方对"上方插入内容"的锚定补偿是精确的，漂移只来自翻页后继续折叠**（改高度却没有补偿）。**规则：折叠类补丁必须先排除"用户正在往回阅读时改高度"这一副作用；官方把 `hasMore` 时的折叠一刀切关掉，不是偷懒而是滚动稳定性的保护。**
 - **2026-09-21｜回收善后必须"逐帧钉底"，单帧量到的是旧高度**：用户报告"会话输出刚好结束时同时触发了节点折叠与节点回收 ⇒ 对话区高度已变，滚动条停在底部之上"。根因：`recycle()` 是 `resync()` 完成后**只在一个 rAF 里钉一次底**，而 resync 的重渲染与回合收尾折叠都在其后才落地 ⇒ 那一帧量到的 `scrollHeight` 是旧值。修法：① 回收后**逐帧钉底**，直到高度连续 3 帧不变（≤2s 观察窗）或用户交互（pointerdown/keydown/wheel/touchmove）立即放弃；② **"内容高度还在变"视为活动**（布局未稳定不做回收），把回收推后一个完整 delay，避免与折叠撞在一起。钉子 `test/window-controller.test.ts` 三条（**旧实现下必红**：`expected 3000 to be 3500`）；真机审计：回收后 5 秒内 20 次采样全程 `离底部距离 = 0`（13 个折叠行在场）。**规则：任何"异步重建后钉滚动位置"的动作都要等到布局稳定，单帧/单次定时器一律不可靠。**
 - **2026-09-21｜"切走再切回会话，聚焦在倒数第二个节点"= 官方恢复保存的滚动偏移（不是插件）**：用户描述切回正在后台完成的会话后，滚动与右侧节点导航都停在**倒数第二个用户节点**。实验（工装 `--scroll-up-before-switch`）：离开前把视图从底部上移 400px、后台内容再长 364px，切回后离底部 = **764**（≈400+364），且**第一帧仍在底部、随后被恢复逻辑拉上去**；同一时刻插件的动作数 **0**，隐藏会话也不挂探针 ⇒ **官方切回会话时恢复该会话保存的滚动偏移，而非一律贴底**；没在跑的会话期间没有新增内容，偏移恰好是底部，所以看起来正常。**规则：排查"切会话回来位置不对"要区分"保存的偏移被原样恢复"（官方语义）与"有人在过程中动了视图"——量"第一帧位置 + 期间的动作日志"即可分辨。**
+
+- **2026-09-22｜0.1.7-alpha.1 升级（settings 服务整体重写 + 会话区重构）**：① **settings namespace 改为 profile 插件条目 id**（官方 dsh-settings：`ns: entry.options.id`；本仓库是 `dsh-turn-status`/`dsh-input-history`，不再是 `turn-status`）：`installSection`/`SettingsProvider`/`SettingsScope`/`SettingsScopeBinder`/`settings/updated` 全删，**schema 改由 Loader 从插件模块导出的 `Config` 自动收集** ⇒ host 注册代码整块删、客户端 `ctx.settingsScope.bind({namespace})` → `ctx.configForms.get(条目 id)`、写入 `scope.set(f, v)` → `ConfigForm.mutate(ops)`（单次 revision 栅栏的原子写；**resolve false = host 拒绝、reject = 传输失败，两者都要处理**）。**`inject` 数组里的 `'settingsScope'` 必须删**——声明一个不存在的服务会让整个插件 fiber 不激活。② **字段必须 `.volatile()`，否则设置页恒显示「不可配置」**：官方 volatileForm 在没有任何 volatile 字段时把整条描述符丢弃 → 客户端 snapshot `status:'unavailable'`（看起来像插件没装；静默、无异常、typecheck 不报）。`SchemaOutput<T,'volatile'>` = `Volatile<T|undefined>`（`.required().volatile()` 才是 `Volatile<T>`）⇒ 读值一律 `.get()` 并兜底 schema 默认。③ 配置自管型插件（mcp-manager / settings-sync / usage-stats / desktop）**别再注册"存在性"空 schema**，NS/Config/注册块直接删；管理台的就绪判定改看自身数据面（mcp-manager 改看 list 请求成败）。④ **`SessionListState.jobsBySession` 删除，且 0.1.7 的 `ctx.jobs` 花名册只覆盖被观察的会话**（官方 job 流按会话引用计数，ui-jobs 只观察当前打开的会话），host 侧也不再为全会话投影 job 事实 ⇒ 通知桥的"后台 job 还在跑"只能**尽力而为**（少报 = 最坏早发一条通知，不会漏发）。⑤ 图标改名：旧 `IconXxxOutline14/16`（数字 = **画布网格**；14 网格 22 个图标已整体删除、新版只剩 1 个）→ `IconXxxOutlineRegular`（16 网格 / 1px 描边）/ `IconXxxOutlineMedium`（1.3px），**尺寸改走 `size` prop**。⑥ `MessageSourceMap` 不再有通用 `plugin` kind：每个生产者在自己模块 `declare module '@deepseek-ai/dsh-llm'` 合并自己的 kind（官方 `dsh-tools` 的 `tool-registry` 即此写法）。⑦ 打包：`packageExtensions` 版本键同步 + 官方新增裸导入 `@deepseek-ai/dsh-client-store`（immer/zustand）与 `dsh-util-workspace-path`，`diff` ^8 → ^9；**验证手法：从官方包"自己的目录"向上解析它的 bare import**（从插件目录解析必然失败，那是 pnpm 隔离的正常表现，别误判成 packageExtensions 没生效）。⑧ 构建脚本防呆：源码里出现 `/\.css(?!\.mjs)['"`)]/`即报错（**注释里写`X.module.css`也会中招**）；删了`src/**`里的文件必须删`lib/`（`.css-src/`留着旧副本会炸 prepare）。⑨ 新 import primitives 的包必须补`vitest.config.ts`的`server.deps.inline`，否则 Node 原生 ESM 报 `Unknown file extension ".css"`。
+- **2026-09-22｜0.1.7-alpha.1 会话区重构：状态文案锚点从 div[role=status] 挪进回合过程按钮**：两条根因同时成立 —— ① 旧的可见锚点被缩成 `span.visuallyHidden`（仅屏幕阅读器、无时长），**可见**文案搬进 `<button data-turn-process><span class="…label">深度求索中，用时 12s</span><svg/></button>`，新锚点用官方 data 属性 `[data-turn-process] > span`（chevron 是 svg 不会误选）；② 匹配必须从**精确相等**改**前缀匹配**（官方把「用时」拼进**同一文本节点**、**每秒重渲染**）。配套：短语与后缀分开记（`WeakMap<Element,{phrase,suffix}>`）以免吃掉时长；**英文模板 `"Deep diving for "` 必须单列候选**——带省略号的 `"Deep diving..."` 不是它的前缀；真实 zh 值「深度求索中」**不带省略号**（旧 fixture 的 `深度求索中...` 是臆测值）。**排查手法：读官方 bundle 的 JSX 定位锚点（`dsh-client-ui-chat/lib/client.js` 搜 `aria-live`/`deepDiving`）+ 真实 DOM 打 `outerHTML` 复核，别猜选择器。** 钉子 `scripts/probes/turn-status.mjs`（**不依赖真实回合**：直接注入官方运行中文案，断言换短语 + 时长保留 + 已结束回合未改写，跑完还原）。
+- **2026-09-22｜回合状态文案的扫光动效（官方 TextShimmer 回补）**：官方 `TextShimmer` 仍在 primitives 里、0.1.7 仍在用（工具步骤标题、命令卡片摘要），只是回合过程按钮的 label 不再挂它。三个关键点：① 动效只认 `data-text-shimmer` 属性 + 类名，渐变是 `currentColor` 三段（中间 `color-mix` 淡出）——**不是"彩色渐变"而是同色扫光带**；② **`--dsh-text-shimmer-spread` 必须按"文本长度 × 8px"写入**（官方口径），缺了它 `calc()` 整条失效 ⇒ **属性在、样式在、视觉全无**；③ 关闭时**三个痕迹都要清**（类名 + 属性 + 自定义属性），回合结束按钮复用同一节点、只清一半会让「已完成工作」继续扫光；**别把"我们自己写进去的短语"误判成"回合结束"**（我们那次写入也触发 characterData，无条件撤会让动效刚开就被自己关掉）。CSS 逐字镜像官方 `TextShimmer.module.css`（漂移由 `test/shimmer-style.test.ts` 守卫）；探针断言**计算样式**而非属性——**CSS Modules 会给 keyframes 加哈希前缀**（实测 `-SL4fq_dsh-text-shimmer`），断言按"包含"匹配。
+- **2026-09-22｜插件描述中英混排 → 官方 locale 机制（含一个 Node 解析缓存坑）**：机制与两条硬约束见「UI 一致性」第 9 条。三个排查点：① `exports` 缺 `"./locale/*.json"` 时 `ERR_PACKAGE_PATH_NOT_EXPORTED` 被**当成"没有元数据"静默吞掉**（症状：原样显示中英混排那串，其余一切正常、零报错）；② **别照着官方 `README.i18n.yaml`/`README.zh.md` 做**，那是它们仓库的文档双语配对记录，插件页不读；③ **新加的 `exports` 子路径在已运行的宿主进程里读不到**（Node ESM 解析器按目录缓存 `package.json`）⇒ "profile live 加载、改插件不用重启"**只对代码成立**。**定位手法（可复用）：给三个可能来源各写一个互斥标记（`package.json` / `locale/en.json` / `locale/zh.json`），看页面显示哪个就知道读到了哪一层**——本次显示 package.json 的值，一步锁定"locale 没被读到"而非"写错了"。同理：**判断"官方某效果走的是不是同一条路径"要查渲染组件**——官方那 5 个"官方插件"是 `ItemCard`（文案来自各自注册的 `plugins.item` 槽），只有实验包才是 `PackageCard`（走 `locale/`），只看截图会误判成"bundle 不支持本地化"。
+- **2026-09-22｜插件图标是 manifest 声明（`package.json` 顶层 `icon`）而非代码**：官方读取器是 `dsh-app-boot` 的 `readPluginMeta`/`iconOf`（经 dsh-plugin-manager 的 host 半下发给客户端），要求**相对路径**、扩展名限 SVG/PNG/JPEG/WebP、**≤256 KiB**、realpath 解析后仍在包目录内，读成 **base64 data URL**；客户端照旧用 `<img class="packageImage">` 渲染（卡片 36 / 行 30，外层 48/40px 圆角瓦片），**缺省或解码失败回落官方 `PluginArtworkDefault`（行首 `PluginArtworkSubagent`）⇒ 忘配不报错、只是"看着像默认图标"**。**别把它和官方内置插件的图标混为一谈**：`PluginArtwork{Terminal,Loop,Subagent,Search}` 是客户端代码里按注册 id 硬编码的（`ITEM_ARTWORK` 表），第三方插件拿不到。两个坑：① **必须同时加进 `files`**，否则 tarball 里没有（装完才发现图标没了）；② **`<img>` 里的 SVG 既拿不到 `currentColor` 也拿不到页面主题**（DSH 主题不由 `prefers-color-scheme` 驱动，前端 bundle 里该媒体查询 0 命中）⇒ 颜色只能在 SVG 内定死；画布按官方 36 网格。**官方彩色图标的可复用"资源"只有两个实验包以文件形式发布**
+  （`dsh-experimental-agent-team-profile`、`dsh-experimental-voice-input-bundle`，各一个 `./icon.svg`；
+  **必须从页面 `<img>` 的 data URL 解出来看**——它们不一定装在你搜的那个 node_modules 树里，
+  我第一轮按磁盘扫就漏了），正式内置插件那套是 primitives 里硬编码的 `PluginArtwork*` 组件
+  （配色 `#54ECE7`/`#658EFF`），第三方拿不到、也不与上面那条色板同源。落地色板：
+  主形 `#67C7FE → #3F77D8` 渐变、点缀 `#45D9E7`/`#F2AF63`，**纯填充无描边**。**验证手法：探针断言 `img[src^="data:image"]` 的**个数**与前缀 `data:image/svg+xml;base64`，再把 data URL 注入临时预览层放大后 `Page.captureScreenshot` 肉眼验收 —— "配了字段"不等于"宿主读到了"。**

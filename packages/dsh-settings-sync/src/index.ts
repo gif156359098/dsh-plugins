@@ -1,6 +1,4 @@
 import { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-settings'
-import z from '@deepseek-ai/schemastery'
 import {
   routeConfig,
   routeConflictsResolve,
@@ -16,10 +14,10 @@ import { createRuntime } from './runtime.js'
 
 export const name = 'dsh-settings-sync'
 
-/** Settings namespace（仅作设置页 section 就绪判定，配置自管走路由）。 */
-export const NS = 'settings-sync'
-
-export const Config = z.object({})
+// 0.1.7-alpha.1：官方 settings 服务重写后不再有 installSection，settings namespace
+// 也改为 profile 条目 id。本插件配置自管（插件数据目录 config.json + /settings-sync/*
+// 路由），没有 settings schema，故这里既无 NS 也无 Config —— 旧版那个空 schema 只为让
+// 设置系统 serve 该 namespace，0.1.7 已不需要（插件页配置区由槽位注册驱动）。
 
 /** Minimal webServer service shape（dsh-host-webserver）。 */
 export interface WebServerLike {
@@ -99,15 +97,7 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
   return { register, ensure }
 }
 
-export function apply(ctx: Context, config: Record<string, never>): void {
-  // ctx.inject: settings 是异步可用的 service，直接 ctx.settings 访问会因
-  // 未声明 inject 报错；回调在 settings 可用后执行，加载时序无关。
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.installSection(ctx, NS, Config, config, {
-      setSource: () => {},
-      onChange: () => {},
-    })
-  })
+export function apply(ctx: Context): void {
   const runtime = createRuntime(ctx)
   runtime.registrar.ensure(() => {
     console.warn('[dsh-settings-sync] webServer service missing — routes not registered')

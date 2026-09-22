@@ -31,7 +31,7 @@ import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createNotifyBridge } from './notify/bridge'
 import type { NotifyPayload } from './notify/bridge'
-import { buildListState } from './notify/signals'
+import { buildListState, type JobRows } from './notify/signals'
 import type { NotifyConfig } from './notify/policy'
 import { watchOverlay } from './overlay-observer'
 import { createPrompt } from './prompt'
@@ -43,10 +43,14 @@ import { injectUiCss } from './official'
 // 会话的 running / pendingInteraction / completionUnread 统一由 sessionStatus 提供）
 import type { UiSession } from '@deepseek-ai/dsh-client-ui-session/client'
 
-// plugins.bundle.config 槽位契约要求的注入集（与 dsh-turn-status 一致）+ sessions
-// （ctx.sessions 由 client-runtime 以 provide("sessions", ...) 挂载，client.js:8953；
-// apply 内读取 ctx.sessions.list / binding(id).session，必须在 inject 中声明等待）。
-export const inject = ['slots', 'locale', 'settingsScope', 'sessions']
+// plugins.bundle.config 槽位契约要求的注入集 + sessions（ctx.sessions 由 client-runtime
+// 以 provide("sessions", ...) 挂载；apply 内读取 ctx.sessions.list / binding(id).session，
+// 必须在 inject 中声明等待）。
+// 0.1.7-alpha.1：settingsScope 服务已随官方 settings 服务重写消失（SettingsScope →
+// ConfigForm / ctx.configForms）。本插件的配置自管（插件数据目录 config.json +
+// /desktop/* 路由），本来就没读过该服务 —— 旧版写在 inject 里只是历史残留，
+// 而 inject 声明一个不存在的服务会让整个插件 fiber 不激活，故必须删掉。
+export const inject = ['slots', 'locale', 'sessions']
 
 // ctx.sessions 直接使用官方类型（type-only import，运行时不引入依赖）：
 // 官方字段改名/消失会变成编译错误 —— 教训：0.1.5 起客户端会话行已无 pendingInteraction
@@ -267,12 +271,43 @@ export function apply(ctx: ClientCtx): void {
   // 读取只能永久拿到「服务缺席」的兜底值 —— 2026-09-11 重构引入的「权限申请 /
   // AI 提问通知静默失效」正源于此（旧版从同步的会话列表行直读，不受此时序影响）。
   const startNotify = (remote: RemoteFace, status: StatusFace): void => {
+    // 官方 job 花名册（可选服务，ctx.get 而非硬 inject：缺席不应阻断通知桥）。
+    // 0.1.7-alpha.1 起 IJobs.state 是 JobsSource，rows 只覆盖**被观察**的会话
+    // （官方 job 流按会话引用计数，见 notify/signals.ts 文件头），故这里按尽力而为读。
+    const jobs = (():
+      { getSnapshot(): { rows: JobRows }; subscribe(fn: () => void): () => void } | undefined => {
+      try {
+        // cordis Context.get(name) 不在本插件声明的 ClientCtx 面上（本地最小接口），
+        // 故经 unknown 取；服务缺席时 get 返回 undefined。
+        const service = (ctx as unknown as { get(name: string): unknown }).get('jobs')
+        return (service as { state?: unknown } | undefined)?.state as
+          { getSnapshot(): { rows: JobRows }; subscribe(fn: () => void): () => void } | undefined
+      } catch {
+        return undefined
+      }
+    })()
+    const jobsRows = (): JobRows => {
+      try {
+        return jobs?.getSnapshot().rows ?? {}
+      } catch {
+        return {}
+      }
+    }
     const bridge = createNotifyBridge({
-      // 列表适配：官方 SessionListState → 判定事实（signals.buildListState 归一化）
+      // 列表适配：官方 SessionListState + job 花名册 → 判定事实（buildListState 归一化）
       list: {
         // 行事实 + 官方会话 UI 状态（完成未读 completionUnread 由 sessionStatus 提供）
-        getSnapshot: () => buildListState(ctx.sessions.list.getSnapshot(), status.getSnapshot()),
-        subscribe: (fn) => ctx.sessions.list.subscribe(fn),
+        getSnapshot: () =>
+          buildListState(ctx.sessions.list.getSnapshot(), status.getSnapshot(), jobsRows()),
+        // 会话列表与 job 花名册是两条独立流，任一变化都要重新判定
+        subscribe: (fn) => {
+          const offList = ctx.sessions.list.subscribe(fn)
+          const offJobs = jobs?.subscribe(fn)
+          return () => {
+            offList()
+            offJobs?.()
+          }
+        },
       },
       // 官方转发事件通道（api-gateway 的 remote.$on，事件名见 session-controller 客户端）
       remote: { on: (event, handler) => remote.$on(event, handler) },

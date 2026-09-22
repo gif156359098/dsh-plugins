@@ -15,9 +15,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // 当前会话判据见 session-current.ts）；具名类型 import 同时保证该包的
 // declare module 增强真的进入本 tsc 程序（空绑定的 `import type {}` 会被省略）。
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
-// 类型级 import：Context.settingsScope + SettingsScope 类型
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 同上：声明 Context.settingsScope
-import type { SettingsScopeBinder, SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
+// 类型级 import：声明 Context.configForms（0.1.7-alpha.1 起取代 ctx.settingsScope）。
+// 具名 import 同时保证该包的 declare module 增强真的进入本 tsc 程序
+// （空绑定的 `import type {}` 会被省略）。
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 // 类型级 import：声明 SlotMap['plugins.bundle.config']（0.1.6-alpha.2 起插件自带配置的落点，
 // 由侧栏「插件」页声明；不 import 则 slot 名不在 SlotMap 里，注册处直接编译失败）
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -25,7 +26,7 @@ import { NS, en, zh } from './locales.js'
 import { NavStore } from './navStore.js'
 import { HistoryBadge } from './HistoryBadge.js'
 import { SettingsCard } from './settings-card.jsx'
-import { DEFAULT_MAX_ENTRIES } from './settings-model.js'
+import { DEFAULT_MAX_ENTRIES, SETTINGS_NAMESPACE } from './settings.js'
 import { InputHistoryCache, type HistoryRecord } from './cache.js'
 import { currentSessionId } from './session-current.js'
 import { readDraft, shouldWriteDraft, type DraftStateLike } from './draft-source.js'
@@ -75,7 +76,7 @@ export const inject = [
   'locale',
   'slots',
   'uiConversation',
-  'settingsScope',
+  'configForms',
 ]
 
 export function apply(ctx: ClientContext): void {
@@ -87,13 +88,15 @@ export function apply(ctx: ClientContext): void {
   // 本插件自己的 onInput 不得立刻 navInterrupt 掉刚完成的导航步。
   let programmatic = false
 
-  // ── 设置：maxEntries（host installSection 已注册；client 读取 resolved）──
-  const settings = ctx.settingsScope.bind({ namespace: 'input-history' })
+  // ── 设置：maxEntries（schema 由 Loader 从 host 的 Config 自动收集，见 src/index.ts）──
+  // 0.1.7-alpha.1：ctx.settingsScope 被 ctx.configForms 取代（SettingsScope → ConfigForm，
+  // 且 namespace 由插件自报改为 profile 条目 id）；取值口径不变——读命名空间 section 的
+  // resolved 值，越界/未就绪回落到 schema 默认。
+  const settings = ctx.configForms.get<{ maxEntries?: unknown }>(SETTINGS_NAMESPACE)
   const currentMaxEntries = (): number => {
     try {
       const snap = settings.getSnapshot()
-      const value = snap.value as { maxEntries?: unknown } | undefined
-      const n = value?.maxEntries
+      const n = snap.value?.maxEntries
       if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 1024) return n
     } catch {
       /* 设置未就绪/读取失败 → 默认 */
@@ -125,7 +128,7 @@ export function apply(ctx: ClientContext): void {
         // 上一版误用的 settings.plugins.tab 都不再承载插件配置。
         key: '@gif156359098/dsh-input-history',
         locale: NS,
-        inject: (): { scope: SettingsScope<unknown>; t: (key: string) => string } => ({
+        inject: (): { scope: ConfigForm<unknown>; t: (key: string) => string } => ({
           scope: settings,
           t,
         }),

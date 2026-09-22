@@ -1,33 +1,30 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-settings'
 import { routeGenerate } from './generate.js'
 import { createGenerateRoutes } from './wiring.js'
 
 export const name = 'dsh-turn-status'
 
-/** Settings namespace for the playful turn-status phrases. */
-export const NS = 'turn-status'
-
-/** Composition schema: `enabled` master switch, `phrases` user list (empty = built-ins),
- * `refreshInterval` mid-turn refresh cadence in seconds (0 = turn-start only). */
-export const Config = z.object({
-  enabled: z.boolean().default(true),
-  phrases: z.array(z.string()).default([]),
-  refreshInterval: z.natural().max(3600).default(30),
-})
+/**
+ * 0.1.7-alpha.1 起 settings namespace = **profile 插件条目 id**（官方 dsh-settings 源码：
+ * `ns: entry.options.id`），不再由插件自报，故此处没有 `NS` 常量——它就是本包
+ * `cordis.patch.yml` 的行 id `dsh-turn-status`。客户端 `ctx.configForms.get()` 用的也是它
+ * （见 src/client/settings-namespace.ts，那里有一条测试断言它与 cordis.patch.yml 一致）。
+ */
 
 /**
- * Resolved config shape (schema output type).
- * NOTE: schemastery 3.18.1 exposes no `z.infer` (TS2702), so this mirrors
- * dsh-at-file's AtFileConfig: a structural interface kept in sync with
- * `Config`.
+ * Composition schema: `enabled` master switch, `phrases` user list (empty = built-ins),
+ * `refreshInterval` mid-turn refresh cadence in seconds (0 = turn-start only).
+ *
+ * 字段一律 `.volatile()`：0.1.7 官方设置只收集带该标记的字段（dsh-settings 的
+ * volatileForm 在没有任何 volatile 字段时整条丢弃 ⇒ 前端只会看到「不可配置」占位）。
+ * 本插件 host 侧不读配置（显示由 client 半直接读设置快照），故不需要 Volatile 类型。
  */
-export interface TurnStatusConfig {
-  enabled: boolean
-  phrases: string[]
-  refreshInterval: number
-}
+export const Config = z.object({
+  enabled: z.boolean().default(true).volatile(),
+  phrases: z.array(z.string()).default([]).volatile(),
+  refreshInterval: z.natural().max(3600).default(30).volatile(),
+})
 
 /** Minimal webServer service shape (dsh-host-webserver). */
 export interface WebServerLike {
@@ -88,20 +85,11 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
   return { register, ensure }
 }
 
-export function apply(ctx: Context, config: TurnStatusConfig): void {
-  // Canonical optional-settings wiring (same as dsh-at-file): register the
-  // namespace with the composition entry as base; the client reads the
-  // resolved section through its own settingsScope bind. The host has no
-  // server-side behavior, so the source sink and change hook are no-ops.
-  // ctx.inject: settings 是异步可用的 service（官方 dsh-settings 的提供者
-  // 需要先加载文档），直接 ctx.settings 访问会因未声明 inject 报错；
-  // 回调在 settings 可用后执行，加载时序无关。
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.installSection(ctx, NS, Config, config, {
-      setSource: () => {},
-      onChange: () => {},
-    })
-  })
+export function apply(ctx: Context): void {
+  // 0.1.7-alpha.1：官方 settings 服务整体重写（SettingsProvider → SettingsForms），
+  // `installSection`/`SettingsScope` 全部删除，schema 改由 Loader 从本模块导出的
+  // `Config` 自动收集 ⇒ host 侧不再需要任何注册代码（旧版那段
+  // ctx.inject(['settings'], …installSection…) 已整块删除）。客户端照常读得到设置。
 
   // Official extension point (dsh-host-webserver): exact route serving the
   // AI-generated-phrases endpoint. Registration is deferred until the

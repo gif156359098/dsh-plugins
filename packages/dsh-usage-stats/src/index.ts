@@ -1,6 +1,4 @@
 import { Context, Service } from '@deepseek-ai/cordis'
-import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-settings'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { summarize, type Range, type Summary } from './aggregate'
 import { Ledger } from './ledger'
@@ -21,14 +19,11 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 
 export const name = 'dsh-usage-stats'
 
-// rc.7 契约：settings.plugin.item 卡片按「宿主 serve 的 settings namespace」派发
-// （keyed slot，key = namespace）。本插件配置自管（config.json + HTTP 路由，不走
-// settings 系统），此处仅注册 namespace 让 Plugins 页能派发设置卡片；schema 为
-// 空对象，无读写，setSource/onChange 空转（同 dsh-desktop 模式）。
-export const NS = 'usage-stats'
-
-/** Presence schema（见上）：usage-stats 配置不经 settings 系统读写。 */
-export const Config = z.object({})
+// 0.1.7-alpha.1：官方 settings 服务重写（SettingsProvider → SettingsForms），
+// installSection 删除、settings namespace 改为 profile 条目 id。本插件配置自管
+// （usage/config.json + /usage-stats/* 路由），没有 settings schema，故这里既无
+// NS 也无 Config —— 旧版注册空 schema 只为让设置系统 serve 该 namespace；
+// 0.1.7 的插件页配置区完全由 plugins.bundle.config 槽位注册驱动，不再需要它。
 
 export type { UsageStatsConfig } from './config-store'
 
@@ -102,13 +97,6 @@ export async function apply(ctx: Context): Promise<void> {
   // ctx.inject: settings 是异步可用的 service（提供者需先加载文档），直接
   // ctx.settings 访问会因未声明 inject 报错；回调在 settings 可用后执行，
   // 加载时序无关（settings 缺席时仅无设置卡片，其余功能照常）。
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.installSection(ctx, NS, Config, config, {
-      setSource: () => {},
-      onChange: () => {},
-    })
-  })
-
   // Degradation reporting (spec §6): ledger append failures are surfaced as a
   // log line (ctx.logger.warn, console.warn as fallback) AND as a counter the
   // usageStats service exposes in Summary.meta.writeFailures (page hint).

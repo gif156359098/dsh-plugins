@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import type { ReactNode } from 'react'
 import {
   Button,
-  IconCopyOutline16,
-  IconRightUpOutline16,
+  IconCopyOutlineRegular,
+  IconRightUpOutlineRegular,
   Input,
   Modal,
   StateDot,
@@ -247,12 +247,12 @@ export function SyncPanel({ view, api, t, locale }: SyncPanelProps) {
                 rel="noreferrer"
               >
                 {t('login.openVerification')}
-                <IconRightUpOutline16 size={14} />
+                <IconRightUpOutlineRegular size={14} />
               </a>
               <Button
                 variant="ghost"
                 size="sm"
-                icon={<IconCopyOutline16 size={14} />}
+                icon={<IconCopyOutlineRegular size={14} />}
                 onClick={() => void copy(snapshot.login.userCode ?? '')}
               >
                 {copyOk ? t('login.copied') : t('login.copyCode')}
@@ -320,7 +320,7 @@ export function SyncPanel({ view, api, t, locale }: SyncPanelProps) {
                 rel="noreferrer"
               >
                 {t('login.openRegister')}
-                <IconRightUpOutline16 size={14} />
+                <IconRightUpOutlineRegular size={14} />
               </a>
               <Button
                 variant="primary"
@@ -607,7 +607,7 @@ export function SyncPanel({ view, api, t, locale }: SyncPanelProps) {
               <Button
                 variant="ghost"
                 size="sm"
-                icon={<IconCopyOutline16 size={14} />}
+                icon={<IconCopyOutlineRegular size={14} />}
                 onClick={() =>
                   void copy(snapshot.failedSpecs.map((s) => s.split(' (')[0]).join('\n'))
                 }

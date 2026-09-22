@@ -1,17 +1,15 @@
 import { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-settings'
-import z from '@deepseek-ai/schemastery'
 import { routeEntry, routeList, routeTest } from './routes.js'
 import type { McpRoutes } from './routes.js'
 import { createRuntime } from './runtime.js'
 
 export const name = 'dsh-mcp-manager'
 
-/** Settings namespace for the MCP server management card. */
-export const NS = 'mcp-manager'
-
-/** 本插件无 host 侧可配置项（设置卡片为只读展示 + 条目管理）。 */
-export const Config = z.object({})
+// 0.1.7-alpha.1：官方 settings 服务重写（SettingsProvider → SettingsForms），
+// installSection 删除、settings namespace 改为 profile 条目 id。本插件配置自管
+// （cordis.patch.yml 里的 MCP 条目 + /mcp-manager/* 路由），没有 settings schema，
+// 故这里既无 NS 也无 Config —— 旧版注册空 schema 只为让设置系统 serve 该 namespace，
+// 0.1.7 已不需要：插件页的配置区完全由 plugins.bundle.config 槽位注册驱动。
 
 /** Minimal webServer service shape (dsh-host-webserver). */
 export interface WebServerLike {
@@ -79,18 +77,7 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
   return { register, ensure }
 }
 
-export function apply(ctx: Context, config: Record<string, never>): void {
-  // Canonical optional-settings wiring（同 dsh-turn-status/dsh-at-file）：注册空
-  // namespace 作为设置卡片入口；host 无服务端行为，source sink 与 change hook 为空。
-  // ctx.inject: settings 是异步可用的 service，直接 ctx.settings 访问会因
-  // 未声明 inject 报错；回调在 settings 可用后执行，加载时序无关。
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.installSection(ctx, NS, Config, config, {
-      setSource: () => {},
-      onChange: () => {},
-    })
-  })
-
+export function apply(ctx: Context): void {
   const runtime = createRuntime(ctx)
   runtime.registrar.ensure(() => {
     console.warn('[dsh-mcp-manager] webServer service missing — routes not registered')

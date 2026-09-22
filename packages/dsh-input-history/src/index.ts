@@ -7,36 +7,39 @@
  * - `connection.fetch.register` 注册 `/api/dsh-input-history`（官方认证
  *   自动生效；log-export 同款扩展点）；客户端打开会话时按需拉取有限容量
  *   （maxEntries，默认 256）最近条目；
- * - 设置：`ctx.inject(['settings'])` 异步注册 installSection（官方模式，
- *   service 缺席时跳过、不破坏其余功能）。
+ * - 设置：字段带 `.volatile()` 标记，由 Loader 从本模块导出的 `Config` 自动投影成
+ *   官方设置表单（0.1.7 起无 installSection；namespace = profile 条目 id
+ *   `dsh-input-history`，客户端用 `ctx.configForms.get()` 读）。
  *
  * 服务缺席/失败降级：connection 未装配（headless 等）时不注册路由，
  * 索引与事件监听照常维护（内存开销可忽略）；客户端在查询失败时降级到
  * chat 窗口节点派生（现状行为）。
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { type Context, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-// 类型级 import：拉入 dsh-settings 对 cordis Context 的 declare module
-// （ctx.settings.installSection 的类型）。删除会使 host 类型检查失败。
-import type {} from '@deepseek-ai/dsh-settings'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { InputIndexStore } from './input-index.js'
 import { createHistoryHandler } from './api.js'
 
 export const name = 'dsh-input-history'
 
-/** Settings namespace（host 注册 + client 绑定同一标识）。 */
-export const NS = 'input-history'
-
-/** 设置 schema：历史容量上限（条）。 */
+/**
+ * 设置 schema：历史容量上限（条）。
+ * `.volatile()` 是 0.1.7 官方设置表单的收录条件（dsh-settings 的 volatileForm 只会收集
+ * 带该标记的字段，否则整条描述符被丢弃、前端显示「不可配置」）；标记后字段在插件里是
+ * `Volatile<T>`，读取要 `.get()`。namespace = profile 条目 id `dsh-input-history`。
+ */
 export const Config = z.object({
-  maxEntries: z.natural().min(16).max(1024).default(256),
+  maxEntries: z.natural().min(16).max(1024).default(256).volatile(),
 })
 
-/** 解析后的配置形状（schemastery 3.18.1 无 z.infer，结构镜像 Config）。 */
+/** schema 默认值：`.volatile()` 的静态类型含 undefined，读出口统一兜底到这里。 */
+export const DEFAULT_MAX_ENTRIES = 256
+
+/** 解析后的配置形状（schemastery 无 z.infer，结构镜像 Config）。 */
 export interface InputHistoryConfig {
-  maxEntries: number
+  maxEntries: Volatile<number | undefined>
 }
 
 /**
@@ -147,9 +150,10 @@ function entriesOfWithColdBuild(
 
 export function apply(ctx: Context, config: InputHistoryConfig): void {
   const store = new InputIndexStore(16)
-  // 服务器侧容量上限：随设置 resolved 值变化（settings 未就绪/缺席 → composition 默认）
-  let serverMax: number = config.maxEntries
-  let currentSource: (() => InputHistoryConfig) | undefined
+  // 服务器侧容量上限：0.1.7 起直接读 `Volatile` 拿实时值（旧版靠 installSection 的
+  // setSource/onChange 把 resolved 值同步进 serverMax，该机制已随官方 settings 服务
+  // 重写一并删除——现在设置一落盘，下一次读就是新值）。
+  const serverMax = (): number => config.maxEntries.get() ?? DEFAULT_MAX_ENTRIES
 
   // 会话生命周期 + 事件驱动（global：插件装配于全局 fiber，需收全部会话）。
   // 事件 key 的官方类型在 dsh-session 包根的 declare module（SessionStore/
@@ -185,24 +189,8 @@ export function apply(ctx: Context, config: InputHistoryConfig): void {
     { global: true },
   )
 
-  // 设置（官方异步注入模式；service 缺席跳过——不影响其余功能）
-  ctx.inject(['settings'], (settingsCtx) => {
-    settingsCtx.settings.installSection(ctx, NS, Config, config, {
-      setSource: (current) => {
-        currentSource = current
-      },
-      onChange: () => {
-        if (currentSource !== undefined) serverMax = currentSource().maxEntries
-      },
-    })
-  })
-
   // 查询路由（connection 可选式注册；headless 无 connection 时静默跳过）
-  createRouteRegistrar((name) => ctx.get(name)).ensure(
-    store,
-    () => serverMax,
-    () => {
-      console.warn('[dsh-input-history] connection service missing — history route not registered')
-    },
-  )
+  createRouteRegistrar((name) => ctx.get(name)).ensure(store, serverMax, () => {
+    console.warn('[dsh-input-history] connection service missing — history route not registered')
+  })
 }

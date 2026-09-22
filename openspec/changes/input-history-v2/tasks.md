@@ -15,8 +15,8 @@
 - [x] 3.2 新建 src/client/visual-line.ts：resolveVisualLine(editable) → 'first'|'middle'|'last'（caret rect vs 首/末块 band，行高容差）；纯函数 arrowAllowed(dir,line)（↑ 仅 first 拦截、↓ 仅 last 拦截）；验证单测覆盖 mock rect：单行/首行/末行/中间行/空行第 2 行/wrap 场景
 - [x] 3.3 新建 src/client/settings.ts + settings.module.css：官方 PluginCard 风格卡片（dsh-turn-status 模板：--dsw-alias-* token、12px 圆角、字段行 border-top），字段 maxEntries（数字输入 16..1024）；验证 typecheck 通过且样式字段与官方 fields.module.css 一致
 - [x] 3.4 重构 src/client/history.ts：删除 buildHistoryEntries/mergeOutlineWithWindow/deriveOutlineEntries；deriveProjectionEntries 改名/保留为缓存派生（或直接内联）；保留 deriveEntries（降级）、navStep/navInterrupt/leadingGrowth/sameOrderEvolution/caret 辅助（textarea）；验证既有导航单测仍通过（调整 import）
-- [x] 3.5 重构 src/client/index.ts：数据面改为 InputHistoryCache 为主（会话切换 fetch + 快照订阅增量）；删除 currentInputHistory/currentTurnOutline/chatWindowNodes 旧编排与 schedulePreload/扩窗；守卫改视觉行（contenteditable resolveVisualLine；textarea 
- 近似）；最终 freshEntries = 缓存派生（降级 deriveEntries）；验证 typecheck + 既有交互单测（history.test.ts 适配）通过
+- [x] 3.5 重构 src/client/index.ts：数据面改为 InputHistoryCache 为主（会话切换 fetch + 快照订阅增量）；删除 currentInputHistory/currentTurnOutline/chatWindowNodes 旧编排与 schedulePreload/扩窗；守卫改视觉行（contenteditable resolveVisualLine；textarea
+      近似）；最终 freshEntries = 缓存派生（降级 deriveEntries）；验证 typecheck + 既有交互单测（history.test.ts 适配）通过
 
 ## 4. 测试与质量门
 

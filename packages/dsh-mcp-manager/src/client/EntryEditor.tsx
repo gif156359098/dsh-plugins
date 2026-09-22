@@ -545,7 +545,7 @@ export function EntryEditor({
       )}
       <details ref={advancedRef} className={styles.advanced}>
         {/* ic_ds_chevron_down_outline_14 — pixel-identical to the official
-            IconChevronDownOutline14, inlined; 展开态旋转 180° 提供折叠 affordance */}
+            IconChevronDownOutlineMedium, inlined; 展开态旋转 180° 提供折叠 affordance */}
         <summary className={styles.advancedSummary}>
           {t('form.advanced')}
           <svg

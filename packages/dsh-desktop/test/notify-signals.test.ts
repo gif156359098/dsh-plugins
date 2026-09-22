@@ -81,10 +81,14 @@ describe('indexRunningJobs（后台 jobs）', () => {
       s1: [{ status: 'running' }, { status: 'completed' }],
       s2: [{ status: 'stopping' }],
       s3: [{ status: 'killed' }, { status: 'failed' }],
-    } as unknown as SessionListState['jobsBySession'])
+    })
     expect(map.get('s1')).toBe(1)
     expect(map.get('s2')).toBe(1)
     expect(map.get('s3')).toBeUndefined()
+  })
+
+  it('花名册缺席（ctx.jobs 未装配）→ 空表，不抛错', () => {
+    expect(indexRunningJobs(undefined).size).toBe(0)
   })
 })
 
@@ -104,11 +108,7 @@ function snapshot(
 ): SessionListState {
   return {
     ids: Object.keys(over.byId),
-    current: undefined,
     phase: 'ready',
-    subagentsByParent: {},
-    jobsBySession: {},
-    currentAddress: undefined,
     ...over,
   } as unknown as SessionListState
 }
@@ -128,11 +128,11 @@ describe('buildListState（快照归一化）', () => {
           },
         }),
       },
-      jobsBySession: { s1: [{ status: 'running' }] },
     })
     // 0.1.6-alpha.2：完成未读不再来自会话行（行字段 completed 已移除），
     // 改由 ctx.uiSession.sessionStatus 快照按 id 传入。
-    const state = buildListState(snap, statusOf({ s1: true }))
+    // 0.1.7-alpha.1：job 花名册不再挂在会话行上，改为第三参数传入（ctx.jobs.state 快照的 rows）。
+    const state = buildListState(snap, statusOf({ s1: true }), { s1: [{ status: 'running' }] })
     const r = state.rows[0]
     expect(r.id).toBe('s1')
     expect(r.title).toBe('会话s1')

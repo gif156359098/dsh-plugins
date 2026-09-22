@@ -1,7 +1,7 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-// 类型级 import：拉入 ctx.settingsScope 的 declare module 增强（dsh-client-ui-settings）
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
+// 0.1.7-alpha.1：ctx.settingsScope 随官方 settings 服务重写消失（SettingsScope →
+// ConfigForm / ctx.configForms），本插件的管理台配置自管（/settings-sync/* 路由），
+// 不读设置快照 ⇒ 既不需要 configForms 也不再声明 settingsScope 依赖。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 // 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
@@ -16,7 +16,7 @@ import { NS, en, zh } from './locales.js'
 /** 组合包名：profile 的 dsh.profile.bundles 里列的就是它，patch 行 id 亦为包名。 */
 const PKG = '@gif156359098/dsh-settings-sync'
 
-export const inject = ['slots', 'locale', 'settingsScope']
+export const inject = ['slots', 'locale']
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-settings-sync: dictionaries')

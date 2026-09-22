@@ -16,11 +16,6 @@ export interface McpPanelProps extends Omit<PluginConfigViewProps, 'view'> {
    * `page`（管理台本体）；`summary` 是页面自绘标题下的那一行，本组件不输出。
    */
   view?: PluginConfigViewProps['view']
-  /** 命名空间就绪判定：status !== 'ready' 时不渲染管理台（host 未加载/未启用） */
-  scope: {
-    getSnapshot(): { status: string }
-    subscribe(fn: () => void): () => void
-  }
   /** Injected by the slot registration: ctx.locale.bind(NS) widened to (key: string) => string. */
   t: (key: string, params?: Record<string, string>) => string
   /** Injected by the slot registration: fetch-backed MCP manager API. */
@@ -48,14 +43,7 @@ async function copyEntry(entry: McpServerEntry): Promise<boolean> {
  * 测试结果走 McpTestDialog，删除是两段式行内确认；保存会把条目物理搬进托管块，
  * 配置文件里永不出现重复 id。
  */
-export function McpPanel({ view, scope, t, api, locale }: McpPanelProps) {
-  // rc.2 起 settingsScope 的 getSnapshot/subscribe 是类原型方法（依赖 this），
-  // 直接裸引用传给 useSyncExternalStore 会丢失 this 绑定导致崩溃
-  // （"Cannot read properties of undefined (reading 'store')"）；闭包包装保持绑定。
-  const scopeState = useSyncExternalStore(
-    (fn) => scope.subscribe(fn),
-    () => scope.getSnapshot(),
-  )
+export function McpPanel({ view, t, api, locale }: McpPanelProps) {
   const model = useMemo(() => createListModel(api), [api])
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot)
   /** 导出反馈（成功/失败），2s 后自动清除；行内以 status 提示 */
@@ -64,16 +52,19 @@ export function McpPanel({ view, scope, t, api, locale }: McpPanelProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const exportedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  const ready = scopeState.status === 'ready'
+  // 0.1.7-alpha.1：就绪判定改看自身数据面 —— list 请求成功 = host 半在跑且路由已注册。
+  // （旧版看 settings namespace 是否被 serve，而 0.1.7 的 namespace = 插件条目 id、
+  // 且只收集带 .volatile() 的 schema；本插件无 settings schema，永远不会有 ready。）
+  const ready = snapshot.status === 'ready'
   // 组合包配置只被索取 page 视图；summary 由页面自绘的标题承担，这里保持无输出
   const summaryView = view === 'summary'
 
+  // 始终拉取 + 轮询：host 缺席时请求失败（status 'error' → 占位），host 起来后自动恢复
   useEffect(() => {
-    if (!ready) return undefined
     void model.refresh()
     model.startPolling()
     return () => model.stopPolling()
-  }, [ready, model])
+  }, [model])
 
   // 卸载时清理导出提示定时器
   useEffect(() => {
@@ -84,7 +75,7 @@ export function McpPanel({ view, scope, t, api, locale }: McpPanelProps) {
 
   // 组合包页面只索取 page 视图；summary 由页面自绘标题承担，这里保持无输出
   if (summaryView) return null
-  // 命名空间未就绪（host 未加载 / 组合包被停用）：给可读占位，
+  // host 半未就绪（未加载 / 组合包被停用 / 首次加载中）：给可读占位，
   // 不能静默留白——页面「描述」与「包含的组件」之间的空白无法自证原因。
   if (!ready) {
     return (

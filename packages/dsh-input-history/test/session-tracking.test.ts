@@ -67,7 +67,14 @@ describe('客户端接线：当前会话解析与历史拉取', () => {
     let notify = () => {}
     const ctx = {
       locale: { register: () => () => {}, bind: () => (key: string) => key },
-      settingsScope: { bind: () => ({ getSnapshot: () => ({ value: { maxEntries: 256 } }) }) },
+      // 0.1.7-alpha.1：ctx.settingsScope.bind() → ctx.configForms.get(条目 id)
+      configForms: {
+        get: () => ({
+          getSnapshot: () => ({ status: 'ready', value: { maxEntries: 256 }, writable: true }),
+          subscribe: () => () => {},
+          mutate: async () => true,
+        }),
+      },
       slots: {
         inject: (_key: string, run: () => unknown) => {
           run()

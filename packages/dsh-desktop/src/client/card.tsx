@@ -7,7 +7,7 @@
 // 边框/背景/圆角/悬停/展开态、字段行分隔线、徽标、按钮全部用官方 dsw 令牌
 // （见 official.ts）。展开时卡片底色升一层（layer-3 → layer-2），与官方一致。
 import { useEffect, useRef, useState } from 'react'
-import { Menu, IconChevronDownOutline14 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Menu, IconChevronDownOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { DesktopConfig } from '../config-store'
 import type { ApiResult, ServiceStatus, ShortcutActionResult, ShortcutStatus } from './config-api'
 
@@ -378,7 +378,7 @@ export function CardView({
                       ? 'card.channelShell'
                       : 'card.channelBoth',
                   )}
-                  <IconChevronDownOutline14 size={14} />
+                  <IconChevronDownOutlineMedium size={14} />
                 </button>
               }
             />

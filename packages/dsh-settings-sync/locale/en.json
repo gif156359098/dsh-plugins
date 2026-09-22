@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Settings Sync",
+    "description": "Sync settings through a GitHub Gist: login, backup, conflicts, history, restore."
+  }
+}

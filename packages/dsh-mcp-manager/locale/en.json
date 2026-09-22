@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MCP Manager",
+    "description": "Manage MCP servers in cordis.patch.yml: list, add, edit, test, remove."
+  }
+}

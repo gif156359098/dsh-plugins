@@ -5,7 +5,10 @@
 // SettingsRoot 保留。触发按钮 flex:1 占满行宽，版本徽标 margin-left:auto 贴右。
 // 版本不可确定（null）时仅保留官方图标 + label（视觉与官方无差异）。
 import { useEffect, useState } from 'react'
-import { IconSettingsOutline14, IconSettingsOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  IconSettingsOutlineMedium,
+  IconSettingsOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import styles from './settings-trigger.module.css'
 
 export interface SettingsTriggerContentProps {
@@ -41,7 +44,11 @@ export function SettingsTriggerContent(props: SettingsTriggerContentProps): JSX.
     }
   }, [version])
 
-  const icon = wide ? <IconSettingsOutline16 size={16} /> : <IconSettingsOutline14 size={18} />
+  const icon = wide ? (
+    <IconSettingsOutlineRegular size={16} />
+  ) : (
+    <IconSettingsOutlineMedium size={18} />
+  )
 
   if (wide === false) {
     // 窄轨：仅图标（同官方 TriggerContent rail 形态）；完整版本放 title 提示

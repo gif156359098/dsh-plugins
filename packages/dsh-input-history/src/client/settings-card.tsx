@@ -2,14 +2,28 @@
  * 输入历史配置表单。
  *
  * 0.1.6-alpha.2 契约：插件自带的配置注册进侧栏「插件」页的 `plugins.bundle.config`，
- * 显示在组合包页面的描述与行之间；页面负责标题、图标与面包屑，这里只提供表单本体与
- * 保存控件（官方 PluginConfigForm 同构：只读提示 + 字段 + footer 的失败提示与保存）。
- * 官方表单没有「放弃修改」控件 —— 离开页面即丢弃全部暂存编辑，故模型随本组件生灭。
+ * 显示在组合包页面的描述与行之间；页面负责标题、图标与面包屑。
+ *
+ * 0.1.7-alpha.1 起表单本体交给官方 primitives 的
+ * `SettingsForm` + `SettingsValueField` + `SettingsFormModel`
+ * （官方 dsh-client-ui-settings-web-search 即此形态）：暂存、校验、覆盖标记、
+ * 重置、保存与失败提示全部由官方模型负责，本插件不再自绘表单外壳与状态机，
+ * 也不再逐字镜像官方配置表单的样式模块（PluginConfigForm / fields）。
+ * 官方契约不变：**只有保存才写入；离开页面即丢弃全部暂存编辑**（无「放弃」控件），
+ * 故模型随本组件生灭（unmount 时 dispose）。
+ *
+ * scope 来自 `ctx.configForms.get('dsh-input-history')`（见 settings.ts 的说明）。
  */
-import { useMemo, useSyncExternalStore } from 'react'
-import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { createSettingsModel, type SettingsModelSnapshot } from './settings-model.js'
-import styles from './settings-card.module.css'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import {
+  SettingsForm,
+  SettingsFormModel,
+  SettingsValueField,
+  settingsNumberField,
+  type SettingsFormScope,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+/** 本表单编辑的字段名（host Config 的键）。 */
+const FIELD = 'maxEntries'
 
 export interface SettingsCardProps {
   /**
@@ -17,79 +31,54 @@ export interface SettingsCardProps {
    * 保留该参数是为了对齐官方 `PluginConfigViewProps` 契约。
    */
   view?: 'summary' | 'page'
-  /** Injected by the slot registration: settingsScope.bind({ namespace: 'input-history' }) */
-  scope: SettingsScope<unknown>
+  /** Injected by the slot registration: ctx.configForms.get(SETTINGS_NAMESPACE) */
+  scope: SettingsFormScope<unknown>
   /** Injected by the slot registration: ctx.locale.bind(NS) widened to (key: string) => string */
   t: (key: string) => string
 }
 
 export function SettingsCard({ view, scope, t }: SettingsCardProps) {
-  const model = useMemo(() => createSettingsModel(scope), [scope])
-  const state = useSyncExternalStore<SettingsModelSnapshot>(model.subscribe, model.getSnapshot)
+  const model = useMemo(() => new SettingsFormModel(scope, [settingsNumberField(FIELD)]), [scope])
+  // 官方模型经 SnapshotStore 发布：槽组件按快照选择器读，scope 与本地草稿都在它下面变
+  const store = useMemo(
+    () => model.bind(() => ({ shell: model.shell(), field: model.field(FIELD) })),
+    [model],
+  )
+  const actions = useMemo(() => model.actions(), [model])
+  useEffect(() => () => model.dispose(), [model])
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
+
   // 组合包配置只被索取 page 视图；summary 由页面自绘的标题承担，这里保持无输出
   if (view === 'summary') return null
-  // 命名空间未就绪（host 未加载/未启用）：官方以 unavailable 文案占位
-  if (!state.ready) {
-    return (
-      <p className={styles.unavailable} role="status">
-        {t('settings.unavailable')}
-      </p>
-    )
-  }
-  const saving = state.status === 'saving'
-  const dirty = state.dirty
 
   return (
-    <div className={styles.form}>
-      {!state.writable && (
-        <p className={styles.readOnly} role="status">
-          {t('settings.readOnly')}
-        </p>
-      )}
-      <div className={styles.field}>
-        <div className={styles.head}>
-          <label className={styles.label} htmlFor="dih-input-history-max-entries">
-            {t('settings.maxEntries')}
-          </label>
-          {state.overridden && (
-            <button
-              type="button"
-              className={styles.reset}
-              disabled={!state.writable}
-              onClick={model.reset}
-            >
-              {t('settings.reset')}
-            </button>
-          )}
-        </div>
-        <input
-          id="dih-input-history-max-entries"
-          type="text"
-          inputMode="numeric"
-          className={state.invalid ? styles.input + ' ' + styles.inputInvalid : styles.input}
-          value={state.maxEntriesText}
-          disabled={!state.writable}
-          onChange={(e) => model.setMaxEntriesText(e.target.value)}
-        />
-        <p className={state.invalid ? styles.invalid : styles.hint}>
-          {state.invalid ? t('settings.invalid') : t('settings.hint')}
-        </p>
-      </div>
-      <div className={styles.footer}>
-        {state.status === 'error' && (
-          <p className={styles.failed} role="status">
-            {t('settings.saveFailed')}
-          </p>
-        )}
-        <button
-          type="button"
-          className={styles.save}
-          disabled={!dirty || saving || state.invalid}
-          onClick={() => void model.save()}
-        >
-          {saving ? t('settings.saving') : t('settings.save')}
-        </button>
-      </div>
-    </div>
+    <SettingsForm
+      labels={{
+        unavailable: t('settings.unavailable'),
+        readOnly: t('settings.readOnly'),
+        saveFailed: t('settings.saveFailed'),
+        save: t('settings.save'),
+        saving: t('settings.saving'),
+      }}
+      state={state.shell}
+      onSave={actions.save}
+      onDiscard={actions.discard}
+    >
+      <SettingsValueField
+        id="dih-input-history-max-entries"
+        label={t('settings.maxEntries')}
+        hint={t('settings.hint')}
+        text={state.field.text}
+        overridden={state.field.overridden}
+        invalid={state.field.invalid}
+        overriddenLabel={t('settings.overridden')}
+        resetLabel={t('settings.reset')}
+        invalidLabel={t('settings.invalid')}
+        disabled={!state.shell.writable}
+        numeric
+        onEdit={(text) => actions.edit(FIELD, text)}
+        onReset={() => actions.resetField(FIELD)}
+      />
+    </SettingsForm>
   )
 }

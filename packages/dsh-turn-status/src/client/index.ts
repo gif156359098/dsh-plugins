@@ -1,18 +1,12 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 // 类型级 import：把各包对 cordis Context / SlotMap 的 declare module 合并拉进本包程序。
-// ctx.settingsScope ← dsh-client-ui-settings；SlotMap['settings.plugin.item'] ←
-// dsh-client-ui-settings-plugins；ctx.locale ← dsh-client-locale。
-// 删除会使上述 ctx.* 属性/插槽键类型检查失败。
+// ctx.configForms ← dsh-client-ui-settings（0.1.7-alpha.1 起取代 ctx.settingsScope）；
+// ctx.locale ← dsh-client-locale。删除会使上述 ctx.* 属性类型检查失败。
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 // 类型级 import：0.1.2-alpha.2 起 ctx.slots 声明由 dsh-client-ui-renderer/client 提供（替代原 dsh-client-runtime）
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// 类型级 import：声明 Context.settingsScope 与 SlotMap['settings.plugins.tab']
-// （0.1.6-alpha.2 起设置分区的插件页槽位由本包声明；旧的 keyed settings.plugin.item 与
-// SettingsPluginItemOwnerProps 已随该版移除）
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 类型级 import：拉入 declare module 增强（见上），构建时被 esbuild 擦除
-import type { SettingsScopeBinder } from '@deepseek-ai/dsh-client-ui-settings/client'
 // 类型级 import：声明 SlotMap['plugins.bundle.config']（0.1.6-alpha.2 起插件自带配置的落点，
 // 由侧栏「插件」页声明；不 import 则 slot 名不在 SlotMap 里，注册处直接编译失败）
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -25,13 +19,18 @@ import {
 import { resolvePhrases } from './phrases.js'
 import { StatusCard } from './StatusCard.js'
 import { NS, en, zh } from './locales.js'
+import { SETTINGS_NAMESPACE } from './settings.js'
 
-export const inject = ['slots', 'locale', 'settingsScope']
+export const inject = ['slots', 'locale', 'configForms']
 
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-turn-status: dictionaries')
   const t = ctx.locale.bind(NS) as (key: string) => string
-  const scope = ctx.settingsScope.bind({ namespace: 'turn-status' })
+  const scope = ctx.configForms.get<{
+    enabled?: boolean
+    phrases?: string[]
+    refreshInterval?: number
+  }>(SETTINGS_NAMESPACE)
 
   // Resolved config for the patcher: settings ready → resolved section;
   // not ready (loading/unavailable) → schema defaults (spec §4.3).
@@ -42,8 +41,7 @@ export function apply(ctx: ClientContext): void {
   }
   const refresh = (): void => {
     const snap = scope.getSnapshot()
-    const value = snap.value as
-      { enabled?: boolean; phrases?: string[]; refreshInterval?: number } | undefined
+    const value = snap.value
     if (snap.status !== 'ready' || value === undefined) return // keep defaults (spec §4.3)
     config = {
       enabled: value.enabled !== false,
@@ -59,22 +57,48 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.subscribe(refresh), 'dsh-turn-status: locale sync')
 
   /**
-   * 官方状态原文候选：0.1.2-alpha.3 起官方 `chat.deepDiving` 随 locale 翻译
-   * （zh: 「深度求索中...」/ en: "Deep diving..."），仅匹配英文原文会让中文
-   * 环境永远判定失败。此处动态绑定官方 chat 命名空间读取当前 locale 的官方
-   * 文本；字典未注册（返回 key 本身）时回退静态双语表。
+   * 官方状态原文候选（0.1.7-alpha.1 起是两条）：
+   * - `chat.deepDiving`：**无时长**形态（回合刚开始、时长未知），
+   *   zh 「深度求索中」/ en "Deep diving..."；
+   * - `message.turnProcess.deepDivingFor`：**运行中 + 已有时长**形态，
+   *   zh 「深度求索中，用时{duration}」/ en "Deep diving for {duration}"。
+   *   这里只取 `{duration}` **之前的前缀** —— patcher 按前缀匹配并原样保留其后内容
+   *   （也就是真实时长），所以给整条模板反而匹配不上。**英文这条必须给**：它不以
+   *   带省略号的 "Deep diving..." 开头，缺了就英文环境永不命中。
+   *
+   * 动态绑定官方 chat 命名空间读当前 locale；字典未注册（返回 key 本身）时回退静态表。
    */
   const officialStatusTexts: OfficialTextProvider = (): readonly string[] => {
-    const KEY = 'chat.deepDiving'
+    let translate: ((key: string) => string) | null = null
     try {
-      const translated = ctx.locale.bind('chat')(KEY)
-      if (typeof translated === 'string' && translated !== '' && translated !== KEY) {
-        return [translated]
+      translate = ctx.locale.bind('chat')
+    } catch {
+      translate = null // bind 不可得：走静态兜底
+    }
+    if (translate === null) return DEFAULT_OFFICIAL_STATUS_TEXTS
+    const read = translate
+    const candidates: string[] = []
+    const pushIfTranslated = (key: string): void => {
+      const value = read(key)
+      if (typeof value === 'string' && value !== '' && value !== key) candidates.push(value)
+    }
+    try {
+      pushIfTranslated('chat.deepDiving')
+    } catch {
+      // 该键不可得：下面还有模板键，最后统一兜底
+    }
+    try {
+      const TEMPLATE_KEY = 'message.turnProcess.deepDivingFor'
+      const template = read(TEMPLATE_KEY)
+      if (typeof template === 'string' && template !== '' && template !== TEMPLATE_KEY) {
+        const cut = template.indexOf('{duration}')
+        const prefix = cut > 0 ? template.slice(0, cut) : ''
+        if (prefix.trim() !== '') candidates.push(prefix)
       }
     } catch {
-      // bind 或字典不可得：走静态兜底
+      // 模板键不可得：仅用无时长候选
     }
-    return DEFAULT_OFFICIAL_STATUS_TEXTS
+    return candidates.length > 0 ? candidates : DEFAULT_OFFICIAL_STATUS_TEXTS
   }
 
   ctx.effect(() => {
@@ -98,7 +122,7 @@ export function apply(ctx: ClientContext): void {
         // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
         // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。
         inject: (): {
-          scope: SettingsScope<unknown>
+          scope: ConfigForm<unknown>
           t: (key: string) => string
           locale: 'zh' | 'en'
         } => ({

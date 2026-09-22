@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
-import type { SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { createCardModel } from './card-model.js'
 import { parsePhrases } from './phrases.js'
 import { GenerateDialog } from './generate-dialog.js'
@@ -11,8 +11,12 @@ export interface StatusCardProps {
    * 保留该参数是为了对齐官方 `PluginConfigViewProps` 契约。
    */
   view?: 'summary' | 'page'
-  /** Injected by the slot registration: settingsScope.bind({ namespace: 'turn-status' }) */
-  scope: SettingsScope<unknown>
+  /**
+   * Injected by the slot registration: ctx.configForms.get('dsh-turn-status')。
+   * 保留自绘表单（而不用官方 SettingsValueField）的原因：官方控件只有「文本/数字/
+   * 密钥」三种形态，表达不了本卡片的布尔开关与多行短语列表（每行一条）。
+   */
+  scope: ConfigForm<unknown>
   /** Injected by the slot registration: ctx.locale.bind(NS) widened to (key: string) => string */
   t: (key: string) => string
   /** Injected by the slot registration: active locale narrowed to the generate API vocabulary. */

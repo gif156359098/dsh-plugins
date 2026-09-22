@@ -7,6 +7,8 @@ interface FakeScopeOptions {
   value?: unknown
   user?: unknown
   writable?: boolean
+  /** mutate 拒绝（host 拒收，resolve false）而非传输失败。 */
+  refuse?: boolean
   reject?: boolean
 }
 
@@ -27,9 +29,14 @@ function fakeScope(options: FakeScopeOptions = {}) {
         listeners.delete(listener)
       }
     },
-    set: async (field: string, value: unknown) => {
+    // 0.1.7-alpha.1：写入面从逐字段 set(field, value) 换成 ConfigForm.mutate(ops)
+    // （一次 revision 栅栏的原子提交；host 拒绝 resolve false，传输失败才 reject）。
+    // 逐 op 记进 calls，保持既有断言的形状 [field, value]。
+    mutate: async (ops: readonly { op: 'set'; path: readonly string[]; value: unknown }[]) => {
       if (options.reject === true) throw new Error('rejected')
-      calls.push([field, value])
+      if (options.refuse === true) return false
+      for (const op of ops) calls.push([op.path[0]!, op.value])
+      return true
     },
   }
   return {

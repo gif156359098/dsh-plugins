@@ -2,7 +2,7 @@
 // 与页面同文档：容器 pointer-events:none 让点击穿透到 Web 元素（侧边栏折叠按钮、
 // 顶部条按钮保持可点击），拖拽条/按钮 pointer-events:auto 独占输入。
 // 拖拽由 tauri 核心 drag.js 处理：data-tauri-drag-region="deep" + 双击最大化。
-; (function () {
+;(function () {
   'use strict'
 
   var UA = navigator.userAgent
@@ -198,22 +198,22 @@
       '#dsh-titlebar[data-scheme="light"]{--dsh-tb-fg:#2c2d2d;--dsh-tb-hover:#e6e8e9;}',
       '#dsh-titlebar{position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:40px !important;z-index:2147483647 !important;pointer-events:none !important;user-select:none !important;font:13px/1 system-ui,sans-serif !important;margin:0 !important;padding:0 !important;box-sizing:border-box !important;background:transparent !important;}',
       '#dsh-titlebar .dsh-tb-strip{position:absolute !important;top:0 !important;left:' +
-      DRAG_LEFT +
-      'px !important;right:' +
-      DRAG_RIGHT +
-      'px !important;height:' +
-      DRAG_H +
-      'px !important;pointer-events:auto !important;margin:0 !important;}',
+        DRAG_LEFT +
+        'px !important;right:' +
+        DRAG_RIGHT +
+        'px !important;height:' +
+        DRAG_H +
+        'px !important;pointer-events:auto !important;margin:0 !important;}',
       '#dsh-titlebar .dsh-tb-btns{position:absolute !important;top:6px !important;right:0 !important;height:40px !important;display:flex !important;align-items:center !important;gap:' +
-      BTN_GAP +
-      'px !important;padding-right:' +
-      RIGHT_PAD +
-      'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
+        BTN_GAP +
+        'px !important;padding-right:' +
+        RIGHT_PAD +
+        'px !important;pointer-events:auto !important;margin:0 !important;box-sizing:border-box !important;}',
       '#dsh-titlebar .dsh-tb-btn{width:' +
-      BTN_W +
-      'px !important;height:' +
-      BTN_W +
-      'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;transition:background-color 100ms ease,color 100ms ease !important;}',
+        BTN_W +
+        'px !important;height:' +
+        BTN_W +
+        'px !important;border:0 !important;border-radius:4px !important;background:transparent !important;color:var(--dsh-tb-fg) !important;font-size:12px !important;cursor:pointer !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;margin:0 !important;line-height:1 !important;transition:background-color 100ms ease,color 100ms ease !important;}',
       '#dsh-titlebar .dsh-tb-btn:hover{background:var(--dsh-tb-hover) !important;}',
       // 键盘焦点可见（P2-7）：品牌蓝 outline（与仓库 UI 一致性规范同款）
       '#dsh-titlebar .dsh-tb-btn:focus-visible{outline:2px solid #4d6bfe !important;outline-offset:-2px !important;}',
@@ -251,7 +251,7 @@
       b.addEventListener('click', function () {
         window.__TAURI_INTERNALS__
           .invoke('titlebar_action', { action: d.action })
-          .catch(function () { })
+          .catch(function () {})
       })
       btns.appendChild(b)
     })
@@ -269,7 +269,7 @@
         window.__TAURI_INTERNALS__
           .invoke('plugin:window|is_maximized', { label: 'main' })
           .then(swapIcon)
-          .catch(function () { })
+          .catch(function () {})
       }
       window.addEventListener('resize', updateMax)
       updateMax()

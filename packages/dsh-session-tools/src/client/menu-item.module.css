@@ -1,17 +1,21 @@
-/* 官方 Menu.module.css 样式镜像（token 一致，类名自带命名空间） */
+/* 官方 Menu.module.css 样式镜像（token 与几何一致，类名自带命名空间）。
+   0.1.7-alpha.1：官方菜单项收紧为紧凑行 —— gap 8→6px、min-height 40→34px、
+   padding 8px 10px→6px 8px、border-radius 10→8px、font-size 14→13px、
+   line-height 22→20px、itemIcon 16→14px（test/menu-style.test.ts 对着官方
+   Menu.module.css 逐条校验，漂移即红）。 */
 .item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
+  min-height: 34px;
+  padding: 6px 8px;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-primary);
   text-align: left;
   font-family: inherit;
@@ -26,8 +30,8 @@
 .icon {
   display: inline-flex;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   align-items: center;
   justify-content: center;
   color: var(--dsw-alias-label-tertiary);

@@ -70,11 +70,16 @@ export interface CardModel {
   discard(): void
 }
 
-/** Structural subset of SettingsScope the card model needs (testable without cordis). */
+/** Structural subset of the official ConfigForm the card model needs (testable without cordis). */
 export interface SettingsScopeLike {
   getSnapshot(): { status: string; value?: unknown; user?: unknown; writable: boolean }
   subscribe(listener: () => void): () => void
-  set(field: string, value: unknown): Promise<unknown>
+  /**
+   * 0.1.7-alpha.1 的写入面：`ConfigForm.mutate` 一次提交**有序的、单一 revision 栅栏**
+   * 的原子写入（取代旧的逐字段 `set(field, value)`）；host 拒绝时 resolve false，
+   * 传输失败才 reject。
+   */
+  mutate(ops: readonly { op: 'set'; path: readonly string[]; value: unknown }[]): Promise<boolean>
 }
 
 interface Baseline {
@@ -84,9 +89,9 @@ interface Baseline {
 }
 
 /**
- * Staged form over the `turn-status` settings scope: edits stay local until
- * save, which writes both fields through scope.set; a rejected write keeps
- * the staged values and reports `error`. Seeding happens only on an actual
+ * Staged form over the `dsh-turn-status` settings namespace: edits stay local
+ * until save, which writes all three fields in one `mutate`; a rejected or
+ * failed write keeps the staged values and reports `error`. Seeding happens only on an actual
  * loading/unavailable -> ready transition — never on a later publish while
  * already ready, which would clobber staged edits (regression-tested).
  * `dirty` compares staged values against the committed baseline (the scope's
@@ -238,9 +243,14 @@ export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 
       snapshot = { ...snapshot, status: 'saving' }
       publish()
       try {
-        await scope.set('enabled', enabled)
-        await scope.set('phrases', phrases)
-        await scope.set('refreshInterval', interval)
+        // 三个字段一次写入：官方 mutate 是单次 revision 栅栏的原子提交，
+        // 拒绝（false）与传输失败（reject）都要落回 error 并保留暂存值。
+        const accepted = await scope.mutate([
+          { op: 'set', path: ['enabled'], value: enabled },
+          { op: 'set', path: ['phrases'], value: phrases },
+          { op: 'set', path: ['refreshInterval'], value: interval },
+        ])
+        if (!accepted) throw new Error('turn-status: settings write refused')
         // Normalize the staged text to the parsed form so the card settles
         // clean (dirty=false); 空/内置 → 显示内置文本。
         const phrasesText = displayText(phrases, builtin)

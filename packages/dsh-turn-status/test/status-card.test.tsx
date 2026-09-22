@@ -32,9 +32,12 @@ function fakeScope(options: { writable?: boolean; phrases?: string[] } = {}) {
         listeners.delete(listener)
       }
     },
-    set: async () => {},
-    unset: async () => {},
-    mutate: async () => {},
+    // 0.1.7-alpha.1：ConfigForm 的写入面。mutate 是单次 revision 栅栏的原子提交，
+    // set/unset 是单字段便捷入口；三者都 resolve true 表示 host 接受
+    // （false = 拒绝，reject = 传输失败）。卡片只用到 mutate。
+    mutate: async () => true,
+    set: async () => true,
+    unset: async () => true,
   }
   return { scope }
 }

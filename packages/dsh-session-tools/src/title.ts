@@ -1,6 +1,19 @@
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { normalizeSessionTitle } from '@deepseek-ai/dsh-session-title'
 
+// 0.1.7-alpha.1：官方 MessageSourceMap 改成「合并可扩展的 sum type，且没有通用的
+// plugin 兜底 kind」——每个生产者在自己模块里声明自己的 kind（官方 dsh-tools 的
+// 'tool-registry'、dsh-agent 的 'model-selection' 都是这个写法）。旧版的
+// `{ kind: 'plugin', plugin: 'dsh-session-tools' }` 已不存在。
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    /** 本插件为会话标题生成而合成的一条 user 消息。 */
+    'session-tools': {
+      kind: 'session-tools'
+    }
+  }
+}
+
 /** 一条可作标题输入的会话用户消息。 */
 export interface TitleUserMessage {
   readonly seq: number
@@ -183,7 +196,7 @@ export async function generateTitleInSession(input: GenerateTitleInput): Promise
   try {
     const userMessage = createUserMessage({
       content: [{ type: 'text', text: userPrompt }],
-      source: { kind: 'plugin', plugin: 'dsh-session-tools' },
+      source: { kind: 'session-tools' },
     })
     const stream = llm.stream({
       provider: route.provider,

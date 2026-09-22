@@ -6,7 +6,11 @@
 //  - 行字段：{ id, displayTitle, title?, running, parentId?, origin?, updatedAt }；
 //    （0.1.6-alpha.2 移除了行字段 completed：完成提醒迁到 ui-session 的
 //     SessionStatus.completionUnread，随 ctx.uiSession.sessionStatus 快照按 id 传入）；
-//  - jobsBySession[sessionId] = 该会话可见的后台 jobs（continuable 子代理不在其中）；
+//  - 0.1.7-alpha.1 起行字段 jobsBySession **已删除**：官方客户端 job 花名册改为
+//    「按被观察会话引用计数的流」（dsh-api-job-controller/client 的 IJobs.watchRows，
+//    官方 dsh-client-ui-jobs 只观察当前打开的会话），host 侧也不再为全会话投影 job 事实。
+//    这里退化为「尽力而为」：只对恰好被观察的会话计数（见 indexRunningJobs），
+//    语义上只会**少**报 jobs ⇒ busy 判定偏保守，最坏是通知早发一条，不会漏发。
 //  - 「运行中的子代理后代」聚合按官方 indexSubagentDescendants 的语义实现
 //    （只统计 origin==='subagent' 的行，沿 parentId 链向上为每级祖先累加，带 seen 防环）。
 import type {
@@ -89,12 +93,18 @@ export function indexRunningDescendants(rows: readonly NotifyRow[]): ReadonlyMap
   return indexed
 }
 
-/** 未结束后台 job 计数（键缺失 = 空集）。 */
-export function indexRunningJobs(
-  jobsBySession: SessionListState['jobsBySession'],
-): ReadonlyMap<string, number> {
+/**
+ * 官方 job 花名册（JobsSnapshot['rows'] 的结构子集：sessionId → 该会话可见的 job 列表）。
+ * 只声明消费到的字段（status），避免为此引入官方 client 包的运行时/类型依赖。
+ */
+export type JobRows = Readonly<Record<string, readonly { readonly status: string }[]>>
+
+/** 未结束后台 job 计数（键缺失 = 空集）。
+ * jobRows 缺席（ctx.jobs 未装配）时返回空表 —— 见文件头关于 0.1.7 语义退化的说明。 */
+export function indexRunningJobs(jobRows: JobRows | undefined): ReadonlyMap<string, number> {
   const indexed = new Map<string, number>()
-  for (const [sessionId, jobs] of Object.entries(jobsBySession)) {
+  if (jobRows === undefined) return indexed
+  for (const [sessionId, jobs] of Object.entries(jobRows)) {
     const open = jobs.filter((job) => OPEN_JOB_STATUSES.has(job.status)).length
     if (open > 0) indexed.set(sessionId, open)
   }
@@ -105,10 +115,13 @@ export function indexRunningJobs(
  * 把官方列表快照折算为判定输入（投影缺省 = 能力缺席，按「无该事实」处理）。
  * @param status - 官方会话 UI 状态快照（ctx.uiSession.sessionStatus）；缺席时
  * 「完成未读」按 false 处理（降级为只看 running 边沿）。
+ * @param jobRows - 官方 job 花名册（ctx.jobs.state 快照的 rows）；0.1.7 起它只覆盖
+ * 被观察的会话（见文件头），缺席按空表处理。
  */
 export function buildListState(
   snapshot: SessionListState,
   status?: SessionStatusSnapshot,
+  jobRows?: JobRows,
 ): NotifyListState {
   const rows: NotifyRow[] = []
   for (const summary of Object.values(snapshot.byId)) {
@@ -131,7 +144,7 @@ export function buildListState(
   }
   return {
     rows,
-    runningJobs: indexRunningJobs(snapshot.jobsBySession),
+    runningJobs: indexRunningJobs(jobRows),
     runningDescendants: indexRunningDescendants(rows),
   }
 }

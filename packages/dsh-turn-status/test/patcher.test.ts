@@ -8,32 +8,46 @@ afterEach(() => {
 })
 import {
   isOriginalStatus,
+  ORIGINAL_STATUS_TEXT,
   patchStatusText,
+  SHIMMER_CLASS,
   StatusPatcher,
   STATUS_SELECTOR,
 } from '../src/client/patcher.js'
 
-function makeStatus(): HTMLElement {
-  const el = document.createElement('div')
-  el.setAttribute('role', 'status')
-  el.setAttribute('aria-live', 'polite')
-  el.append(document.createTextNode('Deep diving...'))
+/**
+ * 0.1.7-alpha.1 的真实形态：可见状态文案是**回合过程按钮内的 label span**
+ * （`<button data-turn-process><span class="…label">…</span><svg/></button>`）。
+ * 返回 label span 本身（插件作用的元素），外层按钮只在 {@link appendStatus} 里挂进 flow。
+ */
+function makeStatusHost(text: string): { button: HTMLButtonElement; label: HTMLSpanElement } {
+  const button = document.createElement('button')
+  button.setAttribute('data-turn-process', '1')
+  const label = document.createElement('span')
+  label.className = 'label'
+  label.append(document.createTextNode(text))
   const clock = document.createElement('span')
   clock.className = 'clock'
-  el.append(clock)
-  return el
+  label.append(clock)
+  button.append(label)
+  return { button, label }
+}
+
+/** 官方英文原文（0.1.7 前唯一的形态，无时长）。 */
+function makeStatus(text = 'Deep diving...'): HTMLSpanElement {
+  return makeStatusHost(text).label
 }
 
 /** 0.1.2-alpha.3 起的官方中文文案（chat.deepDiving zh 值）。 */
-function makeZhStatus(): HTMLElement {
-  const el = document.createElement('div')
-  el.setAttribute('role', 'status')
-  el.setAttribute('aria-live', 'polite')
-  el.append(document.createTextNode('深度求索中...'))
-  const clock = document.createElement('span')
-  clock.className = 'clock'
-  el.append(clock)
-  return el
+function makeZhStatus(text = '深度求索中'): HTMLSpanElement {
+  return makeStatusHost(text).label
+}
+
+/** 把状态元素挂进 flow：必须挂外层 button —— 选择器锚在 `[data-turn-process]` 上。 */
+function appendStatus(flow: HTMLElement, text?: string): HTMLSpanElement {
+  const host = makeStatusHost(text ?? 'Deep diving...')
+  flow.append(host.button)
+  return host.label
 }
 
 describe('isOriginalStatus', () => {
@@ -58,8 +72,8 @@ describe('isOriginalStatus', () => {
   })
 
   it('候选集以注入的官方文本为准（不含英文时英文原文 → false）', () => {
-    expect(isOriginalStatus(makeStatus(), ['深度求索中...'])).toBe(false)
-    expect(isOriginalStatus(makeZhStatus(), ['深度求索中...'])).toBe(true)
+    expect(isOriginalStatus(makeStatus(), ['深度求索中'])).toBe(false)
+    expect(isOriginalStatus(makeZhStatus(), ['深度求索中'])).toBe(true)
   })
 
   it('候选集为空数组 → 回退静态双语表', () => {
@@ -90,8 +104,8 @@ describe('patchStatusText', () => {
   })
 
   it('候选集限定匹配范围', () => {
-    expect(patchStatusText(makeStatus(), '摸鱼中', ['深度求索中...'])).toBe(false)
-    expect(patchStatusText(makeZhStatus(), '摸鱼中', ['深度求索中...'])).toBe(true)
+    expect(patchStatusText(makeStatus(), '摸鱼中', ['深度求索中'])).toBe(false)
+    expect(patchStatusText(makeZhStatus(), '摸鱼中', ['深度求索中'])).toBe(true)
   })
 })
 
@@ -105,7 +119,7 @@ describe('StatusPatcher', () => {
 
   it('start 时修补已存在的状态元素；文本被重写回原文 → characterData 观察路径用同一短语重补', async () => {
     const flow = setup()
-    flow.append(makeStatus())
+    appendStatus(flow)
     const patcher = new StatusPatcher(document, () => ({
       enabled: true,
       phrases: ['摸鱼中'],
@@ -129,7 +143,7 @@ describe('StatusPatcher', () => {
       refreshInterval: 0,
     }))
     patcher.start()
-    flow.append(makeStatus())
+    appendStatus(flow)
     await new Promise((resolve) => setTimeout(resolve, 20))
     const status = flow.querySelector(STATUS_SELECTOR)!
     expect(['摸鱼中', '划水中']).toContain(status.firstChild?.textContent)
@@ -146,7 +160,7 @@ describe('StatusPatcher', () => {
     const outer = document.createElement('div')
     const flow = document.createElement('div')
     flow.setAttribute('data-chat-flow', '')
-    flow.append(makeStatus())
+    appendStatus(flow)
     outer.append(flow)
     document.body.append(outer)
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -162,13 +176,13 @@ describe('StatusPatcher', () => {
       refreshInterval: 0,
     }))
     patcher.start()
-    flow.append(makeStatus())
+    appendStatus(flow)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('Deep diving...')
     patcher.dispose()
   })
 
-  it('中文环境（官方文本为「深度求索中...」）→ 正常替换（0.1.2-alpha.3 多语言回归）', async () => {
+  it('中文环境（官方文本为「深度求索中」）→ 正常替换（0.1.2-alpha.3 多语言回归）', async () => {
     const flow = setup()
     const patcher = new StatusPatcher(document, () => ({
       enabled: true,
@@ -176,7 +190,7 @@ describe('StatusPatcher', () => {
       refreshInterval: 0,
     }))
     patcher.start()
-    flow.append(makeZhStatus())
+    appendStatus(flow, '深度求索中')
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('摸鱼中')
     patcher.dispose()
@@ -184,11 +198,7 @@ describe('StatusPatcher', () => {
 
   it('动态官方文本提供者：仅认可注入的候选（模拟未来新语言/未知文案）', async () => {
     const flow = setup()
-    const el = document.createElement('div')
-    el.setAttribute('role', 'status')
-    el.setAttribute('aria-live', 'polite')
-    el.append(document.createTextNode('正在偷偷地想…'))
-    flow.append(el)
+    appendStatus(flow, '正在偷偷地想…')
     const patcher = new StatusPatcher(
       document,
       () => ({ enabled: true, phrases: ['摸鱼中'], refreshInterval: 0 }),
@@ -208,7 +218,7 @@ describe('StatusPatcher', () => {
       refreshInterval: 0,
     }))
     patcher.start()
-    flow.append(makeStatus())
+    appendStatus(flow)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('Deep diving...')
     patcher.dispose()
@@ -223,7 +233,7 @@ describe('StatusPatcher', () => {
     }))
     patcher.start()
     patcher.dispose()
-    flow.append(makeStatus())
+    appendStatus(flow)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent).toBe('Deep diving...')
   })
@@ -246,7 +256,7 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
         refreshInterval: 30,
       }))
       patcher.start()
-      flow.append(makeStatus())
+      appendStatus(flow)
       await Promise.resolve() // flush MutationObserver microtask
       const status = flow.querySelector(STATUS_SELECTOR)!
       const first = status.firstChild?.textContent
@@ -274,7 +284,7 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
         refreshInterval: 0,
       }))
       patcher.start()
-      flow.append(makeStatus())
+      appendStatus(flow)
       await Promise.resolve()
       const status = flow.querySelector(STATUS_SELECTOR)!
       const first = status.firstChild?.textContent
@@ -296,7 +306,7 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
         refreshInterval: 30,
       }))
       patcher.start()
-      flow.append(makeStatus())
+      appendStatus(flow)
       await Promise.resolve()
       const status = flow.querySelector(STATUS_SELECTOR)!
       const first = status.firstChild?.textContent
@@ -320,7 +330,7 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
         refreshInterval: 30,
       }))
       patcher.start()
-      flow.append(makeStatus())
+      appendStatus(flow)
       await Promise.resolve()
       const status = flow.querySelector(STATUS_SELECTOR)!
       expect(status.firstChild?.textContent).toBe('Deep diving...')
@@ -342,7 +352,7 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
         refreshInterval: 30,
       }))
       patcher.start()
-      flow.append(makeStatus())
+      appendStatus(flow)
       await Promise.resolve()
       const first = flow.querySelector(STATUS_SELECTOR)!.firstChild?.textContent
       patcher.dispose()
@@ -351,5 +361,140 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+/**
+ * 0.1.7-alpha.1 会话区重构回归：官方把可见状态文案从
+ * `div[role="status"][aria-live="polite"]` 挪进了回合过程按钮内的 label span
+ * （`<button data-turn-process><span>深度求索中，用时 12s</span></button>`），
+ * 且「用时」与文案同节点、每秒重渲染。旧选择器 + 精确相等匹配会让插件在真实
+ * 会话里**完全静默失效**（不发请求、不报错、UI 无变化）。
+ */
+describe('0.1.7-alpha.1 状态锚点迁移', () => {
+  function setupFlow(): HTMLElement {
+    const flow = document.createElement('div')
+    flow.setAttribute('data-chat-flow', '')
+    document.body.append(flow)
+    return flow
+  }
+
+  it('旧锚点（visuallyHidden 的 role=status span）不再被选择器命中', () => {
+    const flow = setupFlow()
+    const hidden = document.createElement('span')
+    hidden.setAttribute('role', 'status')
+    hidden.setAttribute('aria-live', 'polite')
+    hidden.textContent = '深度求索中'
+    flow.append(hidden)
+    expect(flow.querySelector(STATUS_SELECTOR)).toBeNull()
+  })
+
+  it('新锚点：命中按钮内的 label span', () => {
+    const flow = setupFlow()
+    const label = appendStatus(flow)
+    expect(flow.querySelector(STATUS_SELECTOR)).toBe(label)
+  })
+
+  it('运行中带时长（「深度求索中，用时 12s」）按前缀命中', () => {
+    expect(isOriginalStatus(makeZhStatus('深度求索中，用时 12s'))).toBe(true)
+  })
+
+  it('英文带时长命中 —— 它并不以带省略号的原文开头，必须单独给候选', () => {
+    expect(isOriginalStatus(makeStatus('Deep diving for 12s'))).toBe(true)
+    expect(isOriginalStatus(makeStatus('Deep diving for 12s'), [ORIGINAL_STATUS_TEXT])).toBe(false)
+  })
+
+  it('回合结束后的文案不命中（不误改「已完成工作」/「用时 12s」/「处理失败」）', () => {
+    expect(isOriginalStatus(makeZhStatus('已完成工作'))).toBe(false)
+    expect(isOriginalStatus(makeZhStatus('用时 12s'))).toBe(false)
+    expect(isOriginalStatus(makeZhStatus('处理失败'))).toBe(false)
+  })
+
+  it('替换短语时原样保留时长后缀', () => {
+    const el = makeZhStatus('深度求索中，用时 12s')
+    expect(patchStatusText(el, '摸鱼中')).toBe(true)
+    expect(el.firstChild?.textContent).toBe('摸鱼中，用时 12s')
+  })
+
+  it('React 每秒用新时长重写 → 观察器重补短语并采用新时长', async () => {
+    const flow = setupFlow()
+    const label = appendStatus(flow, '深度求索中，用时 12s')
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
+    patcher.start()
+    expect(label.firstChild?.textContent).toBe('摸鱼中，用时 12s')
+    // 模拟官方下一秒的重渲染：文本回到官方文案、时长 +1s
+    ;(label.firstChild as Text).data = '深度求索中，用时 13s'
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(label.firstChild?.textContent).toBe('摸鱼中，用时 13s')
+    patcher.dispose()
+  })
+})
+
+/**
+ * 0.1.7-alpha.1 起官方只在工具步骤标题 / 命令卡片摘要上挂 TextShimmer，
+ * 回合过程按钮的 label 不再有扫光动效（状态文案成了纯白静态文字）。
+ * 本插件把官方那套动效补回状态文案上 —— 用官方同款属性与口径。
+ */
+describe('官方扫光动效（TextShimmer 回补）', () => {
+  const sleep = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  function setupFlow(): HTMLElement {
+    const flow = document.createElement('div')
+    flow.setAttribute('data-chat-flow', '')
+    document.body.append(flow)
+    return flow
+  }
+
+  function startPatcher(): StatusPatcher {
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
+    patcher.start()
+    return patcher
+  }
+
+  it('运行中：挂上 data-text-shimmer 与长度自适应的 spread', () => {
+    const flow = setupFlow()
+    const label = appendStatus(flow, '深度求索中，用时 12s')
+    const patcher = startPatcher()
+    expect(label.getAttribute('data-text-shimmer')).not.toBeNull()
+    expect(label.classList.contains(SHIMMER_CLASS)).toBe(true)
+    // 官方口径：文本长度 × 8px（少了它 calc() 整条失效，动效静默消失）
+    expect(label.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe(
+      `${'摸鱼中，用时 12s'.length * 8}px`,
+    )
+    patcher.dispose()
+  })
+
+  it('React 每秒重写官方文案：动效不会被自己关掉，且 spread 跟着文本走', async () => {
+    const flow = setupFlow()
+    const label = appendStatus(flow, '深度求索中，用时 12s')
+    const patcher = startPatcher()
+    ;(label.firstChild as Text).data = '深度求索中，用时 13s'
+    await sleep()
+    expect(label.getAttribute('data-text-shimmer')).not.toBeNull()
+    expect(label.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe(
+      `${'摸鱼中，用时 13s'.length * 8}px`,
+    )
+    patcher.dispose()
+  })
+
+  it('回合结束：官方写回「已完成工作」→ 三个痕迹全部撤掉（按钮复用同一节点）', async () => {
+    const flow = setupFlow()
+    const label = appendStatus(flow, '深度求索中，用时 12s')
+    const patcher = startPatcher()
+    expect(label.classList.contains(SHIMMER_CLASS)).toBe(true)
+    ;(label.firstChild as Text).data = '已完成工作'
+    await sleep()
+    expect(label.getAttribute('data-text-shimmer')).toBeNull()
+    expect(label.classList.contains(SHIMMER_CLASS)).toBe(false)
+    expect(label.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe('')
+    patcher.dispose()
   })
 })

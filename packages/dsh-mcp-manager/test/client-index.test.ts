@@ -30,12 +30,8 @@ function fakeCtx() {
         return { dispose: () => {} }
       },
     },
-    settingsScope: {
-      bind: () => ({
-        getSnapshot: () => ({ status: 'ready' as const }),
-        subscribe: () => () => {},
-      }),
-    },
+    // 0.1.7-alpha.1：ctx.settingsScope 服务已删除（SettingsScope → ConfigForm /
+    // ctx.configForms）。本插件配置自管、不读设置快照，故这里不再提供任何替代服务。
     // cordis ctx.effect 同步执行回调并返回 dispose
     effect: (fn: () => (() => void) | void) => fn() ?? (() => {}),
   }

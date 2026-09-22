@@ -45,32 +45,16 @@ const listValue = {
   fileOk: true,
 }
 
-// 命名空间就绪判定的 fake scope：getSnapshot 返回稳定引用（useSyncExternalStore 要求）
-function fakeScope(status = 'ready') {
-  const state = { status }
-  const listeners = new Set<() => void>()
-  return {
-    getSnapshot: () => state,
-    subscribe: (fn: () => void) => {
-      listeners.add(fn)
-      return () => {
-        listeners.delete(fn)
-      }
-    },
-  }
-}
-
+// 0.1.7-alpha.1：就绪判定改看自身数据面（list 请求是否成功），不再有 settings 命名空间探针，
+// 故 renderSection 不再注入 scope，也就没有 status 参数。
 function renderSection(
   fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
   locale: 'zh' | 'en' = 'zh',
-  status = 'ready',
 ) {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
-  root.render(
-    <McpPanel t={t} locale={locale} api={createMcpApi(fetchImpl)} scope={fakeScope(status)} />,
-  )
+  root.render(<McpPanel t={t} locale={locale} api={createMcpApi(fetchImpl)} />)
   return { host, root }
 }
 
@@ -139,16 +123,21 @@ describe('McpPanel', () => {
     root.unmount()
     host.remove()
   })
-  it('命名空间未就绪 → role=status 占位（不静默留白），且不发请求', async () => {
-    const fetchImpl = listFetch()
-    const { host, root } = renderSection(fetchImpl, 'zh', 'loading')
+  it('host 半不可达（list 请求失败）→ role=status 占位（不静默留白）', async () => {
+    // host 插件未加载 / 路由未注册时，官方 webserver 对未注册路径回 404；
+    // api.list 把它折成 ok:false（不抛异常），list-model 落 status='error' → 占位。
+    const fetchImpl = vi.fn(
+      async () => ({ ok: false, status: 404, json: async () => ({}) }) as Response,
+    )
+    const { host, root } = renderSection(fetchImpl)
     await vi.waitFor(() => {
       expect(host.querySelector('.' + sectionStyles.unavailable)?.textContent).toBe(
         'card.unavailable',
       )
     })
     expect(host.querySelector('.' + rowStyles.row)).toBeNull()
-    expect(fetchImpl).not.toHaveBeenCalled()
+    // 已发起过请求（不再有「等命名空间就绪才请求」的门控）
+    expect(fetchImpl).toHaveBeenCalled()
     root.unmount()
     host.remove()
   })
