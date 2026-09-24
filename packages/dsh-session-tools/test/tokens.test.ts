@@ -7,16 +7,21 @@ import { describe, expect, it } from 'vitest'
  * 设计 token 静态校验（回归钉子）。
  *
  * 背景：本插件曾是「跨插件复用不存在的 token」重灾区——CSS 里写的
- * \`--dsw-alias-label-error\` 在 DSH 官方主题调色板里**根本不存在**
- * （官方错误色是 \`--dsw-alias-state-error-primary\` / \`-secondary\`）。
- * 未定义的 var() 在计算值阶段按 initial 处理 → \`background\` 变成 transparent。
+ * `--dsw-alias-label-error` 在 DSH 官方主题调色板里**根本不存在**
+ * （官方错误色是 `--dsw-alias-state-error-primary` / `-secondary`）。
+ * 未定义的 var() 在计算值阶段按 initial 处理 → `background` 变成 transparent。
  *
  * 事故现场（2026-09，清空会话确认弹窗）：danger 按钮同时写
- * \`background: var(--dsw-alias-label-error)\`（不存在 → 透明）
- * 与 \`color: var(--dsw-alias-bg-layer-3)\`（= 卡片底色），
- * 且卡片本身的 background 也是 \`--dsw-alias-bg-layer-3\`。
+ * `background: var(--dsw-alias-label-error)`（不存在 → 透明）
+ * 与 `color: var(--dsw-alias-bg-layer-3)`（= 卡片底色），
+ * 且卡片本身的 background 也是 `--dsw-alias-bg-layer-3`。
  * 于是按钮 = 透明底 + 与卡片底色完全相同的文字，明暗主题下都**完全隐形**
  * （实测 Chrome 计算样式对比度 1.00:1）。与主题无关：卡片底和按钮字永远是同一个 token。
+ *
+ * 2026-09 本插件迁移到官方 `sidebar.workspaces.session.menu.item` slot 后，两个自绘
+ * 样式文件（confirm-dialog.module.css、menu-item.module.css）连同手写内联 SVG 一起删除
+ * ——菜单行/图标改由官方 primitives 承担，那类自绘风险随之消失。本文件保留为**剩余
+ * 自绘 CSS（toast 等）**的守卫：一旦再写出官方未定义的 token，照样红。
  */
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -145,21 +150,6 @@ function findInPnpmStores(pkgName: string, rel: string): string | undefined {
   return undefined
 }
 
-/** 官方 design-platform.css：body{...浅色...}body[data-ds-dark-theme]{...深色...} */
-function paletteCss(bundlePath: string): string {
-  const text = readFileSync(bundlePath, 'utf8')
-  const marker = 'var design_platform_css_default = "'
-  const start = text.indexOf(marker)
-  expect(start, '未在 theme bundle 中找到 design_platform_css_default').toBeGreaterThan(-1)
-  const from = start + marker.length
-  let end = from
-  while (end < text.length) {
-    if (text[end] === '"' && text[end - 1] !== '\\') break
-    end += 1
-  }
-  return JSON.parse(text.slice(from - 1, end + 1)) as string
-}
-
 function cssFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = join(dir, name)
@@ -168,29 +158,12 @@ function cssFiles(dir: string): string[] {
   })
 }
 
-/** 取出某条规则块（精确到 \`.xxx { ... }\`，含嵌套花括号）。 */
-function ruleBody(css: string, selector: string): string | undefined {
-  const at = css.indexOf(selector + ' {')
-  if (at === -1) return undefined
-  const open = css.indexOf('{', at)
-  let depth = 0
-  for (let i = open; i < css.length; i += 1) {
-    if (css[i] === '{') depth += 1
-    else if (css[i] === '}') {
-      depth -= 1
-      if (depth === 0) return css.slice(open + 1, i)
-    }
-  }
-  return undefined
-}
-
 const bundle = findThemeBundle()
 
 describe.skipIf(bundle === undefined)('CSS 设计 token 校验（对照官方主题调色板）', () => {
   // skipIf 只跳过用例，套件体在**收集阶段**照样执行：官方包缺席（bundle undefined）时
   // 直接 readFileSync 会让整份测试文件 Failed 而不是 skip，故先兜底成空串。
   const theme = bundle === undefined ? '' : readFileSync(bundle, 'utf8')
-  const palette = bundle === undefined ? '' : paletteCss(bundle)
 
   it('所有引用的 --dsw-* token 都在官方主题里有定义', () => {
     // 注意：调色板（design-platform.css）只给颜色 token；阴影/渐变类 token 定义在
@@ -204,29 +177,5 @@ describe.skipIf(bundle === undefined)('CSS 设计 token 校验（对照官方主
       }
     }
     expect(missing, '以下 token 官方未定义，var() 会退化为 initial 值').toEqual([])
-  })
-
-  it('确认弹窗的 danger 按钮底色不得与卡片底色同 token（否则文字隐形）', () => {
-    const css = readFileSync(join(clientDir, 'confirm-dialog.module.css'), 'utf8')
-    const card = ruleBody(css, '.card')
-    const danger = ruleBody(css, '.danger')
-    expect(card, '未找到 .card 规则').toBeDefined()
-    expect(danger, '未找到 .danger 规则').toBeDefined()
-
-    const cardBackground = /background:\s*var\((--dsw-[a-z0-9-]+)\)/.exec(card as string)?.[1]
-    const dangerForeground = /color:\s*var\((--dsw-[a-z0-9-]+)\)/.exec(danger as string)?.[1]
-    expect(cardBackground, '.card 应使用设计 token 作底色').toBeDefined()
-    expect(dangerForeground, '.danger 应使用设计 token 作文字色').toBeDefined()
-    expect(
-      dangerForeground,
-      '.danger 的文字色与卡片底色是同一个 token → 按钮文字与卡片同色，必然隐形',
-    ).not.toBe(cardBackground)
-  })
-
-  it('确认弹窗的 danger 按钮使用官方错误色 token', () => {
-    const css = readFileSync(join(clientDir, 'confirm-dialog.module.css'), 'utf8')
-    const danger = ruleBody(css, '.danger') as string
-    expect(danger).toMatch(/background:\s*var\(--dsw-alias-state-error-primary\)/)
-    expect(palette).toContain('--dsw-alias-state-error-primary:')
   })
 })
