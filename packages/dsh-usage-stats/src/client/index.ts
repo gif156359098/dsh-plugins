@@ -106,7 +106,10 @@ export function apply(ctx: {
         name: 'shell.overlay',
         id: 'dsh-usage-stats',
         locale: NS,
-        immersive: true, // 全屏沉浸页：客户端壳隐藏窗口按钮，页面获得完整右上角
+        // 曾经这里写 immersive: true（注释称"客户端壳隐藏窗口按钮"）—— 该字段在
+        // 0.1.7-rc.1 的官方客户端里并不存在（前端主 bundle 与 slot 注册器全无
+        // "immersive" 字样），Desktop 的原生窗口控件不会因此隐藏。窗口 chrome 的
+        // 避让改由 dashboard.module.css 的 [data-windows-titlebar] 规则自己负责。
         inject: () => ({
           t,
           store,

@@ -30,6 +30,22 @@ describe('样式 token 红线（.module.css 源文件）', () => {
     expect(css).not.toContain('.card')
     expect(css).not.toContain('.discard')
   })
+  it('全屏 overlay 让出 Desktop 窗口 chrome（Windows 40px 标题栏 / macOS 红绿灯）', () => {
+    const css = readCss('dashboard.module.css')
+    // 症状：官方 Desktop 客户端里「用量统计」标题压住「应用/编辑」菜单条、刷新/关闭按钮钻进
+    // 最小化/最大化/关闭底下。根因：preload 的菜单条是 fixed z-index 1100、窗口控件由 Electron
+    // 绘制，二者都浮在 dashboard（fixed inset:0，z-index 1000）之上。
+    // 规则：与官方全屏 overlay（ui-settings-account 的 PlatformOverlay）同构 —— 用
+    // [data-windows-titlebar] + 该高度变量让位（普通 Web 无此标记，规则不生效）。
+    expect(css).toContain(':global(html[data-windows-titlebar]) .dashboard')
+    expect(css).toContain('padding-top: var(--dsh-windows-titlebar-height, 40px)')
+    // header 即拖拽面，其中的按钮必须排除，否则点按会变成拖窗口
+    expect(css).toContain('-webkit-app-region: drag')
+    expect(css).toContain(':global(html[data-windows-titlebar]) .head button')
+    expect(css).toContain('-webkit-app-region: no-drag')
+    // macOS：hiddenInset 红绿灯固定在左上角，标题要避开（preload 只设 data-platform）
+    expect(css).toContain(":global(html[data-platform='darwin']) .head")
+  })
   it('峰/闲胶囊保持图表蓝色系（浅色基准硬编码 65,118,230；闲时走官方中性 token）', () => {
     const css = readCss('dashboard.module.css')
     // 兼容逗号/空格两种 rgb 语法；守护意图：图表/高峰胶囊保持蓝色系（浅色基准变量

@@ -67,7 +67,8 @@ const Header = memo(function Header(props: {
     spinTimer.current = window.setTimeout(() => setSpinning(false), 650)
   }
   return (
-    <header className={styles.head}>
+    // data-usage-head：稳定 DOM 契约（类名是 CSS Modules 哈希），探针/测试按它定位
+    <header className={styles.head} data-usage-head="">
       <h1 className={styles.title}>{t('usage-stats.title')}</h1>
       <div className={styles.seg}>
         {RANGES.map((r) => (
@@ -437,7 +438,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
   )
 
   return (
-    <div className={styles.dashboard}>
+    // data-usage-dashboard：全屏 overlay 的稳定锚点（CSS Modules 类名带哈希，不能作契约）
+    <div className={styles.dashboard} data-usage-dashboard="">
       <Header t={t} range={snap.range} onRange={onRange} onRefresh={onRefresh} onClose={close} />
       {snap.error !== null && data === null && errorBanner}
       {data !== null && (

@@ -29,6 +29,32 @@
   /* 热力图格子悬停提亮（叠加在 l0~l4 底色上；暗色联动只改此变量） */
   --ust-heat-hover-tint: rgb(255 255 255 / 0.14);
 }
+/* ---------- 桌面客户端窗口 chrome 避让（Windows / macOS） ----------
+   Electron 桌面壳用 titleBarOverlay 自绘窗口 chrome，preload 会在 <html> 上打标记：
+   - Windows：html[data-windows-titlebar] + --dsh-windows-titlebar-height（40px）。这 40px 顶上
+     浮着 Desktop「应用/编辑」菜单条（preload 注入的 shadow host，fixed、z-index 1100）与右上角
+     的最小化/最大化/关闭。本 overlay 是 position:fixed; inset:0（z-index 1000 < 1100），不让位
+     就会「用量统计」压住菜单、刷新/关闭按钮钻进窗口控件底下。
+   - macOS：html[data-platform='darwin']，hiddenInset 红绿灯固定在左上角（全屏时隐藏）。
+   基准 == 官方全屏 overlay（dsh-client-ui-settings-account 的 PlatformOverlay.module.css）：
+   [data-windows-titlebar] .overlay{padding-top:var(--dsh-windows-titlebar-height)} +
+   .header{app-region:drag} + 交互控件 no-drag。普通 Web 文档没有这些标记，整段不生效。 */
+:global(html[data-windows-titlebar]) .dashboard {
+  /* 变量由 Desktop preload 用 root.style.setProperty 设成 40px，fallback 取同值 */
+  padding-top: var(--dsh-windows-titlebar-height, 40px);
+}
+:global(html[data-windows-titlebar]) .head {
+  /* header 即窗口拖拽面（同官方 overlay 的 .header{app-region:drag}） */
+  -webkit-app-region: drag;
+}
+:global(html[data-windows-titlebar]) .head button {
+  /* drag 区内的控件必须显式排除，否则点按会变成拖窗口 */
+  -webkit-app-region: no-drag;
+}
+:global(html[data-platform='darwin']) .head {
+  /* 红绿灯带宽 = 16(官方 header 左内边距) + 60.667(官方 .trafficLights 占位宽) + 24(其 gap) */
+  padding-left: 100.667px;
+}
 .head {
   display: flex;
   align-items: center;
