@@ -21,20 +21,13 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{js,mjs,ts,tsx}'],
-    ignores: ['**/src/client/**', 'packages/dsh-desktop-shell/ui/**'],
+    ignores: ['**/src/client/**'],
     languageOptions: {
       globals: { ...globals.node },
     },
   },
   {
     files: ['**/src/client/**/*.{ts,tsx}'],
-    languageOptions: {
-      globals: { ...globals.browser },
-    },
-  },
-  {
-    // dsh-desktop-shell 的浏览器注入脚本（content webview 初始化脚本，不在 src/client/ 下）
-    files: ['packages/dsh-desktop-shell/ui/**/*.js'],
     languageOptions: {
       globals: { ...globals.browser },
     },

@@ -1,5 +1,5 @@
 # pnpm workspace：根目录统一安装/构建/类型检查
-# 所有插件目录（含 Tauri 壳 dsh-desktop-shell）纳入统一管理
+# 所有活跃插件目录纳入统一管理
 # 废弃插件移入 packages-archived/（不纳入 workspace：根 install/build/typecheck 自动排除）
 packages:
   - 'packages/*'

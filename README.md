@@ -4,7 +4,6 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 **双面包**结构：host 侧（`src/index.ts`，node ESM，注册设置/路由/服务）+ 浏览器侧
 （`src/client/`，bundle 后包装为 `window.__ModuleLoader__.load({ id, factory })`
 格式，经 `/plugins/<id>/client.js` 运行时加载，client-hmr 自动热更）。
-`packages/dsh-desktop-shell/` 是配套的 Tauri 2 桌面壳（独立二进制，非插件包），
 `docs/`、`scripts/` 为支持目录。废弃插件（官方已覆盖或已迁移替代方案）移入
 `packages-archived/`，不参与 workspace 构建与发布流程（见下方「废弃插件」）。
 
@@ -12,18 +11,16 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 
 ### 活跃插件（packages/）
 
-| 包                            | 说明                                                                                                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                              |
-| `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                           |
-| `packages/dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌）   |
-| `packages/dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）            |
-| `packages/dsh-search-lib/`    | DSH 插件共享搜索库：MCP 直连（exa/通用搜索类）+ 算法预选（cordis.patch.yml 解析/工具识别/评分/缓存）                                                                      |
-| `packages/dsh-session-tools/` | DSH 会话工具：三点菜单 AI 重命名（按当前会话内容重新生成标题）+ 工作区清空会话（批量归档）                                                                                |
-| `packages/dsh-turn-fold/`     | 长会话窗口策略（官方 API 实现）：滚动接近顶部自动续页（等效点击官方「加载更早」，复用官方锚定）+ 空闲回收（`session.resync()`）；配置在侧栏「插件」页组合包配置           |
-| `packages/dsh-settings-sync/` | DSH settings sync via GitHub Gist（类 VSCode 设置同步：GitHub 账号备份/还原 DSH 完整环境）                                                                                |
-| `packages/dsh-desktop/`       | 桌面客户端插件：创建桌面快捷方式，自定义标题栏 + 原生系统通知（壳为独立二进制，见下）                                                                                     |
-| `packages/dsh-desktop-shell/` | Tauri 2 桌面壳（独立二进制，非插件）：无边框双 WebView（标题栏+内容）、骨架页、自动拉起 dsh 服务、通知桥；经 `optionalDependencies` 随 dsh-desktop 解析安装（未上架 npm） |
+| 包                            | 说明                                                                                                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                            |
+| `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                         |
+| `packages/dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌） |
+| `packages/dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）          |
+| `packages/dsh-search-lib/`    | DSH 插件共享搜索库：MCP 直连（exa/通用搜索类）+ 算法预选（cordis.patch.yml 解析/工具识别/评分/缓存）                                                                    |
+| `packages/dsh-session-tools/` | DSH 会话工具：三点菜单 AI 重命名（按当前会话内容重新生成标题）+ 工作区清空会话（批量归档）                                                                              |
+| `packages/dsh-turn-fold/`     | 长会话窗口策略（官方 API 实现）：滚动接近顶部自动续页（等效点击官方「加载更早」，复用官方锚定）+ 空闲回收（`session.resync()`）；配置在侧栏「插件」页组合包配置         |
+| `packages/dsh-settings-sync/` | DSH settings sync via GitHub Gist（类 VSCode 设置同步：GitHub 账号备份/还原 DSH 完整环境）                                                                              |
 
 ### 废弃插件（packages-archived/）
 
@@ -36,6 +33,8 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | `packages-archived/dsh-at-file/`       | ~~输入框 `@` 快捷引用工作区文件/目录~~（**已退役**：官方 ui-reference 已覆盖 @ 文件/目录/会话引用，含下钻）                                                                                                                           |
 | `packages-archived/dsh-chat-timeline/` | ~~DeepSeek 官网式对话时间线导航栏（ScrollNav 复刻）~~（**已退役**：官方 0.1.2 起已内置对话时间线导航（ScrollNav），不再推荐使用）                                                                                                     |
 | `packages-archived/dsh-memsearch/`     | ~~持久跨 agent 记忆（capture/inject/recall + 记忆中心 UI）~~（**已废弃**：官方已提供第三方记忆 MCP 服务方案（Memorix），见 [连接第三方记忆 MCP 服务](https://deepseek-harness.github.io/deepseek-harness/guide/mcp-memory#启用一个)） |
+| `packages-archived/dsh-desktop/`       | ~~桌面客户端插件：桌面快捷方式、自定义标题栏 + 原生系统通知~~（**已退役**：改用官方 Electron 桌面客户端（随 DSH 源码分发、可本地编译），配套自建壳一并退役）                                                                          |
+| `packages-archived/dsh-desktop-shell/` | ~~Tauri 2 桌面壳：无边框双 WebView、骨架页、自动拉起 dsh 服务、通知桥~~（**已退役**：同上，官方桌面客户端已覆盖）                                                                                                                     |
 
 ### 其他目录
 
@@ -59,23 +58,14 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
   已从 npm 包移除）注册的 namespace 自动被 settings.describe serve
   （rc.7 起已移除 `WEB_SETTINGS_NAMESPACES` 白名单，补丁脚本对 rc.7 无操作）
 
-> `packages/dsh-desktop-shell/` 不适用插件骨架（Rust/Tauri 源码在 `src-tauri/`，详见其
-> `README.md`），但已纳入根 workspace 统一 pnpm 管理；`packages/dsh-desktop/` 通过
-> `optionalDependencies` 按平台引用其壳二进制。
-
 ## 构建与测试（根目录统一，pnpm workspace）
 
 ```bash
 pnpm install / pnpm run install:pnpm                          # 一次性安装全部插件依赖（prepare 自动构建各插件 lib/）
-pnpm build && pnpm typecheck          # 全部插件构建 + 类型检查（自动排除 dsh-desktop-shell）
+pnpm build && pnpm typecheck          # 全部插件构建 + 类型检查
 pnpm lint && pnpm format             # ESLint 检查 + Prettier 格式检查（全仓库）
 pnpm lint:fix / pnpm format:write    # 自动修复/格式化
 pnpm test                             # 全部插件测试（vitest）
-
-# 桌面壳（Tauri 2；构建较重，单独命令；无 dev server，冒烟设 TAURI_CLI_NO_DEV_SERVER_WAIT=true）
-pnpm run build:shell                  # tauri build → src-tauri/target/release/bundle/
-pnpm run dev:shell                    # tauri dev
-cd packages/dsh-desktop-shell/src-tauri && cargo test   # 壳纯逻辑单测
 
 # 单个插件：pnpm --filter @gif156359098/dsh-xxx build|typecheck|test
 # 环境补丁脚本测试
@@ -150,7 +140,7 @@ dsh plugin --profile web add 'github:gif156359098/dsh-plugins#release/dsh-turn-s
 开发期改完代码想同步到另一台电脑（家/公司），不 push 分支、不依赖网络：
 
 ```bash
-pnpm pack:local              # 打包全部插件 + 壳平台包 → dist-tgz/（git-ignored）
+pnpm pack:local              # 打包全部活跃插件 → dist-tgz/（git-ignored）
 # 拷贝 dist-tgz/ 到目标电脑（U盘/网盘/聊天工具均可）
 pnpm install:local           # 目标电脑：一键安装 dist-tgz/ 下全部插件
 ```
@@ -158,9 +148,6 @@ pnpm install:local           # 目标电脑：一键安装 dist-tgz/ 下全部�
 - 单包：`node scripts/pack-local.mjs dsh-turn-status` / `node scripts/install-local.mjs dsh-at-file`
 - **更新**：脚本强制重装同版本（add 前删 profile node_modules 下旧包目录），
   版本号不变改动也生效——开发期频繁迭代的核心
-- **壳**：dsh-desktop-shell 平台包自动随 dsh-desktop 装入（install-local 写 profile
-  overrides 重定向到本地 tarball），无需单独操作；需先构建过壳
-  （`pnpm run build:shell:win` 等）
 - 目标 profile 默认 `web`，可 `--profile <name>` 指定；`--dry-run` 预览全部命令
 - **dsh 找不到时**：脚本按 `DSH_BIN` → PATH → pnpm 全局 bin 目录 → npm/pnpm 全局安装位置
   依次解析 dsh（dsh 换成 pnpm 全局安装后 PATH 里可能没有它），每次运行都会打印实际用的是
@@ -186,18 +173,17 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
 - **重跑时机**：每次升级/修复 dsh CLI 之后（补丁只改安装目录文件，升级会覆盖），
   重跑后需重启 `dsh web`
 - **适用范围**：仅 at-file / turn-status（rc.7 起白名单已移除，全部插件无需补丁）；
-  usage-stats / desktop 配置走自有 config 路由，namespace 仅用于设置页派发卡片
+  usage-stats 配置走自有 config 路由，namespace 仅用于设置页派发卡片
 - **保留原因**：删除脚本不影响已打过的补丁，但会丢失升级后重打的能力；
   建议保留（无依赖，成本极低）
 
 ## 发布计划
 
-插件与桌面壳**从未发布 npm**（无任何发布脚本；本地曾用于模拟发布的
-`publish-local` / `install-local` 及 `dist-tgz/` 产物已删除）。当前分发方式
-只有 git 直装（`release/<pkg>` 分支）与 link 直连两种，见「跨电脑私有使用」。
+插件**从未发布 npm**（无任何发布脚本；本地曾用于模拟发布的 `publish-local` 已删除）。
+当前分发方式只有 git 直装（`release/<pkg>` 分支）与 link 直连两种，见「跨电脑私有使用」。
 
-计划：待插件稳定、且 DSH 官方出正式稳定版后，再按 npm 上架（届时重建发布脚本
-与桌面壳平台包流程，`dsh plugin add` 直接安装）。
+计划：待插件稳定、且 DSH 官方出正式稳定版后，再按 npm 上架（届时重建发布脚本，
+`dsh plugin add` 直接安装）。
 
 ## 待办（TODO）
 
@@ -207,10 +193,10 @@ settings namespace；不在名单里的 namespace（即使插件已注册）会�
   停后端 → 内置 pnpm 改 profile → 重链共享包 → 重启，并带进程单实例锁 + 包事务锁。
   初步评估：**GUI 层可搬，事务层需改造** —— 官方只接受 npm registry 规格
   （明确拒绝 `file:` / `link:` / `git+`，registry 写死 `registry.npmjs.org`，依赖须精确
-  semver），且整套模型绑定「壳独占 profile + 内置 Node/pnpm」；我们目前是 tarball/git
-  安装、壳拉起用户已装的 dsh、插件装在 `web` profile 并与 CLI 共用。
-  开工前必须先定：**GUI 管哪个 profile**（继续 `web`，还是像官方那样给壳开专属
-  profile——后者会让浏览器版与壳的插件集合分家）。
+  semver），且整套模型绑定「桌面端独占 profile + 内置 Node/pnpm」；我们目前是 tarball/git
+  安装、插件装在 `web` profile 并与 CLI 共用（浏览器版与官方桌面端共用同一 profile）。
+  开工前必须先定：**GUI 管哪个 profile**（继续 `web`，还是像官方那样给桌面端开专属
+  profile——后者会让浏览器版与桌面端的插件集合分家）。
   可复用的官方资产：`@deepseek-ai/dsh-app-boot` 的 `initProfile` / `readProfileManifest` /
   `writeProfileManifest` / `resolveProfileDir` / `resolveBundleDir`；CLI 的 bundle
   reconcile 逻辑仅约 40 行（`apps/cli/src/plugin.ts`）。

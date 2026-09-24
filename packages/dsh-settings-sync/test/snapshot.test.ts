@@ -42,7 +42,7 @@ describe('collectLocalFiles', () => {
     )
     write(home, 'profiles/web/pnpm-workspace.yaml', 'packages:\n  - node_modules/*\n')
     write(home, 'profiles/web/cordis.patch.yml', '[]\n')
-    write(home, 'plugins/dsh-desktop/config.json', '{"shortcut":true}')
+    write(home, 'plugins/dsh-usage-stats/config.json', '{"shortcut":true}')
     write(home, 'usage/config.json', '{"ui":{"unit":"k"}}')
     const files = await collectLocalFiles(home)
     expect(Object.keys(files).sort()).toEqual([
@@ -57,7 +57,7 @@ describe('collectLocalFiles', () => {
     expect(profile.workspaceYaml).toContain('node_modules/*')
     expect(profile.profilePatch).toBe('[]\n')
     const plugins = JSON.parse(files['dsh-plugins-config.json'] as string) as Record<string, string>
-    expect(plugins['plugins/dsh-desktop/config.json']).toBe('{"shortcut":true}')
+    expect(plugins['plugins/dsh-usage-stats/config.json']).toBe('{"shortcut":true}')
     expect(plugins['usage/config.json']).toContain('"k"')
   })
   it('全新机器（无 profiles/web）→ dsh-profile.json 为 null，其余缺失亦为 null', async () => {
@@ -73,10 +73,10 @@ describe('collectLocalFiles', () => {
     const home = tmpHome()
     write(home, 'settings.yaml', 'a: 1\n')
     write(home, 'plugins/dsh-settings-sync/config.json', '{"clientId":"cid","autoSync":true}')
-    write(home, 'plugins/dsh-desktop/config.json', '{"shortcut":true}')
+    write(home, 'plugins/dsh-usage-stats/config.json', '{"shortcut":true}')
     const files = await collectLocalFiles(home)
     const plugins = JSON.parse(files['dsh-plugins-config.json'] as string) as Record<string, string>
-    expect(plugins['plugins/dsh-desktop/config.json']).toBe('{"shortcut":true}')
+    expect(plugins['plugins/dsh-usage-stats/config.json']).toBe('{"shortcut":true}')
     // 自身 config.json（含 clientId/autoSync/passphrase）绝不能随 blob 上传
     expect('plugins/dsh-settings-sync/config.json' in plugins).toBe(false)
   })

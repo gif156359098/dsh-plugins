@@ -6,11 +6,6 @@
 // 本脚本对 dist-tgz/ 里每个 <name>-<version>.tgz 执行：
 //   dsh plugin --profile web add "<绝对路径>\<tarball>"
 //
-// dsh-desktop 的壳（dsh-desktop-shell-<platform>）是版本化 optionalDependencies
-// （npm 上架形态）。本地安装时本脚本先在 profile 的 pnpm-workspace.yaml 写入
-// overrides，把该 spec 重定向到 dist-tgz 的本地壳 tarball——这样
-// "dsh plugin add dsh-desktop" 一条命令自动把壳装进来，与 npm 行为一致。
-//
 // 兼容性（踩过的坑，勿删）：
 //   1. pnpm 11：ignoreWorkspaceRootCheck 只能写在 profile 的 pnpm-workspace.yaml
 //      顶层（camelCase 键）；缺省时在 workspace 根 add 报 ERR_PNPM_ADDING_TO_ROOT。
@@ -24,24 +19,21 @@
 //      不写，用 pnpm 默认。
 //   3. 同版本 tarball 跳过：pnpm 对已安装的同 spec 本地 tarball 报
 //      "Already up to date" 直接退出，内容不更新。add 前先删除该包在
-//      node_modules 下的顶层目录（含壳包目录），强制 pnpm 重新解析链接——
+//      node_modules 下的顶层目录，强制 pnpm 重新解析链接——
 //      版本号不变也能让改动生效（开发期频繁同步的核心）。
 //   4. lockfile 里的本地 tarball 条目（pnpm 12 写回错位，全流程最凶的坑）：
 //      pack-local 重新打包后文件名/版本不变、内容（SHA512）变化，lockfile 中
 //      file: 条目的 integrity 随即过期。只要 pnpm 需要「重新解析其中部分条目」，
 //      它写回 lockfile 时就会错位——把新解析条目的内容写到别的条目的行区间上
-//      （2026-09-10 隔离目录复现：@deepseek-ai/cosmokit@1.8.3 被壳包条目整体
-//      覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后整个 profile 装不动）。
+//      （2026-09-10 隔离目录复现：@deepseek-ai/cosmokit@1.8.3 被另一个本地
+//      tarball 条目整体覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后
+//      整个 profile 装不动）。
 //      实测三种 integrity 处理全部踩坑：删 integrity → pnpm add 失败；对齐成磁盘
 //      新 SHA → add / install / --frozen-lockfile 全失败；保留旧值 → 不报错但 pnpm
 //      复用 store 里的旧内容，插件内容不更新。故改为「整条摘除」：安装前把 lockfile
 //      中指向 dist-tgz 的依赖引用与包条目全部删掉（见 detachStagedTarballs），pnpm
 //      视其为待解析的新依赖并走完整解析路径——内容取自磁盘最新 tarball、integrity
-//      正确、registry 解析结果原样保留（无版本漂移）、壳包经 overrides 照常解析。
-//      另注意 pnpm 在任何包更新时都会对全图包 swap 目录，运行中的
-//      dsh-desktop-shell.exe 被 Windows 锁定无法替换（os error 32），此时请退出
-//      桌面壳后重跑（shellProcessRunning 检测并提示，脚本不阻断其余流程，
-//      非 Windows / 壳已退出时无此限制）。
+//      正确、registry 解析结果原样保留（无版本漂移）。
 //   5. dsh 自身的位置（2026-09-15：dsh 从 npm 全局迁到 pnpm 全局后暴露）：
 //      脚本原来 spawnSync('dsh', …) 裸依赖 PATH 解析。dsh 在 npm 全局时落在
 //      %APPDATA%\npm（老早就在 PATH 里），迁到 pnpm 全局后落在
@@ -160,33 +152,34 @@ export function profilePackageDir(profileDir, tarball, pkgByName) {
 
 /**
  * 从 dist-tgz 挑选安装目标。
- * 默认模式：排除壳 tarball 与退役包 tarball（dsh.retired 标记，按包名前缀匹配——
- * 退役包任意版本都不再安装）。显式 wanted 时按文件名包含匹配，命中退役包仅警告
- * 仍安装（用户意图优先）。
+ * 默认模式：排除退役包 tarball（dsh.retired 标记，按包名前缀匹配——退役包任意
+ * 版本都不再安装）。显式 wanted 时按文件名包含匹配，命中退役包仅警告仍安装
+ * （用户意图优先）。
+ * 注：归档到 packages-archived/ 的包不在 discoverPackages 的扫描范围内，其残留在
+ * dist-tgz 里的旧 tarball 不会被自动跳过——退役时请一并清理（见下方 retiredPrefixes）。
  * @param {string[]} tarballs - dist-tgz 下全部 .tgz 文件名。
  * @param {string[]} wanted - 显式指定的包名片段（可为空）。
- * @param {{ isShellTarball: (t: string) => boolean, retiredPrefixes: string[] }} ctx
+ * @param {{ retiredPrefixes: string[] }} ctx
  * @returns {{ targets: string[], warnings: string[] }}
  */
-export function filterTargets(tarballs, wanted, { isShellTarball, retiredPrefixes }) {
+export function filterTargets(tarballs, wanted, { retiredPrefixes }) {
   const isRetiredTarball = (t) => retiredPrefixes.some((pre) => t.startsWith(pre))
   const warnings = []
   if (wanted.length > 0) {
     for (const w of wanted) {
-      const hit = tarballs.find((t) => !isShellTarball(t) && isRetiredTarball(t) && t.includes(w))
+      const hit = tarballs.find((t) => isRetiredTarball(t) && t.includes(w))
       if (hit) warnings.push(`install-local: 警告：${hit} 对应已退役包，仍按显式指定安装`)
     }
     return {
-      targets: tarballs.filter((t) => !isShellTarball(t) && wanted.some((w) => t.includes(w))),
+      targets: tarballs.filter((t) => wanted.some((w) => t.includes(w))),
       warnings,
     }
   }
   for (const t of tarballs) {
-    if (!isShellTarball(t) && isRetiredTarball(t))
-      warnings.push(`install-local: 跳过退役包 tarball ${t}`)
+    if (isRetiredTarball(t)) warnings.push(`install-local: 跳过退役包 tarball ${t}`)
   }
   return {
-    targets: tarballs.filter((t) => !isShellTarball(t) && !isRetiredTarball(t)),
+    targets: tarballs.filter((t) => !isRetiredTarball(t)),
     warnings,
   }
 }
@@ -289,15 +282,15 @@ export function ensureStoreDirSetting(wsPath, storeRoot, dryRun) {
 //     全部失败；
 //   · 保留旧 integrity（stale）→ 不报错，但 pnpm 直接复用 store 里的旧内容，
 //     插件内容不更新（当初剥离 integrity 的动机仍然成立）。
-// 失败现场：'@deepseek-ai/cosmokit@1.8.3' 的条目被壳包内容整体覆盖（resolution
-// 变成 {integrity: <壳 SHA>, tarball: file:…壳.tgz}，version/cpu/os 也变成壳包的），
-// 壳包自己的条目消失，pnpm 随即报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH
+// 失败现场：'@deepseek-ai/cosmokit@1.8.3' 的条目被另一个本地 tarball 的内容整体
+// 覆盖（resolution 变成 {integrity: <对方 SHA>, tarball: file:…对方.tgz}，
+// version/cpu/os 也跟着变），对方自己的条目消失，pnpm 随即报
+// ERR_PNPM_RESOLUTION_SHAPE_MISMATCH
 // （"a registry-style dependency path is backed by a non-registry resolution"），
 // 此后整个 profile 都装不动（该错误与脚本是否跑过无关，pnpm 自己就能写坏）。
 // 反过来：把这些本地 tarball 依赖整条摘除后，pnpm 视其为「待解析的新依赖」并
 // 走完整解析路径——读磁盘 tarball、写入正确 integrity、内容更新（实测用重打包
-// 标记验证），同时 registry 条目的解析结果原样保留（无版本漂移），壳包经
-// pnpm-workspace.yaml 的 overrides 照常解析到本地壳 tarball。
+// 标记验证），同时 registry 条目的解析结果原样保留（无版本漂移）。
 // 只处理路径位于 stageDir（dist-tgz）下的条目：用户自己的其他 file: 依赖
 // （本地源码 link / 别的 tarball）保持原样不动。
 // @param {string} profileDir - profile 目录。
@@ -658,21 +651,9 @@ function expandHomePath(path, home) {
   return path
 }
 
-// 检测桌面壳进程（dsh-desktop-shell.exe）是否正在运行——Windows 下运行中的
-// exe 被锁定，pnpm 无法 swap 壳包目录（os error 32 / EPERM），安装前给出提示。
-export function shellProcessRunning() {
-  if (process.platform !== 'win32') return false
-  const res = spawnSync(
-    'tasklist',
-    ['/FI', 'IMAGENAME eq dsh-desktop-shell.exe', '/FO', 'CSV', '/NH'],
-    { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' },
-  )
-  return res.status === 0 && /dsh-desktop-shell\.exe/i.test(res.stdout ?? '')
-}
-
-// 删除目录并打印清理日志。Windows 下目录若被运行中的进程占用（如桌面壳的
-// dsh-desktop-shell.exe、dsh web 本体），rmSync 会抛 EPERM——容错为警告并
-// 跳过，不中断整批安装（该包留待相关进程退出后重跑更新）。
+// 删除目录并打印清理日志。Windows 下目录若被运行中的进程占用（如 dsh web 本体，
+// 或任何持有该包文件的进程），rmSync 会抛 EPERM——容错为警告并跳过，不中断整批
+// 安装（该包留待相关进程退出后重跑更新）。
 function removeDirIfExists(dir, label) {
   if (!existsSync(dir)) return
   try {
@@ -732,32 +713,17 @@ if (isMain) {
     process.exit(1)
   }
 
-  // 壳 tarball 不直接安装：经 profile overrides 随 dsh-desktop 的 optionalDependencies 自动解析
-  const isShellTarball = (t) => t.startsWith('gif156359098-dsh-desktop-shell-')
   // 退役包 tarball（dsh.retired 标记）：默认跳过任意版本；显式指定时警告仍装
   const retiredPrefixes = discoverPackages(ROOT)
     .filter((p) => p.retired)
     .map((p) => p.pkgJson.name.replace(/^@/, '').replace('/', '-') + '-')
-  const { targets, warnings } = filterTargets(tarballs, wanted, {
-    isShellTarball,
-    retiredPrefixes,
-  })
+  const { targets, warnings } = filterTargets(tarballs, wanted, { retiredPrefixes })
   for (const w of warnings) console.warn(w)
   if (targets.length === 0) {
     console.error(`install-local: 没有匹配的 tarball（已有: ${tarballs.join(', ')}）`)
     process.exit(1)
   }
 
-  // ---- dsh-desktop 壳：profile overrides 重定向到本地壳 tarball ----
-  const SHELL_PLATFORMS = { win32: 'win32-x64', darwin: 'darwin-universal', linux: 'linux-x64' }
-  const shellPlatform = SHELL_PLATFORMS[process.platform]
-  const shellName = '@gif156359098/dsh-desktop-shell-' + shellPlatform
-  const needsShell = targets.some((t) => t.includes('dsh-desktop')) || wanted.length === 0
-  // shellTarball 只要平台 tarball 存在就解析：单包安装时 pnpm 仍处理全图
-  // importers（含壳），strip/align 必须始终覆盖壳包的 integrity。
-  const shellTarball = shellPlatform
-    ? tarballs.find((t) => t.startsWith('gif156359098-dsh-desktop-shell-' + shellPlatform))
-    : undefined
   // ---- dsh 可执行解析：不裸依赖 PATH（dsh 迁到 pnpm 全局后 PATH 里可能没有它）----
   // 先解析工具、再定位目标：下面 profile 的初始化与全部安装都靠它。
   const dsh = resolveDshInvocation({
@@ -802,63 +768,7 @@ if (isMain) {
       process.exit(1)
     }
   }
-  if (needsShell && shellPlatform) {
-    if (shellTarball) {
-      const spec = 'file:' + join(stageDir, shellTarball).replace(/\\/g, '/')
-      if (flags.dryRun) {
-        console.log('  [overrides] ' + shellName + ': ' + spec + '  -> ' + wsPath)
-      } else {
-        const existing = existsSync(wsPath) ? readFileSync(wsPath, 'utf8').split(/\r?\n/) : []
-        const lines = [...existing]
-        const ovIdx = lines.findIndex((l) => l.trim() === 'overrides:')
-        const keyLine = '  "' + shellName + '":'
-        const cur = lines.findIndex((l) => l.startsWith(keyLine))
-        let changed = false
-        if (cur !== -1) {
-          if (lines[cur] !== keyLine + ' ' + spec) {
-            console.log('  [overrides] 更新: ' + lines[cur].trim() + ' -> ' + spec)
-            lines[cur] = keyLine + ' ' + spec
-            changed = true
-          } else {
-            console.log('  [overrides] 已就绪: ' + shellName + ' -> ' + spec)
-          }
-        } else {
-          let insertAt
-          if (ovIdx === -1) {
-            lines.push('')
-            lines.push('overrides:')
-            insertAt = lines.length
-          } else {
-            insertAt = ovIdx + 1
-            while (
-              insertAt < lines.length &&
-              (lines[insertAt].trim() === '' || /^\s+/.test(lines[insertAt]))
-            )
-              insertAt++
-          }
-          lines.splice(insertAt, 0, keyLine + ' ' + spec)
-          console.log('  [overrides] 添加: ' + shellName + ' -> ' + spec)
-          changed = true
-        }
-        if (changed) {
-          writeFileSync(
-            wsPath,
-            lines.filter((l, i) => !(l === '' && i === lines.length - 1)).join('\n') + '\n',
-          )
-          console.log('  -> ' + wsPath)
-        }
-      }
-    } else {
-      console.warn(
-        'install-local: 未找到本地壳 tarball（gif156359098-dsh-desktop-shell-' +
-          shellPlatform +
-          '-*.tgz）——' +
-          '请先运行 pnpm pack:local（且已构建壳），否则 dsh-desktop 的壳会缺失',
-      )
-    }
-  }
-
-  // ---- pnpm 11 兼容：workspace 根 add 许可（与壳 overrides 无关，无条件执行）----
+  // ---- pnpm 11 兼容：workspace 根 add 许可（无条件执行）----
   // 不写该键时 pnpm add 在 profile（workspace 根）报 ERR_PNPM_ADDING_TO_ROOT
   ensureRootAddSetting(wsPath, flags.dryRun)
 
@@ -883,32 +793,8 @@ if (isMain) {
   repairBrokenLockfile(profileDir, flags.dryRun)
   detachStagedTarballs(profileDir, stageDir, flags.dryRun)
 
-  // ---- 桌面壳运行检测：提示性（不阻断）----
-  // pnpm 在任何包需更新时都会对全图包执行 swap（含壳包目录），运行中的
-  // dsh-desktop-shell.exe 被 Windows 锁定，swap 必然失败（os error 32）。
-  if (!flags.dryRun && shellTarball && shellProcessRunning()) {
-    console.warn(
-      'install-local: 警告：检测到桌面壳进程 dsh-desktop-shell.exe 正在运行——' +
-        'Windows 锁定其文件，pnpm 无法替换壳包目录，安装 dsh-desktop 时可能失败。' +
-        '建议退出桌面壳后重新运行本脚本（其余插件更新会在重跑时一并生效）',
-    )
-  }
-
-  // ---- 同版本重装保护：删旧包目录（含壳包目录），强制 pnpm 重新解析 ----
+  // ---- 同版本重装保护：删旧包目录，强制 pnpm 重新解析 ----
   const pkgByName = collectPackages(ROOT)
-  if (needsShell && shellPlatform && shellTarball) {
-    const shellPkgDir = join(
-      profileDir,
-      'node_modules',
-      '@gif156359098',
-      'dsh-desktop-shell-' + shellPlatform,
-    )
-    if (flags.dryRun) {
-      console.log('  [清理] 将删除 ' + shellPkgDir + '（壳包同版本重装保护）')
-    } else {
-      removeDirIfExists(shellPkgDir, '壳包同版本重装保护')
-    }
-  }
 
   console.log(`== 安装 ${targets.length} 个包到 profile "${flags.profile}" ==`)
   for (const tarball of targets) {
@@ -933,12 +819,6 @@ if (isMain) {
     if (res.status !== 0) {
       const reason = res.error !== undefined ? res.error.message : '退出码 ' + res.status
       console.error(`install-local: ${tarball} 安装失败（dsh plugin add ${reason}）`)
-      if (needsShell && shellPlatform) {
-        console.error(
-          'install-local: 提示：若上方 pnpm 错误为 "另一个程序正在使用此文件 / os error 32"，' +
-            '是桌面壳 dsh-desktop-shell 正在运行——退出壳后重新运行本脚本即可（其余包会自动继续更新）',
-        )
-      }
       process.exit(1)
     }
     console.log(`  ✓ ${tarball}`)

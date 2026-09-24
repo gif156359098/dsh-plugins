@@ -32,7 +32,8 @@ const WORKSPACE_ARIA_PATTERNS: readonly RegExp[] = [
  * ISessions（binding/list），但本包 host 侧 import '@deepseek-ai/dsh-session' 会把
  * 其旧 host 面 `Context.sessions: SessionStore` 合并进同一 tsc 程序——两个
  * declare module 同名属性在 skipLibCheck 下静默冲突且 SessionStore 胜出。
- * 与 dsh-desktop client（手写最小结构面）同模式，绕开冲突、运行不受影响。
+ * 与 dsh-desktop client（已归档，见 packages-archived/dsh-desktop/src/client/）同模式，
+ * 绕开冲突、运行不受影响。
  */
 interface ClientSessionsLike {
   readonly list: {

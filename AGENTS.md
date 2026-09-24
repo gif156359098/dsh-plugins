@@ -17,19 +17,19 @@
   无法运行，需在普通终端执行；改动前先用 grep 确认测试不依赖被改符号。
 - 包管理器统一 pnpm（pnpm workspace，根 `pnpm-workspace.yaml`）：**依赖安装只需根目录一次
   `pnpm install`**（单一 pnpm-lock.yaml，prepare 自动构建全部插件）；聚合命令 `pnpm build` /
-  `pnpm typecheck` / `pnpm test` / `pnpm lint` / `pnpm format`（自动排除 dsh-desktop-shell，
-  其 Tauri 构建单独 `pnpm run build:shell` / `pnpm run dev:shell`）。**禁止子目录独立 install、
+  `pnpm typecheck` / `pnpm test` / `pnpm lint` / `pnpm format`。**禁止子目录独立 install、
   禁止提交 package-lock.json 或子目录 pnpm-lock.yaml。**
 - 思考与注释默认使用简体中文，代码与专业名词保留原文。
-- **发布状态：插件与桌面壳从未发布 npm，仓库内没有任何 npm 线上发布脚本**（verdaccio/registry
+- **发布状态：插件从未发布 npm，仓库内没有任何 npm 线上发布脚本**（verdaccio/registry
   模拟的 `publish-local` 已删除，勿引用）；npm 上架计划在插件稳定且 DSH 官方出正式稳定版后启动。
-  开发期跨电脑同步用 `pnpm pack:local`（打包插件 + 壳平台包 → `dist-tgz/`，git-ignored）+
+  开发期跨电脑同步用 `pnpm pack:local`（打包插件 → `dist-tgz/`，git-ignored）+
   `pnpm install:local`（从 tarball 安装、同版本强制重装）；正式分发用 git 直装
   （`scripts/publish-git.mjs` → `release/<pkg>` 分支）与 link 直连。
 - **废弃插件一律 `git mv` 归档到 `packages-archived/`**：归档目录不纳入 pnpm workspace（根
   install/build/typecheck/test 自动排除，DSH 内测期升级不再被废弃代码卡住）；package.json 保留
   `dsh.retired` 标记（`scripts/lib/package-discovery.mjs` 令打包/安装/发布脚本自动跳过，显式指定
-  时警告后仍可执行）；已在 `.prettierignore` 与 eslint ignores 中。恢复维护：把目录移回
+  时警告后仍可执行）；已在 `.prettierignore` 与 eslint ignores 中。归档时顺手清掉根 `scripts/` 的硬引用
+  与 `dist-tgz/` 残留 tarball（退役过滤只认 `packages/` 扫描结果）。恢复维护：把目录移回
   `packages/` + 根 `pnpm install`（移回前删掉目录内 node_modules/lib 等生成物）。
 
 ## 开发环境工具（根目录统一）
@@ -159,8 +159,8 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    但外壳（保存/失败/只读/不可用）仍应尽可能交给 `SettingsForm`。
 2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
    - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css` +
-     `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` + `settings-card.tsx`）、`dsh-usage-stats`
-     （`usage-card.module.css` + `usage-card.tsx`）、`dsh-desktop`（非 CSS Modules，走 `official.ts` 的全局 `dsd-*`）
+     `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` + `settings-card.tsx`）、
+     `dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）
    - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`；`dsh-mcp-manager` 按组件拆
      `mcp-section/mcp-row/mcp-editor/mcp-modal/mcp-test-dialog.module.css`；`dsh-usage-stats` 按组件拆
      `usage-card/trigger/dashboard/charts.module.css`（recharts 第三方类用 `:global(...)` 包裹）
@@ -268,7 +268,7 @@ var(--dsw-alias-button-info-fill)`
 - **2026-08｜壳项目误用 npm**：dsh-desktop-shell 带 package-lock.json + 平铺 node_modules。**规则：新目录一律 pnpm，禁 npm 锁文件。**
 - **2026-08｜pnpm workspace 化**：此前 7 个目录各自独立安装。**规则：新插件放 `packages/`（`packages/*` 自动纳入），禁根目录新建 `dsh-*`、禁子目录独立安装/建锁文件。**
 - **2026-08｜workspace 化构建回归**：prepare 报 `Cannot locate the esbuild binary package`——build.mjs 的 fallback 只扫插件自身目录的 `.pnpm`，虚拟存储却在 workspace 根。**修复：findPnpmRoot() 从插件目录向上查虚拟存储 + 按 esbuild 主包实际版本精确匹配二进制；改目录/依赖布局时注意构建脚本对 `.pnpm` 位置的假设。**
-- **2026-08-25｜仓库 packages/ 化**：9 个 `dsh-*` 由根目录平铺收拢进 `packages/`。**规则：改目录布局必须同步所有包发现逻辑**（`scripts/publish-git.mjs`、`scripts/lib/package-discovery.mjs`、eslint 的 `dsh-desktop-shell/ui/**`）。
+- **2026-08-25｜仓库 packages/ 化**：9 个 `dsh-*` 由根目录平铺收拢进 `packages/`。**规则：改目录布局必须同步所有包发现逻辑**（`scripts/publish-git.mjs`、`scripts/lib/package-discovery.mjs`、eslint/prettier 里按目录写死的 ignores）。
 - **2026-08-25｜误删本地打包/安装能力**：清理 npm 发布残留时删掉了开发期仍在用的 `--pack-only` 路线，已重建为 `pack-local.mjs`/`install-local.mjs`。**教训：打包安装是开发工具、线上发布是发布工具，删脚本前先确认能力是否仍被工作流使用。**
 - **2026-08-26｜壳最小化伪 resize 触发侧边栏折叠**：最小化时客户区收缩为 144×20，tao 仍发 `Resized`，壳无条件 `set_bounds` → 视口被迫 144×20 → DSH Web AppFrame 的 ResizeObserver 按 `width>0` 更新 → 触发 1024 断点自动折叠。**修复：Resized 处理器跳过 `is_minimized()`。规则：区分"用户真实 resize"与"最小化/隐藏等系统状态变更的伪 resize"；WebView2 视口被宿主 set_bounds 同步时没有浏览器的布局视口保护。**
 - **2026-08-26｜tauri build script 缓存旧路径**：`packages/` 化后 cargo 缓存的 `tauri-*-permission-files` 仍指向旧路径 → `failed to read plugin permissions ... app_hide.toml`。**修复：删 `target/*/build/tauri-*` 与 `.fingerprint/`。特征：改目录布局后报"找不到旧路径文件"，先怀疑 build script 陈旧缓存，别怀疑文件系统/沙箱。**
@@ -278,7 +278,7 @@ var(--dsw-alias-button-info-fill)`
 - **2026-08-28｜拖拽中切换，窗口恢复被 move loop 覆盖**：封面期按住标题栏拖动时端口就绪，`restore_window_state` 被 Windows move loop 覆盖或部分生效（`is_maximized=true` 而矩形仍 656×408），且开头就置位标记进一步污染落盘。**修复：恢复移入后台线程——用 `GetAsyncKeyState(VK_LBUTTON)` 等松手，应用后校验实际矩形（位置/尺寸 ±2px；maximized 还需 outer≈工作区 ±32px；"状态对、矩形错"判为未生效并重试），确认后才置位并推 ready。** 复现脚本要点见存档。
 - **2026-08-31｜0.1.2-alpha.2 两坑**：① **settings service 必须 `ctx.inject(['settings'], …)` 动态注入**——apply 里直接 `ctx.settings` 抛 `cannot get property "settings" without inject`（并行加载下 6/8 插件稳定崩）；**访问任何异步 service 一律用 ctx.inject**。② **dsh web 强制 token 认证**：启动 stdout 打印 `dsh web: <url>?token=<t>`，浏览器必须经该 URL 换签名 cookie（1 天有效），裸地址一律 401；壳必须捕获 stdout 解析认证 URL（同进程插件可用 `connection.authenticatedUrl(baseUrl)`）。特征：页面报 "dsh web authentication required…"。
 - **2026-09-01｜0.1.2-alpha.4 两处真破坏**：① `Session.events` 移除 → 用 `seq`/`eventAt(seq)`/`snapshotEvents()`/`ownEvents()`；**duck-typed `SessionLike` 直接用 `session.events` 会运行时 TypeError 而类型层不报错**（dsh-memsearch 中招）。② `SessionEvent.seq` 变 `BrandedNumber<'SessionSeq'>`、边界是 `SessionLogOffset`——**测试构造 mock 必须 `SessionSeq(n)` 包装**。升级流程：全仓库统一版本 → 根 `pnpm install` → `pnpm typecheck` → `pnpm build`。
-- **2026-09-10｜右侧栏上线后窗口按钮避让静默失效**：官方"分栏/全屏/收起"渲染在右栏 tab 条最右端（dockkit chrome 席位），与壳窗口按钮块堆叠；而 `applyTopBarPad` 的判据（gap = 视口宽 − header 右缘）在右栏展开时天然归零 → pad=0。**修复：`applyStripChromePad` 给 `[data-dockkit-strip-chrome]` 加 margin-right**；dockkit 用稳定 data 属性（`data-dockkit-strip`/`-strip-tabs`/`-strip-fill`/`-strip-chrome`/`-pane`/`-split-button`），**不要动 strip/strip-tabs/strip-fill 的 padding**（参与分栏与省略计算）；面板开合只改属性，MutationObserver 必须加 `attributeFilter`。**避让只认一个容器时，官方 UI 任何"右上角主人轮换"都会静默失效。** 验证用 jsdom + stub 几何；改完必须重编译壳（`pnpm run build:shell:win`）。
+- **2026-09-10｜右侧栏上线后窗口按钮避让静默失效**：官方"分栏/全屏/收起"渲染在右栏 tab 条最右端（dockkit chrome 席位），与壳窗口按钮块堆叠；而 `applyTopBarPad` 的判据（gap = 视口宽 − header 右缘）在右栏展开时天然归零 → pad=0。**修复：`applyStripChromePad` 给 `[data-dockkit-strip-chrome]` 加 margin-right**；dockkit 用稳定 data 属性（`data-dockkit-strip`/`-strip-tabs`/`-strip-fill`/`-strip-chrome`/`-pane`/`-split-button`），**不要动 strip/strip-tabs/strip-fill 的 padding**（参与分栏与省略计算）；面板开合只改属性，MutationObserver 必须加 `attributeFilter`。**避让只认一个容器时，官方 UI 任何"右上角主人轮换"都会静默失效。** 验证用 jsdom + stub 几何；改完必须重编译壳（该壳已随 dsh-desktop 归档到 `packages-archived/dsh-desktop-shell/`）。
 - **2026-09-10｜header 动作组跑到面板中间（避让量符号写反）**：`pad = max(0, TOP_BAR_PAD + gap + 10)` 的加号应为 `- gap`（gap 越大越不该避让），右栏展开时算出 840，把动作组推到面板中部。**同处第二个坑：`pad === 0` 时写 `paddingRight='0px'` 照样覆盖 header 自身 CSS（实测 28px）→ 贴死面板右缘；修复：`pad > 0` 才写，否则置空串删除内联值。教训：`max(0, 常量 ± gap)` 先问"gap 变大该多避让还是少避让"并对照姊妹实现；用内联样式表达"我不管了"必须用空串删除，`0px` 是有效声明而非 no-op。**
 - **2026-09-10｜pnpm 12 写回 lockfile 错位**：`ERR_PNPM_RESOLUTION_SHAPE_MISMATCH`（`@deepseek-ai/cosmokit` 条目被壳包条目覆盖）根因在 pnpm 12.3.4 自身——**一批 `file:` tarball 条目需重新解析时写回就会错位**；三种绕法（删 integrity / 对齐新 SHA / 留旧 integrity）分别导致失败或静默复用 store 旧内容。**修复：安装前整条摘除（`detachStagedTarballs`：importers 引用 + packages/snapshots 条目一起删）让 pnpm 走完整解析；自愈 `repairBrokenLockfile` 检测"registry 风格 key + `tarball: file:`"即备份删除重建。禁改 pnpm 管理的 lockfile 产物；先隔离复现再动真实 profile。**
 - **2026-09-11｜通知重复：把"回合结束"当"任务完成"**：父会话因后台子代理结算反复 running 真→假，旧实现用"running 下降沿 + todo 全 completed"推断 → N 条通知。**修复：用官方信号静默判定——运行中的子代理后代（沿 parentId 聚合，语义照抄官方 `indexSubagentDescendants`）+ `jobsBySession` 未结束 job + inbox 排队 + `goal.phase==='active'` 都算"还在干活"；完成纪元锚定官方 `api-session/activity`（host 只对真人 user 消息发），发一次即关闭。** 同批：0.1.5 起会话行已无 `pendingInteraction`（迁到 `ctx.uiSession.pendingInteractions`），手写结构面导致通知静默失效——**消费官方客户端结构一律 type-only import 官方类型做编译期校验**；`remote`/`uiSession` 用 `ctx.inject` 动态注入而非硬 `inject` 数组。
@@ -286,7 +286,7 @@ var(--dsw-alias-button-info-fill)`
 - **2026-09-12｜异步注入的结果被同步求值**：`ctx.inject(['uiSession'], c => { pendingFace = c.uiSession.pendingInteractions })` 的下一行就读 `pendingFace ?? 空快照`，而 **cordis 的 `inject()` 注册的是带依赖的 fiber，服务比 apply 晚 4~6ms 就绪** → 空快照永久生效，"权限申请/AI 提问"通知静默失效。**修复：桥的创建移进注入回调内部。教训：`x ?? 兜底` 与三目都在"写这一行"的时刻求值；要消费延迟到达的值，就在回调内部用它或包成惰性函数/稳定代理。** 钉子 `test/notify-arm.test.ts`（断言 apply 期间不得注册通知桥 effect）。**另注：运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码**——改客户端需 `pnpm pack:local && pnpm install:local`，或定点替换 `$DSH_HOME/profiles/web/node_modules/<pkg>/lib/`（**NTFS 硬链接，先删再拷**）；client bundle 按请求读，刷新页面即生效，host 侧才要重启。
 - **2026-09-15｜`pnpm install:local` 报「'dsh' 不是内部或外部命令」**：脚本裸依赖 PATH，而 dsh 从 npm 全局迁到 pnpm 全局后 bin 目录变成 `%LOCALAPPDATA%\pnpm\bin`。**修复：`resolveDshInvocation` 多路解析——`DSH_BIN` → PATH 扫描（Windows 只认 `.cmd/.exe/.bat`）→ pnpm 全局 bin + 默认位置（pnpm 12 在 bin 目录不在 PATH 时连 `pnpm bin -g` 都拒绝执行）→ 全局安装里的 `lib/bin.js` 直调 node，并打印实际命中哪条。** 同日扩修三处同类假设：profile 位置改用 `resolveDshHome`（硬编码 `~/.dsh` 会在 `$DSH_HOME` 变化时静默清理旧 profile）；全局位置白名单补 bun/yarn + `npm prefix -g`；全新 `$DSH_HOME` 先让 dsh 自己初始化 profile 再写 overrides。**教训：跨机器/跨包管理器脚本必须显式解析目标可执行文件。**
 - **2026-09-15｜0.1.6-alpha.1 打包侧两坑**：`packageExtensions` 版本键要随新版本改，且**官方新增裸导入照样炸**（primitives 新增 `import { structuredPatch } from "diff"` → vitest `Cannot find package 'diff'`，补 `diff: ^8.0.4`）。**扫法：虚拟存储目录名会截断，不能用完整包名匹配**——用 `-like '@deepseek-ai/dsh-client-ui-*'` 前缀匹配后进内层读 manifest 对比 dependencies。改 `packageExtensions` 后 Windows 报 `ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR` 多为 VS Code 瞬时占用，直接重试（探测：能 `Rename-Item` 即无占用）。
-- **2026-09-17｜整壳冻结的定性与处置边界**：只能靠**壳外脚本**采样：`msedgewebview2.exe` browser 进程单 UI 线程 100% 单核、页面整体冻结（相隔 7s 两帧 0% 变化）、宿主 `IsHungAppWindow=true` 但 CPU 不增长（阻塞在同步 WebView2 调用）。根因在壳之外：**Chromium browser 进程忙循环**（Chrome/Edge/WebView2 153.x 同构），触发器是前端"拖滚动条/拖分栏手柄"路径（干净 profile 仍复现）。0.1.1 的埋点已在 0.1.2 移除，壳回到 0.1.0 只留 `shell.log`；**取证一律走壳外脚本（`/tmp/dsh-shell-perf\`，不入库），不要再往壳里加埋点。** 附带：只按 `parent == shell_pid` 过滤只能找到 1 个 WebView2 进程（要后代遍历）；`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 无效（wry 会覆盖）。**强杀壳会连带杀死它 spawn 的 dsh 服务——恢复顺序是先结束 CPU 最高的 `msedgewebview2.exe`。**
+- **2026-09-17｜整壳冻结的定性与处置边界**：大会话拖滚动条/分栏手柄时整壳冻结 30–140s（自愈、不丢数据），**根因在壳之外**——Chromium browser 进程忙循环（Chrome/Edge/WebView2 153.x 同构），壳内埋点只能看到"宿主阻塞在同步 WebView2 调用"这一表象。**规则：这类冻结只能靠壳外脚本采样定性，不要往壳里加埋点**（该壳已随 dsh-desktop 归档，细节见 lessons-history）。
 - **2026-09-17｜0.1.6-alpha.2 两处真破坏**：① `settings.plugin.item` 槽随 `ConfigurablePluginsTab`/`PluginCard` 删除，插件配置搬到侧栏「插件」页；**`dsh-usage-stats`/`dsh-desktop` 的 `apply(ctx)` 是手写结构类型，slot 名不受编译器保护——改槽位必须手工核对，typecheck 不报错（dsh-desktop 因此静默失效过）**。② 会话状态源合并：会话行 `completed` 与 `ctx.uiSession.pendingInteractions` 双双移除 → `ctx.uiSession.sessionStatus`（`HostObservable<SessionStatusSnapshot>` = `ReadonlyMap<SessionId,{running,pendingInteraction,completionUnread}>`），dsh-desktop 改用官方 `UiSession` 类型断言（**字段再改名即编译错误**）。打包侧：`packageExtensions` 版本键同步 + primitives 新增裸导入 `simple-icons`；**改过 `packageExtensions` 后 `CI=true` 撞 `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`，须 `pnpm install --no-frozen-lockfile`**；本机下载可能只有 12 KiB/s——**没有输出不等于死锁**，用 `--reporter=append-only` 落盘看（`| Select-Object -Last N` 会缓冲到进程结束）。
 - **2026-09-17｜插件配置落点是 `plugins.bundle.config`（纠正前一条的错误结论）**：错在把"不是官方插件"当成"不是组合包"。三个 slot 按**注册方**划分：`plugins.item`（list，**官方插件专用**，已被 ui-settings-plugins 占满）、`plugins.bundle.config`（keyed，键 = **组合包名**）、`plugins.row.config`（keyed，键 = `<包名>#<行 id>`）。**核查手法：读 `~/.dsh/profiles/<name>/package.json` 的 `dsh.profile.bundles`——自己的包在不在里面，决定能用哪些 slot。** 换 slot 必须同时换 UI 形态（官方契约：页面自绘标题/图标/面包屑、只有保存才写入、**没有放弃控件**；页脚只剩 `[失败提示][保存]`，disabled 条件 `!dirty || invalid || saving`）；注册要 type-only import `@deepseek-ai/dsh-client-ui-plugin-manager/client` 拉 `SlotMap` 声明。**三处"手写结构面"再次暴露**：根治改用官方 `Context as ClientContext`，改到之前**至少**把 `slot: string` 收紧为 `keyof SlotMap`。**删变量后必须 grep 残留引用**（删 `open` 后静默解析成全局 `window.open`，恒真不报错——"没报错"≠"没用到"）；flaky 与真失败分开（先复跑）。
 - **2026-09-18｜mcp-manager / settings-sync 补齐迁移（先落点、后视觉）**：盘点要**按 profile 的 `dsh.profile.bundles` 逐个核**，不能凭印象（当时漏了两个包仍在注册 `settings.section`）。① **"编译通过但静默没注册"是头号风险**——注册钉子断言 `inject('plugins.bundle.config')` + `key === 包名` + **没有** `settings.section`，部署后再对已安装产物 grep 并与仓库构建比 SHA256；② **CSS Modules 类名引用 typecheck 抓不到**（删类后残留 `styles.input` → `className="undefined"`，UI 静默走形）→ `test/style-guards.test.ts`（类名定义↔引用双向校验、0.5px 边框、禁旧 token/硬编码色/死类）；③ 官方 primitives 的 `Input` 与官方配置表单字段不是同一基准（见「UI 一致性」第 6 条）；④ **浏览器把 0.5px 报成 1px**（`getComputedStyle().borderTopWidth`）——别据计算值判边框；⑤ `pnpm install:local` 会被运行中的桌面壳卡住（Windows 锁壳平台包）以 exit 1 退出，但**其余包通常已装完**，逐个 grep 产物核对，**也别为装包强杀壳**；⑥ **`Copy-Item` 覆盖 profile 的 bundle 必须加 `-ErrorAction Stop` 并断言字节数**（非终止错误会把失败演成成功），定点替换先删再拷（NTFS 硬链接）；⑦ 官方 primitives 在第三方 bundle 运行时可用（console 零报错），但 `Modal` 没有焦点管理、`StateDot/Tag/Switch` 不接受透传属性；⑧ **vitest inline 粒度影响性能**——宽匹配 `/@deepseek-ai\/dsh-client-ui-/` 会压爆其他包的 5s 超时用例，收窄到实际用到的包名。

@@ -230,7 +230,7 @@ export function apply(ctx: Context): () => void {
   const timer = setInterval(tryRegister, 1000)
   timer.unref?.()
   // timer 清理：cordis 4.x 没有 'dispose' 事件可订阅（lib/types/events.d.ts 的
-  // Events 接口无此事件，宿主也无处 emit——dsh-desktop src/index.ts:208-226 探索
+  // Events 接口无此事件，宿主也无处 emit——dsh-desktop（已归档）src/index.ts:208-226 探索
   // 注释同款结论），插件卸载钩子是 apply 返回值：被收集为 fiber disposer，在插件
   // fiber 卸载（宿主停用/热重载）时执行。返回 clearInterval 防止长期运行的宿主
   // 重载插件后残留空转 timer（attempted=true 后 1s no-op）。

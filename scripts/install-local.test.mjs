@@ -92,8 +92,8 @@ try {
     return join(repo, rel)
   }
   writeFileSync(
-    join(mk('packages/dsh-desktop'), 'package.json'),
-    JSON.stringify({ name: '@gif156359098/dsh-desktop', version: '0.1.0' }),
+    join(mk('packages/dsh-usage-stats'), 'package.json'),
+    JSON.stringify({ name: '@gif156359098/dsh-usage-stats', version: '0.1.0' }),
   )
   writeFileSync(
     join(mk('packages/foo'), 'package.json'),
@@ -104,8 +104,8 @@ try {
   const pkgByName = collectPackages(repo)
   check(
     'collectPackages: scoped 包映射',
-    pkgByName.get('gif156359098-dsh-desktop-0.1.0.tgz')?.scope === '@gif156359098' &&
-      pkgByName.get('gif156359098-dsh-desktop-0.1.0.tgz')?.name === 'dsh-desktop',
+    pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.scope === '@gif156359098' &&
+      pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.name === 'dsh-usage-stats',
     '',
   )
   check(
@@ -122,8 +122,8 @@ try {
   const profileDir = join(dir, 'profile2')
   check(
     'profilePackageDir: scoped',
-    profilePackageDir(profileDir, 'gif156359098-dsh-desktop-0.1.0.tgz', pkgByName) ===
-      join(profileDir, 'node_modules', '@gif156359098', 'dsh-desktop'),
+    profilePackageDir(profileDir, 'gif156359098-dsh-usage-stats-0.1.0.tgz', pkgByName) ===
+      join(profileDir, 'node_modules', '@gif156359098', 'dsh-usage-stats'),
     '',
   )
   check(
@@ -139,19 +139,22 @@ try {
   )
 
   // ---- filterTargets（退役 tarball 过滤） ----------------------------------
-  const isShellTarball = (t) => t.startsWith('gif156359098-dsh-desktop-shell-')
-  const retiredPrefixes = ['gif156359098-dsh-at-file-', 'gif156359098-dsh-turn-fold-']
+  const retiredPrefixes = [
+    'gif156359098-dsh-at-file-',
+    'gif156359098-dsh-turn-fold-',
+    'gif156359098-dsh-desktop-',
+  ]
   const tarballs = [
     'gif156359098-dsh-at-file-0.1.0.tgz',
     'gif156359098-dsh-turn-fold-0.1.1.tgz',
     'gif156359098-dsh-turn-status-0.1.0.tgz',
-    'gif156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz',
+    'gif156359098-dsh-desktop-0.1.0.tgz',
   ]
 
-  const def = filterTargets(tarballs, [], { isShellTarball, retiredPrefixes })
+  const def = filterTargets(tarballs, [], { retiredPrefixes })
   check(
-    'filterTargets: 默认排除壳与退役包',
-    def.targets.join(',') === 'gif156359098-dsh-turn-status-0.1.0.tgz' && def.warnings.length === 2,
+    'filterTargets: 默认排除退役包',
+    def.targets.join(',') === 'gif156359098-dsh-turn-status-0.1.0.tgz' && def.warnings.length === 3,
     JSON.stringify(def),
   )
   check(
@@ -160,7 +163,7 @@ try {
     def.warnings.join(' | '),
   )
 
-  const exp = filterTargets(tarballs, ['at-file'], { isShellTarball, retiredPrefixes })
+  const exp = filterTargets(tarballs, ['at-file'], { retiredPrefixes })
   check(
     'filterTargets: 显式指定退役包仍安装并警告',
     exp.targets.join(',') === 'gif156359098-dsh-at-file-0.1.0.tgz' &&
@@ -168,7 +171,7 @@ try {
     JSON.stringify(exp),
   )
 
-  const norm = filterTargets(tarballs, ['turn-status'], { isShellTarball, retiredPrefixes })
+  const norm = filterTargets(tarballs, ['turn-status'], { retiredPrefixes })
   check(
     'filterTargets: 显式指定普通包无警告',
     norm.targets.join(',') === 'gif156359098-dsh-turn-status-0.1.0.tgz' &&
@@ -178,7 +181,6 @@ try {
 
   // 退役包版本变化（旧 tarball 残留）仍按前缀命中
   const old = filterTargets(['gif156359098-dsh-at-file-0.0.9.tgz', 'x.tgz'], [], {
-    isShellTarball,
     retiredPrefixes,
   })
   check(
@@ -190,16 +192,17 @@ try {
   // ---- detachStagedTarballs ---------------------------------------------
   // 回归（2026-09-10 实测）：pnpm 12.3.4 只要需要「重新解析 lockfile 里的部分
   // 本地 tarball 条目」（删 integrity、改 integrity 都算），写回时就会把新解析
-  // 条目的内容写到别的条目行区间上——@deepseek-ai/cosmokit@1.8.3 被壳包条目整体
-  // 覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后整个 profile 装不动。
+  // 条目的内容写到别的条目行区间上——@deepseek-ai/cosmokit@1.8.3 被另一个本地
+  // tarball 条目整体覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后整个
+  // profile 装不动。
   // 安装前把指向 dist-tgz 的依赖整条摘除（importers 引用 + packages / snapshots
   // 条目）可绕开：pnpm 视其为待解析的新依赖并走完整解析路径。
   const stage = join(dir, 'stage')
   mkdirSync(stage, { recursive: true })
   const stageSlash = stage.replace(/\\/g, '/')
-  const shellTarball = 'gif156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz'
-  writeFileSync(join(stage, shellTarball), 'fake-shell-tarball-bytes')
-  const shellPath = 'file:' + stageSlash + '/' + shellTarball
+  const stageTarball = 'gif156359098-dsh-usage-stats-0.1.1.tgz'
+  writeFileSync(join(stage, stageTarball), 'fake-stage-tarball-bytes')
+  const stagePath = 'file:' + stageSlash + '/' + stageTarball
   const otherPath = 'file:E:/elsewhere/dsh-other-0.1.0.tgz'
 
   const lfDir = join(dir, 'prof-lockfile')
@@ -216,9 +219,9 @@ try {
       "      '@deepseek-ai/dsh-web-search-exa':",
       '        specifier: 0.1.5-alpha.1',
       '        version: 0.1.5-alpha.1',
-      "      '@gif156359098/dsh-desktop':",
-      '        specifier: ' + shellPath,
-      '        version: ' + shellPath,
+      "      '@gif156359098/dsh-usage-stats':",
+      '        specifier: ' + stagePath,
+      '        version: ' + stagePath,
       "      '@someone-else/local-plugin':",
       '        specifier: ' + otherPath,
       '        version: ' + otherPath,
@@ -228,11 +231,9 @@ try {
       "  '@deepseek-ai/cosmokit@1.8.3':",
       '    resolution: {integrity: sha512-COSMOKIT}',
       '',
-      "  '@gif156359098/dsh-desktop-shell-win32-x64@" + shellPath + "':",
-      '    resolution: {integrity: sha512-OLDSHELLSHA, tarball: ' + shellPath + '}',
-      '    version: 0.1.0',
-      '    cpu: [x64]',
-      '    os: [win32]',
+      "  '@gif156359098/dsh-usage-stats@" + stagePath + "':",
+      '    resolution: {integrity: sha512-OLDSTAGESHA, tarball: ' + stagePath + '}',
+      '    version: 0.1.1',
       '',
       "  '@someone-else/local-plugin@" + otherPath + "':",
       '    resolution: {tarball: ' + otherPath + '}',
@@ -241,7 +242,7 @@ try {
       '',
       "  '@deepseek-ai/cosmokit@1.8.3': {}",
       '',
-      "  '@gif156359098/dsh-desktop-shell-win32-x64@" + shellPath + "':",
+      "  '@gif156359098/dsh-usage-stats@" + stagePath + "':",
       '    optional: true',
       '',
       "  '@someone-else/local-plugin@" + otherPath + "': {}",
@@ -298,7 +299,7 @@ try {
   )
 
   // ---- repairBrokenLockfile ----------------------------------------------
-  // 回归（2026-09-10 实测）：pnpm 写回错位会把壳包的解析结果盖到
+  // 回归（2026-09-10 实测）：pnpm 写回错位会把某个本地 tarball 的解析结果盖到
   // @deepseek-ai/cosmokit@1.8.3 这类 registry 风格条目上（key 是 registry 形态、
   // resolution 却是 file: tarball），此后整个 profile 装不动。脚本检测到就整份删除重建。
   const brokenPath = join(lfDir, 'pnpm-lock.yaml')
@@ -309,7 +310,7 @@ try {
       'packages:',
       '',
       "  '@deepseek-ai/cosmokit@1.8.3':",
-      '    resolution: {integrity: sha512-SHELLSHA, tarball: ' + shellPath + '}',
+      '    resolution: {integrity: sha512-STAGESHA, tarball: ' + stagePath + '}',
       '    version: 0.1.0',
       '    cpu: [x64]',
       '',

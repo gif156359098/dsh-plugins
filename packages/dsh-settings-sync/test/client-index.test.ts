@@ -5,7 +5,7 @@ import { apply } from '../src/client/index.js'
  * 组合包名钉子：profile 的 `dsh.profile.bundles` 与 cordis.patch.yml 的行 id 都是它，
  * 而 `plugins.bundle.config` 是 keyed slot —— key 写错不会编译失败，只会静默不渲染。
  * 本包此前没有注册面测试（0.1.6-alpha.2 迁移时正是这类"手写结构面不受编译器保护"
- * 的坑让 dsh-desktop 静默失效过），故补上。
+ * 的坑让 dsh-desktop（现已归档）静默失效过），故补上。
  */
 const PKG = '@gif156359098/dsh-settings-sync'
 
