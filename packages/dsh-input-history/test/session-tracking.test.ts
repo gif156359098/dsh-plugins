@@ -137,6 +137,55 @@ describe('客户端接线：当前会话解析与历史拉取', () => {
     expect(requestedUrls()[1]).toBe('/api/dsh-input-history?sessionId=sess-2&limit=256')
   })
 
+  // 2026-09-23 事故：桌面壳下客户端先显示会话、host 后按需加载，
+  // 期间查询拿到 404 "session not found"。旧实现只拉一次、失败即置 error
+  // 永久降级（控制台留下一条 dsh-app://app/api/dsh-input-history… 404）。
+  const notFound = () => new Response('session not found', { status: 404 })
+  const okWith = (text: string) =>
+    new Response(
+      JSON.stringify({ entries: [{ seq: 1, time: 1, turn: 1, text }], total: 1, hasMore: false }),
+      {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      },
+    )
+
+  it('首次 404 → 退避重试；成功后不再重试（请求 URL 始终同一会话）', async () => {
+    let calls = 0
+    fetchMock.mockImplementation(async () => {
+      calls += 1
+      return calls === 1 ? notFound() : okWith('hello')
+    })
+    const h = makeCtx()
+    apply(h.ctx as never)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2), { timeout: 3000 })
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(new Set(requestedUrls()).size).toBe(1)
+  })
+
+  it('持续 404 → 重试次数有限（1 次首拉 + 3 次退避重试后放弃）', async () => {
+    fetchMock.mockImplementation(async () => notFound())
+    const h = makeCtx()
+    apply(h.ctx as never)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4), { timeout: 8000 })
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  }, 15000)
+
+  it('重试待定期间切换会话 → 旧会话的重试作废（不污染新会话）', async () => {
+    fetchMock.mockImplementation(async () => notFound())
+    const h = makeCtx()
+    apply(h.ctx as never)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    listSnapshot = makeList([{ id: 'sess-2', mainView: 1 }])
+    h.notify()
+    await vi.waitFor(() => expect(requestedUrls().some((u) => u.includes('sess-2'))).toBe(true))
+    // 超过第一段退避（250ms）后，sess-1 不应再出现新的请求
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(requestedUrls().filter((u) => u.includes('sess-1')).length).toBe(1)
+  })
+
   it('两个接线 effect 都已注册（会话跟踪 + 全局按键）', () => {
     const h = makeCtx()
     apply(h.ctx as never)

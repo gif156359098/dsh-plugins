@@ -134,23 +134,27 @@ function createRouteRegistrar(get: (name: string) => unknown) {
 }
 
 /**
- * 解析会话条目：索引已建 → 直接返回（LRU touch）；未建（插件晚于会话
- * 启动/冷会话尚未驱动过事件）→ 从 live Session 一次性 cold 构建；
- * live 不在 store（极冷竞态）→ undefined（调用方 404，client 降级）。
+ * 解析会话条目：索引**已用完整日志构建** → 直接返回（LRU touch）；
+ * 未建或只由增量事件堆起来的空索引 → 从 live Session 的完整事件一次性
+ * cold 构建；live 不在 store（host 尚未加载该会话）→ undefined
+ * （调用方 404，client 退避重试）。
+ *
+ * 「只由增量事件堆起来」是 2026-09-23 修掉的静默失效：官方 Session 的存量
+ * 事件不在 `session/event` 上重放（seed 不发布），恢复/加载的会话在插件
+ * 订阅之后进入 store 时会先建出空索引，此后只追加增量 ⇒ 历史恒缺失。
+ * 判定权在 InputIndexStore.resolve（见 input-index.ts 的 built 标记）。
  */
-function entriesOfWithColdBuild(
+export function entriesOfWithColdBuild(
   store: InputIndexStore,
   sessions: SessionsLike | undefined,
   id: string,
 ): readonly { seq: number; time: number; turn: number; text: string }[] | undefined {
-  const existing = store.entriesOf(id)
-  if (existing !== undefined) return existing
-  const session = sessions?.get(id) as unknown as
-    { snapshotEvents?: () => readonly SessionEvent[] } | undefined
-  if (session === undefined) return undefined
-  if (session === undefined || typeof session.snapshotEvents !== 'function') return undefined
-  store.replace(id, session.snapshotEvents())
-  return store.entriesOf(id)
+  return store.resolve(id, (sessionId) => {
+    const session = sessions?.get(sessionId) as unknown as
+      { snapshotEvents?: () => readonly SessionEvent[] } | undefined
+    if (session === undefined || typeof session.snapshotEvents !== 'function') return undefined
+    return session.snapshotEvents()
+  })
 }
 
 export function apply(ctx: Context, config: InputHistoryConfig): void {

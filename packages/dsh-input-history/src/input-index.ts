@@ -32,6 +32,16 @@ export interface SessionInputIndex {
   entries: InputEntry[]
   /** 最近一次 `turn/start` 的 turn 号；首个事件前为 0 哨兵。 */
   currentTurn: number
+  /**
+   * 是否已用**完整事件日志**（`session.snapshotEvents()`）构建过。
+   *
+   * `emptyIndex()`（会话创建 / 插件首次看到该会话）建出的是 `false`：
+   * 官方语义是**已落盘的历史事件不会在 `session/event` 上重放**
+   * （dsh-session 的 Session：seed 事件不发布、restored Session 从存量前缀之后开始），
+   * 所以「只有增量事件」的索引对恢复/加载的会话恒为空且永久落后——
+   * 必须在首次被查询时补一次冷构建（见 `InputIndexStore.resolve`）。
+   */
+  built: boolean
 }
 
 /** 拼接 ContentBlock 列表中的文本块为完整原文（与 client 派生一致）。 */
@@ -48,9 +58,9 @@ export function textOf(content: unknown): string {
   return out
 }
 
-/** 状态起始（空日志 / 会话创建）。 */
+/** 状态起始（空日志 / 会话创建）；**未冷构建**（见 SessionInputIndex.built）。 */
 export function emptyIndex(): SessionInputIndex {
-  return { entries: [], currentTurn: 0 }
+  return { entries: [], currentTurn: 0, built: false }
 }
 
 /**
@@ -95,10 +105,11 @@ export function foldInto(state: SessionInputIndex, event: SessionEvent): Session
   }
 }
 
-/** 从完整事件列表一次性 fold（cold 构建/插件晚于会话启动）。 */
+/** 从完整事件列表一次性 fold（cold 构建/插件晚于会话启动）；产物标记为已构建。 */
 export function buildIndex(events: readonly SessionEvent[]): SessionInputIndex {
   const state = emptyIndex()
   for (const event of events) foldInto(state, event)
+  state.built = true
   return state
 }
 
@@ -150,6 +161,42 @@ export class InputIndexStore {
     this.sessions.delete(id)
     this.sessions.set(id, state)
     return state.entries
+  }
+
+  /** 索引是否需要冷构建（存在但从未用完整日志构建过）。 */
+  needsBuild(id: string): boolean {
+    const state = this.sessions.get(id)
+    return state !== undefined && !state.built
+  }
+
+  /**
+   * 查询入口（host 路由的唯一出口）：**未冷构建就用完整事件日志补建**。
+   *
+   * 为什么不能只看「索引是否存在」：恢复/加载的会话在插件订阅之后进入 store，
+   * 此时 `session/created`（或首个增量事件）已建出一个空索引，而其存量事件
+   * 不会在 `session/event` 上重放 ⇒ 只认「存在」会让索引永远缺历史
+   * （实测：真实 7 条输入的会话只返回 host 启动后的 2 条）。
+   *
+   * @param id - 会话 id。
+   * @param eventsOf - 取该会话完整事件；会话不在内存（host 尚未加载）时返回 undefined。
+   * @returns 条目（旧→新）；既无索引也拿不到会话时返回 undefined（调用方 404）。
+   */
+  resolve(
+    id: string,
+    eventsOf: (id: string) => readonly SessionEvent[] | undefined,
+  ): readonly InputEntry[] | undefined {
+    const existing = this.sessions.get(id)
+    if (existing !== undefined && existing.built) return this.entriesOf(id)
+    let events: readonly SessionEvent[] | undefined
+    try {
+      events = eventsOf(id)
+    } catch {
+      events = undefined
+    }
+    if (events === undefined) {
+      return existing === undefined ? undefined : this.entriesOf(id)
+    }
+    return this.replace(id, events).entries
   }
 
   /** 会话销毁时移除。 */

@@ -143,4 +143,73 @@ describe('buildIndex / InputIndexStore', () => {
     store.drop('s2')
     expect(store.entriesOf('s2')).toBeUndefined()
   })
+  it('emptyIndex 未冷构建、buildIndex 视为已构建（built 标记）', () => {
+    expect(emptyIndex().built).toBe(false)
+    expect(buildIndex([userMsg(1, 'a', 'user')]).built).toBe(true)
+  })
+})
+
+// 2026-09-23 事故钉子（桌面壳实测）：
+// 会话在**插件订阅之后**被 host 加载（桌面壳恢复上次会话）时，
+//   session/created / 首个增量事件 → ensure() → 建出一个空索引，
+// 而官方语义是「已落盘的存量事件不在 session/event 上重放」
+//（dsh-session：seed 事件不发布、restored Session 自存量前缀之后开始）⇒
+// 旧实现只判断「索引是否存在」，于是永久只含 host 启动后用户发的那些输入：
+// 实测 39eddff1 真实 7 条只返回 2 条、b6835b92 真实 5 条返回 0 条。
+describe('InputIndexStore.resolve：索引存在但未冷构建时必须补建', () => {
+  it('ensure 建出的空索引 + 增量事件 → 查询时补全存量（事故现场）', () => {
+    const store = new InputIndexStore()
+    store.ensure('s1') // session/created
+    store.apply('s1', userMsg(100, 'sent-after-plugin', 'user')) // 增量
+    expect(store.needsBuild('s1')).toBe(true)
+    expect(store.entriesOf('s1')?.map((e) => e.text)).toEqual(['sent-after-plugin'])
+    const full = [
+      userMsg(1, 'old-1', 'user'),
+      userMsg(2, 'old-2', 'user'),
+      userMsg(100, 'sent-after-plugin', 'user'),
+    ]
+    expect(store.resolve('s1', () => full)?.map((e) => e.text)).toEqual([
+      'old-1',
+      'old-2',
+      'sent-after-plugin',
+    ])
+    expect(store.needsBuild('s1')).toBe(false)
+  })
+  it('已冷构建 → 不再取事件（calls=0），增量照常追加', () => {
+    const store = new InputIndexStore()
+    store.replace('s1', [userMsg(1, 'a', 'user')])
+    let calls = 0
+    expect(
+      store
+        .resolve('s1', () => {
+          calls += 1
+          return [userMsg(1, 'a', 'user')]
+        })
+        ?.map((e) => e.text),
+    ).toEqual(['a'])
+    expect(calls).toBe(0)
+    store.apply('s1', userMsg(2, 'b', 'user'))
+    expect(store.entriesOf('s1')?.map((e) => e.text)).toEqual(['a', 'b'])
+  })
+  it('无索引且拿不到会话（host 尚未加载）→ undefined（路由 404，客户端退避重试）', () => {
+    expect(new InputIndexStore().resolve('missing', () => undefined)).toBeUndefined()
+  })
+  it('无索引但拿得到会话（插件晚于会话启动）→ 冷构建', () => {
+    const store = new InputIndexStore()
+    expect(store.resolve('s1', () => [userMsg(1, 'x', 'user')])?.map((e) => e.text)).toEqual(['x'])
+  })
+  it('有索引但拿不到会话 → 退回现有条目（不把可用数据降级成 404）', () => {
+    const store = new InputIndexStore()
+    store.apply('s1', userMsg(1, 'live', 'user'))
+    expect(store.resolve('s1', () => undefined)?.map((e) => e.text)).toEqual(['live'])
+  })
+  it('取事件抛异常 → 退回现有条目，异常不外泄给路由', () => {
+    const store = new InputIndexStore()
+    store.ensure('s1')
+    expect(
+      store.resolve('s1', () => {
+        throw new Error('boom')
+      }),
+    ).toEqual([])
+  })
 })

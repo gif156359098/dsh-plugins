@@ -69,6 +69,15 @@ interface SessionInputLike extends DraftStateLike {
   setDraft(text: string): void
 }
 
+/**
+ * 首次拉取失败后的退避重试间隔（ms；列表耗尽后放弃）。
+ * 竞态根因：客户端显示的会话来自列表目录，而 host 按需加载会话，
+ * 两者之间查询会拿到 404 `session not found`（2026-09-23 桌面壳实测）。
+ */
+const LOAD_RETRY_DELAYS = [250, 750, 2000] as const
+/** 退避用尽后，按键触发自愈补拉的最小间隔（ms）。 */
+const RELOAD_ON_DEMAND_MS = 3000
+
 export const inject = [
   'sessions',
   'conversation',
@@ -139,6 +148,21 @@ export function apply(ctx: ClientContext): void {
 
   // ── 当前会话跟踪 + 数据面（v2：host 索引 fetch + chat 快照同步增量）────
   let current: SessionId | undefined
+  /** 拉取世代：会话切换即 +1，作废在途/待定的重试（旧会话的重试不得打到新会话）。 */
+  let loadToken = 0
+  /** 待定的退避重试定时器（会话切换与 effect 卸载时清理）。 */
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  /** 最近一次拉取发起时刻（按键自愈的节流基准）。 */
+  let lastLoadAt = 0
+
+  /** 清理待定的退避重试，并作废在途世代（旧会话的结果不再落地）。 */
+  function clearPendingRetry(): void {
+    loadToken += 1
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+    }
+  }
 
   /** host 查询：/api/dsh-input-history?sessionId=..&limit=..（官方认证通道）。 */
   function fetchHistory(
@@ -159,14 +183,42 @@ export function apply(ctx: ClientContext): void {
     })
   }
 
+  /**
+   * 拉取该会话历史（失败退避重试）。
+   *
+   * 为什么要重试：客户端显示的会话来自列表目录，而 host 是**按需加载**会话的，
+   * 两者存在竞态——客户端先显示、host 后加载，期间的查询会拿到
+   * 404 `session not found`（桌面壳下表现为控制台一条
+   * `dsh-app://app/api/dsh-input-history… 404`）。旧实现只拉一次、
+   * 失败即置 error 并永久降级到「只看得见当前窗口」的 DOM 派生，
+   * 直到用户切走再切回才恢复。
+   */
   function triggerLoad(): void {
     const id = current
     if (id === undefined) return
-    void cache
-      .ensureLoaded((sessionId) => fetchHistory(sessionId))
-      .catch(() => {
-        /* ensureLoaded 已捕获并置 error；此 catch 为保险 */
-      })
+    const token = ++loadToken
+    const attempt = (index: number): void => {
+      if (token !== loadToken || current !== id) return
+      lastLoadAt = Date.now()
+      void cache
+        .ensureLoaded((sessionId) => fetchHistory(sessionId))
+        .catch(() => {
+          /* ensureLoaded 已捕获并置 error；此 catch 为保险 */
+        })
+        .then(() => {
+          if (token !== loadToken || current !== id) return
+          const snap = cache.snapshot()
+          // 只有「仍未拿到任何条目且失败」才重试；成功（哪怕是空会话）即停。
+          if (!snap.error || cache.records().length > 0) return
+          const delay: number | undefined = LOAD_RETRY_DELAYS[index]
+          if (delay === undefined) return
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined
+            attempt(index + 1)
+          }, delay)
+        })
+    }
+    attempt(0)
   }
 
   // chat 快照增量：新发送消息必在窗口尾部（同步可见）——seq 单调追加缓存
@@ -216,6 +268,7 @@ export function apply(ctx: ClientContext): void {
       const id = currentSessionId(state)
       if (id !== current) {
         current = id
+        clearPendingRetry()
         nav.reset()
         cache.reset(current)
         triggerLoad()
@@ -224,7 +277,10 @@ export function apply(ctx: ClientContext): void {
     }
     const off = ctx.sessions.list.subscribe(sync)
     sync()
-    return off
+    return () => {
+      clearPendingRetry()
+      off()
+    }
   }, 'dsh-input-history: session tracking')
 
   // ── 服务解析（每次按键现取，容错）──────────────────────────────
@@ -272,7 +328,12 @@ export function apply(ctx: ClientContext): void {
       if (snap.sessionId !== current) return []
       const entries = cache.records()
       if (entries.length > 0) return cache.texts()
-      if (snap.error) return deriveEntries(chatWindowNodes())
+      if (snap.error) {
+        // 失败态自愈：用户真要用历史时（按 ↑/↓）再补一次拉取——退避重试
+        // 用尽后 host 才加载完会话的场景，不该等到切会话才恢复。
+        if (Date.now() - lastLoadAt >= RELOAD_ON_DEMAND_MS) triggerLoad()
+        return deriveEntries(chatWindowNodes())
+      }
       return cache.texts() // 加载中：无历史（空）——加载完成即出现
     } catch {
       return []
