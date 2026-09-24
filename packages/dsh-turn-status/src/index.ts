@@ -2,6 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { routeGenerate } from './generate.js'
 import { createGenerateRoutes } from './wiring.js'
+import { markVolatile } from './volatile-field.js'
 
 export const name = 'dsh-turn-status'
 
@@ -16,14 +17,18 @@ export const name = 'dsh-turn-status'
  * Composition schema: `enabled` master switch, `phrases` user list (empty = built-ins),
  * `refreshInterval` mid-turn refresh cadence in seconds (0 = turn-start only).
  *
- * 字段一律 `.volatile()`：0.1.7 官方设置只收集带该标记的字段（dsh-settings 的
+ * 字段一律标 volatile：0.1.7 官方设置只收集带该标记的字段（dsh-settings 的
  * volatileForm 在没有任何 volatile 字段时整条丢弃 ⇒ 前端只会看到「不可配置」占位）。
  * 本插件 host 侧不读配置（显示由 client 半直接读设置快照），故不需要 Volatile 类型。
+ *
+ * 标记走 markVolatile 而不是裸 `.volatile()`：宿主 schemastery < 3.18.3 没有该方法，
+ * 裸调用会在**模块顶层**抛错，把整个插件炸成 "failed to import"（见 volatile-field.ts，
+ * 2026-09-23 就是这么两个插件一起消失的）。
  */
 export const Config = z.object({
-  enabled: z.boolean().default(true).volatile(),
-  phrases: z.array(z.string()).default([]).volatile(),
-  refreshInterval: z.natural().max(3600).default(30).volatile(),
+  enabled: markVolatile(z.boolean().default(true)),
+  phrases: markVolatile(z.array(z.string()).default([])),
+  refreshInterval: markVolatile(z.natural().max(3600).default(30)),
 })
 
 /** Minimal webServer service shape (dsh-host-webserver). */

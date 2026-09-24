@@ -7,9 +7,10 @@
  * - `connection.fetch.register` 注册 `/api/dsh-input-history`（官方认证
  *   自动生效；log-export 同款扩展点）；客户端打开会话时按需拉取有限容量
  *   （maxEntries，默认 256）最近条目；
- * - 设置：字段带 `.volatile()` 标记，由 Loader 从本模块导出的 `Config` 自动投影成
- *   官方设置表单（0.1.7 起无 installSection；namespace = profile 条目 id
- *   `dsh-input-history`，客户端用 `ctx.configForms.get()` 读）。
+ * - 设置：字段带 `volatile` 标记（经 markVolatile，宿主 schemastery 太旧时降级，见
+ *   volatile-field.ts），由 Loader 从本模块导出的 `Config` 自动投影成官方设置表单
+ *   （0.1.7 起无 installSection；namespace = profile 条目 id `dsh-input-history`，
+ *   客户端用 `ctx.configForms.get()` 读）。
  *
  * 服务缺席/失败降级：connection 未装配（headless 等）时不注册路由，
  * 索引与事件监听照常维护（内存开销可忽略）；客户端在查询失败时降级到
@@ -21,20 +22,24 @@ import z from '@deepseek-ai/schemastery'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { InputIndexStore } from './input-index.js'
 import { createHistoryHandler } from './api.js'
+import { markVolatile, readNumberField } from './volatile-field.js'
 
 export const name = 'dsh-input-history'
 
 /**
  * 设置 schema：历史容量上限（条）。
- * `.volatile()` 是 0.1.7 官方设置表单的收录条件（dsh-settings 的 volatileForm 只会收集
+ * volatile 标记是 0.1.7 官方设置表单的收录条件（dsh-settings 的 volatileForm 只会收集
  * 带该标记的字段，否则整条描述符被丢弃、前端显示「不可配置」）；标记后字段在插件里是
  * `Volatile<T>`，读取要 `.get()`。namespace = profile 条目 id `dsh-input-history`。
+ *
+ * 标记走 markVolatile 而不是裸 `.volatile()`：宿主 schemastery < 3.18.3 没有该方法，
+ * 裸调用会在**模块顶层**抛错，把整个插件炸成 "failed to import"（见 volatile-field.ts）。
  */
 export const Config = z.object({
-  maxEntries: z.natural().min(16).max(1024).default(256).volatile(),
+  maxEntries: markVolatile(z.natural().min(16).max(1024).default(256)),
 })
 
-/** schema 默认值：`.volatile()` 的静态类型含 undefined，读出口统一兜底到这里。 */
+/** schema 默认值：volatile 字段的静态类型含 undefined，读出口统一兜底到这里。 */
 export const DEFAULT_MAX_ENTRIES = 256
 
 /** 解析后的配置形状（schemastery 无 z.infer，结构镜像 Config）。 */
@@ -153,7 +158,8 @@ export function apply(ctx: Context, config: InputHistoryConfig): void {
   // 服务器侧容量上限：0.1.7 起直接读 `Volatile` 拿实时值（旧版靠 installSection 的
   // setSource/onChange 把 resolved 值同步进 serverMax，该机制已随官方 settings 服务
   // 重写一并删除——现在设置一落盘，下一次读就是新值）。
-  const serverMax = (): number => config.maxEntries.get() ?? DEFAULT_MAX_ENTRIES
+  // readNumberField 同时兼容降级形态（schemas 非 volatile 时字段就是裸数字）。
+  const serverMax = (): number => readNumberField(config?.maxEntries, DEFAULT_MAX_ENTRIES)
 
   // 会话生命周期 + 事件驱动（global：插件装配于全局 fiber，需收全部会话）。
   // 事件 key 的官方类型在 dsh-session 包根的 declare module（SessionStore/
