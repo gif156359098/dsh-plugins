@@ -8,8 +8,8 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.7-alpha.1**、cordis 4.0.3、schemastery 3.18.3。
-  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥掉**（0.1.7-alpha.1 仍未修复），
+- 依赖版本对齐运行环境：`@deepseek-ai/*` **0.1.7-rc.1**、cordis 4.0.4、schemastery 3.18.4。
+  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥掉**（0.1.7-rc.1 仍未修复），
   靠 `pnpm-workspace.yaml` 的 `packageExtensions` 复原——**每次升级都要同步该段的版本键，
   并重扫官方包新增的裸导入**（扫法与踩过的坑见教训记录）。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`。
@@ -307,4 +307,5 @@ var(--dsw-alias-button-info-fill)`
 - **2026-09-22｜插件图标是 manifest 声明（`package.json` 顶层 `icon`）而非代码**：官方读取器是 `dsh-app-boot` 的 `readPluginMeta`/`iconOf`（经 dsh-plugin-manager 的 host 半下发给客户端），要求**相对路径**、扩展名限 SVG/PNG/JPEG/WebP、**≤256 KiB**、realpath 解析后仍在包目录内，读成 **base64 data URL**；客户端照旧用 `<img class="packageImage">` 渲染（卡片 36 / 行 30，外层 48/40px 圆角瓦片），**缺省或解码失败回落官方 `PluginArtworkDefault`（行首 `PluginArtworkSubagent`）⇒ 忘配不报错、只是"看着像默认图标"**。**别与官方内置图标混为一谈**（`PluginArtwork*` 按注册 id 硬编码在客户端 `ITEM_ARTWORK` 表里，第三方拿不到）。两个坑：① **必须同时加进 `files`**，否则 tarball 里没有（装完才发现图标没了）；② **`<img>` 里的 SVG 既拿不到 `currentColor` 也拿不到页面主题**（DSH 主题不由 `prefers-color-scheme` 驱动，前端 bundle 里该媒体查询 0 命中）⇒ 颜色只能在 SVG 内定死；画布按官方 36 网格。**官方彩色图标只有两个实验包以文件形式发布**（`dsh-experimental-agent-team-profile`、`-voice-input-bundle`，各一个 `./icon.svg`，**要从页面 `<img>` 的 data URL 解出来看**）。落地色板：主形 `#67C7FE → #3F77D8` 渐变、点缀 `#45D9E7`/`#F2AF63`，**纯填充无描边**。**验证手法：探针断言 `img[src^="data:image"]` 个数 + `data:image/svg+xml;base64` 前缀，再把 data URL 注入预览层放大截图肉眼验收——"配了字段"≠"宿主读到了"。**
 
 - **2026-09-23｜alpha.2 后两个插件 `failed to import`（裸 `.volatile()` 在模块顶层炸）**：`@deepseek-ai/schemastery` 的 `.volatile()` **只有 ≥3.18.3 才有**（3.18.1/3.18.2 没有；已逐版本核对），而 profile 顶层那份由 pnpm hoisting 决定 ⇒ 两个用裸 `.volatile()` 的插件在**模块顶层**抛 `TypeError: …volatile is not a function`，审计只写 `failed to import`（真错误在崩溃日志 `startup.messages`；`fiberState: undefined` = 求值期就炸）。**规则：schema 的官方可选扩展一律经 `markVolatile()` 降级调用（两包各一份 `src/volatile-field.ts` + 单测）——宿主少一个方法不能让整个插件缺席。**
+- **2026-09-23｜0.1.7-rc.1 升级（零代码改动）**：版本键三处同步（7 个 `package.json` / `packageExtensions` / 本文件版本行）；rc.1 客户端包 deps 仍被剥空但**现有四条 extension 已够**（重扫 155 个官方包实体裸导入 0 失败），`data-chat-flow`（rc.1 两处渲染，含 `ChatGroupSeat.content`）/ `data-chat-flow-key` / `data-turn-process` 未改名。手法与基线见 lessons-history。
 - **2026-09-23｜官方 desktop 下 dsh-input-history 历史缺失 + 控制台 404（两处独立缺陷）**：① **host**：官方 Session 的**存量事件不在 `session/event` 上重放**（seed 不发布），恢复/加载的会话在插件订阅**之后**才进 store ⇒ `ensure()` 先建出空索引，旧实现「索引存在就返回」使 `snapshotEvents()` 冷构建**永不执行**（实测真实 7 条只回 2 条）⇒ **冷构建判据必须是索引的 `built` 标记（`InputIndexStore.resolve`），不能是「索引是否存在」**。② **client**：显示的会话来自列表目录、host 按需加载 ⇒ 竞态期查询 404（**先分清 404 是谁发的**：插件 `session not found` vs 官方 `not found` vs `changes.summary` 业务 404），旧实现只拉一次、失败即永久降级 ⇒ **改退避重试 + 按键节流补拉**。（desktop = Electron，origin `dsh-app://app`，壳把其余请求带 cookie 转发本机 host ⇒ `/api/*` 的 404 只能来自 host）
