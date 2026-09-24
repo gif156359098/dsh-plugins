@@ -75,6 +75,9 @@ interface WebServerLike {
   }): () => void
 }
 
+/** 一条 exact 路由的 handler 形状（register 参数里的那一项）。 */
+type RouteHandler = Parameters<WebServerLike['register']>[0]['handler']
+
 /**
  * DSH 模型库（llm service）的窄化面：live 路由 + 可配置目录 + 各自模型。
  * 只做 duck typing（不 import DSH llm 包类型），方法缺失或抛错时逐源降级，
@@ -216,24 +219,27 @@ export async function apply(ctx: Context): Promise<void> {
     })
   const syncRoutes = createSyncPriceRoutes((name) => ctx.get(name), collectModels)
 
+  // 路由必须挂在 fiber 的 effect scope 上（官方所有注册点都是
+  // `ctx.effect(() => ctx.webServer.register({…}), '<label>')`）。dsh-host-webserver 的
+  // register 返回注销函数，裸调用（丢掉返回值）时 fiber 卸载**不会**撤销路由 ——
+  // profile 产物一变就热重载，新 fiber 注册同一路径即
+  // `webserver: duplicate exact route "/usage-stats/summary"` ⇒ 该 entry 激活失败
+  // （连带 `session/event` 记账监听一起失效），旧路由却留在进程里成僵尸。
   const webServer = ctx.get('webServer') as WebServerLike | undefined
   if (webServer !== undefined && typeof webServer.register === 'function') {
-    webServer.register({
-      kind: 'exact',
-      path: '/usage-stats/summary',
-      handler: routeSummary(routes),
-    })
-    webServer.register({ kind: 'exact', path: '/usage-stats/config', handler: routeConfig(routes) })
-    webServer.register({
-      kind: 'exact',
-      path: '/usage-stats/catalog',
-      handler: routeCatalog(routes),
-    })
-    webServer.register({
-      kind: 'exact',
-      path: '/usage-stats/sync-prices',
-      handler: routeSyncPrices({ ...routes, syncPrices: syncRoutes.syncPrices }),
-    })
+    const mount = (path: string, handler: RouteHandler): void => {
+      ctx.effect(
+        () => webServer.register({ kind: 'exact', path, handler }),
+        `dsh-usage-stats: ${path}`,
+      )
+    }
+    mount('/usage-stats/summary', routeSummary(routes))
+    mount('/usage-stats/config', routeConfig(routes))
+    mount('/usage-stats/catalog', routeCatalog(routes))
+    mount(
+      '/usage-stats/sync-prices',
+      routeSyncPrices({ ...routes, syncPrices: syncRoutes.syncPrices }),
+    )
   } else {
     console.warn('[dsh-usage-stats] webServer service missing — HTTP routes not registered')
   }

@@ -28,6 +28,15 @@ export interface WebServerLike {
   }): () => void
 }
 
+/**
+ * 把注销函数挂到当前 fiber 的 effect scope（cordis `Context.effect` 的窄化）。
+ * 官方所有注册点都是 `ctx.effect(() => ctx.webServer.register({…}), '<label>')`：
+ * register 返回的是注销函数，**不接住它**，fiber 卸载（profile 产物一换就热重载）时
+ * 路由不会撤销，新 fiber 再注册同一路径即 `webserver: duplicate exact route "…"`
+ * ⇒ 该 entry 激活失败，旧路由却留在进程里成僵尸（2026-09-24 真机事故）。
+ */
+export type EffectScope = (callback: () => () => void, label?: string) => unknown
+
 /** Minimal loader service shape（cordis-plugin-loader）。 */
 export interface LoaderLike {
   await(): Promise<unknown>
@@ -47,7 +56,7 @@ const routeHandlers = {
 }
 
 /** 路由注册胶水（同 dsh-mcp-manager）：插件 apply 并行执行，webServer 可能晚于 apply 注册。 */
-export function createRouteRegistrar(get: (name: string) => unknown) {
+export function createRouteRegistrar(get: (name: string) => unknown, effect: EffectScope) {
   let registered = false
 
   const register = (): boolean => {
@@ -68,12 +77,17 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
       ['/dsh-settings-sync/restore', 'restore'],
       ['/dsh-settings-sync/config', 'config'],
     ] as const
+    // 每条都挂进 fiber 的 effect scope（理由见 EffectScope）。
     for (const [path, key] of paths) {
-      webServer.register({
-        kind: 'exact',
-        path,
-        handler: routeHandlers[key](runtime.routes) as never,
-      })
+      effect(
+        () =>
+          webServer.register({
+            kind: 'exact',
+            path,
+            handler: routeHandlers[key](runtime.routes) as never,
+          }),
+        `dsh-settings-sync: ${path}`,
+      )
     }
     registered = true
     return true

@@ -6,6 +6,8 @@ import { createMcpRoutes, createMcpWiring, type McpWiring } from './wiring.js'
 export interface RuntimeContext {
   get(name: string): unknown
   on(event: string, listener: () => void): void
+  /** cordis `Context.effect`：路由注销要挂到插件 fiber 上（见 createRouteRegistrar）。 */
+  effect(callback: () => () => void, label?: string): unknown
 }
 
 /** host 装配产物：wiring + 路由 + 注册表 + tools/change 刷新入口。 */
@@ -34,7 +36,7 @@ export function createRuntime(ctx: RuntimeContext): McpRuntime {
   const runtime: McpRuntime = {
     wiring,
     routes: createMcpRoutes(get),
-    registrar: createRouteRegistrar(get),
+    registrar: createRouteRegistrar(get, (callback, label) => ctx.effect(callback, label)),
     refreshStatus: () => wiring.tracker.refresh(),
   }
   // tools/change 接线兜底（wiring 的 tracker 已通过 on 订阅，此处显式再挂一次；

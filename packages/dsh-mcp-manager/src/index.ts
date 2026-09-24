@@ -20,6 +20,15 @@ export interface WebServerLike {
   }): () => void
 }
 
+/**
+ * 把注销函数挂到当前 fiber 的 effect scope（cordis `Context.effect` 的窄化）。
+ * 官方所有注册点都是 `ctx.effect(() => ctx.webServer.register({…}), '<label>')`：
+ * register 返回的是注销函数，**不接住它**，fiber 卸载（profile 产物一换就热重载）时
+ * 路由不会撤销，新 fiber 再注册同一路径即 `webserver: duplicate exact route "…"`
+ * ⇒ 该 entry 激活失败，旧路由却留在进程里成僵尸（2026-09-24 真机事故）。
+ */
+export type EffectScope = (callback: () => () => void, label?: string) => unknown
+
 /** Minimal loader service shape (cordis-plugin-loader). */
 export interface LoaderLike {
   await(): Promise<unknown>
@@ -30,7 +39,7 @@ export interface LoaderLike {
  * 晚于 apply 注册。`ensure` 在 webServer 就绪时立即注册，否则在 loader 结算后
  * 重试；始终不可用时触发 onMissing。
  */
-export function createRouteRegistrar(get: (name: string) => unknown) {
+export function createRouteRegistrar(get: (name: string) => unknown, effect: EffectScope) {
   let registered = false
 
   const register = (): boolean => {
@@ -39,22 +48,35 @@ export function createRouteRegistrar(get: (name: string) => unknown) {
     if (webServer === undefined || typeof webServer.register !== 'function') return false
     const runtime = get('mcpManagerRuntime') as { routes: McpRoutes } | undefined
     if (runtime === undefined) return false
-    // DELETE 与 PUT 共用 /mcp-manager/entry（query 区分），唯一 path 3 条
-    webServer.register({
-      kind: 'exact',
-      path: '/mcp-manager/list',
-      handler: routeList(runtime.routes) as never,
-    })
-    webServer.register({
-      kind: 'exact',
-      path: '/mcp-manager/entry',
-      handler: routeEntry(runtime.routes) as never,
-    })
-    webServer.register({
-      kind: 'exact',
-      path: '/mcp-manager/test',
-      handler: routeTest(runtime.routes) as never,
-    })
+    // DELETE 与 PUT 共用 /mcp-manager/entry（query 区分），唯一 path 3 条；
+    // 每条都挂进 fiber 的 effect scope（理由见 EffectScope）。
+    effect(
+      () =>
+        webServer.register({
+          kind: 'exact',
+          path: '/mcp-manager/list',
+          handler: routeList(runtime.routes) as never,
+        }),
+      'dsh-mcp-manager: /mcp-manager/list',
+    )
+    effect(
+      () =>
+        webServer.register({
+          kind: 'exact',
+          path: '/mcp-manager/entry',
+          handler: routeEntry(runtime.routes) as never,
+        }),
+      'dsh-mcp-manager: /mcp-manager/entry',
+    )
+    effect(
+      () =>
+        webServer.register({
+          kind: 'exact',
+          path: '/mcp-manager/test',
+          handler: routeTest(runtime.routes) as never,
+        }),
+      'dsh-mcp-manager: /mcp-manager/test',
+    )
     registered = true
     return true
   }

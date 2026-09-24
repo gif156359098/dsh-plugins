@@ -209,19 +209,26 @@ export function apply(ctx: Context): () => void {
     if (webServer === undefined) return
     attempted = true
     try {
-      ;(
-        webServer as {
-          register(route: {
-            kind: 'exact'
-            path: string
-            handler: (req: ReqLike, res: ResLike) => void
-          }): unknown
-        }
-      ).register({
-        kind: 'exact',
-        path: '/dsh-session-tools/ai-rename',
-        handler: createAiRenameHandler(ctx),
-      })
+      const target = webServer as {
+        register(route: {
+          kind: 'exact'
+          path: string
+          handler: (req: ReqLike, res: ResLike) => void
+        }): () => void
+      }
+      // 注册必须挂到 fiber 的 effect scope：webServer.register 返回注销函数，不接住它
+      // 时 fiber 卸载（profile 产物一换就热重载）不撤销旧路由，新 fiber 注册同一路径即
+      // `webserver: duplicate exact route "…"` ⇒ 该 entry 激活失败（2026-09-24 真机事故）。
+      // 官方同构写法见 dsh-host-open-in-app：ctx.effect(() => ctx.webServer.register({…}))。
+      ctx.effect(
+        () =>
+          target.register({
+            kind: 'exact',
+            path: '/dsh-session-tools/ai-rename',
+            handler: createAiRenameHandler(ctx),
+          }),
+        'dsh-session-tools: /dsh-session-tools/ai-rename',
+      )
     } catch (error) {
       ctx.logger?.warn?.('[dsh-session-tools] route registration failed: ' + String(error))
     }

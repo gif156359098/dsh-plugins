@@ -244,3 +244,42 @@ describe('catalog 装配（loadCatalog 缓存）', () => {
     expect(listProviders).toHaveBeenCalledTimes(1)
   })
 })
+
+// 2026-09-24 真机事故：profile 的 lib/index.js 一被替换就热重载，旧 fiber 卸载时路由**没有**被撤销
+// （register 的返回值被丢掉），新 fiber 注册同一路径撞 `webserver: duplicate exact route
+// "/usage-stats/summary"` ⇒ 整个 entry 激活失败，连 `session/event` 记账监听一起停摆，
+// 而旧路由留在进程里成僵尸（读 config/catalog 还能 200，summary 只回 service unavailable）。
+// 修法 = 注册挂到 fiber 的 effect scope（官方 dsh-client-hmr / dsh-host-open-in-app 同构）；
+// 这条测试钉住"卸载即注销"，防止有人再把 ctx.effect 拆掉。
+describe('路由注册随 fiber 卸载注销（热重载不再撞 duplicate route）', () => {
+  it('fiber dispose 时每条已注册路由都被撤销', async () => {
+    const prevHome = process.env.DSH_HOME
+    process.env.DSH_HOME = dir
+    try {
+      const ctx = new Context()
+      const registered: string[] = []
+      const disposed: string[] = []
+      const services = ctx.plugin({
+        name: 'test-services',
+        apply: (c) => {
+          ;(c.provide as (name: string, value: unknown) => () => void)('webServer', {
+            register: (route: { path: string }) => {
+              registered.push(route.path)
+              return () => void disposed.push(route.path)
+            },
+          })
+        },
+      })
+      await services
+      const fiber = ctx.plugin({ name: 'usage-stats-under-test', apply: (c) => apply(c) })
+      await fiber
+      expect(registered).toContain('/usage-stats/summary')
+      expect(disposed).toEqual([])
+      await fiber.dispose()
+      expect([...disposed].sort()).toEqual([...registered].sort())
+    } finally {
+      if (prevHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = prevHome
+    }
+  })
+})

@@ -40,6 +40,15 @@ export interface WebServerLike {
   }): () => void
 }
 
+/**
+ * 把注销函数挂到当前 fiber 的 effect scope（cordis `Context.effect` 的窄化）。
+ * 官方所有注册点都是 `ctx.effect(() => ctx.webServer.register({…}), '<label>')`：
+ * register 返回的是注销函数，**不接住它**，fiber 卸载（profile 产物一换就热重载）时
+ * 路由不会撤销，新 fiber 再注册同一路径即 `webserver: duplicate exact route "…"`
+ * ⇒ 该 entry 激活失败，旧路由却留在进程里成僵尸（2026-09-24 真机事故）。
+ */
+export type EffectScope = (callback: () => () => void, label?: string) => unknown
+
 /** Minimal loader service shape (cordis-plugin-loader). */
 export interface LoaderLike {
   await(): Promise<unknown>
@@ -56,18 +65,22 @@ export interface LoaderLike {
  * (mirroring dsh-web-app's URL-print pattern); `onMissing` fires only when
  * webServer never becomes available.
  */
-export function createRouteRegistrar(get: (name: string) => unknown) {
+export function createRouteRegistrar(get: (name: string) => unknown, effect: EffectScope) {
   let registered = false
 
   const register = (): boolean => {
     if (registered) return true
     const webServer = get('webServer') as WebServerLike | undefined
     if (webServer === undefined || typeof webServer.register !== 'function') return false
-    webServer.register({
-      kind: 'exact',
-      path: '/turn-status/generate',
-      handler: routeGenerate(createGenerateRoutes(get)) as never,
-    })
+    effect(
+      () =>
+        webServer.register({
+          kind: 'exact',
+          path: '/turn-status/generate',
+          handler: routeGenerate(createGenerateRoutes(get)) as never,
+        }),
+      'dsh-turn-status: /turn-status/generate',
+    )
     registered = true
     return true
   }
@@ -100,7 +113,10 @@ export function apply(ctx: Context): void {
   // AI-generated-phrases endpoint. Registration is deferred until the
   // webServer service exists (see createRouteRegistrar) — plugin applies run
   // in parallel, so the service may register after this apply completes.
-  createRouteRegistrar((name) => ctx.get(name)).ensure(() => {
+  createRouteRegistrar(
+    (name) => ctx.get(name),
+    (callback, label) => ctx.effect(callback, label),
+  ).ensure(() => {
     console.warn('[dsh-turn-status] webServer service missing — generate route not registered')
   })
 }

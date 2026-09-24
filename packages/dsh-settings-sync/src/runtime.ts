@@ -18,6 +18,8 @@ import type { SyncRoutes } from './routes.js'
 export interface RuntimeContext {
   get(name: string): unknown
   on(event: string, listener: () => void): void
+  /** cordis `Context.effect`：路由注销要挂到插件 fiber 上（见 createRouteRegistrar）。 */
+  effect(callback: () => () => void, label?: string): unknown
 }
 
 export interface SyncRuntime {
@@ -75,8 +77,9 @@ export function createRuntime(ctx: RuntimeContext): SyncRuntime {
 
   const routes: SyncRoutes = createRoutesFrom(service)
 
-  const registrar = createRouteRegistrar((name) =>
-    name === 'syncRuntime' ? runtime : ctx.get(name),
+  const registrar = createRouteRegistrar(
+    (name) => (name === 'syncRuntime' ? runtime : ctx.get(name)),
+    (callback, label) => ctx.effect(callback, label),
   )
   const runtime: SyncRuntime = {
     service,
