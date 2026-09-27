@@ -50,11 +50,29 @@
 //      而 dsh 装进真的那个，且不报错；(b) ④ 的全局位置白名单补 bun 与 yarn classic，
 //      并支持 `npm prefix -g` 探测到的自定义 npm prefix（volta 等非「根 +
 //      node_modules」布局仍用 DSH_BIN）。
+//   6. profile 里指向「已删除 tarball」的残留引用（2026-09-27：退役包归档后暴露）：
+//      包退役（git mv 到 packages-archived/）时只清了 dist-tgz/ 里的 tarball，profile 的
+//      package.json 仍留着 file:<dist-tgz>/<旧包>.tgz 依赖 ⇒ pnpm 解析整棵依赖树直接失败
+//      （Failed to resolve dependency: Could not install from "…\<旧包>.tgz" as it does not
+//      exist），**任何**插件的 add / remove 都装不动，且报的是别的不存在的包（误导性极强）。
+//      同一类残留还有 profile pnpm-workspace.yaml 的 overrides（实测：覆盖的包不在依赖图里
+//      时 pnpm 不报错，一旦该名字重新进入依赖图就同样致命）。
+//      现在扫描 profile 依赖与 overrides，把指向 dist-tgz 下**不存在**文件的条目自动摘除
+//      （见 pruneMissingStagedDeps / pruneMissingStagedOverrides），其余依赖原样保留。
+//   7. desktop profile 被官方 CLI 硬编码拒绝（2026-09-27：改用官方桌面客户端后暴露）：
+//      官方 @deepseek-ai/dsh 的 rejectElectronProfile 对 profile 名等于 desktop 的 plugin
+//      子命令一律报 "profile \"desktop\" is managed exclusively by the Electron application"，
+//      而官方桌面端的插件 GUI 只收 npm registry 规格（明确拒绝 file:/link:/git+）⇒ 本地
+//      tarball 进不了桌面 profile。故新增直接模式（--direct；desktop 自动启用）：跳过
+//      dsh CLI，自己写 profile 的 dependencies + dsh.profile.bundles（writeStagedDeps），
+//      再在 profile 目录里跑一次 pnpm install（同 store / 同 nodeLinker，与 CLI 路径等价）。
+//      **装完必须重启桌面客户端**——bundles 层在启动时组树（host 半注册在进程内存里）。
 //
 // 用法：
-//   node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
+//   node scripts/install-local.mjs [--dry-run] [--profile <name>] [--direct] [pkg...]
 //     pkg...      只安装匹配的包（按 tarball 文件名或包名匹配，如 at-file 或 dsh-at-file）
-//     --profile   目标 profile（默认 web）
+//     --profile   目标 profile（默认 web；desktop = 官方 Electron 桌面端，自动走直接模式）
+//     --direct    跳过 dsh CLI，直接改 profile 清单 + 跑 pnpm（见下方 7.）
 //     --dry-run   只打印命令，不执行
 //
 // 生成 tarball：node scripts/pack-local.mjs
@@ -68,10 +86,12 @@ import { fileURLToPath } from 'node:url'
 import { discoverPackages } from './lib/package-discovery.mjs'
 
 const USAGE = `用法:
-  node scripts/install-local.mjs [--dry-run] [--profile <name>] [pkg...]
+  node scripts/install-local.mjs [--dry-run] [--profile <name>] [--direct] [pkg...]
 
   pkg...      只安装匹配的包（按 tarball 文件名或包名匹配）
   --profile   目标 profile（默认 web）
+  --direct    跳过 dsh CLI，直接改 profile 清单 + 跑 pnpm
+              （profile "desktop" 由官方桌面端独占，自动走这条）
   --dry-run   只打印命令，不执行
 
 生成 tarball: node scripts/pack-local.mjs`
@@ -115,7 +135,8 @@ export function resolvePnpmStoreDir(profileDir) {
 
 // 扫描 packages/ 下各包目录，建立 tarball 文件名 -> 包信息的映射，
 // 命名规则与 pack-local.mjs 一致：@scope/name -> scope-name-<version>.tgz。
-// 用于 add 前定位 node_modules 里的顶层包目录（同版本重装保护）。
+// 用于 add 前定位 node_modules 里的顶层包目录（同版本重装保护）；
+// 另带 fullName（写 profile 依赖用）与 isBundle（声明 dsh.bundle ⇒ 要进 bundles 层）。
 export function collectPackages(rootDir) {
   const out = new Map()
   for (const entry of readdirSync(join(rootDir, 'packages'), { withFileTypes: true })) {
@@ -136,6 +157,8 @@ export function collectPackages(rootDir) {
     out.set(flat + '-' + pkgJson.version + '.tgz', {
       scope: scoped ? pkgJson.name.split('/')[0] : null,
       name: pkgJson.name.split('/').pop(),
+      fullName: pkgJson.name,
+      isBundle: pkgJson.dsh?.bundle !== undefined,
     })
   }
   return out
@@ -271,6 +294,239 @@ export function ensureStoreDirSetting(wsPath, storeRoot, dryRun) {
   console.log('  -> ' + wsPath)
 }
 
+/**
+ * 该 profile 是否由官方 Electron 桌面端独占管理（判定只按名字，官方就是这么写的）。
+ * 逐字对齐官方 @deepseek-ai/dsh 的 rejectElectronProfile：对 `desktop` 一律拒绝——
+ *   error: profile "desktop" is managed exclusively by the Electron application
+ * 官方桌面端用自己的内置 pnpm + 包事务锁改这个 profile（停后端 → 改 profile → 重链共享包 →
+ * 重启），并把它当私有状态；官方插件 GUI 又只接受 npm registry 规格（明确拒绝
+ * `file:` / `link:` / `git+`，见 README「待办」），所以本地 tarball 只能绕开 CLI。
+ * @param {string} profile - profile 名。
+ * @returns {boolean}
+ */
+export function isElectronManagedProfile(profile) {
+  return profile.toLowerCase() === 'desktop'
+}
+
+/**
+ * 直接模式：把 tarball 写成 profile 的 dependencies（`file:<绝对路径>`），并把声明
+ * `dsh.bundle` 的包名补进 `dsh.profile.bundles`——等价于 `dsh plugin add` 内部的
+ * 「写依赖 + reconcile bundles」两步（官方实现见 apps/cli/src/plugin.ts，约 40 行），
+ * 供官方 CLI 拒绝管理的 profile（desktop）使用。
+ * 幂等：同 specifier 的依赖不动，bundles 只补缺的；dependencies 按包名字典序重排
+ * （pnpm / dsh 写回后的形态），其余字段与顺序原样保留。
+ * @param {string} profileDir - profile 目录。
+ * @param {string} stageDir - dist-tgz 目录（绝对路径）。
+ * @param {{ name: string, tarball: string, isBundle: boolean }[]} entries - 目标包。
+ * @param {boolean} dryRun - 只打印不写入。
+ * @returns {{ added: string[], updated: string[], bundles: string[] }} 新增依赖 / 改 spec / 补的 bundles。
+ */
+export function writeStagedDeps(profileDir, stageDir, entries, dryRun) {
+  const none = { added: [], updated: [], bundles: [] }
+  if (entries.length === 0) return none
+  const pkgPath = join(profileDir, 'package.json')
+  if (!existsSync(pkgPath)) return none
+  let pkg
+  try {
+    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  } catch {
+    return none
+  }
+  const prefix = stagedPrefix(stageDir)
+  const deps = { ...(pkg.dependencies ?? {}) }
+  const added = []
+  const updated = []
+  for (const entry of entries) {
+    const spec = prefix + entry.tarball
+    if (deps[entry.name] === spec) continue
+    if (deps[entry.name] === undefined) added.push(entry.name)
+    else updated.push(entry.name)
+    deps[entry.name] = spec
+  }
+  const bundles0 = Array.isArray(pkg.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : []
+  const bundles = entries
+    .filter((entry) => entry.isBundle && !bundles0.includes(entry.name))
+    .map((entry) => entry.name)
+  if (added.length === 0 && updated.length === 0 && bundles.length === 0) return none
+  if (dryRun) {
+    console.log(
+      '  [profile] 将写 ' +
+        (added.length + updated.length) +
+        ' 条依赖（新增 ' +
+        added.length +
+        ' / 改 spec ' +
+        updated.length +
+        '）与 ' +
+        bundles.length +
+        ' 个 bundles 条目',
+    )
+    return { added, updated, bundles }
+  }
+  pkg.dependencies = Object.fromEntries(
+    Object.keys(deps)
+      .sort()
+      .map((key) => [key, deps[key]]),
+  )
+  if (bundles.length > 0) {
+    pkg.dsh = pkg.dsh ?? {}
+    pkg.dsh.profile = pkg.dsh.profile ?? {}
+    pkg.dsh.profile.bundles = [...bundles0, ...bundles]
+  }
+  writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n')
+  console.log(
+    '  [profile] 已写入 ' +
+      (added.length + updated.length) +
+      ' 条依赖（新增 ' +
+      added.length +
+      ' / 改 spec ' +
+      updated.length +
+      '）与 ' +
+      bundles.length +
+      ' 个 bundles 条目 -> ' +
+      pkgPath,
+  )
+  return { added, updated, bundles }
+}
+
+// ---- 自愈：摘除 profile 里指向「已删除 tarball」的残留引用 -------------------
+// 现场（2026-09-27，退役包归档后暴露）：dsh-desktop 已 git mv 到 packages-archived/、
+// dist-tgz/ 里的 tarball 也已清掉，但 profile 的 package.json 仍写着
+//   "@gif156359098/dsh-desktop": "file:F:/…/dist-tgz/gif156359098-dsh-desktop-0.1.0.tgz"
+// ⇒ `dsh plugin add <另一个 tarball>` 在 pnpm 解析阶段整棵树失败：
+//   Failed to resolve dependency: Could not install from "…\gif156359098-dsh-desktop-0.1.0.tgz"
+//   as it does not exist.
+// 于是 profile 里**任何**插件都装不动，而错误信息指向一个本轮根本没打算装的包（误导性极强）。
+// 隔离复现（/tmp/pnpm-probe-b）：只要 file: 依赖指向缺失文件，pnpm install 必失败；
+// 把该依赖从 package.json 删掉后立刻成功。
+// 同类残留是 pnpm-workspace.yaml 的 overrides：实测覆盖名不在依赖图里时 pnpm 不报错
+// （/tmp/pnpm-probe），但一旦该名字重新进入依赖图，报的还是上面那句
+// （/tmp/pnpm-probe-c）——所以两处都扫，且都只在「文件确实不存在」时动手。
+
+/** dist-tgz 下本地 tarball specifier 的前缀（file: + 正斜杠绝对路径 + /）。 */
+function stagedPrefix(stageDir) {
+  return 'file:' + stageDir.replace(/\\/g, '/') + '/'
+}
+
+/** specifier 是否指向 stageDir 下的本地 tarball（Windows 路径大小写不敏感）。 */
+function isStagedSpec(spec, prefix) {
+  return spec.toLowerCase().startsWith(prefix.toLowerCase())
+}
+
+/** file: specifier -> 本地路径（Node 在 Windows 上接受正斜杠）。 */
+function stagedPath(spec) {
+  return spec.slice('file:'.length)
+}
+
+/**
+ * 自愈：profile 依赖指向 dist-tgz 下**不存在**的 tarball 时（包已退役归档 / 打包产物被
+ * 清理），从 dependencies 与 dsh.profile.bundles 中摘除该引用。判据缺一不可：specifier
+ * 以 file:<stageDir>/ 开头 + 目标文件在磁盘上不存在——registry 依赖、别的路径的 file:
+ * 依赖、tarball 仍在磁盘上的依赖一律原样保留。
+ * @param {string} profileDir - profile 目录。
+ * @param {string} stageDir - dist-tgz 目录（绝对路径）。
+ * @param {boolean} dryRun - 只打印不写入。
+ * @returns {{ deps: number, bundles: number }} 摘除的依赖数与 bundles 条目数。
+ */
+export function pruneMissingStagedDeps(profileDir, stageDir, dryRun) {
+  const none = { deps: 0, bundles: 0 }
+  const pkgPath = join(profileDir, 'package.json')
+  if (!existsSync(pkgPath)) return none
+  let pkg
+  try {
+    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  } catch {
+    return none
+  }
+  const prefix = stagedPrefix(stageDir)
+  const missing = Object.entries(pkg.dependencies ?? {})
+    .filter(
+      ([, spec]) =>
+        typeof spec === 'string' && isStagedSpec(spec, prefix) && !existsSync(stagedPath(spec)),
+    )
+    .map(([name]) => name)
+  if (missing.length === 0) return none
+  const bundles = pkg.dsh?.profile?.bundles
+  const named = Array.isArray(bundles) ? missing.filter((name) => bundles.includes(name)) : []
+  if (dryRun) {
+    console.log(
+      '  [profile] 将摘除 ' +
+        missing.length +
+        ' 个指向缺失 tarball 的依赖（' +
+        missing.join(', ') +
+        '）与 ' +
+        named.length +
+        ' 个 bundles 条目',
+    )
+    return { deps: missing.length, bundles: named.length }
+  }
+  for (const name of missing) delete pkg.dependencies[name]
+  if (named.length > 0) pkg.dsh.profile.bundles = bundles.filter((n) => !missing.includes(n))
+  writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n')
+  console.warn(
+    'install-local: 警告：profile 依赖 ' +
+      missing.join(', ') +
+      ' 指向 dist-tgz 下不存在的 tarball（已退役归档或被打包产物清理？）——已从 dependencies' +
+      (named.length > 0 ? ' 与 dsh.profile.bundles' : '') +
+      ' 摘除；留着它们 pnpm 连依赖树都解析不出来（任何插件都装不动）',
+  )
+  return { deps: missing.length, bundles: named.length }
+}
+
+/**
+ * 自愈：profile pnpm-workspace.yaml 的 overrides 段里有指向 dist-tgz 下不存在 tarball 的
+ * 条目时摘除该条；段内条目被清空则连 `overrides:` 段头（含段内空行）一起摘掉，其余键值
+ * 行原样保留。行级处理，不动缩进风格。
+ * @param {string} wsPath - profile 的 pnpm-workspace.yaml 路径。
+ * @param {string} stageDir - dist-tgz 目录（绝对路径）。
+ * @param {boolean} dryRun - 只打印不写入。
+ * @returns {{ overrides: number }} 摘除的 overrides 条目数。
+ */
+export function pruneMissingStagedOverrides(wsPath, stageDir, dryRun) {
+  const none = { overrides: 0 }
+  if (!existsSync(wsPath)) return none
+  const lines = readFileSync(wsPath, 'utf8').split(/\r?\n/)
+  const header = lines.findIndex((line) => line.trim() === 'overrides:')
+  if (header === -1) return none
+  // 段边界：段头之后第一个顶层键（行首非空白）或文件末尾
+  let end = lines.length
+  for (let i = header + 1; i < lines.length; i++) {
+    if (/^\S/.test(lines[i])) {
+      end = i
+      break
+    }
+  }
+  const prefix = stagedPrefix(stageDir)
+  const drop = new Set()
+  const entries = []
+  for (let i = header + 1; i < end; i++) {
+    if (lines[i].trim() === '') continue
+    entries.push(i)
+    const m = lines[i].match(/^\s+\S[^:]*:\s*(\S+)\s*$/)
+    if (m && isStagedSpec(m[1], prefix) && !existsSync(stagedPath(m[1]))) drop.add(i)
+  }
+  if (drop.size === 0) return none
+  const removed = drop.size
+  // 段内条目全被摘除 -> 连段头带空行一起摘掉（留下空的 overrides: 会被 pnpm 当成 null 报错）
+  if (removed === entries.length) for (let i = header; i < end; i++) drop.add(i)
+  if (dryRun) {
+    console.log(
+      '  [override] 将摘除 ' + removed + ' 条指向缺失 tarball 的 overrides 残留 -> ' + wsPath,
+    )
+    return { overrides: removed }
+  }
+  const kept = lines.filter((_, i) => !drop.has(i))
+  // 段头在文件末尾时最后一并摘掉了 split 产生的尾元素：原文件以换行结尾的还它一个
+  if (lines[lines.length - 1] === '' && kept[kept.length - 1] !== '') kept.push('')
+  writeFileSync(wsPath, kept.join('\n'))
+  console.warn(
+    'install-local: 警告：profile overrides 有指向 dist-tgz 下不存在 tarball 的条目——已摘除 ' +
+      removed +
+      ' 条：' +
+      wsPath,
+  )
+  return { overrides: removed }
+}
+
 // 从 profile lockfile 中「整条摘除」指向 dist-tgz 的本地 tarball 依赖：
 //   ① importers 段的依赖引用（key / specifier / version 三行）；
 //   ② packages 段与 snapshots 段中 key 含 '@file:<dist-tgz>/…' 的条目。
@@ -301,7 +557,7 @@ export function detachStagedTarballs(profileDir, stageDir, dryRun) {
   const lockfilePath = join(profileDir, 'pnpm-lock.yaml')
   const none = { importers: 0, entries: 0 }
   if (!existsSync(lockfilePath)) return none
-  const prefix = 'file:' + stageDir.replace(/\\/g, '/') + '/'
+  const prefix = stagedPrefix(stageDir)
   const lines = readFileSync(lockfilePath, 'utf8').split(/\r?\n/)
   const kept = []
   let section = ''
@@ -678,11 +934,12 @@ const isMain =
   resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
 if (isMain) {
   const args = process.argv.slice(2)
-  const flags = { dryRun: false, profile: 'web' }
+  const flags = { dryRun: false, profile: 'web', direct: false }
   const wanted = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
     if (arg === '--dry-run') flags.dryRun = true
+    else if (arg === '--direct') flags.direct = true
     else if (arg === '--profile') flags.profile = args[++i]
     else if (arg === '--help' || arg === '-h') {
       console.log(USAGE)
@@ -733,28 +990,51 @@ if (isMain) {
       return prefix === undefined ? [] : [prefix]
     },
   })
+  // ---- 直接模式：官方 CLI 拒绝管理的 profile（desktop）走这条 ----
+  // 判定见 isElectronManagedProfile；--direct 可对任意 profile 强制启用。
+  const direct = flags.direct || isElectronManagedProfile(flags.profile)
   if (dsh === null) {
-    console.error(
-      'install-local: 未找到 dsh 可执行文件——依次尝试 DSH_BIN、PATH、pnpm 全局 bin' +
-        '（pnpm bin -g）、npm/pnpm 全局安装的 @deepseek-ai/dsh/lib/bin.js 均未命中。' +
-        '若 dsh 装在非标准位置，请用 DSH_BIN=<dsh.cmd 或 lib/bin.js 的绝对路径> 重跑',
-    )
-    process.exit(1)
+    if (!direct) {
+      console.error(
+        'install-local: 未找到 dsh 可执行文件——依次尝试 DSH_BIN、PATH、pnpm 全局 bin' +
+          '（pnpm bin -g）、npm/pnpm 全局安装的 @deepseek-ai/dsh/lib/bin.js 均未命中。' +
+          '若 dsh 装在非标准位置，请用 DSH_BIN=<dsh.cmd 或 lib/bin.js 的绝对路径> 重跑',
+      )
+      process.exit(1)
+    }
+    console.warn('install-local: 未找到 dsh 可执行文件——直接模式不经过它，继续')
+  } else {
+    console.log('  [dsh] ' + dsh.source + ': ' + formatInvocation(dsh))
   }
-  console.log('  [dsh] ' + dsh.source + ': ' + formatInvocation(dsh))
 
   // profile 位置必须与 dsh 自己的解析一致（$DSH_HOME → ~/.dsh），见 resolveDshHome：
   // 不一致时脚本会去清理**旧的** profile，而 dsh plugin add 装进**新的**，且不报错。
   const profileDir = join(resolveDshHome(), 'profiles', flags.profile)
   const wsPath = join(profileDir, 'pnpm-workspace.yaml')
   const dshHomeEnv = (process.env.DSH_HOME ?? '').trim()
-  console.log('  [profile] ' + profileDir + (dshHomeEnv !== '' ? '（来自 $DSH_HOME）' : ''))
+  console.log(
+    '  [profile] ' +
+      profileDir +
+      (dshHomeEnv !== '' ? '（来自 $DSH_HOME）' : '') +
+      (direct
+        ? '（直接模式：' + (flags.direct ? '--direct' : 'desktop profile 由官方桌面端独占') + '）'
+        : ''),
+  )
 
   // profile 还没初始化（全新机器 / 刚改过 $DSH_HOME）时先让 dsh 自己初始化：官方
   // initProfile 会写 package.json + pnpm-workspace.yaml + 内置 bundles 层，而下面的
   // overrides 与各项设置是**追加**进那个文件的——顺序反了要么 ENOENT（目录都不存在），
   // 要么被初始化覆盖。dry-run 不落盘，跳过。
   if (!flags.dryRun && !existsSync(join(profileDir, 'package.json'))) {
+    if (direct) {
+      console.error(
+        'install-local: ' +
+          join(profileDir, 'package.json') +
+          ' 不存在——桌面 profile 由官方客户端创建（先启动一次客户端）；' +
+          '要新建别的 profile 就去掉 --direct，让 dsh 自己初始化',
+      )
+      process.exit(1)
+    }
     console.log('  [profile] 尚未初始化，先让 dsh 初始化 profile "' + flags.profile + '"')
     const init = spawnSync(
       dsh.command,
@@ -790,6 +1070,10 @@ if (isMain) {
   // 摘除次之，且必须先于第一次 dsh plugin add：保留这些条目、或只改它们的 integrity，
   // 都会让 pnpm 在「部分重写 lockfile」时写坏别的条目（见 detachStagedTarballs）；
   // 整条摘除后 pnpm 重新解析它们：内容取磁盘最新 tarball，registry 条目不动。
+  // 残留引用自愈最先行：profile 依赖 / overrides 指向已不存在的 tarball 时，pnpm 连依赖树
+  // 都解析不出来（任何插件的 add / remove 都失败，报的还是别的不存在的包）。
+  pruneMissingStagedDeps(profileDir, stageDir, flags.dryRun)
+  pruneMissingStagedOverrides(wsPath, stageDir, flags.dryRun)
   repairBrokenLockfile(profileDir, flags.dryRun)
   detachStagedTarballs(profileDir, stageDir, flags.dryRun)
 
@@ -797,35 +1081,92 @@ if (isMain) {
   const pkgByName = collectPackages(ROOT)
 
   console.log(`== 安装 ${targets.length} 个包到 profile "${flags.profile}" ==`)
-  for (const tarball of targets) {
-    const spec = join(stageDir, tarball)
-    const pkgDir = profilePackageDir(profileDir, tarball, pkgByName)
-    if (pkgDir && existsSync(pkgDir)) {
-      if (flags.dryRun) {
-        console.log('  [清理] 将删除 ' + pkgDir + '（同版本 tarball 重装保护）')
-      } else {
-        removeDirIfExists(pkgDir, '同版本 tarball 重装保护')
+  if (direct) {
+    // 直接模式：等价于 dsh plugin add 的「写依赖 + reconcile bundles → pnpm install」两步，
+    // 但 pnpm 只在最后跑一次（比逐包 add 少 N 次依赖解析），且完全不经过被拒绝的 CLI。
+    const entries = []
+    for (const tarball of targets) {
+      const info = pkgByName.get(tarball)
+      if (info === undefined) {
+        console.warn(
+          'install-local: 警告：packages/ 下没有与 ' + tarball + ' 对应的包（归档残留？），跳过',
+        )
+        continue
       }
+      const pkgDir = profilePackageDir(profileDir, tarball, pkgByName)
+      if (pkgDir && existsSync(pkgDir)) {
+        if (flags.dryRun) {
+          console.log('  [清理] 将删除 ' + pkgDir + '（同版本 tarball 重装保护）')
+        } else {
+          removeDirIfExists(pkgDir, '同版本 tarball 重装保护')
+        }
+      }
+      entries.push({ name: info.fullName, tarball, isBundle: info.isBundle })
     }
-    const cmdArgs = ['plugin', '--profile', flags.profile, 'add', spec]
+    writeStagedDeps(profileDir, stageDir, entries, flags.dryRun)
+    const installArgs = ['install', '--no-frozen-lockfile']
     if (flags.dryRun) {
-      console.log('  ' + formatInvocation(dsh, cmdArgs))
-      continue
+      console.log('  pnpm ' + installArgs.join(' ') + '（cwd ' + profileDir + '）')
+    } else {
+      const res = spawnSync('pnpm', installArgs, {
+        cwd: profileDir,
+        stdio: 'inherit',
+        shell: process.platform === 'win32',
+      })
+      if (res.status !== 0) {
+        const reason = res.error !== undefined ? res.error.message : '退出码 ' + res.status
+        console.error(
+          'install-local: pnpm install 失败（' +
+            reason +
+            '）——profile 依赖已写入，修好 pnpm 报错后重跑本脚本即可（幂等）',
+        )
+        process.exit(1)
+      }
+      console.log('  ✓ pnpm install（' + entries.length + ' 个包）')
     }
-    const res = spawnSync(dsh.command, [...dsh.prefixArgs, ...cmdArgs], {
-      stdio: 'inherit',
-      shell: dsh.shell,
-    })
-    if (res.status !== 0) {
-      const reason = res.error !== undefined ? res.error.message : '退出码 ' + res.status
-      console.error(`install-local: ${tarball} 安装失败（dsh plugin add ${reason}）`)
-      process.exit(1)
+  } else {
+    for (const tarball of targets) {
+      const spec = join(stageDir, tarball)
+      const pkgDir = profilePackageDir(profileDir, tarball, pkgByName)
+      if (pkgDir && existsSync(pkgDir)) {
+        if (flags.dryRun) {
+          console.log('  [清理] 将删除 ' + pkgDir + '（同版本 tarball 重装保护）')
+        } else {
+          removeDirIfExists(pkgDir, '同版本 tarball 重装保护')
+        }
+      }
+      const cmdArgs = ['plugin', '--profile', flags.profile, 'add', spec]
+      if (flags.dryRun) {
+        console.log('  ' + formatInvocation(dsh, cmdArgs))
+        continue
+      }
+      const res = spawnSync(dsh.command, [...dsh.prefixArgs, ...cmdArgs], {
+        stdio: 'inherit',
+        shell: dsh.shell,
+      })
+      if (res.status !== 0) {
+        const reason = res.error !== undefined ? res.error.message : '退出码 ' + res.status
+        console.error(`install-local: ${tarball} 安装失败（dsh plugin add ${reason}）`)
+        process.exit(1)
+      }
+      console.log(`  ✓ ${tarball}`)
     }
-    console.log(`  ✓ ${tarball}`)
   }
 
-  console.log(
-    `\n完成。验证: dsh plugin --profile ${flags.profile} ls  （或重启 dsh web 看插件生效）`,
-  )
-  console.log('卸载: dsh plugin --profile ' + flags.profile + ' remove <包名>（逐个）')
+  if (direct) {
+    console.log(
+      '\n完成。桌面 profile 的 bundles 层在客户端启动时组树 —— **重启桌面客户端**后插件才会加载' +
+        '（client 半随后热更，host 半的路由注册在进程内存里，必须重启）。',
+    )
+    console.log(
+      '验证: 重启后看侧栏「插件」页；卸载 = 从 ' +
+        join(profileDir, 'package.json') +
+        ' 的 dependencies / dsh.profile.bundles 摘掉对应条目后重跑本脚本',
+    )
+  } else {
+    console.log(
+      `\n完成。验证: dsh plugin --profile ${flags.profile} ls  （或重启 dsh web 看插件生效）`,
+    )
+    console.log('卸载: dsh plugin --profile ' + flags.profile + ' remove <包名>（逐个）')
+  }
 }

@@ -155,6 +155,13 @@ pnpm install:local           # 目标电脑：一键安装 dist-tgz/ 下全部�
 - **profile 位置**：脚本按 dsh 的 `$DSH_HOME`（默认 `~/.dsh`）定位 profile，与 `dsh plugin`
   完全一致（每次运行打印 `[profile] …`）；指向全新 home（profile 未初始化）时脚本会先让
   dsh 初始化再安装
+- **官方桌面客户端（`desktop` profile）**：`pnpm install:local:desktop`（= `--profile desktop`）。
+  该 profile 由 Electron 应用独占——`dsh plugin --profile desktop …` 被官方 CLI **硬编码拒绝**
+  （`error: profile "desktop" is managed exclusively by the Electron application`，
+  见 `@deepseek-ai/dsh` 的 `rejectElectronProfile`），官方插件 GUI 又只收 npm registry 规格
+  （明确拒绝 `file:` / `link:` / `git+`），故本地 tarball 只能走脚本的**直接模式**：自己写
+  profile 的 `dependencies` + `dsh.profile.bundles`，再在 profile 目录里跑一次 `pnpm install`。
+  **装完必须重启客户端**（bundles 层在启动时组树，host 半的路由注册在进程内存里）。
 - 与 git 直装二选一：tarball 适合快速迭代；git 直装适合有网络时保持多机一致
 
 ## 环境补丁（scripts/）

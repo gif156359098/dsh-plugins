@@ -17,8 +17,10 @@
   官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.1.7-rc.1 仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**（扫法见 `docs/lessons-index.md`）。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`（路由注册在进程内存里）。
-  运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`，
-  或定点替换 `$DSH_HOME/profiles/<name>/node_modules/<pkg>/lib/`（**NTFS 硬链接，先删再拷**；
+  运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`
+  （官方桌面客户端跑 `desktop` profile，用 `pnpm install:local:desktop`——该 profile 被 Electron 应用独占，
+  官方 CLI 硬编码拒绝、官方 GUI 又拒收 `file:` 规格，脚本自动走「直接模式」自写依赖/bundles 再 pnpm install，
+  **装完要重启客户端**），或定点替换 `$DSH_HOME/profiles/<name>/node_modules/<pkg>/lib/`（**NTFS 硬链接，先删再拷**；
   `Copy-Item` 必须加 `-ErrorAction Stop` 并断言字节数，非终止错误会把失败演成成功）。
 - 改完必须 `pnpm build && pnpm typecheck`，提交前 `pnpm lint && pnpm format` 须通过；
   改动符号前先用 grep 确认测试没有依赖它。`pnpm test`（vitest）在 DSH 沙箱内因 fork/exec EPERM 跑不了，
@@ -35,9 +37,11 @@
 - **废弃插件一律 `git mv` 归档到 `packages-archived/`**：归档目录不纳入 pnpm workspace（根
   install/build/typecheck/test 自动排除）；package.json 保留 `dsh.retired` 标记
   （`scripts/lib/package-discovery.mjs` 令打包/安装/发布脚本自动跳过，显式指定时警告后仍可执行）；
-  已在 `.prettierignore` 与 eslint ignores 中。归档时顺手清掉根 `scripts/` 的硬引用与
-  `dist-tgz/` 残留 tarball。恢复维护：把目录移回 `packages/`（先删目录内 node_modules/lib 等
-  生成物）+ 根 `pnpm install`。
+  已在 `.prettierignore` 与 eslint ignores 中。归档时顺手清掉根 `scripts/` 的硬引用、
+  `dist-tgz/` 残留 tarball，**以及各 profile 的依赖残留**（`package.json` 的 `file:<dist-tgz>/<旧包>.tgz` +
+  `dsh.profile.bundles`；留着会让 pnpm 连依赖树都解析不出来、该 profile 任何插件都装不动；
+  `pnpm install:local` 现已能自愈这类残留）。恢复维护：把目录移回 `packages/`（先删目录内
+  node_modules/lib 等生成物）+ 根 `pnpm install`。
 - 思考与注释默认使用简体中文，代码与专业名词保留原文。
 - **改目录布局/依赖布局时，必须同步所有"按目录写死"的逻辑**：包发现（`scripts/publish-git.mjs`、
   `scripts/lib/package-discovery.mjs`）、eslint/prettier 里按目录写死的 ignores、构建脚本对 `.pnpm`

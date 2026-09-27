@@ -15,6 +15,11 @@
 //      新解析条目的内容写到别的条目行区间上——@deepseek-ai/cosmokit@1.8.3 被
 //      壳包条目整体覆盖，pnpm 报 ERR_PNPM_RESOLUTION_SHAPE_MISMATCH，此后整个
 //      profile 装不动。整条摘除后 pnpm 视其为待解析的新依赖，走完整解析路径。
+//   7. pruneMissingStagedDeps / pruneMissingStagedOverrides —— 摘除 profile 里指向
+//      已删除 tarball 的残留引用（2026-09-27：退役包归档后 profile 留着旧 file: 依赖，
+//      pnpm 连依赖树都解析不出来，任何插件都装不动）。
+//   8. isElectronManagedProfile / writeStagedDeps —— 直接模式（官方 CLI 拒绝管理
+//      desktop profile，见 install-local.mjs 头部 7.）。
 // 全部在临时目录中进行。
 import {
   mkdtempSync,
@@ -36,6 +41,10 @@ import {
   filterTargets,
   detachStagedTarballs,
   repairBrokenLockfile,
+  pruneMissingStagedDeps,
+  pruneMissingStagedOverrides,
+  isElectronManagedProfile,
+  writeStagedDeps,
   resolveDshInvocation,
   resolveDshHome,
 } from './install-local.mjs'
@@ -93,7 +102,11 @@ try {
   }
   writeFileSync(
     join(mk('packages/dsh-usage-stats'), 'package.json'),
-    JSON.stringify({ name: '@gif156359098/dsh-usage-stats', version: '0.1.0' }),
+    JSON.stringify({
+      name: '@gif156359098/dsh-usage-stats',
+      version: '0.1.0',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }),
   )
   writeFileSync(
     join(mk('packages/foo'), 'package.json'),
@@ -107,6 +120,15 @@ try {
     pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.scope === '@gif156359098' &&
       pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.name === 'dsh-usage-stats',
     '',
+  )
+  check(
+    'collectPackages: 带 fullName 与 isBundle（写 profile 依赖 / bundles 用）',
+    pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.fullName ===
+      '@gif156359098/dsh-usage-stats' &&
+      pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.isBundle === true &&
+      pkgByName.get('bar-1.2.3.tgz')?.fullName === 'bar' &&
+      pkgByName.get('bar-1.2.3.tgz')?.isBundle === false,
+    JSON.stringify(pkgByName.get('bar-1.2.3.tgz')),
   )
   check(
     'collectPackages: 非 scoped 包映射',
@@ -296,6 +318,259 @@ try {
     'detachStagedTarballs: 无 lockfile 返回 0',
     missing.importers === 0 && missing.entries === 0,
     JSON.stringify(missing),
+  )
+
+  // ---- isElectronManagedProfile / writeStagedDeps（直接模式）----------------
+  // 2026-09-27：官方 @deepseek-ai/dsh 的 rejectElectronProfile 对 profile 名 desktop 一律拒绝
+  //   error: profile "desktop" is managed exclusively by the Electron application
+  // 官方桌面端插件 GUI 又只收 npm registry 规格（拒绝 file:/link:/git+），本地 tarball 只能
+  // 直接改 profile 清单 + 跑 pnpm —— writeStagedDeps 就是 dsh plugin add 里「写依赖 + reconcile
+  // bundles」两步的等价物。
+  check(
+    'isElectronManagedProfile: desktop（大小写不敏感）命中，其余不命中',
+    isElectronManagedProfile('desktop') &&
+      isElectronManagedProfile('Desktop') &&
+      !isElectronManagedProfile('web') &&
+      !isElectronManagedProfile('headless'),
+    '',
+  )
+
+  const wdDir = join(dir, 'prof-write')
+  mkdirSync(wdDir, { recursive: true })
+  const wdPath = join(wdDir, 'package.json')
+  const wdBase = {
+    name: 'dsh-profile-desktop',
+    private: true,
+    dependencies: { '@deepseek-ai/dsh-web-search-exa': '0.1.7-rc.2' },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+  }
+  const wdBaseText = JSON.stringify(wdBase, null, 2) + '\n'
+  writeFileSync(wdPath, wdBaseText)
+  const wdEntries = [
+    {
+      name: '@gif156359098/dsh-turn-status',
+      tarball: 'gif156359098-dsh-turn-status-0.1.0.tgz',
+      isBundle: true,
+    },
+    { name: '@gif156359098/dsh-lib', tarball: 'gif156359098-dsh-lib-0.1.0.tgz', isBundle: false },
+  ]
+  const wrote = writeStagedDeps(wdDir, stage, wdEntries, false)
+  const wdPkg = JSON.parse(readFileSync(wdPath, 'utf8'))
+  check(
+    'writeStagedDeps: 写 2 条依赖 + 只把 bundle 加进 bundles',
+    wrote.added.length === 2 &&
+      wrote.updated.length === 0 &&
+      wrote.bundles.length === 1 &&
+      wrote.bundles[0] === '@gif156359098/dsh-turn-status',
+    JSON.stringify(wrote),
+  )
+  check(
+    'writeStagedDeps: specifier 为 file:<stageDir>/<tarball>，dependencies 按名重排',
+    wdPkg.dependencies['@gif156359098/dsh-turn-status'] ===
+      'file:' + stageSlash + '/gif156359098-dsh-turn-status-0.1.0.tgz' &&
+      Object.keys(wdPkg.dependencies).join(',') ===
+        '@deepseek-ai/dsh-web-search-exa,@gif156359098/dsh-lib,@gif156359098/dsh-turn-status',
+    JSON.stringify(wdPkg.dependencies),
+  )
+  check(
+    'writeStagedDeps: 其余字段与 bundles 顺序保留（新 bundle 追加在末尾）',
+    wdPkg.name === 'dsh-profile-desktop' &&
+      wdPkg.private === true &&
+      wdPkg.dsh.profile.bundles.join(',') ===
+        '@deepseek-ai/dsh-base,@deepseek-ai/dsh-web-app,@gif156359098/dsh-turn-status' &&
+      readFileSync(wdPath, 'utf8').endsWith('}\n'),
+    JSON.stringify(wdPkg.dsh),
+  )
+  const wdBefore = readFileSync(wdPath, 'utf8')
+  const wroteAgain = writeStagedDeps(wdDir, stage, wdEntries, false)
+  check(
+    'writeStagedDeps: 幂等（同 specifier / bundles 已存在则不动文件）',
+    wroteAgain.added.length === 0 &&
+      wroteAgain.updated.length === 0 &&
+      wroteAgain.bundles.length === 0 &&
+      readFileSync(wdPath, 'utf8') === wdBefore,
+    JSON.stringify(wroteAgain),
+  )
+  writeFileSync(wdPath, wdBaseText)
+  const wdChanged = writeStagedDeps(
+    wdDir,
+    stage,
+    [{ name: '@deepseek-ai/dsh-web-search-exa', tarball: 'whatever-0.1.0.tgz', isBundle: false }],
+    false,
+  )
+  check(
+    'writeStagedDeps: 同包不同 specifier 记入 updated',
+    wdChanged.updated.length === 1 && wdChanged.added.length === 0,
+    JSON.stringify(wdChanged),
+  )
+  writeFileSync(wdPath, wdBaseText)
+  const wdDry = writeStagedDeps(wdDir, stage, wdEntries, true)
+  check(
+    'writeStagedDeps: dry-run 只统计不写盘',
+    wdDry.added.length === 2 && readFileSync(wdPath, 'utf8') === wdBaseText,
+    JSON.stringify(wdDry),
+  )
+  check(
+    'writeStagedDeps: 无 package.json / 空目标返回空',
+    writeStagedDeps(join(dir, 'no-such-profile'), stage, wdEntries, false).added.length === 0 &&
+      writeStagedDeps(wdDir, stage, [], false).added.length === 0,
+    '',
+  )
+
+  // ---- pruneMissingStagedDeps / pruneMissingStagedOverrides ---------------
+  // 回归（2026-09-27 实测）：包退役归档时只清了 dist-tgz/ 里的 tarball，profile 的
+  // package.json 仍留着指向它的 file: 依赖 ⇒ pnpm 解析整棵依赖树直接失败
+  // （Failed to resolve dependency: Could not install from "…\<旧包>.tgz" as it does not
+  // exist），该 profile 里任何插件的 add / remove 都装不动，报的还是别的不存在的包。
+  // 隔离复现：/tmp/pnpm-probe-b（只有 file: 依赖指向缺失文件时必失败）。
+  const pdDir = join(dir, 'prof-deps')
+  mkdirSync(pdDir, { recursive: true })
+  const pdPath = join(pdDir, 'package.json')
+  const goneDesktop = 'file:' + stageSlash + '/gif156359098-dsh-desktop-0.1.0.tgz'
+  const goneUpper = 'file:' + stageSlash.toUpperCase() + '/gone-upper.tgz' // Windows 大小写不敏感
+  const basePkg = {
+    name: 'dsh-profile-web',
+    private: true,
+    dependencies: {
+      '@deepseek-ai/dsh-web-search-exa': '0.1.7-rc.2', // registry：保留
+      '@gif156359098/dsh-usage-stats': stagePath, // tarball 在磁盘上：保留
+      '@gif156359098/dsh-desktop': goneDesktop, // 已删除：摘除
+      '@gif156359098/dsh-gone-upper': goneUpper, // 已删除（路径大小写不同）：摘除
+      '@someone-else/local-plugin': otherPath, // 别处的 file:：保留
+    },
+    dsh: {
+      profile: {
+        bundles: [
+          '@deepseek-ai/dsh-base',
+          '@gif156359098/dsh-desktop',
+          '@gif156359098/dsh-gone-upper',
+          '@gif156359098/dsh-usage-stats',
+          '@someone-else/local-plugin',
+        ],
+      },
+    },
+  }
+  const basePkgText = JSON.stringify(basePkg, null, 2) + '\n'
+  writeFileSync(pdPath, basePkgText)
+
+  const pruned = pruneMissingStagedDeps(pdDir, stage, false)
+  const prunedPkg = JSON.parse(readFileSync(pdPath, 'utf8'))
+  check(
+    'pruneMissingStagedDeps: 摘除 2 个缺失 tarball 依赖 + 2 个 bundles 条目',
+    pruned.deps === 2 && pruned.bundles === 2,
+    JSON.stringify(pruned),
+  )
+  check(
+    'pruneMissingStagedDeps: 依赖与 bundles 里都不再出现',
+    prunedPkg.dependencies['@gif156359098/dsh-desktop'] === undefined &&
+      prunedPkg.dependencies['@gif156359098/dsh-gone-upper'] === undefined &&
+      !prunedPkg.dsh.profile.bundles.some((b) => b.includes('desktop') || b.includes('gone-upper')),
+    JSON.stringify(prunedPkg),
+  )
+  check(
+    'pruneMissingStagedDeps: registry / 别处 file: / 仍在磁盘的 tarball 原样保留',
+    prunedPkg.dependencies['@deepseek-ai/dsh-web-search-exa'] === '0.1.7-rc.2' &&
+      prunedPkg.dependencies['@someone-else/local-plugin'] === otherPath &&
+      prunedPkg.dependencies['@gif156359098/dsh-usage-stats'] === stagePath &&
+      prunedPkg.dsh.profile.bundles.includes('@gif156359098/dsh-usage-stats') &&
+      readFileSync(pdPath, 'utf8').endsWith('}\n'),
+    JSON.stringify(prunedPkg.dependencies),
+  )
+
+  const beforePrune = readFileSync(pdPath, 'utf8')
+  const prunedAgain = pruneMissingStagedDeps(pdDir, stage, false)
+  check(
+    'pruneMissingStagedDeps: 幂等（无残留时不再改写文件）',
+    prunedAgain.deps === 0 &&
+      prunedAgain.bundles === 0 &&
+      readFileSync(pdPath, 'utf8') === beforePrune,
+    JSON.stringify(prunedAgain),
+  )
+
+  writeFileSync(pdPath, basePkgText)
+  const prunedDry = pruneMissingStagedDeps(pdDir, stage, true)
+  check(
+    'pruneMissingStagedDeps: dry-run 只统计不写盘',
+    prunedDry.deps === 2 && readFileSync(pdPath, 'utf8') === basePkgText,
+    JSON.stringify(prunedDry),
+  )
+  check(
+    'pruneMissingStagedDeps: 无 package.json / 坏 JSON 返回 0',
+    pruneMissingStagedDeps(join(dir, 'no-such-profile'), stage, false).deps === 0 &&
+      (writeFileSync(pdPath, '{ not json'), pruneMissingStagedDeps(pdDir, stage, false).deps === 0),
+    '',
+  )
+
+  const wsPrunePath = join(dir, 'ws-prune', 'pnpm-workspace.yaml')
+  mkdirSync(join(dir, 'ws-prune'), { recursive: true })
+  const wsWithStale =
+    [
+      'packages:',
+      '  - .',
+      '',
+      'ignoreWorkspaceRootCheck: true',
+      'overrides:',
+      '  "@gif156359098/dsh-desktop-shell-win32-x64": file:' +
+        stageSlash +
+        '/gif156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz',
+      '  "@gif156359098/dsh-usage-stats": ' + stagePath, // tarball 在：保留
+      '  "@someone-else/kept": file:E:/elsewhere/kept-1.0.0.tgz', // 别处：保留
+      'storeDir: C:/store',
+      '',
+    ].join('\n') + '\n'
+  writeFileSync(wsPrunePath, wsWithStale)
+  const wsPruned = pruneMissingStagedOverrides(wsPrunePath, stage, false)
+  const wsPrunedText = readFileSync(wsPrunePath, 'utf8')
+  check(
+    'pruneMissingStagedOverrides: 摘除 1 条缺失 tarball 的 overrides',
+    wsPruned.overrides === 1 && !wsPrunedText.includes('dsh-desktop-shell'),
+    JSON.stringify(wsPruned),
+  )
+  check(
+    'pruneMissingStagedOverrides: 段头与其余键值行原样保留',
+    wsPrunedText.includes('overrides:\n') &&
+      wsPrunedText.includes('"@someone-else/kept"') &&
+      wsPrunedText.includes('"@gif156359098/dsh-usage-stats": ' + stagePath) &&
+      wsPrunedText.includes('storeDir: C:/store') &&
+      wsPrunedText.includes('ignoreWorkspaceRootCheck: true'),
+    wsPrunedText,
+  )
+  const wsPrunedAgain = pruneMissingStagedOverrides(wsPrunePath, stage, false)
+  check(
+    'pruneMissingStagedOverrides: 幂等',
+    wsPrunedAgain.overrides === 0 && readFileSync(wsPrunePath, 'utf8') === wsPrunedText,
+    JSON.stringify(wsPrunedAgain),
+  )
+
+  writeFileSync(
+    wsPrunePath,
+    'packages:\n  - .\noverrides:\n  "x": file:' + stageSlash + '/only-gone.tgz\n',
+  )
+  pruneMissingStagedOverrides(wsPrunePath, stage, false)
+  check(
+    'pruneMissingStagedOverrides: 段内条目清空后连段头一起摘掉',
+    readFileSync(wsPrunePath, 'utf8') === 'packages:\n  - .\n',
+    JSON.stringify(readFileSync(wsPrunePath, 'utf8')),
+  )
+
+  writeFileSync(wsPrunePath, wsWithStale)
+  const wsPrunedDry = pruneMissingStagedOverrides(wsPrunePath, stage, true)
+  check(
+    'pruneMissingStagedOverrides: dry-run 只统计不写盘',
+    wsPrunedDry.overrides === 1 && readFileSync(wsPrunePath, 'utf8') === wsWithStale,
+    JSON.stringify(wsPrunedDry),
+  )
+  writeFileSync(wsPrunePath, 'packages:\n  - .\n')
+  check(
+    'pruneMissingStagedOverrides: 无 overrides 段返回 0',
+    pruneMissingStagedOverrides(wsPrunePath, stage, false).overrides === 0,
+    '',
+  )
+  check(
+    'pruneMissingStagedOverrides: 文件缺失返回 0',
+    pruneMissingStagedOverrides(join(dir, 'no-such-ws', 'pnpm-workspace.yaml'), stage, false)
+      .overrides === 0,
+    '',
   )
 
   // ---- repairBrokenLockfile ----------------------------------------------

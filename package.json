@@ -8,6 +8,7 @@
     "build": "pnpm -r build",
     "pack:local": "node .\\scripts\\pack-local.mjs",
     "install:local": "node .\\scripts\\install-local.mjs",
+    "install:local:desktop": "node .\\scripts\\install-local.mjs --profile desktop",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "lint": "eslint .",
