@@ -1,5 +1,4 @@
 import { pickPhrase } from './phrases.js'
-import shimmerStyles from './shimmer.module.css'
 
 /**
  * 官方英文原文（alpha.2 及更早的唯一形态；保留作常量与文档基准）。
@@ -55,41 +54,6 @@ export const STATUS_SELECTOR = '[data-turn-process] > span'
 
 /** The chat flow column carries this stable attribute. */
 export const FLOW_SELECTOR = '[data-chat-flow]'
-
-/** 本插件的扫光类名（CSS Modules 哈希后），供测试与探针断言。 */
-export const SHIMMER_CLASS = shimmerStyles.shimmer
-
-/**
- * 官方 TextShimmer 的 spread 口径：`--dsh-text-shimmer-spread = 文本长度 × 8px`
- * （口径抄官方 primitives 的 TextShimmer 实现）。**缺这个自定义属性会让
- * `calc(50% - var(--dsh-text-shimmer-spread))` 整条失效 —— 动效静默消失**，
- * 所以每次写文本后都必须按当前文本长度重算。
- */
-const SHIMMER_SPREAD_PER_CHAR = 8
-
-/**
- * 开/关状态元素上的官方扫光动效。
- *
- * 0.1.7-alpha.1 起官方只在工具步骤标题与命令卡片摘要上挂 TextShimmer，回合过程
- * 按钮的 label 不再有它（状态文案成了纯白静态文字）；本插件把它补回状态文案。
- * 关闭时三个痕迹都要清掉：回合结束后按钮复用同一 DOM 节点，只清一半会让
- * 「已完成工作」继续扫光。
- */
-function setShimmer(el: Element, active: boolean): void {
-  if (!(el instanceof HTMLElement)) return
-  if (!active) {
-    el.classList.remove(SHIMMER_CLASS)
-    el.removeAttribute('data-text-shimmer')
-    el.style.removeProperty('--dsh-text-shimmer-spread')
-    return
-  }
-  el.classList.add(SHIMMER_CLASS)
-  el.setAttribute('data-text-shimmer', '')
-  el.style.setProperty(
-    '--dsh-text-shimmer-spread',
-    `${(el.textContent ?? '').length * SHIMMER_SPREAD_PER_CHAR}px`,
-  )
-}
 
 export interface StatusConfig {
   enabled: boolean
@@ -173,6 +137,8 @@ function writeStatusText(el: Element, phrase: string, suffix: string): void {
  *
  * 0.1.7-alpha.1：官方在运行中会把「，用时 12s」写进同一文本节点并**每秒重渲染**，
  * 因此短语与官方后缀分开记录 —— 每次重补都只换短语、时长后缀原样保留。
+ * 回合结束后官方把 label 换成终态文案（只剩用时 / 已完成工作 / 已停止 / 处理失败）
+ * **且不再重渲染** ⇒ 定时刷新与观察器都必须停手，否则短语永久残留。
  */
 export class StatusPatcher {
   private observer: MutationObserver | null = null
@@ -241,20 +207,14 @@ export class StatusPatcher {
   }
 
   private tryPatch(el: Element): void {
-    const officialTexts = this.getOfficialTexts()
-    const matched = matchOfficialStatus(el, officialTexts)
-    if (matched === null) {
-      // 不是官方运行中文案：要么是本插件刚写进去的短语（保持动效），要么是回合
-      // 结束后官方写的「已完成工作」等（撤掉动效）。不能无条件撤 —— 我们自己那次
-      // 写入也会触发 characterData，无条件撤会让动效刚开就被自己关掉。
-      this.reconcileShimmer(el)
-      return
-    }
+    const matched = matchOfficialStatus(el, this.getOfficialTexts())
+    // 不是官方运行中文案时一律不改写，两种情况都落在这里：① 我们自己刚写进去的
+    // 短语（那次写入同样触发 characterData）；② 回合结束后官方换上的终态文案
+    // （「用时 12s」/「已完成工作」/「已停止」/「处理失败」）—— 官方此后不再重渲染，
+    // 改写会让短语永久残留。
+    if (matched === null) return
     const config = this.getConfig()
-    if (!config.enabled || config.phrases.length === 0) {
-      setShimmer(el, false)
-      return
-    }
+    if (!config.enabled || config.phrases.length === 0) return
     const raw = el.firstChild?.textContent ?? ''
     // 官方前缀之后的一切都原样保留：0.1.7 是「，用时 12s」（每秒变），旧版本是空串。
     const suffix = raw.trimStart().slice(matched.length)
@@ -268,15 +228,6 @@ export class StatusPatcher {
     }
     this.chosen.set(el, { phrase, suffix })
     writeStatusText(el, phrase, suffix)
-    setShimmer(el, true)
-  }
-
-  /** 元素已不显示官方运行中文案时：还挂着自己的短语就保留动效，否则撤掉。 */
-  private reconcileShimmer(el: Element): void {
-    const own = this.chosen.get(el)
-    const text = el.firstChild?.textContent ?? ''
-    if (own !== undefined && text.startsWith(own.phrase)) return
-    setShimmer(el, false)
   }
 
   /** Mid-turn refresh: force a new phrase on every status element this patcher
@@ -289,9 +240,27 @@ export class StatusPatcher {
     const now = Date.now()
     if (now - this.lastRefreshAt < config.refreshInterval * 1000) return
     this.root.querySelectorAll(STATUS_SELECTOR).forEach((el) => {
-      if (this.chosen.has(el)) this.forcePatch(el)
+      const own = this.chosen.get(el)
+      if (own === undefined) return
+      // 回合结束时官方把整段 label 换成终态文案，此后不再重渲染 —— 必须交还官方
+      // 文案并停止跟踪，否则定时刷新会把短语写回去、永久残留（用户实测的 bug）。
+      if (!this.isRunning(el, own.phrase)) {
+        this.chosen.delete(el)
+        return
+      }
+      this.forcePatch(el)
     })
     this.lastRefreshAt = now
+  }
+
+  /**
+   * 元素当前是否仍处于「运行中」：官方刚写的运行中文案（React 每秒重渲染会把
+   * 我们的短语冲掉，observer 再重补），或本插件上次写入的短语仍在（官方尚未改写）。
+   * 两者都不是 ⇒ 官方已进入终态（用时统计 / 已完成工作 / 已停止 / 处理失败）。
+   */
+  private isRunning(el: Element, phrase: string): boolean {
+    if (matchOfficialStatus(el, this.getOfficialTexts()) !== null) return true
+    return (el.firstChild?.textContent ?? '').trimStart().startsWith(phrase)
   }
 
   /** Unconditionally pick a fresh phrase for the element (mount path stays in tryPatch). */
@@ -303,7 +272,5 @@ export class StatusPatcher {
     const suffix = this.chosen.get(el)?.suffix ?? ''
     this.chosen.set(el, { phrase: pick.phrase, suffix })
     writeStatusText(el, pick.phrase, suffix)
-    // 短语长度变了 → spread 必须跟着重算（否则扫光带宽度与文本对不上）。
-    setShimmer(el, true)
   }
 }

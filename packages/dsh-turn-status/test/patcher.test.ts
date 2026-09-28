@@ -10,7 +10,6 @@ import {
   isOriginalStatus,
   ORIGINAL_STATUS_TEXT,
   patchStatusText,
-  SHIMMER_CLASS,
   StatusPatcher,
   STATUS_SELECTOR,
 } from '../src/client/patcher.js'
@@ -362,6 +361,33 @@ describe('StatusPatcher 定时刷新（refreshInterval > 0）', () => {
       vi.useRealTimers()
     }
   })
+
+  it('回合结束（官方换成纯「用时 12s」）→ 定时刷新不再改写、不残留短语', async () => {
+    vi.useFakeTimers()
+    const flow = setup()
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中', '划水中'],
+      refreshInterval: 30,
+    }))
+    const picked = (text: string): boolean => ['摸鱼中', '划水中'].some((p) => text.startsWith(p))
+    try {
+      patcher.start()
+      const label = appendStatus(flow, '深度求索中，用时 12s')
+      await Promise.resolve()
+      // 短语是随机挑的，只断言"被接管"，不断言具体哪条
+      expect(picked(label.firstChild?.textContent ?? '')).toBe(true)
+      // 官方在回合结束时把整段 label 换成 message.turnProcess.took（纯用时），
+      // 此后不再重渲染 —— 插件若继续写入，短语就会永久残留。
+      ;(label.firstChild as Text).data = '用时 12s'
+      await Promise.resolve()
+      vi.advanceTimersByTime(300_000)
+      expect(label.firstChild?.textContent).toBe('用时 12s')
+    } finally {
+      patcher.dispose()
+      vi.useRealTimers()
+    }
+  })
 })
 
 /**
@@ -435,13 +461,15 @@ describe('0.1.7-alpha.1 状态锚点迁移', () => {
 })
 
 /**
- * 0.1.7-alpha.1 起官方只在工具步骤标题 / 命令卡片摘要上挂 TextShimmer，
- * 回合过程按钮的 label 不再有扫光动效（状态文案成了纯白静态文字）。
- * 本插件把官方那套动效补回状态文案上 —— 用官方同款属性与口径。
+ * 0.1.7-alpha.1 起官方回合过程按钮的 label 是**纯静态文字**（官方只把 TextShimmer
+ * 挂在工具步骤标题 / 命令卡片摘要上）。本插件与官方保持一致：接管状态文案时
+ * 不注入任何动效痕迹（不写 data-text-shimmer、不写 --dsh-text-shimmer-spread、
+ * 不引入 CSS）。
+ *
+ * 历史：0.1.7-alpha.1 期间曾逐字镜像官方 TextShimmer 动画把扫光回补到状态文案上，
+ * 用户评审后否决 —— 不做官方没有的效果。
  */
-describe('官方扫光动效（TextShimmer 回补）', () => {
-  const sleep = () => new Promise((resolve) => setTimeout(resolve, 20))
-
+describe('状态文案无动效痕迹（与官方静态文字一致）', () => {
   function setupFlow(): HTMLElement {
     const flow = document.createElement('div')
     flow.setAttribute('data-chat-flow', '')
@@ -449,52 +477,43 @@ describe('官方扫光动效（TextShimmer 回补）', () => {
     return flow
   }
 
-  function startPatcher(): StatusPatcher {
+  it('接管运行中文案后不写任何扫光相关属性', () => {
+    const flow = setupFlow()
+    const label = appendStatus(flow, '深度求索中，用时 12s')
     const patcher = new StatusPatcher(document, () => ({
       enabled: true,
       phrases: ['摸鱼中'],
       refreshInterval: 0,
     }))
-    patcher.start()
-    return patcher
-  }
-
-  it('运行中：挂上 data-text-shimmer 与长度自适应的 spread', () => {
-    const flow = setupFlow()
-    const label = appendStatus(flow, '深度求索中，用时 12s')
-    const patcher = startPatcher()
-    expect(label.getAttribute('data-text-shimmer')).not.toBeNull()
-    expect(label.classList.contains(SHIMMER_CLASS)).toBe(true)
-    // 官方口径：文本长度 × 8px（少了它 calc() 整条失效，动效静默消失）
-    expect(label.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe(
-      `${'摸鱼中，用时 12s'.length * 8}px`,
-    )
-    patcher.dispose()
+    try {
+      patcher.start()
+      expect(label.firstChild?.textContent).toBe('摸鱼中，用时 12s')
+      expect(label.hasAttribute('data-text-shimmer')).toBe(false)
+      expect(label.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe('')
+      expect(label.getAttributeNames().some((name) => name.includes('shimmer'))).toBe(false)
+      expect(label.className).toBe('label')
+    } finally {
+      patcher.dispose()
+    }
   })
 
-  it('React 每秒重写官方文案：动效不会被自己关掉，且 spread 跟着文本走', async () => {
+  it('React 每秒重写官方文案 → 仍然只有文本变化、无动效属性', async () => {
     const flow = setupFlow()
     const label = appendStatus(flow, '深度求索中，用时 12s')
-    const patcher = startPatcher()
-    ;(label.firstChild as Text).data = '深度求索中，用时 13s'
-    await sleep()
-    expect(label.getAttribute('data-text-shimmer')).not.toBeNull()
-    expect(label.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe(
-      `${'摸鱼中，用时 13s'.length * 8}px`,
-    )
-    patcher.dispose()
-  })
-
-  it('回合结束：官方写回「已完成工作」→ 三个痕迹全部撤掉（按钮复用同一节点）', async () => {
-    const flow = setupFlow()
-    const label = appendStatus(flow, '深度求索中，用时 12s')
-    const patcher = startPatcher()
-    expect(label.classList.contains(SHIMMER_CLASS)).toBe(true)
-    ;(label.firstChild as Text).data = '已完成工作'
-    await sleep()
-    expect(label.getAttribute('data-text-shimmer')).toBeNull()
-    expect(label.classList.contains(SHIMMER_CLASS)).toBe(false)
-    expect(label.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe('')
-    patcher.dispose()
+    const patcher = new StatusPatcher(document, () => ({
+      enabled: true,
+      phrases: ['摸鱼中'],
+      refreshInterval: 0,
+    }))
+    try {
+      patcher.start()
+      ;(label.firstChild as Text).data = '深度求索中，用时 13s'
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(label.firstChild?.textContent).toBe('摸鱼中，用时 13s')
+      expect(label.getAttributeNames().some((name) => name.includes('shimmer'))).toBe(false)
+      expect(label.className).toBe('label')
+    } finally {
+      patcher.dispose()
+    }
   })
 })
