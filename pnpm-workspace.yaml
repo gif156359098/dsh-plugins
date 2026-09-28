@@ -5,6 +5,7 @@ packages:
   - 'packages/*'
 allowBuilds:
   esbuild: false
+  koffi: false
 # rc.8 发布不足 24h 时放行供应链策略（官方 @deepseek-ai 包）
 minimumReleaseAge: 0
 
