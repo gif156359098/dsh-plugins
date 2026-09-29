@@ -24,6 +24,13 @@ body {
   --tt-heat-2: #6ee7b7;
   --tt-heat-3: #34d399;
   --tt-heat-4: #10b981;
+  /* 图表分段色（趋势图堆叠段 / 构成条）。集中在这里，避免散落硬编码色。 */
+  --tt-seg-input: #3b82f6;
+  --tt-seg-cache: #06b6d4;
+  --tt-seg-output: #f59e0b;
+  --tt-seg-reasoning: #8b5cf6;
+  --tt-seg-peak: #f472b6;
+  --tt-seg-off: #2dd4bf;
   --tt-text-hero: 48px;
   --tt-text-h1: 28px;
   --tt-text-h2: 22px;

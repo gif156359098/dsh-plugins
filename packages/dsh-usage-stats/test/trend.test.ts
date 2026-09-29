@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import { buildTrend, maxTotal, segmentRatio } from '../src/client/viz/trend-model'
+
+const row = (over: Record<string, unknown> = {}) =>
+  ({
+    day: '2026-09-01',
+    requests: 1,
+    input: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    output: 0,
+    reasoning: 0,
+    tokens: 0,
+    cost: 0,
+    costPeak: 0,
+    tokenPeak: 0,
+    costOff: 0,
+    tokenOff: 0,
+    ...over,
+  }) as never
+
+describe('buildTrend（P3 Task 3）', () => {
+  it('tokens 口径按 token 类型分段', () => {
+    const r = buildTrend([row({ input: 10, cacheRead: 20, output: 30, reasoning: 40 })], 'tokens')
+    expect(r[0].segments.map((s) => s.key)).toEqual(['input', 'cache', 'output', 'reasoning'])
+    expect(r[0].total).toBe(100)
+  })
+
+  it('cost 口径按峰谷分段', () => {
+    const r = buildTrend([row({ costPeak: 3, costOff: 1.5 })], 'cost')
+    expect(r[0].segments.map((s) => s.key)).toEqual(['peak', 'off'])
+    expect(r[0].total).toBeCloseTo(4.5, 10)
+  })
+
+  it('值为 0 的段不出现（避免幽灵段污染 tooltip）', () => {
+    const r = buildTrend([row({ input: 10, cacheRead: 0, output: 0, reasoning: 0 })], 'tokens')
+    expect(r[0].segments).toEqual([{ key: 'input', value: 10 }])
+  })
+
+  it('空输入 → 空数组（不是 undefined 也不是单根空柱）', () => {
+    expect(buildTrend([], 'tokens')).toEqual([])
+  })
+
+  it('X 轴日期原样保留、顺序不变（宿主已按日排序）', () => {
+    const r = buildTrend([row({ day: '2026-09-01' }), row({ day: '2026-09-03' })], 'tokens')
+    expect(r.map((b) => b.day)).toEqual(['2026-09-01', '2026-09-03'])
+  })
+
+  it('全 0 时 total 为 0，且 ratio 不产生 NaN', () => {
+    const r = buildTrend([row()], 'tokens')
+    expect(r[0].total).toBe(0)
+    const max = maxTotal(r)
+    expect(max).toBe(0)
+    expect(segmentRatio(0, max)).toBe(0)
+    expect(Number.isNaN(segmentRatio(5, max))).toBe(false)
+  })
+
+  it('maxTotal 取最大桶；segmentRatio 夹到 0..1 且对非法输入退化为 0', () => {
+    const r = buildTrend([row({ input: 5 }), row({ input: 50 })], 'tokens')
+    const max = maxTotal(r)
+    expect(max).toBe(50)
+    expect(segmentRatio(50, max)).toBe(1)
+    expect(segmentRatio(25, max)).toBeCloseTo(0.5, 10)
+    expect(segmentRatio(999, max)).toBe(1)
+    expect(segmentRatio(5, Number.NaN)).toBe(0)
+    expect(segmentRatio(5, -1)).toBe(0)
+  })
+})

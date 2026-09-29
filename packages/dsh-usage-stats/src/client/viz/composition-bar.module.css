@@ -1,0 +1,38 @@
+.bar {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--tt-bg-sunken);
+}
+
+.seg {
+  height: 100%;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tt-space-4);
+  padding-top: var(--tt-space-2);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tt-space-1);
+  color: var(--tt-text-secondary);
+  font-size: var(--tt-text-caption);
+}
+
+.legendItem b {
+  color: var(--tt-text);
+  font-weight: 600;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}

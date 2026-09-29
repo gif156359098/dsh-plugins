@@ -1,0 +1,37 @@
+.chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 160px;
+  padding: var(--tt-space-3) 0 0;
+}
+
+.col {
+  flex: 1;
+  min-width: 2px;
+  height: 100%;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: var(--tt-radius-sm) var(--tt-radius-sm) 0 0;
+  overflow: hidden;
+}
+
+.col:hover {
+  filter: brightness(1.1);
+}
+
+.seg {
+  width: 100%;
+}
+
+.empty {
+  height: 160px;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--tt-text-tertiary);
+  font-size: var(--tt-text-label);
+  padding-top: var(--tt-space-1);
+}

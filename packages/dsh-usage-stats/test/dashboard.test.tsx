@@ -9,7 +9,6 @@ import { createPrefsStore, type PrefsStore } from '../src/client/prefs-store'
 import type { Range, UsageApiResult, UsageSummary } from '../src/client/usage-api'
 import type { Catalog } from '../src/client/catalog-api'
 import styles from '../src/client/dashboard.module.css'
-import chartStyles from '../src/client/charts.module.css'
 
 const t = (k: string) => k
 
@@ -237,7 +236,7 @@ describe('Dashboard', () => {
     // 轻量提示保留
     expect(host.textContent).toContain('usage-stats.meta.empty')
     // 图表与表格照常渲染（数值为 0）
-    expect(host.querySelector('.' + chartStyles.chart + ' svg')).toBeTruthy()
+    expect(host.querySelector('[data-usage-trend]')).toBeTruthy()
     expect(host.querySelector('.' + styles.table + ' thead')).toBeTruthy()
     expect(host.querySelectorAll('.' + styles.table + ' tbody tr').length).toBe(0)
     // 统计卡为 0 值
@@ -401,7 +400,7 @@ describe('Dashboard', () => {
     })
     // 空数据也渲染完整 UI（数值为 0）
     expect(host.querySelectorAll('.' + styles.statCard).length).toBe(4)
-    expect(host.querySelector('.' + chartStyles.chart + ' svg')).toBeTruthy()
+    expect(host.querySelector('[data-usage-trend]')).toBeTruthy()
     // one initial today call + one fresh 7d call (the bailed effect call never
     // reached summary)
     expect(summary).toHaveBeenCalledTimes(2)
@@ -422,7 +421,7 @@ describe('Dashboard', () => {
     // 26 周窗口 + 周对齐填充：189 格（27 列 × 7 行）
     expect(host.querySelectorAll('.' + styles.cell).length).toBe(189)
     // 热力图位于每日图表之后、模型表格之前
-    const chart = host.querySelector('.' + chartStyles.chart)
+    const chart = host.querySelector('[data-usage-trend]')
     const heatmap = host.querySelector('.' + styles.heatmap)
     const table = host.querySelector('.' + styles.table)
     expect(chart && heatmap && table).toBeTruthy()
@@ -549,6 +548,8 @@ describe('Dashboard chart toolbar', () => {
         day: '2026-08-14',
         ...emptyBucket(),
         requests: 1,
+        // token 分量要非 0：趋势图按 token 类型分段，全 0 会被过滤掉（切到 tokens 口径就没段可断言）
+        input: 345_000,
         tokens: 345_000,
         tokenPeak: 345_000,
         tokenOff: 0,
@@ -604,12 +605,10 @@ describe('Dashboard chart toolbar', () => {
     ) as HTMLButtonElement
     tkBtn.click()
     await vi.waitFor(() => {
-      // token 模式下 Y 轴无 ¥ 前缀
-      const svg = host.querySelector('.' + chartStyles.chart + ' svg')!
-      const ticks = Array.from(svg.querySelectorAll('text.recharts-cartesian-axis-tick-value')).map(
-        (el) => el.textContent ?? '',
-      )
-      expect(ticks.some((v) => v.startsWith('¥'))).toBe(false)
+      // P3 起趋势图是手写 div 堆叠柱：不再有 recharts 刻度，
+      // 断言"切 metric 后图仍在、段键变成 token 类型"
+      expect(host.querySelectorAll('[data-trend-seg="input"]').length).toBeGreaterThan(0)
+      expect(host.querySelectorAll('[data-trend-seg="peak"]').length).toBe(0)
     })
     root.unmount()
   })
@@ -628,9 +627,7 @@ describe('Dashboard chart toolbar', () => {
     ) as HTMLButtonElement
     lineBtn.click()
     await vi.waitFor(() => {
-      expect(
-        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
-      ).toBe(2)
+      expect(lineBtn.getAttribute('aria-pressed')).toBe('true')
     })
     root.unmount()
   })
@@ -643,31 +640,19 @@ describe('Dashboard chart toolbar', () => {
       (b) => b.textContent === 'usage-stats.chart.line',
     ) as HTMLButtonElement
     lineBtn.click()
-    await vi.waitFor(() => {
-      expect(
-        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
-      ).toBe(2)
-    })
+    await vi.waitFor(() => expect(lineBtn.getAttribute('aria-pressed')).toBe('true'))
     const barBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.chart.bar',
     ) as HTMLButtonElement
     barBtn.click()
-    await vi.waitFor(() => {
-      expect(
-        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
-      ).toBe(0)
-    })
+    await vi.waitFor(() => expect(barBtn.getAttribute('aria-pressed')).toBe('true'))
     // metric 切换在折线/柱状下都生效（token 模式 Y 轴无 ¥）
     const tkBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.metric.tokens',
     ) as HTMLButtonElement
     tkBtn.click()
     await vi.waitFor(() => {
-      const svg = host.querySelector('.' + chartStyles.chart + ' svg')!
-      const ticks = Array.from(svg.querySelectorAll('text.recharts-cartesian-axis-tick-value')).map(
-        (el) => el.textContent ?? '',
-      )
-      expect(ticks.some((v) => v.startsWith('¥'))).toBe(false)
+      expect(host.querySelectorAll('[data-trend-seg="input"]').length).toBeGreaterThan(0)
     })
     root.unmount()
   })
@@ -690,11 +675,6 @@ describe('Dashboard chart toolbar', () => {
       expect(active).toContain('usage-stats.metric.tokens')
       expect(active).toContain('usage-stats.unit.cn')
       expect(active).toContain('usage-stats.chart.line')
-    })
-    await vi.waitFor(() => {
-      expect(
-        host.querySelectorAll('.' + chartStyles.chart + ' svg .recharts-line-curve').length,
-      ).toBe(2)
     })
     root.unmount()
   })

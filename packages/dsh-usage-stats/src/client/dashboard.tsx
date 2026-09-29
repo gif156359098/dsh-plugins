@@ -1,21 +1,16 @@
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
-import { DailyBars, DailyLines, HourlyBars, HourlyLines, fmtTokens, formatYuan } from './charts'
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { fmtTokens, formatYuan } from './charts'
 import type { ChartMetric, ChartType, TokenUnit } from './charts'
 import type { OpenStore } from './open-store'
-import type { Range, UsageDayRow, UsageHourRow, UsageSummary } from './usage-api'
+import type { Range, UsageSummary } from './usage-api'
 import type { Catalog } from './catalog-api'
 import type { SummaryStore } from './summary-store'
 import type { PrefsStore } from './prefs-store'
 import { Heatmap } from './heatmap'
 import { TabBar, type TabId } from './tabs/tab-bar'
+import { Overview, type Dim } from './tabs/overview'
+import { buildTrend } from './viz/trend-model'
+import { TrendChart } from './viz/trend'
 import type { CardModel } from './card-model'
 import styles from './dashboard.module.css'
 
@@ -210,31 +205,6 @@ const StatsCards = memo(function StatsCards(props: {
   )
 })
 
-const ChartPanel = memo(function ChartPanel(props: {
-  t: (k: string) => string
-  range: Range
-  hourly: UsageHourRow[]
-  daily: UsageDayRow[]
-  windows: Array<[number, number]>
-  metric: ChartMetric
-  unit: TokenUnit
-  type: ChartType
-}): JSX.Element {
-  const { t, range, hourly, daily, windows, metric, unit, type } = props
-  if (range === 'today') {
-    return type === 'line' ? (
-      <HourlyLines rows={hourly} windows={windows} t={t} metric={metric} unit={unit} />
-    ) : (
-      <HourlyBars rows={hourly} windows={windows} t={t} metric={metric} unit={unit} />
-    )
-  }
-  return type === 'line' ? (
-    <DailyLines rows={daily} t={t} metric={metric} unit={unit} />
-  ) : (
-    <DailyBars rows={daily} t={t} metric={metric} unit={unit} />
-  )
-})
-
 const ModelTable = memo(function ModelTable(props: {
   t: (k: string) => string
   byModel: UsageSummary['byModel']
@@ -345,7 +315,7 @@ const MetaBanners = memo(function MetaBanners(props: {
 // ---------- Dashboard：纯视图（订阅 store，不持有数据生命周期） ----------
 
 export function Dashboard(props: DashboardDeps): JSX.Element | null {
-  const { t, store, summaryStore, heatmap, windows, model, prefs } = props
+  const { t, store, summaryStore, heatmap, model, prefs } = props
   const open = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.getSnapshot(),
@@ -373,11 +343,11 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
     summaryStore.refresh()
     heatmap.refresh()
   }, [summaryStore, heatmap])
-  const wins = useMemo(() => windows(), [windows])
   const [providerNames, setProviderNames] = useState<Record<string, string>>({})
   const [modelNames, setModelNames] = useState<Record<string, string>>({})
   // P3：页面内顶部 tab。四个 tab 共用一个 QueryResult，切 tab 不重新取数。
   const [tab, setTab] = useState<TabId>('overview')
+  const [dim, setDim] = useState<Dim>('project')
 
   // 打开时拉一次 catalog（可选增强：失败静默，只影响显示名）
   useEffect(() => {
@@ -464,6 +434,7 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
           {data.totals.requests === 0 && (
             <div className={styles.hint}>{t('usage-stats.meta.empty')}</div>
           )}
+          <Overview data={data} unit={prefsSnap.unit} dim={dim} onDim={setDim} t={t} />
           <div className={styles.content}>
             <div className={styles.pills}>
               <span className={`${styles.pill} ${styles.pillPeak}`}>
@@ -516,15 +487,12 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                 ))}
               </div>
             </div>
-            <ChartPanel
-              t={t}
-              range={snap.range}
-              hourly={data.hourly}
-              daily={data.daily}
-              windows={wins}
+            {/* P3：趋势图改手写 div 堆叠柱（零依赖）。旧 recharts 的 ChartPanel 保留到 Plan 4 清掉。 */}
+            <TrendChart
+              buckets={buildTrend(data.daily, prefsSnap.metric)}
               metric={prefsSnap.metric}
               unit={prefsSnap.unit}
-              type={prefsSnap.chart}
+              t={t}
             />
             {/* 热力图：独立 all 数据源，不随主面板 range 切换；首载失败时轻量提示 */}
             {heatSnap.error !== null && heatSnap.data === null && (
