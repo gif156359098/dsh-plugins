@@ -4,8 +4,11 @@ import { describe, expect, it } from 'vitest'
 import type { Range, Summary } from '../src/aggregate'
 import { DEFAULT_CONFIG } from '../src/config-store'
 import {
+  SESSION_DETAIL_MAX_ROWS,
   routeCatalog,
   routeConfig,
+  routeSessionDetail,
+  routeStatus,
   routeSummary,
   routeSyncPrices,
   type UsageRoutes,
@@ -331,6 +334,101 @@ describe('routeCatalog', () => {
       }),
     )
     const res = await call(h, fakeReq('GET'))
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, error: { code: 'internal' } })
+  })
+})
+
+const statusPayload = (over: Record<string, unknown> = {}) => ({
+  available: true,
+  backend: 'files',
+  degraded: false,
+  progress: { phase: 'done', indexed: 2 },
+  failedSessions: 2,
+  unknownGenerations: 0,
+  badFrames: 0,
+  suspectSessions: 0,
+  ...over,
+})
+
+describe('routeStatus', () => {
+  it('GET 返回进度与降级标志（spec §11：降级必须可见）', async () => {
+    const h = routeStatus({ status: () => statusPayload({ degraded: true }) })
+    const res = await call(h, fakeReq('GET'))
+    expect(res.status).toBe(200)
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(true)
+    expect(body.value.degraded).toBe(true)
+    expect(body.value.failedSessions).toBe(2)
+    expect(body.value.progress.phase).toBe('done')
+  })
+
+  it('非 GET ⇒ 405', async () => {
+    const h = routeStatus({ status: () => statusPayload() })
+    const res = await call(h, fakeReq('POST'))
+    expect(res.status).toBe(405)
+  })
+
+  it('status 抛错 ⇒ internal 信封', async () => {
+    const h = routeStatus({
+      status: () => {
+        throw new Error('boom')
+      },
+    })
+    const res = await call(h, fakeReq('GET'))
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, error: { code: 'internal' } })
+  })
+})
+
+describe('routeSessionDetail', () => {
+  function withUrl(url: string) {
+    const req = fakeReq('GET')
+    ;(req as { url?: string }).url = url
+    return req
+  }
+
+  it('无 id ⇒ 400', async () => {
+    const h = routeSessionDetail({ detail: async () => null })
+    const res = await call(h, fakeReq('GET'))
+    expect(res.status).toBe(400)
+    expect(JSON.parse(res.body).error.code).toBe('bad-request')
+  })
+
+  it('未知 id ⇒ 空 rows 而不是 500', async () => {
+    const h = routeSessionDetail({ detail: async () => null })
+    const res = await call(h, withUrl('/usage-stats/session-detail?id=nope'))
+    expect(res.status).toBe(200)
+    expect(JSON.parse(res.body).value).toEqual({ id: 'nope', meta: null, rows: [], total: 0 })
+  })
+
+  it('limit 被夹到上限', async () => {
+    const seen: number[] = []
+    const h = routeSessionDetail({
+      detail: async (_id, limit) => {
+        seen.push(limit)
+        return null
+      },
+    })
+    await call(h, withUrl('/usage-stats/session-detail?id=a&limit=99999'))
+    expect(seen[0]).toBe(SESSION_DETAIL_MAX_ROWS)
+  })
+
+  it('命中时返回 meta 与 rows', async () => {
+    const h = routeSessionDetail({
+      detail: async (id) => ({ id, meta: { cwd: '/p' }, rows: [{ input: 1 }], total: 1 }),
+    })
+    const res = await call(h, withUrl('/usage-stats/session-detail?id=a'))
+    const body = JSON.parse(res.body)
+    expect(body.value.meta.cwd).toBe('/p')
+    expect(body.value.rows).toHaveLength(1)
+  })
+
+  it('detail 抛错 ⇒ internal 信封', async () => {
+    const h = routeSessionDetail({
+      detail: async () => {
+        throw new Error('boom')
+      },
+    })
+    const res = await call(h, withUrl('/usage-stats/session-detail?id=a'))
     expect(JSON.parse(res.body)).toMatchObject({ ok: false, error: { code: 'internal' } })
   })
 })

@@ -190,3 +190,82 @@ export function routeConfig(routes: UsageRoutes) {
     }
   }
 }
+
+/** 扫描进度与降级状态（spec §11：降级必须可见，不能只 console.warn）。 */
+export interface StatusPayload {
+  available: boolean
+  backend: string
+  degraded: boolean
+  progress: unknown
+  failedSessions: number
+  unknownGenerations: number
+  badFrames: number
+  suspectSessions: number
+}
+
+export interface UsageStatusDeps {
+  status(): StatusPayload
+}
+
+/** GET /usage-stats/status：只读，任何异常都回 internal 信封。 */
+export function routeStatus(deps: UsageStatusDeps) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    if (req.method !== 'GET') return sendMethodNotAllowed(res)
+    try {
+      sendJson(res, { ok: true, value: deps.status() })
+    } catch (err) {
+      sendJson(res, {
+        ok: false,
+        error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
+      })
+    }
+  }
+}
+
+/** 单会话明细：分页 + 单响应行数上限（spec §9：绝不把 raw stream 送到 HTTP）。 */
+export interface SessionDetailPayload {
+  id: string
+  meta: unknown
+  rows: unknown[]
+  total: number
+}
+
+export interface SessionDetailDeps {
+  detail(id: string, limit: number): Promise<SessionDetailPayload | null>
+}
+
+export const SESSION_DETAIL_MAX_ROWS = 2000
+
+export function routeSessionDetail(deps: SessionDetailDeps) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    if (req.method !== 'GET') return sendMethodNotAllowed(res)
+    const url = new URL((req as { url?: string }).url ?? '/', 'http://localhost')
+    const id = url.searchParams.get('id')
+    if (id === null || id.length === 0) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(
+        JSON.stringify({ ok: false, error: { code: 'bad-request', message: 'id required' } }),
+      )
+      return
+    }
+    const rawLimit = Number(url.searchParams.get('limit') ?? String(SESSION_DETAIL_MAX_ROWS))
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(Math.floor(rawLimit), SESSION_DETAIL_MAX_ROWS)
+        : SESSION_DETAIL_MAX_ROWS
+    void deps.detail(id, limit).then(
+      (payload) => {
+        sendJson(res, {
+          ok: true,
+          value: payload ?? { id, meta: null, rows: [], total: 0 },
+        })
+      },
+      (err: unknown) => {
+        sendJson(res, {
+          ok: false,
+          error: { code: 'internal', message: err instanceof Error ? err.message : String(err) },
+        })
+      },
+    )
+  }
+}
