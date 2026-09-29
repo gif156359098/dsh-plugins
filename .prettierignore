@@ -10,3 +10,5 @@ packages-archived/
 pnpm-lock.yaml
 # openspec CLI 拉取的技能文件（外部生成，不在格式范围）
 .dsh/
+# codegraph MCP 的索引目录（二进制 SQLite；服务在跑时文件被占用，会让 format 报 EBUSY）
+.codegraph/
