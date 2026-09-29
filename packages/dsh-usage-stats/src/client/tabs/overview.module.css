@@ -57,7 +57,7 @@
 
 .dimActive {
   background: var(--tt-brand);
-  color: #ffffff;
+  color: var(--tt-on-brand);
 }
 
 .dim:focus-visible {

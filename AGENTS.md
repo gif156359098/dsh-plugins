@@ -336,6 +336,16 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
     关闭还原 / Tab 陷阱 / busy 时 onClose 换 no-op。钉子 `scripts/probes/mcp-manager-dialog.mjs`
     （几何/滚动 17 条 + 列表行排版 4 条，共 21 条断言）。
 
+### 显式豁免：dsh-usage-stats 的统计页（2026-09-29 用户批准）
+
+「所有插件 UI 必须与官方一致」对 `packages/dsh-usage-stats` 的**全屏统计页**（`shell.overlay` 里那四个 tab）
+**不适用** —— 用户要求照 TokenTracker 的视觉语言重做：自有色板 `--tt-*`（emerald 品牌色，定义在
+`src/client/theme.css`，非 module 全局注入）、自有字号阶梯、明暗跟随 `body[data-ds-dark-theme]`。
+**边界**：① 该插件的**配置表单**（`usage-card.module.css`）仍必须守上面的官方 token 规则 —— 它渲染在侧栏
+「插件」页里，属于宿主页面的一部分；② 全屏 overlay 仍必须让出 Desktop 窗口 chrome（见上条 10）；
+③ 统计页样式不得出现散落硬编码色（只允许在 `theme.css` 定义 token），守卫在
+`test/card-styles.test.ts` 的「统计页样式只用 --tt-* 自定义 token」。**别照旧规则把它改回官方风格。**
+
 ### 禁止（旧风格，已废弃）
 
 - `--dsw-alias-border-l1`、`--dsw-alias-bg-card`、`--dsw-alias-accent-solid`、

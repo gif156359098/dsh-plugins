@@ -11,8 +11,9 @@
   flex-direction: column;
   color: var(--dsw-alias-label-primary);
   overflow: hidden;
-  /* 图表/热力图/徽标共用的蓝色基准（浅色主题值；暗色见文件尾部
-     [data-ds-dark-theme] 覆盖块；charts.tsx 同源引用此处变量） */
+  /* 峰/闲胶囊与热力图共用的蓝色基准（浅色主题值；暗色见文件尾部
+     [data-ds-dark-theme] 覆盖块）。P4 起 recharts 与 charts.tsx 已删除，
+     新的手写趋势图走 theme.css 的 --tt-* 色板，不再引用这里。 */
   --ust-peak: rgb(65 118 230);
   --ust-off: rgb(65 118 230 / 0.35);
   --ust-peak-soft: rgb(65 118 230 / 0.12);

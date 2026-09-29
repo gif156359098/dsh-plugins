@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatCompactYuan, fmtTokens, type TokenUnit } from './charts'
+import { formatCompactYuan, fmtTokens, type TokenUnit } from './format'
 import type { SidebarMetric } from './card-model'
 import type { OpenStore } from './open-store'
 import type { Range, UsageApiResult } from './usage-api'

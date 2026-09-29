@@ -612,52 +612,10 @@ describe('Dashboard chart toolbar', () => {
     })
     root.unmount()
   })
-  it('renders the chart type toggle and switches to line', async () => {
-    const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
-    await vi.waitFor(() => {
-      expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
-    })
-    const labels = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).map(
-      (b) => b.textContent,
-    )
-    expect(labels).toContain('usage-stats.chart.bar')
-    expect(labels).toContain('usage-stats.chart.line')
-    const lineBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
-      (b) => b.textContent === 'usage-stats.chart.line',
-    ) as HTMLButtonElement
-    lineBtn.click()
-    await vi.waitFor(() => {
-      expect(lineBtn.getAttribute('aria-pressed')).toBe('true')
-    })
-    root.unmount()
-  })
-  it('switches back to bar and keeps metric/unit toggles working', async () => {
-    const { host, root } = render({ summary: async () => ({ ok: true as const, value: big }) })
-    await vi.waitFor(() => {
-      expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
-    })
-    const lineBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
-      (b) => b.textContent === 'usage-stats.chart.line',
-    ) as HTMLButtonElement
-    lineBtn.click()
-    await vi.waitFor(() => expect(lineBtn.getAttribute('aria-pressed')).toBe('true'))
-    const barBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
-      (b) => b.textContent === 'usage-stats.chart.bar',
-    ) as HTMLButtonElement
-    barBtn.click()
-    await vi.waitFor(() => expect(barBtn.getAttribute('aria-pressed')).toBe('true'))
-    // metric 切换在折线/柱状下都生效（token 模式 Y 轴无 ¥）
-    const tkBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
-      (b) => b.textContent === 'usage-stats.metric.tokens',
-    ) as HTMLButtonElement
-    tkBtn.click()
-    await vi.waitFor(() => {
-      expect(host.querySelectorAll('[data-trend-seg="input"]').length).toBeGreaterThan(0)
-    })
-    root.unmount()
-  })
+  // P4：「柱状/折线」切换已随 recharts 一并移除（趋势图只有一种形态），
+  // 原先那两个断言该切换的用例随之删除；metric/unit 的行为由上下两个用例覆盖。
 
-  it('restores persisted prefs (metric/unit/chart) from the store', async () => {
+  it('restores persisted prefs (metric/unit) from the store', async () => {
     const prefs = createPrefsStore({
       get: async () => ({
         ui: { metric: 'tokens', unit: 'cn', chart: 'line', priceView: 'lines' },
@@ -674,7 +632,6 @@ describe('Dashboard chart toolbar', () => {
       ).map((b) => b.textContent)
       expect(active).toContain('usage-stats.metric.tokens')
       expect(active).toContain('usage-stats.unit.cn')
-      expect(active).toContain('usage-stats.chart.line')
     })
     root.unmount()
   })
@@ -727,10 +684,10 @@ describe('Dashboard chart toolbar', () => {
       summary: async () => ({ ok: true as const, value: sample }),
     })
     await vi.waitFor(() => expect(host.querySelector('.' + styles.toolbar)).toBeTruthy())
-    const lineBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
-      (b) => b.textContent === 'usage-stats.chart.line',
+    const cnBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
+      (b) => b.textContent === 'usage-stats.unit.cn',
     ) as HTMLButtonElement
-    lineBtn.click()
+    cnBtn.click()
     await vi.waitFor(() => expect(host.textContent).toContain('usage-stats.prefs.saveFailed'))
     ok = true
     const retry = host.querySelector('.' + styles.retry) as HTMLButtonElement

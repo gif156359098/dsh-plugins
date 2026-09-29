@@ -53,7 +53,6 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-is": "18.3.1",
-    "recharts": "3.10.1",
     "typescript": "^5.6.0",
     "vitest": "^3.0.0",
     "@gif156359098/dsh-search-lib": "file:../dsh-search-lib"

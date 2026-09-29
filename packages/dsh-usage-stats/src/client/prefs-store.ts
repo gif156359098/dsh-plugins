@@ -1,4 +1,4 @@
-import type { ChartMetric, ChartType, TokenUnit } from './charts'
+import type { ChartMetric, ChartType, TokenUnit } from './format'
 import type { PriceView, UiPrefs, UsageStatsConfigLike } from './card-model'
 
 export interface PrefsSnapshot extends UiPrefs {

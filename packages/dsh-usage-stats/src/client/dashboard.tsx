@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { fmtTokens, formatYuan } from './charts'
-import type { ChartMetric, ChartType, TokenUnit } from './charts'
+import { fmtTokens, formatYuan } from './format'
+import type { ChartMetric, TokenUnit } from './format'
 import type { OpenStore } from './open-store'
 import type { Range, UsageSummary } from './usage-api'
 import type { Catalog } from './catalog-api'
@@ -462,19 +462,9 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                   </button>
                 ))}
               </div>
-              <div className={styles.seg}>
-                {(['bar', 'line'] as ChartType[]).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={c === prefsSnap.chart}
-                    className={`${styles.segItem}${c === prefsSnap.chart ? ' ' + styles.segActive : ''}`}
-                    onClick={() => prefs.setChart(c)}
-                  >
-                    {t('usage-stats.chart.' + c)}
-                  </button>
-                ))}
-              </div>
+              {/* 「柱状/折线」切换已移除：P3 起趋势图只有一种形态（手写堆叠柱），
+                  留着它就是一个点了没反应的死控件。prefs.chart 字段暂时保留在存储里，
+                  等确认不再需要折线形态时一并删掉。 */}
               {/* ust-segAuto 为纯标记类（CSS 无对应规则），保持字面量 */}
               <div className={`${styles.seg} ust-segAuto`}>
                 {(['km', 'cn'] as TokenUnit[]).map((u) => (

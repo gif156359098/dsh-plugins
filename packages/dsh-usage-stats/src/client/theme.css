@@ -19,6 +19,8 @@ body {
   --tt-text-tertiary: #95a395;
   --tt-danger: #ef4444;
   --tt-warning: #f59e0b;
+  /* 品牌色上的前景（emerald 底 + 白字，明暗两套都用它，故只定义一次） */
+  --tt-on-brand: #ffffff;
   --tt-heat-0: #ebedf0;
   --tt-heat-1: #a7f3d0;
   --tt-heat-2: #6ee7b7;

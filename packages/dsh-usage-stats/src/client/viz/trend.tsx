@@ -1,4 +1,4 @@
-import { fmtTokens, formatYuan, type TokenUnit } from '../charts'
+import { fmtTokens, formatYuan, type TokenUnit } from '../format'
 import { maxTotal, segmentRatio, type TrendBucket, type TrendMetric } from './trend-model'
 import styles from './trend.module.css'
 

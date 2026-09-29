@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fmtTokens, formatYuan, type TokenUnit } from '../charts'
+import { fmtTokens, formatYuan, type TokenUnit } from '../format'
 import type { UsageSummary } from '../usage-api'
 import { shortPath } from './overview'
 import styles from './projects.module.css'

@@ -8,8 +8,21 @@ import { describe, expect, it } from 'vitest'
 const readCss = (name: string): string =>
   readFileSync(new URL('../src/client/' + name, import.meta.url), 'utf8')
 
+// P4：charts.module.css 随 recharts 一并删除；配置表单仍是官方 token 的守卫对象。
 const allCss = () =>
-  ['usage-card', 'trigger', 'dashboard', 'charts'].map((n) => readCss(n + '.module.css')).join('\n')
+  ['usage-card', 'trigger', 'dashboard'].map((n) => readCss(n + '.module.css')).join('\n')
+
+/** P3/P4 新增的统计页样式（走自有 --tt-* 视觉系统，不守官方 token）。 */
+const STATS_CSS = [
+  'theme.css',
+  'tabs/tab-bar.module.css',
+  'tabs/overview.module.css',
+  'tabs/sessions.module.css',
+  'tabs/projects.module.css',
+  'tabs/detail.module.css',
+  'viz/trend.module.css',
+  'viz/composition-bar.module.css',
+]
 
 describe('样式 token 红线（.module.css 源文件）', () => {
   it('表单错误态用官方 token（保存失败 label-error / 字段校验 state-error-primary）', () => {
@@ -54,5 +67,20 @@ describe('样式 token 红线（.module.css 源文件）', () => {
     expect(css).toMatch(/65[,\s]+118[,\s]+230/)
     expect(css).not.toContain('46, 158, 91')
     expect(css).not.toContain('46 158 91')
+  })
+  it('统计页样式只用 --tt-* 自定义 token，不散落硬编码色', () => {
+    // 硬编码色只允许出现在 theme.css 的 token 定义处（下面单独断言），
+    // 其余统计页样式一律 var(--tt-*)。
+    for (const name of STATS_CSS.filter((n) => n !== 'theme.css')) {
+      const css = readCss(name)
+      expect(css, name + ' 出现硬编码 hex').not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+      expect(css, name + ' 出现硬编码 rgb()').not.toMatch(/\brgba?\(\s*\d/)
+    }
+  })
+  it('theme.css 明暗两套 token 齐全且不靠 prefers-color-scheme', () => {
+    const css = readCss('theme.css').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toContain('--tt-brand:')
+    expect(css).toContain('body[data-ds-dark-theme]')
+    expect(css).not.toContain('prefers-color-scheme')
   })
 })

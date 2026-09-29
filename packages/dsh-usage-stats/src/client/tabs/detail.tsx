@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { fmtTokens, formatYuan, type TokenUnit } from '../charts'
+import { fmtTokens, formatYuan, type TokenUnit } from '../format'
 import type { UsageSummary } from '../usage-api'
 import { nextDir, sortRows, type SortDir } from './sort'
 import styles from './detail.module.css'

@@ -7,7 +7,7 @@ import {
   type HourWindow,
   type PriceRule,
 } from '../shared/price-rules'
-import type { ChartMetric, ChartType, TokenUnit } from './charts'
+import type { ChartMetric, ChartType, TokenUnit } from './format'
 
 // 文本解析/序列化统一由 shared 提供（host 与 client 同一份实现）；此处 re-export
 // 让既有 client 调用点（sync-dialog、测试）的 import 保持不变。

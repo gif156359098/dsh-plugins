@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
-import type { ChartMetric, TokenUnit } from './charts'
-import { fmtTokens, formatYuan } from './charts'
+import type { ChartMetric, TokenUnit } from './format'
+import { fmtTokens, formatYuan } from './format'
 import type { UsageDayRow } from './usage-api'
 import styles from './dashboard.module.css'
 
