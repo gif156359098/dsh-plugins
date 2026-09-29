@@ -17,6 +17,12 @@ import {
   type UsageRoutes,
 } from './routes'
 import { ScanJob } from './source/scan-job'
+import {
+  loadOfficialReader,
+  verifySample,
+  type OfficialReader,
+  type VerifyReport,
+} from './source/verify'
 import { createSyncPriceRoutes } from './sync-wiring'
 import type { Session } from '@deepseek-ai/dsh-session'
 
@@ -116,7 +122,43 @@ export async function apply(ctx: Context): Promise<void> {
     }
   }
 
-  const job = new ScanJob({ root: resolveDshHome() + '/sessions', store, lastSeqOf })
+  // 官方抽样校验（spec §7.2b）：每轮全量冷扫结束后抽 8 个会话与官方实现对拍。
+  // 校验是附加防线，缺席（官方包解析不到）绝不能让统计缺席 —— 但要把 note 透出到 status，
+  // 否则"悄悄不跑"等于没装这条防线。
+  const sessionsRoot = resolveDshHome() + '/sessions'
+  let verifyReport: VerifyReport = { checked: 0, skipped: 0, mismatched: [] }
+  let readerPromise: Promise<OfficialReader | null> | null = null
+  const runVerify = (): void => {
+    void (async () => {
+      try {
+        readerPromise ??= loadOfficialReader(sessionsRoot)
+        const official = await readerPromise
+        verifyReport = await verifySample(
+          official,
+          store.entries().map((e) => ({ id: e.id, generation: e.generation ?? 0 })),
+          (id) => (store.get(id)?.agg ?? []).reduce((a, b) => a + b.count, 0),
+        )
+        if (verifyReport.mismatched.length > 0) {
+          const msg =
+            '[dsh-usage-stats] 官方抽样校验不一致（自读 vs 官方）: ' +
+            JSON.stringify(verifyReport.mismatched)
+          if (ctx.logger !== undefined) ctx.logger.warn(msg)
+          else console.warn(msg)
+        }
+      } catch {
+        verifyReport = { checked: 0, skipped: 0, mismatched: [], note: 'verify crashed' }
+      }
+    })()
+  }
+
+  const job = new ScanJob({
+    root: sessionsRoot,
+    store,
+    lastSeqOf,
+    onProgress: (p) => {
+      if (p.phase === 'done' && p.scope === 'all') runVerify()
+    },
+  })
 
   // session/event 从「记账」降级为「标脏 + 防抖重读」（spec §4.2）。绝不在此写行。
   const dirtyTimers = new Map<string, NodeJS.Timeout>()
@@ -285,7 +327,8 @@ export async function apply(ctx: Context): Promise<void> {
           failedSessions: store.entries().filter((e) => e.status === 'failed').length,
           unknownGenerations: job.progress.unknownGenerations,
           badFrames: 0,
-          suspectSessions: 0,
+          suspectSessions: verifyReport.mismatched.length,
+          ...(verifyReport.note !== undefined ? { verifyNote: verifyReport.note } : {}),
         }),
       }),
     )

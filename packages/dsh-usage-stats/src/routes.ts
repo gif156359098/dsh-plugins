@@ -201,6 +201,8 @@ export interface StatusPayload {
   unknownGenerations: number
   badFrames: number
   suspectSessions: number
+  /** 官方抽样校验未能进行时的说明（如官方包不可用）。缺席 = 校验正常跑过。 */
+  verifyNote?: string
 }
 
 export interface UsageStatusDeps {

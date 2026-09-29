@@ -46,6 +46,8 @@ export interface SessionEntry {
   sizeBytes: number
   /** 变更令牌（spec §7.1）：(ino, size, mtimeMs) + header 指纹。未变即整会话跳过。 */
   token?: string
+  /** 会话文件的格式代际（0/2/3/4）。官方抽样校验靠它优先抽非 v0（v0 官方多半读不了）。 */
+  generation?: number
   captureEpoch: number
   status: SessionStatus
   failReason?: FailReason
