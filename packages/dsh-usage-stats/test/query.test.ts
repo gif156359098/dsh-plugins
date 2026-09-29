@@ -142,3 +142,54 @@ describe('query 维度与范围', () => {
     expect(r.hourly[0].tokens).toBe(0)
   })
 })
+
+describe('峰谷拆分（价格规则 hours 非空 = 高峰，spec §9 / P2 Task 1）', () => {
+  const PEAK: PriceRule[] = [
+    { provider: '', model: 'm', days: 'daily', hours: '9-12', hit: 1, miss: 10, out: 100 },
+    { provider: '', model: 'm', days: 'daily', hours: '', hit: 0.5, miss: 5, out: 50 },
+  ]
+
+  it('时段内计高峰、时段外计闲时', () => {
+    const e = entry('x', {
+      agg: [bucket('2026-09-29', 10, 'p', 'm', 1000), bucket('2026-09-29', 3, 'p', 'm', 2000)],
+    })
+    const r = query([e], { range: 'all', now: NOW, prices: PEAK })
+    expect(r.totals.tokenPeak).toBe(1000)
+    expect(r.totals.tokenOff).toBe(2000)
+    expect(r.totals.costPeak).toBeCloseTo((1000 / 1e6) * 10, 10)
+    expect(r.totals.costOff).toBeCloseTo((2000 / 1e6) * 5, 10)
+    expect(r.totals.cost).toBeCloseTo(r.totals.costPeak + r.totals.costOff, 10)
+  })
+
+  it('只有全天兜底规则（hours 为空）时全部归闲时，不误判高峰', () => {
+    const r = query([entry('x', { agg: [bucket('2026-09-29', 10, 'p', 'm', 500)] })], {
+      range: 'all',
+      now: NOW,
+      prices: PRICES,
+    })
+    expect(r.totals.tokenPeak).toBe(0)
+    expect(r.totals.tokenOff).toBe(500)
+  })
+
+  it('未定价组合：token 仍计入闲时，但费用不进任何一边', () => {
+    const r = query([entry('x', { agg: [bucket('2026-09-29', 10, 'nope', 'nope', 500)] })], {
+      range: 'all',
+      now: NOW,
+      prices: PRICES,
+    })
+    expect(r.totals.costPeak).toBe(0)
+    expect(r.totals.costOff).toBe(0)
+    expect(r.totals.tokenOff).toBe(500)
+  })
+
+  it('byModel / byProject / daily 也带峰谷拆分', () => {
+    const e = entry('x', {
+      agg: [bucket('2026-09-29', 10, 'p', 'm', 1000), bucket('2026-09-29', 3, 'p', 'm', 2000)],
+    })
+    const r = query([e], { range: 'all', now: NOW, prices: PEAK })
+    expect(r.byModel[0].tokenPeak).toBe(1000)
+    expect(r.byModel[0].tokenOff).toBe(2000)
+    expect(r.byProject[0].costPeak).toBeCloseTo((1000 / 1e6) * 10, 10)
+    expect(r.daily[0].tokenPeak).toBe(1000)
+  })
+})

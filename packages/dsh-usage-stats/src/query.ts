@@ -14,6 +14,12 @@ export interface Bucket {
   reasoning: number
   tokens: number
   cost: number
+  /** 高峰（命中带 hours 的规则）费用与 token */
+  costPeak: number
+  tokenPeak: number
+  /** 闲时（全天兜底规则 / 未定价）费用与 token */
+  costOff: number
+  tokenOff: number
 }
 
 export interface QueryResult {
@@ -47,6 +53,10 @@ function emptyBucket(): Bucket {
     reasoning: 0,
     tokens: 0,
     cost: 0,
+    costPeak: 0,
+    tokenPeak: 0,
+    costOff: 0,
+    tokenOff: 0,
   }
 }
 
@@ -79,15 +89,24 @@ function rangeBounds(opts: QueryOptions): { lo: number; hi: number } {
   return { lo: startOfDay(opts.now) - days * 86_400_000, hi: Number.POSITIVE_INFINITY }
 }
 
-function addBucket(target: Bucket, b: AggBucket, cost: number): void {
+/** 峰谷与定价同源：命中带时段（hours 非空）的规则 = 高峰；全天兜底/未定价 = 闲时。 */
+function addBucket(target: Bucket, b: AggBucket, cost: number, peak: boolean): void {
+  const tokens = rowTokens(b)
   target.requests += b.count
   target.input += b.input
   target.cacheRead += b.cacheRead
   target.cacheWrite += b.cacheWrite
   target.output += b.output
   target.reasoning += b.reasoning
-  target.tokens += rowTokens(b)
+  target.tokens += tokens
   target.cost += cost
+  if (peak) {
+    target.costPeak += cost
+    target.tokenPeak += tokens
+  } else {
+    target.costOff += cost
+    target.tokenOff += tokens
+  }
 }
 
 export function query(entries: readonly SessionEntry[], opts: QueryOptions): QueryResult {
@@ -125,24 +144,25 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
       const cost =
         rule === undefined ? 0 : costOf(record, { hit: rule.hit, miss: rule.miss, out: rule.out })
       if (rule === undefined) unPriced.add(formatKey(record))
+      const peak = rule !== undefined && rule.hours !== ''
 
-      addBucket(totals, b, cost)
-      addBucket(sessionAgg, b, cost)
-      addBucket(entry.meta.isSubagent ? byDepth.subagent : byDepth.main, b, cost)
+      addBucket(totals, b, cost, peak)
+      addBucket(sessionAgg, b, cost, peak)
+      addBucket(entry.meta.isSubagent ? byDepth.subagent : byDepth.main, b, cost, peak)
       bucketsInRange += 1
 
       const pk = entry.meta.cwd ?? '(no cwd)'
       const pb = byProject.get(pk) ?? emptyBucket()
-      addBucket(pb, b, cost)
+      addBucket(pb, b, cost, peak)
       byProject.set(pk, pb)
 
       const mk = b.provider + '/' + b.model
       const mb = byModel.get(mk) ?? { provider: b.provider, model: b.model, ...emptyBucket() }
-      addBucket(mb, b, cost)
+      addBucket(mb, b, cost, peak)
       byModel.set(mk, mb)
 
       const db = byDay.get(b.day) ?? { day: b.day, ...emptyBucket() }
-      addBucket(db, b, cost)
+      addBucket(db, b, cost, peak)
       byDay.set(b.day, db)
 
       const hb = byHour.get(b.hour) ?? { hour: b.hour, tokens: 0, cost: 0 }
