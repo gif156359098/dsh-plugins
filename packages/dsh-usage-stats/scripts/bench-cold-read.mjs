@@ -65,7 +65,8 @@ for (const snap of targets) {
     okPer.push(performance.now() - s0)
   } catch (err) {
     failed += 1
-    const key = (err && (err.name || err.code)) + ': ' + String((err && err.message) || err).slice(0, 120)
+    const key =
+      (err && (err.name || err.code)) + ': ' + String((err && err.message) || err).slice(0, 120)
     errCounts.set(key, (errCounts.get(key) || 0) + 1)
     if (SHOW_ERRORS && errSamples.length < 8) {
       errSamples.push({ id: snap.header.id, sizeBytes: snap.sizeBytes, key })

@@ -44,7 +44,8 @@ export interface SessionEntry {
   id: string
   fingerprint: string
   sizeBytes: number
-  revision?: string
+  /** 变更令牌（spec §7.1）：(ino, size, mtimeMs) + header 指纹。未变即整会话跳过。 */
+  token?: string
   captureEpoch: number
   status: SessionStatus
   failReason?: FailReason

@@ -81,10 +81,16 @@ describe('discoverSessions', () => {
     }
   })
 
-  it('不存在的根目录返回空而不是抛', async () => {
+  it('不存在的根目录返回空而不是抛，且 complete=false（禁止据此清孤儿）', async () => {
     const r = await discoverSessions(join(tmpdir(), 'definitely-not-here-' + Date.now()))
     expect(r.files).toEqual([])
     expect(r.unknown).toEqual([])
+    expect(r.complete).toBe(false)
+  })
+
+  it('正常发现时 complete=true', async () => {
+    const r = await discoverSessions(await fixtureRoot())
+    expect(r.complete).toBe(true)
   })
 })
 

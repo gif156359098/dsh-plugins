@@ -42,18 +42,24 @@ export interface DiscoverResult {
   files: SessionFile[]
   /** 代际超出白名单的会话；调用方必须把它们标 failed 并在 UI 告警。 */
   unknown: Array<{ id: string; generation: number; path: string }>
+  /**
+   * 本次发现是否完整。**false 时调用方禁止写 tombstone**（spec §8：「未列出」≠「已删除」）——
+   * readdir 失败会返回空列表，若据此清理孤儿会把整个索引删光。
+   */
+  complete: boolean
 }
 
 export async function discoverSessions(root: string): Promise<DiscoverResult> {
   const files: SessionFile[] = []
   const unknown: Array<{ id: string; generation: number; path: string }> = []
+  let complete = true
   let projects: string[]
   try {
     projects = (await readdir(root, { withFileTypes: true }))
       .filter((d) => d.isDirectory())
       .map((d) => d.name)
   } catch {
-    return { files, unknown }
+    return { files, unknown, complete: false }
   }
   for (const proj of projects) {
     const pdir = join(root, proj)
@@ -63,6 +69,7 @@ export async function discoverSessions(root: string): Promise<DiscoverResult> {
         .filter((d) => d.isDirectory())
         .map((d) => d.name)
     } catch {
+      complete = false
       continue
     }
     for (const id of sessions) {
@@ -101,7 +108,7 @@ export async function discoverSessions(root: string): Promise<DiscoverResult> {
       }
     }
   }
-  return { files, unknown }
+  return { files, unknown, complete }
 }
 
 /** 只解第一帧拿 header（廉价：读前 4 KB）。文件太小/损坏/首行不是 header 时返回 null。 */
