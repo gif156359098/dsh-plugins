@@ -15,6 +15,7 @@ import type { Catalog } from './catalog-api'
 import type { SummaryStore } from './summary-store'
 import type { PrefsStore } from './prefs-store'
 import { Heatmap } from './heatmap'
+import { TabBar, type TabId } from './tabs/tab-bar'
 import type { CardModel } from './card-model'
 import styles from './dashboard.module.css'
 
@@ -375,6 +376,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
   const wins = useMemo(() => windows(), [windows])
   const [providerNames, setProviderNames] = useState<Record<string, string>>({})
   const [modelNames, setModelNames] = useState<Record<string, string>>({})
+  // P3：页面内顶部 tab。四个 tab 共用一个 QueryResult，切 tab 不重新取数。
+  const [tab, setTab] = useState<TabId>('overview')
 
   // 打开时拉一次 catalog（可选增强：失败静默，只影响显示名）
   useEffect(() => {
@@ -441,8 +444,9 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
     // data-usage-dashboard：全屏 overlay 的稳定锚点（CSS Modules 类名带哈希，不能作契约）
     <div className={styles.dashboard} data-usage-dashboard="">
       <Header t={t} range={snap.range} onRange={onRange} onRefresh={onRefresh} onClose={close} />
+      <TabBar active={tab} onChange={setTab} t={t} />
       {snap.error !== null && data === null && errorBanner}
-      {data !== null && (
+      {tab === 'overview' && data !== null && (
         <div className={styles.body}>
           {!data.meta.enabled && (
             <div className={styles.banner}>{t('usage-stats.meta.disabled')}</div>
@@ -546,6 +550,14 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
             />
             <MetaBanners t={t} meta={data.meta} />
           </div>
+        </div>
+      )}
+      {/* 未实现的 tab：显式占位，不静默留白（Plan 4 补齐三个 tab） */}
+      {tab !== 'overview' && (
+        <div className={styles.body}>
+          <p role="status" className={styles.hint} data-usage-tab-pending={tab}>
+            {t('usage-stats.tab.pending')}
+          </p>
         </div>
       )}
     </div>
