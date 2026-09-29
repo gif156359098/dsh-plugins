@@ -1,7 +1,10 @@
+/* 固定轨道宽而非 1fr：auto-fill + minmax(260px,1fr) 在 1500px 里会分 5 列，
+   只有 2 个项目时卡片被压成 290px（截图实测，卡片小得可怜）。
+   固定 340px 让卡片宽度可预期，不足一行就左对齐留白。 */
 .wrap {
   display: grid;
   gap: var(--tt-space-3);
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, 340px);
   padding: var(--tt-space-5);
 }
 

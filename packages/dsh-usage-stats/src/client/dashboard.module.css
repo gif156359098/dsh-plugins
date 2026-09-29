@@ -451,15 +451,20 @@
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
 }
-/* 铺满卡片宽度：原来的 max-width 700px + margin auto 让网格在大屏上被居中收窄，
-   两侧各留 300~400px 空白（截图实测），是「大片空白」的主要来源。
-   格子用 aspect-ratio 1 但 max-height 22px 封顶 ⇒ 宽屏下是扁矩形、窄屏下退回正方形。 */
+/* 格子保持正方形、宽高由列宽封顶（约 18px）。
+   踩过的坑：① 加 max-width 700px + margin auto ⇒ 大屏两侧留 300~400px 空白；
+   ② 改成铺满卡片 ⇒ 26 列分 1400px，格子变成 47×11 的扁条，整个热力图看着像条形码。
+   正解是限制**列宽**而不是容器宽，网格本身按内容宽度排布。 */
+/* 列宽 1fr 铺满卡片，行高显式给 20px：
+   踩过的坑：① max-width 700px + margin auto ⇒ 大屏两侧留 300~400px 空白；
+   ② 只给 cell 加 max-height ⇒ 行是 auto 高的，格子塌成 47×11 的扁条（像条形码）。
+   正解是**显式限定行高**，让 26 列去分宽度、7 行固定高度。 */
 .heatmapGrid {
   align-items: center;
   border-radius: 6px;
   display: grid;
   gap: 3px;
-  grid-template-rows: 20px repeat(7, auto);
+  grid-template-rows: 20px repeat(7, 20px);
   width: 100%;
 }
 .heatmapGrid:focus-visible {
@@ -478,9 +483,9 @@
   line-height: 1;
 }
 .cell {
-  /* 宽度由 grid 列决定；宽屏下由 max-height 封顶成扁矩形，避免 7 行撑出 350px 高 */
-  aspect-ratio: 1;
-  max-height: 22px;
+  /* 高度由 grid 行高（20px）决定，宽度由列宽决定 —— 宽屏下是横向矩形，
+     这是刻意的：26 列要铺满 1400px 就不可能同时保持正方形而又不撑出 350px 高 */
+  height: 100%;
   border-radius: 3px;
   background: transparent;
   /* 内描边（inset box-shadow）：绘制在格子内部，不被滚动容器裁剪、

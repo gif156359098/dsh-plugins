@@ -110,11 +110,13 @@
   overflow: hidden;
 }
 
-/* 空桶给一条极淡的轨道：24 小时里只有 3 小时有数据时，时间轴才读得出来 */
+/* 空桶留一条极淡的轨道：24 小时里只有 3 小时有数据时，时间轴才读得出来。
+   --tt-bg-sunken 在暗色下与卡片几乎同色（看不出有轨道），用 border-soft 才刚好可见。 */
 .colEmpty {
-  background: var(--tt-bg-sunken);
+  background: var(--tt-border-soft);
   border-radius: 2px;
   height: 3px;
+  margin-bottom: 1px;
 }
 
 .col:hover {

@@ -1,4 +1,6 @@
+/* 同 sessions：限宽避免列被摊到 1500px */
 .wrap {
+  max-width: 920px;
   padding: var(--tt-space-5);
 }
 

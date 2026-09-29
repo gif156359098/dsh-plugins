@@ -186,9 +186,9 @@ export const Heatmap = memo(function Heatmap(props: HeatmapProps): JSX.Element {
         tabIndex={0}
         aria-label={sumLabel}
         style={{
-          // 列宽 minmax(12px, 1fr)：铺满网格，由 CSS max-width 封顶（约 22px/格）；
-          // 窄窗口下列自动收缩，最小 12px
-          gridTemplateColumns: `auto repeat(${data.weeks.length}, minmax(12px, 1fr))`,
+          // 列宽 1fr 铺满卡片（行高由 CSS 的 grid-template-rows 固定 20px，
+          // 所以不会被拉成扁条）；窄窗口下自动收缩
+          gridTemplateColumns: `auto repeat(${data.weeks.length}, minmax(8px, 1fr))`,
         }}
       >
         {data.weeks.map((col, ci) => {

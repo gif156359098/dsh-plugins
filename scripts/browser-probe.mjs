@@ -24,6 +24,7 @@
  * 铁律：本脚本只回收**自己 launch** 的 Chrome；绝不重启/结束用户的 dsh web 与浏览器。
  */
 import path from 'node:path'
+import { writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
   DEFAULT_ORIGIN,
@@ -64,6 +65,9 @@ function parseArgs(argv) {
     else if (arg === '--quiet') options.quiet = true
     else if (arg === '--no-wait') options.waitForApp = false
     else if (arg === '--no-navigate') options.noNavigate = true
+    else if (arg === '--click') options.click = next()
+    else if (arg === '--screenshot') options.screenshot = next()
+    else if (arg === '--settle') options.settleMs = Number(next())
     else if (arg === '--script') options.script = next()
     else if (arg === '--click-text') options.clickText = next()
     else if (arg === '--wait-text') options.waitText = next()
@@ -91,6 +95,9 @@ const HELP = [
   '  --click-text "<文案>"            按文案点击（配合 --wait-text 等待结果）',
   '  --wait-text "<文案>"             等待页面出现该文案',
   '  --no-navigate                    不导航（挂到已打开的页面上读数据，保留页面内状态）',
+  '  --click <选择器>                 动作之前先点这个元素（如打开全屏浮层）',
+  '  --screenshot <out.png>           动作之后截图（CDP Page.captureScreenshot）',
+  '  --settle <毫秒>                  截图前的静置时间，默认 800（等动画/异步渲染）',
   '',
   '选项: --origin --port --profile --chrome --headful --keep-open --json --assert-no-errors --quiet',
 ].join('\n')
@@ -133,6 +140,16 @@ async function main() {
       } catch {
         /* 外壳没等到也让动作自己报错（例如故意的失败用例） */
       }
+    }
+    // 预步骤：先点开目标（全屏浮层不在初始 DOM 里，不点就没有可截的内容）
+    if (options.click) {
+      const hit = await session.eval(
+        '(() => { const el = document.querySelector(' +
+          JSON.stringify(options.click) +
+          '); if (!el) return false; el.click(); return true })()',
+      )
+      if (hit !== true) console.error('--click 未命中: ' + options.click)
+      await new Promise((r) => setTimeout(r, 400))
     }
     if (options.scenario === 'conversation') {
       print(await scenarioConversation(session, options), options.json)
@@ -194,8 +211,18 @@ async function main() {
         if ((Date.now() - started) / 1000 >= seconds) break
         await new Promise((resolve) => setTimeout(resolve, intervalMs))
       }
-    } else {
+    } else if (!options.screenshot) {
       console.log(HELP)
+    }
+
+    // 后置步骤：截图（先静置，等动画与异步渲染落定）
+    if (options.screenshot) {
+      await new Promise((r) => setTimeout(r, options.settleMs ?? 800))
+      const shot = await session.send('Page.captureScreenshot', { format: 'png' })
+      const out = path.resolve(options.screenshot)
+      const buf = Buffer.from(shot.data, 'base64')
+      await writeFile(out, buf)
+      console.log('screenshot: ' + out + ' (' + buf.length + ' bytes)')
     }
 
     if (!options.quiet) {
