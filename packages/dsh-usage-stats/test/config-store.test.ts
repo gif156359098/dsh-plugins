@@ -33,13 +33,13 @@ describe('normalizeConfig', () => {
   it('keeps valid v2 price rules', () => {
     const cfg = normalizeConfig({
       enabled: false,
-      sidebarCost: false,
+      sidebarMetric: 'off',
       prices: [v2({ model: 'glm-4.5', days: 'mon-fri', hours: '9-12' })],
       retentionDays: 30,
       refreshSeconds: 60,
     })
     expect(cfg.enabled).toBe(false)
-    expect(cfg.sidebarCost).toBe(false)
+    expect(cfg.sidebarMetric).toBe('off')
     expect(cfg.prices).toEqual([v2({ model: 'glm-4.5', days: 'weekday', hours: '9-12' })])
     expect(cfg.retentionDays).toBe(30)
     expect(cfg.refreshSeconds).toBe(60)
@@ -179,5 +179,39 @@ describe('normalizeConfig ui', () => {
     })
     expect(cfg.refreshSeconds).toBe(30)
     expect(cfg.ui.chart).toBe('line')
+  })
+})
+
+describe('sidebarMetric 迁移（spec §14 / P2 Task 2）', () => {
+  it('旧配置 sidebarCost=true ⇒ 落 tokens（不做 true→cost 机械映射）', () => {
+    const cfg = normalizeConfig({ sidebarCost: true } as never)
+    expect(cfg.sidebarMetric).toBe('tokens')
+    expect('sidebarCost' in cfg).toBe(false)
+  })
+  it('旧配置 sidebarCost=false ⇒ 同样落 tokens（旧值只用于识别"是老配置"）', () => {
+    expect(normalizeConfig({ sidebarCost: false } as never).sidebarMetric).toBe('tokens')
+  })
+  it('新字段合法值原样保留', () => {
+    expect(normalizeConfig({ sidebarMetric: 'cost' }).sidebarMetric).toBe('cost')
+    expect(normalizeConfig({ sidebarMetric: 'off' }).sidebarMetric).toBe('off')
+  })
+  it('新字段非法值回落 tokens', () => {
+    expect(normalizeConfig({ sidebarMetric: 'nope' } as never).sidebarMetric).toBe('tokens')
+  })
+  it('默认配置是 tokens', () => {
+    expect(DEFAULT_CONFIG.sidebarMetric).toBe('tokens')
+  })
+})
+
+describe('enabled / retentionDays 的语义（spec §14）', () => {
+  it('enabled 默认 true；显式 false 被保留（= 停止索引新数据，已有索引照常显示）', () => {
+    expect(normalizeConfig({}).enabled).toBe(true)
+    expect(normalizeConfig({ enabled: false }).enabled).toBe(false)
+  })
+  it('retentionDays 仍是 0..3650 的整数，非法回落 0（= 查询过滤，不删源数据）', () => {
+    expect(normalizeConfig({ retentionDays: 30 }).retentionDays).toBe(30)
+    expect(normalizeConfig({ retentionDays: -1 } as never).retentionDays).toBe(0)
+    expect(normalizeConfig({ retentionDays: 99999 } as never).retentionDays).toBe(0)
+    expect(normalizeConfig({}).retentionDays).toBe(0)
   })
 })

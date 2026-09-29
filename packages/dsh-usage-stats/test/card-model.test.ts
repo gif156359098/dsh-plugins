@@ -140,7 +140,7 @@ describe('createCardModel', () => {
   it('seeds from the backend value and derives the highlight window from prices', async () => {
     const b = backend({
       enabled: false,
-      sidebarCost: false,
+      sidebarMetric: 'off',
       prices: [
         {
           provider: '',
@@ -190,7 +190,7 @@ describe('createCardModel', () => {
     expect(b.saved).toHaveLength(1)
     expect(b.saved[0]).toEqual({
       enabled: true,
-      sidebarCost: true,
+      sidebarMetric: 'tokens',
       prices: [
         {
           provider: '',
@@ -209,7 +209,7 @@ describe('createCardModel', () => {
     expect(m.getSnapshot().dirty).toBe(false)
     expect(m.getSnapshot().priceWindowsText).toBe('9-12,14-18') // 推导自刚保存的价格表
   })
-  it('save includes sidebarCost when toggled', async () => {
+  it('save includes sidebarMetric when toggled（关掉落 off）', async () => {
     const b = backend({})
     const m = createCardModel(b)
     await settle()
@@ -219,7 +219,7 @@ describe('createCardModel', () => {
     await m.save()
     expect(m.getSnapshot().failed).toBe(false)
     expect(b.saved).toHaveLength(1)
-    expect((b.saved[0] as { sidebarCost: boolean }).sidebarCost).toBe(false)
+    expect((b.saved[0] as { sidebarMetric: string }).sidebarMetric).toBe('off')
     expect(m.getSnapshot().sidebarCost).toBe(false)
   })
   it('reports a failed persist and keeps the staged edits', async () => {

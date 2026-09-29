@@ -51,9 +51,11 @@ export interface UiPrefs {
   priceView: PriceView
 }
 
+export type SidebarMetric = 'cost' | 'tokens' | 'off'
+
 export interface UsageStatsConfigLike {
   enabled?: boolean
-  sidebarCost?: boolean
+  sidebarMetric?: SidebarMetric
   prices?: PriceRule[]
   retentionDays?: number
   refreshSeconds?: number
@@ -115,8 +117,8 @@ export interface CardModel {
 interface Staged {
   enabled: boolean
   enabledTouched: boolean
-  sidebarCost: boolean
-  sidebarCostTouched: boolean
+  sidebarMetric: SidebarMetric
+  sidebarMetricTouched: boolean
   pricesText: string
   pricesTouched: boolean
   retentionText: string
@@ -129,8 +131,8 @@ function fromBaseline(baseline: UsageStatsConfigLike): Staged {
   return {
     enabled: baseline.enabled ?? true,
     enabledTouched: false,
-    sidebarCost: baseline.sidebarCost ?? true,
-    sidebarCostTouched: false,
+    sidebarMetric: baseline.sidebarMetric ?? 'tokens',
+    sidebarMetricTouched: false,
     pricesText: serializePriceLines(baseline.prices ?? []),
     pricesTouched: false,
     retentionText: String(baseline.retentionDays ?? 0),
@@ -185,7 +187,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
     const refreshInvalid =
       staged.refreshTouched && (!/^\d+$/.test(staged.refreshText) || refreshNum > 3600)
     const dirty =
-      staged.sidebarCost !== (baseline.sidebarCost ?? true) ||
+      staged.sidebarMetric !== (baseline.sidebarMetric ?? 'tokens') ||
       staged.enabled !== (baseline.enabled ?? true) ||
       staged.pricesText !== serializePriceLines(baseline.prices ?? []) ||
       staged.retentionText !== String(baseline.retentionDays ?? 0) ||
@@ -194,7 +196,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       ready,
       loadFailed,
       enabled: staged.enabled,
-      sidebarCost: staged.sidebarCost,
+      sidebarCost: staged.sidebarMetric !== 'off',
       pricesText: staged.pricesText,
       pricesInvalid,
       retentionText: staged.retentionText,
@@ -243,14 +245,19 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       staged.enabledTouched = false
       emit()
     },
+    // 布尔开关 ↔ 三态：关掉记 'off'，再打开恢复原选择（首次打开落 'tokens'）
     setSidebarCost(v) {
-      staged.sidebarCost = v
-      staged.sidebarCostTouched = true
+      staged.sidebarMetric = v
+        ? staged.sidebarMetric === 'off'
+          ? 'tokens'
+          : staged.sidebarMetric
+        : 'off'
+      staged.sidebarMetricTouched = true
       emit()
     },
     resetSidebarCost() {
-      staged.sidebarCost = baseline.sidebarCost ?? true
-      staged.sidebarCostTouched = false
+      staged.sidebarMetric = baseline.sidebarMetric ?? 'tokens'
+      staged.sidebarMetricTouched = false
       emit()
     },
     resetPrices() {
@@ -282,7 +289,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
         const prices = parsePriceLines(staged.pricesText)!
         const next: UsageStatsConfigLike = {
           enabled: staged.enabled,
-          sidebarCost: staged.sidebarCost,
+          sidebarMetric: staged.sidebarMetric,
           prices,
           retentionDays: Number(staged.retentionText),
           refreshSeconds: Number(staged.refreshText),
@@ -323,7 +330,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
         const prices = parsePriceLines(staged.pricesText)!
         const next: UsageStatsConfigLike = {
           enabled: staged.enabled,
-          sidebarCost: staged.sidebarCost,
+          sidebarMetric: staged.sidebarMetric,
           prices,
           retentionDays: Number(staged.retentionText),
           refreshSeconds: Number(staged.refreshText),

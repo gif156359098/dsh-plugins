@@ -9,10 +9,14 @@ export interface UiPrefs {
   priceView: 'lines' | 'table'
 }
 
+export type SidebarMetric = 'cost' | 'tokens' | 'off'
+
 export interface UsageStatsConfig {
+  /** 是否索引新数据；已有索引照常显示（spec §14）。 */
   enabled: boolean
-  sidebarCost: boolean
+  sidebarMetric: SidebarMetric
   prices: PriceRule[]
+  /** 只过滤显示，绝不删除源数据（spec §14）。0 = 全部。 */
   retentionDays: number
   refreshSeconds: number
   ui: UiPrefs
@@ -20,7 +24,7 @@ export interface UsageStatsConfig {
 
 export const DEFAULT_CONFIG: UsageStatsConfig = {
   enabled: true,
-  sidebarCost: true,
+  sidebarMetric: 'tokens',
   prices: DEFAULT_PRICES,
   retentionDays: 0,
   refreshSeconds: 15,
@@ -44,6 +48,15 @@ function priceRules(value: unknown): PriceRule[] {
   return out
 }
 
+/** 旧字段 sidebarCost 只读一次即丢弃；统一落 tokens（用户本轮明确的口径，spec §14）。 */
+function sidebarMetricOf(p: Record<string, unknown>): SidebarMetric {
+  if (p.sidebarMetric === 'cost' || p.sidebarMetric === 'tokens' || p.sidebarMetric === 'off') {
+    return p.sidebarMetric
+  }
+  if (typeof p.sidebarCost === 'boolean') return 'tokens'
+  return DEFAULT_CONFIG.sidebarMetric
+}
+
 function uiPrefs(value: unknown): UiPrefs {
   const p = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
   return {
@@ -63,7 +76,7 @@ export function normalizeConfig(partial: unknown): UsageStatsConfig {
   const prices = priceRules(p.prices)
   return {
     enabled: typeof p.enabled === 'boolean' ? p.enabled : DEFAULT_CONFIG.enabled,
-    sidebarCost: typeof p.sidebarCost === 'boolean' ? p.sidebarCost : DEFAULT_CONFIG.sidebarCost,
+    sidebarMetric: sidebarMetricOf(p),
     // 校验后一条规则都不剩（缺失或全部非法）→ 回退默认价格表（空价格表兜底）
     prices: prices.length > 0 ? prices : DEFAULT_CONFIG.prices,
     retentionDays: intIn(p.retentionDays, 3650, DEFAULT_CONFIG.retentionDays),

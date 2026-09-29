@@ -117,7 +117,7 @@ describe('UsageCard', () => {
     const root = createRoot(host)
     const b = backend({
       enabled: true,
-      sidebarCost: true,
+      sidebarMetric: 'tokens',
       prices: [],
       retentionDays: 0,
       refreshSeconds: 15,
@@ -136,7 +136,7 @@ describe('UsageCard', () => {
     ;(host.querySelector('.' + styles.save) as HTMLButtonElement).click()
     await settle()
     expect(b.saved).toHaveLength(1)
-    expect((b.saved[0] as { sidebarCost: boolean }).sidebarCost).toBe(false)
+    expect((b.saved[0] as { sidebarMetric: string }).sidebarMetric).toBe('off')
     root.unmount()
     host.remove()
   })
