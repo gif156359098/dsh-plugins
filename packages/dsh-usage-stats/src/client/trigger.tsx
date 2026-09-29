@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatCompactYuan } from './charts'
+import { formatCompactYuan, fmtTokens, type TokenUnit } from './charts'
+import type { SidebarMetric } from './card-model'
 import type { OpenStore } from './open-store'
 import type { Range, UsageApiResult } from './usage-api'
 import styles from './trigger.module.css'
@@ -13,19 +14,26 @@ export interface UsageTriggerProps {
   wide?: boolean
   /** 今日/区间汇总（host 侧已按峰谷计价）；trigger 只取 range "today"。 */
   summary: (range: Range) => Promise<UsageApiResult>
-  /** 侧边栏消费开关（每次调用时求值，保证配置变更后 ≤1 刷新周期生效）。 */
-  sidebarCost: () => boolean
+  /** 侧栏读数三态（每次调用时求值，保证配置变更后 ≤1 刷新周期生效）。 */
+  sidebarMetric: () => SidebarMetric
+  /** token 紧凑格式的单位口径（跟随 ui.unit；仅在 sidebarMetric === 'tokens' 时用到）。 */
+  tokenUnit: () => TokenUnit
   /** 自动刷新秒数（每次调用时求值）；≤0 表示仅挂载时拉取一次。 */
   refreshSeconds: () => number
 }
 
-type CostState =
-  { kind: 'loading' } | { kind: 'hidden' } | { kind: 'error' } | { kind: 'ok'; cost: number }
+// 类名沿用 sidebarCost*：它们已在 trigger.module.css 与样式守卫里定名，
+// 改名的收益只是措辞，代价是同时动 CSS + 测试 + 守卫三处（AGENTS.md 的类名残留规则）。
+type MetricState =
+  | { kind: 'loading' }
+  | { kind: 'hidden' }
+  | { kind: 'error' }
+  | { kind: 'ok'; metric: 'cost' | 'tokens'; value: number; unit: TokenUnit }
 
 export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
-  const { t, store, wide, summary, sidebarCost, refreshSeconds } = props
+  const { t, store, wide, summary, sidebarMetric, tokenUnit, refreshSeconds } = props
   const label = t('usage-stats.open')
-  const [cost, setCost] = useState<CostState>({ kind: 'loading' })
+  const [metric, setMetric] = useState<MetricState>({ kind: 'loading' })
   const seq = useRef(0)
 
   useEffect(() => {
@@ -38,19 +46,25 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
     }
     const tick = async (): Promise<void> => {
       const id = ++seq.current
-      if (!sidebarCost()) {
-        setCost({ kind: 'hidden' })
+      const which = sidebarMetric()
+      if (which === 'off') {
+        setMetric({ kind: 'hidden' })
         arm()
         return
       }
       const r = await summary('today')
       if (id !== seq.current) return
       if (!r.ok) {
-        setCost({ kind: 'error' })
+        setMetric({ kind: 'error' })
+      } else if (!r.value.meta.enabled) {
+        setMetric({ kind: 'hidden' })
       } else {
-        setCost(
-          r.value.meta.enabled ? { kind: 'ok', cost: r.value.totals.cost } : { kind: 'hidden' },
-        )
+        setMetric({
+          kind: 'ok',
+          metric: which,
+          value: which === 'cost' ? r.value.totals.cost : r.value.totals.tokens,
+          unit: tokenUnit(),
+        })
       }
       arm()
     }
@@ -82,7 +96,7 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
   const open = (): void => store.toggle()
 
   if (wide === false) {
-    // 收起窄轨：单个可点按钮（无 row、无金额）
+    // 收起窄轨：单个可点按钮（无 row、无读数）
     return (
       <button
         type="button"
@@ -104,10 +118,14 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
   )
 
   const costEl =
-    cost.kind === 'ok' ? (
+    metric.kind === 'ok' ? (
       <div
         className={styles.sidebarCost}
-        title={t('usage-stats.sidebar.costTooltip', { value: cost.cost.toFixed(2) })}
+        title={
+          metric.metric === 'cost'
+            ? t('usage-stats.sidebar.costTooltip', { value: metric.value.toFixed(2) })
+            : t('usage-stats.sidebar.tokensTooltip', { value: String(metric.value) })
+        }
       >
         <svg
           className={styles.sidebarCostIcon}
@@ -125,12 +143,16 @@ export function UsageTrigger(props: UsageTriggerProps): JSX.Element {
             strokeLinejoin="round"
           />
         </svg>
-        <span className={styles.sidebarCostText}>{formatCompactYuan(cost.cost)}</span>
+        <span className={styles.sidebarCostText}>
+          {metric.metric === 'cost'
+            ? formatCompactYuan(metric.value)
+            : fmtTokens(metric.value, metric.unit)}
+        </span>
       </div>
-    ) : cost.kind === 'hidden' ? null : (
+    ) : metric.kind === 'hidden' ? null : (
       <span
         className={styles.sidebarCostMuted}
-        title={cost.kind === 'error' ? t('usage-stats.sidebar.costUnavailable') : undefined}
+        title={metric.kind === 'error' ? t('usage-stats.sidebar.costUnavailable') : undefined}
       >
         —
       </span>

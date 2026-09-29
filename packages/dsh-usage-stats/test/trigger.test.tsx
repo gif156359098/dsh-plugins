@@ -39,6 +39,16 @@ function okSummary(cost: number, enabled = true): () => Promise<UsageApiResult> 
   })
 }
 
+/** 只关心 tokens 读数的桩（cost 固定，避免"误显示金额"也能蒙混过关）。 */
+function okTokensSummary(tokens: number, cost: number): () => Promise<UsageApiResult> {
+  const base = okSummary(cost)
+  return async () => {
+    const r = await base()
+    if (r.ok) return { ok: true, value: { ...r.value, totals: { ...r.value.totals, tokens } } }
+    return r
+  }
+}
+
 function errSummary(): () => Promise<UsageApiResult> {
   return async () => ({ ok: false, error: { code: 'internal', message: 'boom' } })
 }
@@ -54,7 +64,8 @@ const render = async (props: Record<string, unknown>) => {
       store={store}
       wide
       summary={okSummary(0)}
-      sidebarCost={() => true}
+      sidebarMetric={() => 'cost'}
+      tokenUnit={() => 'km'}
       refreshSeconds={() => 0}
       {...props}
     />,
@@ -109,8 +120,8 @@ describe('UsageTrigger', () => {
     root.unmount()
     host.remove()
   })
-  it('hides the amount when sidebarCost is off', async () => {
-    const { host, root } = await render({ sidebarCost: () => false })
+  it('hides the amount when sidebarMetric is off', async () => {
+    const { host, root } = await render({ sidebarMetric: () => 'off' })
     await vi.waitFor(() => expect(host.querySelector('.' + styles.trigger)).toBeTruthy())
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(host.querySelector('.' + styles.sidebarCost)).toBeNull()
@@ -132,7 +143,8 @@ describe('UsageTrigger', () => {
         store={createOpenStore()}
         wide
         summary={okSummary(5, false)}
-        sidebarCost={() => true}
+        sidebarMetric={() => 'cost'}
+        tokenUnit={() => 'km'}
         refreshSeconds={() => 0}
       />,
     )
@@ -142,6 +154,33 @@ describe('UsageTrigger', () => {
     root2.unmount()
     host2.remove()
   })
+  it('shows today tokens instead of money when sidebarMetric is tokens（P2 trigger 决策 A）', async () => {
+    const { host, root } = await render({
+      summary: okTokensSummary(12_300_000, 999),
+      sidebarMetric: () => 'tokens',
+      tokenUnit: () => 'km',
+    })
+    await vi.waitFor(() => expect(host.querySelector('.' + styles.sidebarCost)).toBeTruthy())
+    const el = host.querySelector('.' + styles.sidebarCost) as HTMLDivElement
+    expect(el.textContent).toContain('12.3M')
+    expect(el.textContent).not.toContain('¥')
+    expect(el.title).toBe(t('usage-stats.sidebar.tokensTooltip', { value: '12300000' }))
+    root.unmount()
+    host.remove()
+  })
+
+  it('tokens 口径跟随 unit=cn 显示万/亿', async () => {
+    const { host, root } = await render({
+      summary: okTokensSummary(12_300_000, 999),
+      sidebarMetric: () => 'tokens',
+      tokenUnit: () => 'cn',
+    })
+    await vi.waitFor(() => expect(host.querySelector('.' + styles.sidebarCost)).toBeTruthy())
+    expect(host.querySelector('.' + styles.sidebarCost)!.textContent).toContain('1230万')
+    root.unmount()
+    host.remove()
+  })
+
   it('shows dash while loading without a tooltip title', async () => {
     const { host, root } = await render({
       summary: () => new Promise<UsageApiResult>(() => {}),

@@ -76,6 +76,9 @@ export interface CardSnapshot {
   ready: boolean
   loadFailed: boolean
   enabled: boolean
+  /** 侧栏显示三态（'cost' | 'tokens' | 'off'）——trigger 的读数口径。 */
+  sidebarMetric: SidebarMetric
+  /** 兼容旧字段：仅表示"要不要显示"，等价于 sidebarMetric !== 'off'。 */
   sidebarCost: boolean
   pricesText: string
   pricesInvalid: boolean
@@ -196,6 +199,7 @@ export function createCardModel(backend: ConfigBackend): CardModel {
       ready,
       loadFailed,
       enabled: staged.enabled,
+      sidebarMetric: staged.sidebarMetric,
       sidebarCost: staged.sidebarMetric !== 'off',
       pricesText: staged.pricesText,
       pricesInvalid,

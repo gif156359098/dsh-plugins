@@ -62,6 +62,7 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'card.sidebarCost': '侧边栏显示今日消费',
       'card.sidebarCostHint': '在左侧侧边栏用量统计按钮旁显示今日消费金额',
       'sidebar.costTooltip': '今日消费 ¥{value}',
+      'sidebar.tokensTooltip': '今日用量 {value} tokens',
       'sidebar.costUnavailable': '统计服务不可用',
       prices: '价格表（¥/百万 tokens）',
       pricesHint:
@@ -189,6 +190,7 @@ export function dictionaries(): Record<string, Record<string, string>> {
       'card.sidebarCostHint':
         "Show today's spend next to the Usage Stats button in the left sidebar",
       'sidebar.costTooltip': 'Today spent ¥{value}',
+      'sidebar.tokensTooltip': "Today's usage: {value} tokens",
       'sidebar.costUnavailable': 'Stats service unavailable',
       prices: 'Price table (¥/1M tokens)',
       pricesHint:
