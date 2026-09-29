@@ -3,7 +3,7 @@
 > 优先级：本文件 > 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
 > **规则分三层，别把取证过程塞进每轮上下文**：本文件＝现行规则（始终在上下文，与全局
 > `~/.dsh/AGENTS.md` 共享 65,536 B 预算，写爆会让全局那份被整份丢弃）；
-> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（48 条一行式结论，按需 grep）；
+> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（53 条一行式结论，按需 grep）；
 > [`docs/lessons-history.md`](docs/lessons-history.md)＝完整现场（命令 / 日志 / 被推翻的旧结论）。
 > **新教训三步走**：① 改变了做法 → 改下面的规则小节；② 一行「症状 → 规则」→ 索引；③ 现场细节 → 归档。
 
@@ -202,8 +202,9 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css` +
      `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` +
      `settings-card.tsx`）、`dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）
-   - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`；
-     `dsh-mcp-manager` 按组件拆 `mcp-section/mcp-row/mcp-editor/mcp-modal/mcp-test-dialog.module.css`；
+   - 弹窗类：`dsh-mcp-manager` 的 `McpDialog.tsx` + `mcp-dialog.module.css`（官方 Modal 的
+     可滚动消费者范式，见下条 11）、`McpTestDialog.tsx`、`TestResultView.tsx` + `test-result.module.css`；
+     `dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`；
      `dsh-usage-stats` 按组件拆 `usage-card/trigger/dashboard/charts.module.css`
      （recharts 第三方类用 `:global(...)` 包裹）
    - 全局样式参考：`packages-archived/dsh-turn-fold/src/client/fold-bar.css`（非 module，类名不哈希）
@@ -245,7 +246,8 @@ var(--dsw-alias-button-info-fill)`
    **尺寸改走 `size` prop**（默认 16）。迁移口径：`…Outline16` → `Regular`（画布与描边都对得上），
    `…Outline14` → `Medium`。五个坑：
    1. **`Input` 的 `className` 落在最外层 wrapper `<span>` 上**（原生 input 在里面）——flex 比例等
-      布局写在 wrapper 上；测试里查询也要改成 `.kvKey input`。
+      布局写在 wrapper 上；测试里查询也要改成 `.<wrapper> input`。**行内动作按钮的稳定性不要靠类名**：
+      用 `data-mcp-*` 之类自有 data 属性做测试/探针钩子（见「浏览器端自动验证」的稳定 DOM 契约）。
    2. **`Input` wrapper 是 `content-box`**：要贴官方字段的 `height:34px` 必须显式
       `box-sizing:border-box`（否则比同屏官方字段高 1px）。错误态边框用
       `.inputInvalid.inputInvalid.inputInvalid` 压过官方 `.wrap:focus-within`（错误优先于聚焦）。
@@ -254,7 +256,7 @@ var(--dsw-alias-button-info-fill)`
    3. **官方 `Modal` 没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）：保留自己的焦点包装——
       打开聚焦对话框、关闭还原焦点、Tab 陷阱用 `boxRef.current.closest('[role="dialog"]')` 拿到官方对话框
       （官方自绘的关闭按钮也在陷阱内）、busy 时把 `onClose` 换成 no-op（一处同时禁用 Esc 与遮罩）。
-      样板：`packages/dsh-mcp-manager/src/client/McpEntryModal.tsx`。
+      样板：`packages/dsh-mcp-manager/src/client/McpDialog.tsx`（尺寸/滚动契约见下条 11）。
    4. **vitest 必须 inline 官方 client-ui 包**：它们自带 `.module.css`，externalize 后交给 Node 原生 ESM
       会报 `Unknown file extension ".css"`；inline 收窄到实际用到的包名（见「UI 代码风格统一」末条）。
    5. **`StateDot`/`Tag`/`Switch` 不接受任意透传属性**（签名很窄）：别指望 `data-*` 穿透，
@@ -263,6 +265,16 @@ var(--dsw-alias-button-info-fill)`
    12px secondary 计数 + 右侧主按钮）、行列表（`border-bottom: 0.5px` hairline、padding 12px 2px、末行无分隔）、
    空态与未就绪占位（`<p role="status">`，不静默留白）。行内动作用 `Button size="sm" variant="ghost"`，
    危险动作是同款 + 本地 `.danger` 色类（双类名提高特异性）。管理台的就绪判定看**自身数据面**（如 list 请求成败）。
+   **行的内部结构照官方 `ui-plugin-manager` 的清单行**（`row / rowLine / rowMain / actions`，可直接读它
+   `lib/client.js` 里的内联 CSS）：`.row{gap:16px}` 里放「状态点(flex:none) + **身份列 `flex:1; min-width:0`**
+   - 徽标/开关/动作(flex:none)」。三条硬约束：① **整行不许出现 `margin-left:auto`** —— 弹性行里两个 auto
+     外边距会把剩余空间**平分**，控件被推到行中间、中间留一条谁也不挨着的空档（实测现场：开关落在行中部，
+     开关与动作区之间又空 175px，两处都像排版坏了）；余量一律交给那个 `flex:1` 的身份列独占。
+     ② **身份列写成两行**（官方 `rowMain` 是「id + module」）：第二行给一行 `11.5px` 等宽 tertiary 的
+     **端点摘要**（stdio 给命令行、http 给 URL，`text-overflow:ellipsis` + `title` 给全值）——不给这行，
+     列表就只剩「一堆名字」，窄信息配宽行必然显空；**URL 里的 userinfo（`https://user:pass@…`）上屏前必须剥掉**。
+     ③ **不要自创「悬停淡出动作」**：官方该页只有 `:disabled{opacity:.5}`，没有整组动作淡到 0.6 的写法，
+     而半透明会把 13px 文字压到对比度线以下（要安静就用官方 ghost 按钮自带的 hover 底色）。
 8. **插件图标（「插件」页卡片与行首）走 manifest 声明，不写代码**：`package.json` **顶层** `icon` 字段
    （官方 `DshPackageManifest.icon`），值是**相对 manifest 目录**的路径，扩展名限
    `.svg/.png/.jpg/.jpeg/.webp`、**≤256 KiB**、realpath 解析后必须仍在包目录内。读取器是官方
@@ -301,6 +313,20 @@ var(--dsw-alias-button-info-fill)`
     两条配套事实：① **`immersive: true` 官方不认**（0.1.7-rc.1 的前端 bundle 与 slot 注册器里
     全无该字样），别指望它隐藏窗口控件；② 这类 overlay 要自带**稳定 data 契约**（类名是
     CSS Modules 哈希），否则探针无从定位。钉子 `scripts/probes/usage-dashboard-titlebar.mjs`。
+11. **官方 `Modal` 是「确认框」不是「放内容的盒子」——放表单必须按它的消费者契约传三个参数**：
+    `.dialog` 固定 `width: min(380px, 100%)` + `overflow: hidden` 且**自身不带滚动**；官方注释
+    点名的做法（参考实现 = `RiskConfirmation.module.css`）是
+    `className`（限宽 + `max-height: 100%`）+ `contentClassName`（`min-height: 0; overflow-y: auto;
+overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条常驻卡片底部，不随内容滚走）。
+    三条硬约束：① **`className` 里必须显式 `box-sizing: border-box`** —— 官方 `.dialog` 自带
+    `padding: 0 0 24px` 且 DSH 没有全局 reset（官方 `Input` 的 wrapper 也是 content-box），
+    content-box 下 `max-height: 100%` 只压内容盒、24px 下内边距加在外面 ⇒ 卡片比 `.root` 内边距盒
+    高 24px（1584×905 视口实测 881 vs 857），上下各被切 12px，等于没修。② **别抄官方那条
+    `@supports (height: 100dvh) { max-height: calc(100dvh - 48px) }`**：它漏掉桌面壳顶部 40px
+    窗口 chrome，而 `max-height: 100%` 相对 `.root` 内边距盒解析、已经把 clearance 算进去了。
+    ③ 官方 `Modal` **没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）⇒ 自己补 open 聚焦 /
+    关闭还原 / Tab 陷阱 / busy 时 onClose 换 no-op。钉子 `scripts/probes/mcp-manager-dialog.mjs`
+    （几何/滚动 17 条 + 列表行排版 4 条，共 21 条断言）。
 
 ### 禁止（旧风格，已废弃）
 
@@ -310,7 +336,7 @@ var(--dsw-alias-button-info-fill)`
 
 ## 教训记录（结论速查已外置）
 
-**48 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
+**53 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
 **不进上下文**）。本节只保留入口与维护规则：
 
 - **什么时候去读**：出现"冻结 / 卡顿、滚动位置漂移、功能静默失效（无报错但全灭）、插件没注册 / 没生效、
