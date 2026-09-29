@@ -3,18 +3,18 @@
 > 优先级：本文件 > 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
 > **规则分三层，别把取证过程塞进每轮上下文**：本文件＝现行规则（始终在上下文，与全局
 > `~/.dsh/AGENTS.md` 共享 65,536 B 预算，写爆会让全局那份被整份丢弃）；
-> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（53 条一行式结论，按需 grep）；
+> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（54 条一行式结论，按需 grep）；
 > [`docs/lessons-history.md`](docs/lessons-history.md)＝完整现场（命令 / 日志 / 被推翻的旧结论）。
 > **新教训三步走**：① 改变了做法 → 改下面的规则小节；② 一行「症状 → 规则」→ 索引；③ 现场细节 → 归档。
 
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖对齐运行环境：`@deepseek-ai/*` **0.1.7-rc.1**、cordis 4.0.4、schemastery 3.18.4。
+- 依赖对齐运行环境：`@deepseek-ai/*` **0.2.0-rc.1**、cordis 4.0.4、schemastery 3.18.4。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
   品牌类型不兼容），流程：7 个 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
-  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.1.7-rc.1 仍未修复），靠
+  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.0-rc.1 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**（扫法见 `docs/lessons-index.md`）。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`（路由注册在进程内存里）。
   运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`
@@ -111,8 +111,14 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
 - `[data-conversation-content]` / `data-content-phase` — 会话主体与其阶段
 - `[data-conversation-header-corner]` / `[data-composer-seat]` — header 角落与输入区席位
 - `[data-slot]` — 官方槽位挂载点（每个 slot 一个）
-- `[data-turn-process] > span` — 回合过程按钮内的**可见**状态文案（0.1.7 起；旧
-  `div[role=status][aria-live=polite]` 已缩成 visuallyHidden，仅供屏幕阅读器）
+- `[data-turn-process] > span` — **回合已结束**后，回合过程按钮内的可见文案（0.1.7 起；旧
+  `div[role=status][aria-live=polite]` 已缩成 visuallyHidden，仅供屏幕阅读器）。
+  **0.2.0-rc.1 起该按钮只在 `turn.status === 'closed'` 时渲染** —— 运行中去查它是 0 命中。
+- `[data-chat-running]` — **运行中**状态容器（0.2.0-rc.1 起，转录区底部 RunningStatus，
+  随回合结束卸载）。里面的可见文案**不是文本节点**：官方 `TextShimmer` 把字符串 children
+  渲染成 `data-shimmer-text` **属性** + CSS `::after { content: attr(…) }`，且真实层与扫光层
+  各有一个该属性元素 ⇒ 改写必须**两层同步**（样板：`packages/dsh-turn-status/src/client/patcher.ts`，
+  它的观察器还多听一路 `attributes`）。
 
 官方「加载更早」按钮的定位**按结构**：`[data-chat-flow]` 下**不属于任何 `data-chat-flow-key` 行**的
 包裹层里的第一个 `button`（按文案定位会随语言失效）。
@@ -237,7 +243,9 @@ var(--dsw-alias-button-info-fill)`
    的运行时组件可直接用，**第三方插件 bundle 在运行时也能解析它**（2026-09-18 真机验证，console 零报错）：
    `Button`（primary/ghost/outline/toolbar × md36/sm28）、`Input`、`Checkbox`、
    `Switch`、`Tag`、`StateDot`、`Modal`、`Icon*Outline*`、
-   `TextShimmer`（"运行中"扫光动效，签名只有 `{ children: string; active: boolean; className?: string }`）；
+   `TextShimmer`（"运行中"扫光动效；**0.2.0 起签名放宽**为
+   `{ children: ReactNode; active?: boolean; className?; contentClassName? }`，并且**官方 RunningStatus 自己就用它**
+   —— 字符串 children 走 `data-shimmer-text` 属性 + CSS `::after`，见「稳定 DOM 契约」那条）；
    自己的 `.module.css` 只写布局 + 必要的几何对齐。**动效要挂到官方自有 DOM 节点上时组件用不上**
    （它只能渲染自己的 span）——此时逐字镜像它的 CSS，自己写 `data-text-shimmer` 与
    `--dsh-text-shimmer-spread`（口径见 `docs/lessons-index.md` 2026-09-22 扫光动效条）。
@@ -336,7 +344,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
 
 ## 教训记录（结论速查已外置）
 
-**53 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
+**54 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
 **不进上下文**）。本节只保留入口与维护规则：
 
 - **什么时候去读**：出现"冻结 / 卡顿、滚动位置漂移、功能静默失效（无报错但全灭）、插件没注册 / 没生效、

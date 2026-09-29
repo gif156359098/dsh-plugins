@@ -57,11 +57,11 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.subscribe(refresh), 'dsh-turn-status: locale sync')
 
   /**
-   * 官方状态原文候选（0.1.7-alpha.1 起是两条）：
+   * 官方状态原文候选（0.2.0-rc.1 起仍是两条，但模板键换了命名空间）：
    * - `chat.deepDiving`：**无时长**形态（回合刚开始、时长未知），
    *   zh 「深度求索中」/ en "Deep diving..."；
-   * - `message.turnProcess.deepDivingFor`：**运行中 + 已有时长**形态，
-   *   zh 「深度求索中，用时{duration}」/ en "Deep diving for {duration}"。
+   * - `chat.deepDivingFor`（0.1.7 是 `message.turnProcess.deepDivingFor`）：
+   *   **运行中 + 已有时长**形态，zh 「深度求索中，用时{duration}」/ en "Deep diving for {duration}"。
    *   这里只取 `{duration}` **之前的前缀** —— patcher 按前缀匹配并原样保留其后内容
    *   （也就是真实时长），所以给整条模板反而匹配不上。**英文这条必须给**：它不以
    *   带省略号的 "Deep diving..." 开头，缺了就英文环境永不命中。
@@ -87,16 +87,23 @@ export function apply(ctx: ClientContext): void {
     } catch {
       // 该键不可得：下面还有模板键，最后统一兜底
     }
-    try {
-      const TEMPLATE_KEY = 'message.turnProcess.deepDivingFor'
-      const template = read(TEMPLATE_KEY)
-      if (typeof template === 'string' && template !== '' && template !== TEMPLATE_KEY) {
-        const cut = template.indexOf('{duration}')
-        const prefix = cut > 0 ? template.slice(0, cut) : ''
-        if (prefix.trim() !== '') candidates.push(prefix)
+    // 0.2.0-rc.1 的键是 chat.deepDivingFor；旧的 message.turnProcess.deepDivingFor 在
+    // 0.1.7 上仍有效（跨版本同一份代码）。先新后旧，取到即停 —— 两者的 {duration}
+    // 之前的前缀一致（zh「深度求索中，用时 」/ en "Deep diving for "）。
+    for (const templateKey of ['chat.deepDivingFor', 'message.turnProcess.deepDivingFor']) {
+      try {
+        const template = read(templateKey)
+        if (typeof template === 'string' && template !== '' && template !== templateKey) {
+          const cut = template.indexOf('{duration}')
+          const prefix = cut > 0 ? template.slice(0, cut) : ''
+          if (prefix.trim() !== '') {
+            candidates.push(prefix)
+            break
+          }
+        }
+      } catch {
+        // 该键不可得：继续试下一个
       }
-    } catch {
-      // 模板键不可得：仅用无时长候选
     }
     return candidates.length > 0 ? candidates : DEFAULT_OFFICIAL_STATUS_TEXTS
   }
