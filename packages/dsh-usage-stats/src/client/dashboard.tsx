@@ -480,7 +480,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
                 ))}
               </div>
             </div>
-            {/* P3：趋势图改手写 div 堆叠柱（零依赖）。旧 recharts 的 ChartPanel 保留到 Plan 4 清掉。 */}
+            {/* P3/P4：趋势图是手写 div 堆叠柱（零依赖）。旧 recharts 的 ChartPanel 与 charts.tsx
+                已在 P4 删除，格式函数迁到 format.ts。 */}
             <TrendChart
               buckets={buildTrend(data.daily, prefsSnap.metric)}
               metric={prefsSnap.metric}
