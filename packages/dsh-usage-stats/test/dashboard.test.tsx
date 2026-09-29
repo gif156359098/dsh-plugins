@@ -189,7 +189,7 @@ describe('Dashboard', () => {
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.dashboard)).toBeTruthy()
     })
-    expect(host.querySelectorAll('.' + styles.statCard).length).toBe(4)
+    expect(host.querySelectorAll('[data-usage-tile]').length).toBe(5)
     expect(host.querySelector('svg')).toBeTruthy()
     root.unmount()
   })
@@ -231,7 +231,7 @@ describe('Dashboard', () => {
   it('renders the full UI with zero values and a hint when there are no records', async () => {
     const { host, root } = render({})
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.' + styles.statCard).length).toBe(4)
+      expect(host.querySelectorAll('[data-usage-tile]').length).toBe(5)
     })
     // 轻量提示保留
     expect(host.textContent).toContain('usage-stats.meta.empty')
@@ -239,11 +239,8 @@ describe('Dashboard', () => {
     expect(host.querySelector('[data-usage-trend]')).toBeTruthy()
     expect(host.querySelector('.' + styles.table + ' thead')).toBeTruthy()
     expect(host.querySelectorAll('.' + styles.table + ' tbody tr').length).toBe(0)
-    // 统计卡为 0 值
-    const tokensCard = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
-      (c) => c.querySelector('i')?.textContent === 'usage-stats.tokens',
-    )
-    expect(tokensCard?.querySelector('b')?.textContent).toBe('0')
+    // hero 为 0 值（P4 收尾：统计卡已删，总量数字在 hero 里）
+    expect(host.querySelector('[data-usage-hero] strong')?.textContent).toBe('0')
     root.unmount()
   })
   it('明细表显示供应商显示名、兜底标记与供应商数', async () => {
@@ -311,12 +308,9 @@ describe('Dashboard', () => {
       'usage-stats.table.fallbackTip'.replace('{rules}', 'uino/*, *'),
     )
     expect(mark.title).toBe('usage-stats.table.fallbackTip'.replace('{rules}', 'uino/*, *'))
-    // 统计卡「模型数」副标显示供应商数
-    const modelsCard = Array.from(host.querySelectorAll('.' + styles.statCard)).find(
-      (c) => c.querySelector('i')?.textContent === 'usage-stats.models',
-    )
-    expect(modelsCard?.querySelector('b')?.textContent).toBe('2')
-    expect(modelsCard?.querySelector('em')?.textContent).toBe('usage-stats.providers 2')
+    // 模型数与供应商数各自一个瓦片
+    expect(host.querySelector('[data-usage-tile="models"] b')?.textContent).toBe('2')
+    expect(host.querySelector('[data-usage-tile="providers"] b')?.textContent).toBe('2')
     root.unmount()
   })
   it('catalog 不可用时供应商列回退到 provider id（卡片不空白）', async () => {
@@ -393,13 +387,13 @@ describe('Dashboard', () => {
     resolvers.get('today')!({ ok: true, value: sample })
     // discarding guarantees a fresh load for the current range
     await vi.waitFor(() => expect(summary).toHaveBeenCalledWith('7d'))
-    expect(host.querySelectorAll('.' + styles.statCard).length).toBe(0)
+    expect(host.querySelectorAll('[data-usage-tile]').length).toBe(0)
     resolvers.get('7d')!({ ok: true, value: empty })
     await vi.waitFor(() => {
       expect(host.textContent).toContain('usage-stats.meta.empty')
     })
     // 空数据也渲染完整 UI（数值为 0）
-    expect(host.querySelectorAll('.' + styles.statCard).length).toBe(4)
+    expect(host.querySelectorAll('[data-usage-tile]').length).toBe(5)
     expect(host.querySelector('[data-usage-trend]')).toBeTruthy()
     // one initial today call + one fresh 7d call (the bailed effect call never
     // reached summary)
@@ -441,7 +435,7 @@ describe('Dashboard', () => {
     await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
     resolvers[0]!({ ok: true, value: sample })
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + styles.statCard)).toBeTruthy()
+      expect(host.querySelector('[data-usage-tile]')).toBeTruthy()
     })
     const refreshBtn = Array.from(host.querySelectorAll('button')).find(
       (b) => b.textContent === 'usage-stats.refresh',
@@ -451,7 +445,7 @@ describe('Dashboard', () => {
     await vi.waitFor(() => {
       expect(host.textContent).toContain('usage-stats.error.unavailable')
     })
-    expect(host.querySelector('.' + styles.statCard)).toBeTruthy() // 旧数据保留
+    expect(host.querySelector('[data-usage-tile]')).toBeTruthy() // 旧数据保留
     expect(host.querySelector('.' + styles.retry)).toBeTruthy() // 横幅带重试
     root.unmount()
   })
@@ -580,18 +574,15 @@ describe('Dashboard chart toolbar', () => {
       expect(host.querySelector('.' + styles.toolbar)).toBeTruthy()
     })
     // 默认 K/M：345,000 → 345K
-    const cardOf = () =>
-      Array.from(host.querySelectorAll('.' + styles.statCard)).find(
-        (c) => c.querySelector('i')?.textContent === 'usage-stats.tokens',
-      )
-    expect(cardOf()?.querySelector('b')?.textContent).toBe('345K')
+    const cardOf = () => host.querySelector('[data-usage-hero] strong')
+    expect(cardOf()?.textContent).toBe('345K')
     // 切到 万/亿
     const cnBtn = Array.from(host.querySelectorAll('.' + styles.toolbar + ' button')).find(
       (b) => b.textContent === 'usage-stats.unit.cn',
     ) as HTMLButtonElement
     cnBtn.click()
     await vi.waitFor(() => {
-      expect(cardOf()?.querySelector('b')?.textContent).toBe('34.5万')
+      expect(cardOf()?.textContent).toBe('34.5万')
     })
     root.unmount()
   })

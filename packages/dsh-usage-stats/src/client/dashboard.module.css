@@ -18,10 +18,11 @@
   --ust-off: rgb(65 118 230 / 0.35);
   --ust-peak-soft: rgb(65 118 230 / 0.12);
   --ust-peak-strip: rgb(65 118 230 / 0.07);
-  --ust-heat-1: rgb(65 118 230 / 0.18);
-  --ust-heat-2: rgb(65 118 230 / 0.36);
-  --ust-heat-3: rgb(65 118 230 / 0.58);
-  --ust-heat-4: rgb(65 118 230 / 0.85);
+  /* 热力图配色跟统计页的 emerald 走（原来那套冷蓝是旧图表时代的遗留，整页只有它是蓝的） */
+  --ust-heat-1: rgb(16 185 129 / 0.16);
+  --ust-heat-2: rgb(16 185 129 / 0.34);
+  --ust-heat-3: rgb(16 185 129 / 0.58);
+  --ust-heat-4: rgb(16 185 129 / 0.88);
   --ust-grid: rgb(0 0 0 / 0.06);
   --ust-axis: rgb(0 0 0 / 0.1);
   --ust-tick: rgb(129 133 140);
@@ -517,10 +518,10 @@
   --ust-off: rgb(93 139 235 / 0.4);
   --ust-peak-soft: rgb(93 139 235 / 0.18);
   --ust-peak-strip: rgb(93 139 235 / 0.1);
-  --ust-heat-1: rgb(93 139 235 / 0.22);
-  --ust-heat-2: rgb(93 139 235 / 0.42);
-  --ust-heat-3: rgb(93 139 235 / 0.62);
-  --ust-heat-4: rgb(93 139 235 / 0.88);
+  --ust-heat-1: rgb(52 211 153 / 0.2);
+  --ust-heat-2: rgb(52 211 153 / 0.4);
+  --ust-heat-3: rgb(52 211 153 / 0.62);
+  --ust-heat-4: rgb(52 211 153 / 0.9);
   --ust-grid: rgb(255 255 255 / 0.08);
   --ust-axis: rgb(255 255 255 / 0.14);
   --ust-tick: rgb(255 255 255 / 0.55);

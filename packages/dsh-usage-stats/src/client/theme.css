@@ -26,13 +26,21 @@ body {
   --tt-heat-2: #6ee7b7;
   --tt-heat-3: #34d399;
   --tt-heat-4: #10b981;
-  /* 图表分段色（趋势图堆叠段 / 构成条）。集中在这里，避免散落硬编码色。 */
-  --tt-seg-input: #3b82f6;
-  --tt-seg-cache: #06b6d4;
+  /* 图表分段色（趋势图堆叠段 / 构成条）。集中在这里，避免散落硬编码色。
+     色板以 emerald 打头：原来那套冷蓝/青当主色，整页只有 hero 是绿的，看着像两套设计拼的。 */
+  --tt-seg-input: #10b981;
+  --tt-seg-cache: #14b8a6;
   --tt-seg-output: #f59e0b;
   --tt-seg-reasoning: #8b5cf6;
-  --tt-seg-peak: #f472b6;
-  --tt-seg-off: #2dd4bf;
+  --tt-seg-peak: #10b981;
+  --tt-seg-off: #6ee7b7;
+  /* 分类色板（项目 / 模型构成条按序号取用） */
+  --tt-seg-1: #10b981;
+  --tt-seg-2: #14b8a6;
+  --tt-seg-3: #06b6d4;
+  --tt-seg-4: #8b5cf6;
+  --tt-seg-5: #f59e0b;
+  --tt-seg-6: #ec4899;
   --tt-text-hero: 48px;
   --tt-text-h1: 28px;
   --tt-text-h2: 22px;

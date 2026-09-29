@@ -59,14 +59,13 @@ describe('样式 token 红线（.module.css 源文件）', () => {
     // macOS：hiddenInset 红绿灯固定在左上角，标题要避开（preload 只设 data-platform）
     expect(css).toContain(":global(html[data-platform='darwin']) .head")
   })
-  it('峰/闲胶囊保持图表蓝色系（浅色基准硬编码 65,118,230；闲时走官方中性 token）', () => {
+  it('热力图与统计页同色系（emerald），不再回退到旧图表的冷蓝', () => {
     const css = readCss('dashboard.module.css')
-    // 兼容逗号/空格两种 rgb 语法；守护意图：图表/高峰胶囊保持蓝色系（浅色基准变量
-    // --ust-peak* 仍有 65,118,230），禁止误改绿色；闲时胶囊已收敛为官方中性 token，
-    // 不在此红线范围内。
-    expect(css).toMatch(/65[,\s]+118[,\s]+230/)
-    expect(css).not.toContain('46, 158, 91')
-    expect(css).not.toContain('46 158 91')
+    // P4 收尾：峰/闲胶囊已删（与 hero 的峰谷拆分重复），热力图改跟 theme.css 的 emerald 走。
+    // 这条守卫换成"别再回到冷蓝"，因为整页只有热力图曾经是蓝的，看起来像两套设计拼的。
+    expect(css).toMatch(/--ust-heat-4:\s*rgb\(16 185 129/)
+    expect(css).not.toMatch(/--ust-heat-4:\s*rgb\(65 118 230/)
+    expect(css).not.toMatch(/--ust-heat-4:\s*rgb\(93 139 235/)
   })
   it('统计页样式只用 --tt-* 自定义 token，不散落硬编码色', () => {
     // 硬编码色只允许出现在 theme.css 的 token 定义处（下面单独断言），

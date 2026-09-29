@@ -12,13 +12,14 @@ export interface OverviewProps {
   t: (key: string) => string
 }
 
+/** 分类色板（按序号取用；不是语义色 —— 项目/模型之间只是"不同"，没有语义）。 */
 const MODEL_COLORS = [
-  '--tt-seg-input',
-  '--tt-seg-cache',
-  '--tt-seg-output',
-  '--tt-seg-reasoning',
-  '--tt-seg-peak',
-  '--tt-seg-off',
+  '--tt-seg-1',
+  '--tt-seg-2',
+  '--tt-seg-3',
+  '--tt-seg-4',
+  '--tt-seg-5',
+  '--tt-seg-6',
 ]
 
 /** 把路径截成末段（项目卡与构成条共用）。 */
@@ -49,13 +50,13 @@ export function Overview({ data, unit, dim, onDim, t }: OverviewProps): JSX.Elem
               key: 'main',
               label: t('usage-stats.dim.main'),
               value: data.byDepth.main.tokens,
-              colorVar: '--tt-seg-input',
+              colorVar: '--tt-seg-1',
             },
             {
               key: 'sub',
               label: t('usage-stats.dim.sub'),
               value: data.byDepth.subagent.tokens,
-              colorVar: '--tt-seg-output',
+              colorVar: '--tt-seg-2',
             },
           ]
 

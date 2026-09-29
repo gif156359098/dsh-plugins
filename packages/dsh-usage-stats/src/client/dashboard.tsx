@@ -32,12 +32,6 @@ export interface DashboardDeps {
 
 const RANGES: Range[] = ['today', '7d', '30d', 'all']
 
-// 统计卡线性图标（16 viewBox、1.5 描边，与 trigger 图标同风格）
-const ICON_COST = 'M4.5 2.5L8 6.5l3.5-4 M3.5 6.5h9 M8 6.5V13'
-const ICON_TOKENS = 'M3.5 3.2h9 M8 3.2v9.6'
-const ICON_REQUESTS =
-  'M5 3.5v9 M5 3.5 2.8 5.7 M5 3.5 7.2 5.7 M11 12.5v-9 M11 12.5l-2.2-2.2 M11 12.5l2.2-2.2'
-const ICON_MODELS = 'M8 1.8l5.5 3.2v6L8 14.2 2.5 11V5z M8 1.8v6 M2.5 5l5.5 3.2L13.5 5'
 // 刷新：顺时针圆箭头
 const ICON_REFRESH = 'M13.5 8A5.5 5.5 0 1 1 8 2.5c1.54 0 2.94.62 3.96 1.63L13.5 5.5 M13.5 2.5v3h-3'
 
@@ -122,89 +116,6 @@ const Header = memo(function Header(props: {
         </svg>
       </button>
     </header>
-  )
-})
-
-const StatsCards = memo(function StatsCards(props: {
-  t: (k: string) => string
-  data: UsageSummary
-  unit: TokenUnit
-}): JSX.Element {
-  const { t, data, unit } = props
-  return (
-    <div className={styles.cards}>
-      <div className={styles.statCard}>
-        <i>
-          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d={ICON_COST}
-              stroke="currentColor"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {t('usage-stats.cost.total')}
-        </i>
-        <b>{formatYuan(data.totals.cost)}</b>
-      </div>
-      <div className={styles.statCard}>
-        <i>
-          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d={ICON_TOKENS}
-              stroke="currentColor"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {t('usage-stats.tokens')}
-        </i>
-        <b>{fmtTokens(data.totals.tokens, unit)}</b>
-        <em>
-          {'in ' +
-            fmtTokens(data.totals.cacheRead + data.totals.input, unit) +
-            ' / out ' +
-            fmtTokens(data.totals.output, unit)}
-        </em>
-      </div>
-      <div className={styles.statCard}>
-        <i>
-          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d={ICON_REQUESTS}
-              stroke="currentColor"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {t('usage-stats.requests')}
-        </i>
-        <b>{String(data.totals.requests)}</b>
-      </div>
-      <div className={styles.statCard}>
-        <i>
-          <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d={ICON_MODELS}
-              stroke="currentColor"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {t('usage-stats.models')}
-        </i>
-        <b>{String(data.byModel.length)}</b>
-        <em>
-          {t('usage-stats.providers') +
-            ' ' +
-            String(new Set(data.byModel.map((m) => m.provider)).size)}
-        </em>
-      </div>
-    </div>
   )
 })
 
@@ -439,15 +350,8 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
           )}
           <Overview data={data} unit={prefsSnap.unit} dim={dim} onDim={setDim} t={t} />
           <div className={styles.content}>
-            <div className={styles.pills}>
-              <span className={`${styles.pill} ${styles.pillPeak}`}>
-                {t('usage-stats.cost.peak') + ' ' + formatYuan(data.totals.costPeak)}
-              </span>
-              <span className={`${styles.pill} ${styles.pillOff}`}>
-                {t('usage-stats.cost.off') + ' ' + formatYuan(data.totals.costOff)}
-              </span>
-            </div>
-            <StatsCards t={t} data={data} unit={prefsSnap.unit} />
+            {/* 峰/闲胶囊与四张统计卡已删除：与 Overview 的 hero（自带峰谷拆分）和瓦片组重复，
+                同一批数字在页面上出现两遍。组件定义暂留，等确认没有别的引用再一并清掉。 */}
             <div className={styles.toolbar}>
               <div className={styles.seg}>
                 {(['cost', 'tokens'] as ChartMetric[]).map((m) => (

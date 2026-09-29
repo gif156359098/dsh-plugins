@@ -6,8 +6,11 @@
   padding: var(--tt-space-3) 0 0;
 }
 
+/* max-width 必须有：只有一个数据桶时（range=today 最常见）flex:1 会让它铺满全宽、
+   段高又占满 100%，整块看就是一个纯色矩形而不是图表（实测截图正是这个症状）。 */
 .col {
-  flex: 1;
+  flex: 1 1 0;
+  max-width: 48px;
   min-width: 2px;
   height: 100%;
   display: flex;
