@@ -79,6 +79,10 @@ export function buildHeatmap(daily: UsageDayRow[], now: number, metric: ChartMet
     todayMs - (HEATMAP_WINDOW_DAYS - 1) * DAY_MS - ((weekdayOf(startKey) + 6) % 7) * DAY_MS
   const weeks: HeatCell[][] = []
   const monthLabels: Array<string | null> = []
+  // 必须拿"上一个非空月份"比，不能拿 monthLabels 的最后一项比 ——
+  // 最后一项在重复列上是 null，'2026-03' === null 为假，会把同一个月份每隔一列重推一次
+  // （症状：热力图顶部出现「4月 4月 5月 5月 …」，截图实测踩到）。
+  let lastMonth = ''
   for (let cursor = monday; cursor <= todayMs; cursor += 7 * DAY_MS) {
     const col: HeatCell[] = []
     for (let r = 0; r < 7; r++) {
@@ -93,7 +97,8 @@ export function buildHeatmap(daily: UsageDayRow[], now: number, metric: ChartMet
     }
     weeks.push(col)
     const month = col[0].date.slice(0, 7)
-    monthLabels.push(month === monthLabels[monthLabels.length - 1] ? null : month)
+    monthLabels.push(month === lastMonth ? null : month)
+    lastMonth = month
   }
 
   let max = 0
@@ -186,19 +191,25 @@ export const Heatmap = memo(function Heatmap(props: HeatmapProps): JSX.Element {
           gridTemplateColumns: `auto repeat(${data.weeks.length}, minmax(12px, 1fr))`,
         }}
       >
-        {data.weeks.map((col, ci) => (
-          <span
-            key={'m' + ci}
-            className={styles.monthLabel}
-            style={{
-              // 同月连续列跨 2 列显示（放得下 "Aug"/“8月”）；跨月边界列 span 1
-              gridColumn: `${ci + 2} / span ${data.monthLabels[ci + 1] === null ? 2 : 1}`,
-              gridRow: 1,
-            }}
-          >
-            {monthLabel(data.monthLabels[ci])}
-          </span>
-        ))}
+        {data.weeks.map((col, ci) => {
+          // 只在月份变化的那一列出标签，并跨满该月的各列（GitHub 式）。
+          // 原来是无条件每列都渲染、靠 span 2 硬撑，重复月份照样上屏。
+          const label = data.monthLabels[ci]
+          if (label === null) return null
+          let span = 1
+          while (ci + span < data.monthLabels.length && data.monthLabels[ci + span] === null) {
+            span++
+          }
+          return (
+            <span
+              key={'m' + ci}
+              className={styles.monthLabel}
+              style={{ gridColumn: `${ci + 2} / span ${span}`, gridRow: 1 }}
+            >
+              {monthLabel(label)}
+            </span>
+          )
+        })}
         {['mon', 'wed', 'fri'].map((k, i) => (
           <span
             key={'w' + k}

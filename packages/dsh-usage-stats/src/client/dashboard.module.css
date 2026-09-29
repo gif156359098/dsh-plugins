@@ -240,8 +240,9 @@
 .content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: clamp(920px, 62vw, 1240px);
+  /* 统一节奏：所有区块共用同一组间距与同一左边界 */
+  gap: var(--tt-space-4);
+  max-width: min(1400px, 100%);
   margin: 0 auto;
   width: 100%;
 }
@@ -405,13 +406,13 @@
 
 /* ---------- 最近 26 周用量热力图（GitHub/ZCode 风格方块表） ---------- */
 .heatmap {
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-3);
-  padding: 16px 20px;
+  border: 1px solid var(--tt-border-soft);
+  border-radius: var(--tt-radius-lg);
+  background: var(--tt-bg-raised);
+  padding: var(--tt-space-4);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--tt-space-3);
 }
 .heatmapHead {
   display: flex;
@@ -421,10 +422,12 @@
   flex-wrap: wrap;
 }
 .heatmapTitle {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--tt-text-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   margin: 0;
-  color: var(--dsw-alias-label-primary);
+  color: var(--tt-text);
+  text-transform: uppercase;
 }
 .legend {
   display: flex;
@@ -462,18 +465,18 @@
   border-radius: 6px;
 }
 .heatmapGrid:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline: 2px solid var(--tt-brand);
   outline-offset: 4px;
 }
 .monthLabel {
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--tt-text-label);
+  color: var(--tt-text-tertiary);
   line-height: 1;
   white-space: nowrap;
 }
 .dayLabel {
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--tt-text-label);
+  color: var(--tt-text-tertiary);
   line-height: 1;
 }
 .cell {
@@ -493,7 +496,7 @@
 }
 /* 无记录日：浅灰底（interactive-bg-hover 与背景有色差，GitHub 同款形态） */
 .l0 {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--tt-bg-sunken);
 }
 .l1 {
   background: var(--ust-heat-1);

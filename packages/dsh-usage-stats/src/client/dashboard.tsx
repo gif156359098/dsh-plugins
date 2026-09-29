@@ -348,44 +348,15 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
           {data.totals.requests === 0 && (
             <div className={styles.hint}>{t('usage-stats.meta.empty')}</div>
           )}
-          <Overview data={data} unit={prefsSnap.unit} dim={dim} onDim={setDim} t={t} />
+          {/* Overview 放进 .content：否则 hero/瓦片通栏、而下面的卡片被 max-width 居中收窄，
+              两者左边界对不齐（截图实测）。 */}
           <div className={styles.content}>
+            <Overview data={data} unit={prefsSnap.unit} dim={dim} onDim={setDim} t={t} />
             {/* 峰/闲胶囊与四张统计卡已删除：与 Overview 的 hero（自带峰谷拆分）和瓦片组重复，
                 同一批数字在页面上出现两遍。组件定义暂留，等确认没有别的引用再一并清掉。 */}
-            <div className={styles.toolbar}>
-              <div className={styles.seg}>
-                {(['cost', 'tokens'] as ChartMetric[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-pressed={m === prefsSnap.metric}
-                    className={`${styles.segItem}${m === prefsSnap.metric ? ' ' + styles.segActive : ''}`}
-                    onClick={() => prefs.setMetric(m)}
-                  >
-                    {t('usage-stats.metric.' + m)}
-                  </button>
-                ))}
-              </div>
-              {/* 「柱状/折线」切换已移除：P3 起趋势图只有一种形态（手写堆叠柱），
-                  留着它就是一个点了没反应的死控件。prefs.chart 字段暂时保留在存储里，
-                  等确认不再需要折线形态时一并删掉。 */}
-              {/* ust-segAuto 为纯标记类（CSS 无对应规则），保持字面量 */}
-              <div className={`${styles.seg} ust-segAuto`}>
-                {(['km', 'cn'] as TokenUnit[]).map((u) => (
-                  <button
-                    key={u}
-                    type="button"
-                    aria-pressed={u === prefsSnap.unit}
-                    className={`${styles.segItem}${u === prefsSnap.unit ? ' ' + styles.segActive : ''}`}
-                    onClick={() => prefs.setUnit(u)}
-                  >
-                    {t('usage-stats.unit.' + u)}
-                  </button>
-                ))}
-              </div>
-            </div>
             {/* P3/P4：趋势图是手写 div 堆叠柱（零依赖）。旧 recharts 的 ChartPanel 与 charts.tsx
-                已在 P4 删除，格式函数迁到 format.ts。 */}
+                已在 P4 删除，格式函数迁到 format.ts。
+                口径/单位切换放进图表标题行 —— 控件紧贴它控制的东西，不再浮在两段之间。 */}
             <TrendChart
               // 今日看小时粒度（日粒度只有一根柱，整行就一个色块）；其余范围看日粒度
               buckets={
@@ -396,6 +367,39 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
               metric={prefsSnap.metric}
               unit={prefsSnap.unit}
               t={t}
+              controls={
+                <div className={styles.toolbar}>
+                  <div className={styles.seg}>
+                    {(['cost', 'tokens'] as ChartMetric[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={m === prefsSnap.metric}
+                        className={`${styles.segItem}${m === prefsSnap.metric ? ' ' + styles.segActive : ''}`}
+                        onClick={() => prefs.setMetric(m)}
+                      >
+                        {t('usage-stats.metric.' + m)}
+                      </button>
+                    ))}
+                  </div>
+                  {/*「柱状/折线」切换已移除：趋势图只有一种形态，留着就是点了没反应的死控件。
+                      prefs.chart 字段暂留存储，等确认不需要折线时一并删。 */}
+                  {/* ust-segAuto 为纯标记类（CSS 无对应规则），保持字面量 */}
+                  <div className={`${styles.seg} ust-segAuto`}>
+                    {(['km', 'cn'] as TokenUnit[]).map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        aria-pressed={u === prefsSnap.unit}
+                        className={`${styles.segItem}${u === prefsSnap.unit ? ' ' + styles.segActive : ''}`}
+                        onClick={() => prefs.setUnit(u)}
+                      >
+                        {t('usage-stats.unit.' + u)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              }
             />
             {/* 热力图：独立 all 数据源，不随主面板 range 切换；首载失败时轻量提示 */}
             {heatSnap.error !== null && heatSnap.data === null && (

@@ -1,26 +1,90 @@
-.chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 160px;
-  padding: var(--tt-space-3) 0 0;
+.card {
+  background: var(--tt-bg-raised);
+  border: 1px solid var(--tt-border-soft);
+  border-radius: var(--tt-radius-lg);
+  padding: var(--tt-space-4);
 }
 
-/* max-width 必须有：只有一个数据桶时（range=today 最常见）flex:1 会让它铺满全宽、
-   段高又占满 100%，整块看就是一个纯色矩形而不是图表（实测截图正是这个症状）。 */
+.head {
+  align-items: baseline;
+  display: flex;
+  gap: var(--tt-space-3);
+  justify-content: space-between;
+  padding-bottom: var(--tt-space-3);
+}
+
+.title {
+  color: var(--tt-text);
+  font-size: var(--tt-text-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.headRight {
+  align-items: center;
+  display: flex;
+  gap: var(--tt-space-3);
+}
+
+.peak {
+  color: var(--tt-text-tertiary);
+  font-size: var(--tt-text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.plot {
+  position: relative;
+}
+
+/* 三条水平网格线（0 / 50% / 100%）：给柱子量度参照，否则小数据看着像浮着 */
+.grid {
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.grid i {
+  border-top: 1px dashed var(--tt-border-soft);
+  display: block;
+  height: 0;
+}
+
+.grid i:first-child {
+  border-top-color: var(--tt-border);
+  border-top-style: solid;
+}
+
+.chart {
+  align-items: flex-end;
+  display: flex;
+  gap: 2px;
+  height: 132px;
+  position: relative;
+}
+
+/* max-width 必须有：只有一个数据桶时 flex:1 会让它铺满全宽、段高又占满 100%，
+   整块看就是一个纯色矩形而不是图表。 */
 .col {
+  border-radius: 2px 2px 0 0;
+  display: flex;
   flex: 1 1 0;
+  flex-direction: column-reverse;
+  height: 100%;
   max-width: 48px;
   min-width: 2px;
-  height: 100%;
-  display: flex;
-  flex-direction: column-reverse;
-  border-radius: var(--tt-radius-sm) var(--tt-radius-sm) 0 0;
   overflow: hidden;
 }
 
 .col:hover {
-  filter: brightness(1.1);
+  filter: brightness(1.15);
 }
 
 .seg {
@@ -28,13 +92,19 @@
 }
 
 .empty {
-  height: 160px;
+  color: var(--tt-text-tertiary);
+  font-size: var(--tt-text-caption);
+  padding: var(--tt-space-5) 0;
+  text-align: center;
 }
 
+/* X 轴：两端对齐，与柱列共用同一段宽度 */
 .axis {
-  display: flex;
-  justify-content: space-between;
+  border-top: 1px solid var(--tt-border);
   color: var(--tt-text-tertiary);
+  display: flex;
   font-size: var(--tt-text-label);
-  padding-top: var(--tt-space-1);
+  font-variant-numeric: tabular-nums;
+  justify-content: space-between;
+  padding-top: var(--tt-space-2);
 }
