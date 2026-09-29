@@ -1,4 +1,6 @@
+/* 绘图区高度：Y 轴数值与网格线都按它对齐 */
 .card {
+  --trend-h: 148px;
   background: var(--tt-bg-raised);
   border: 1px solid var(--tt-border-soft);
   border-radius: var(--tt-radius-lg);
@@ -10,14 +12,14 @@
   display: flex;
   gap: var(--tt-space-3);
   justify-content: space-between;
-  padding-bottom: var(--tt-space-3);
+  padding-bottom: var(--tt-space-4);
 }
 
 .title {
   color: var(--tt-text);
   font-size: var(--tt-text-caption);
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   margin: 0;
   text-transform: uppercase;
 }
@@ -34,11 +36,36 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Y 轴与绘图区并排；X 轴放在绘图区内部，保证与柱列严格同宽 */
 .plot {
+  display: flex;
+  gap: var(--tt-space-2);
+}
+
+.yAxis {
+  color: var(--tt-text-tertiary);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  font-size: var(--tt-text-label);
+  font-variant-numeric: tabular-nums;
+  height: var(--trend-h);
+  justify-content: space-between;
+  min-width: 3.5em;
+  text-align: right;
+}
+
+.plotArea {
+  flex: 1;
+  min-width: 0;
+}
+
+.chartWrap {
+  height: var(--trend-h);
   position: relative;
 }
 
-/* 三条水平网格线（0 / 50% / 100%）：给柱子量度参照，否则小数据看着像浮着 */
+/* 三条水平网格线（0 / 50% / 100%）：与左侧 Y 轴数值一一对应 */
 .grid {
   bottom: 0;
   display: flex;
@@ -65,22 +92,29 @@
 .chart {
   align-items: flex-end;
   display: flex;
-  gap: 2px;
-  height: 132px;
+  gap: 3px;
+  height: 100%;
   position: relative;
 }
 
 /* max-width 必须有：只有一个数据桶时 flex:1 会让它铺满全宽、段高又占满 100%，
    整块看就是一个纯色矩形而不是图表。 */
 .col {
-  border-radius: 2px 2px 0 0;
+  border-radius: 3px 3px 0 0;
   display: flex;
   flex: 1 1 0;
   flex-direction: column-reverse;
   height: 100%;
-  max-width: 48px;
-  min-width: 2px;
+  max-width: 40px;
+  min-width: 3px;
   overflow: hidden;
+}
+
+/* 空桶给一条极淡的轨道：24 小时里只有 3 小时有数据时，时间轴才读得出来 */
+.colEmpty {
+  background: var(--tt-bg-sunken);
+  border-radius: 2px;
+  height: 3px;
 }
 
 .col:hover {
@@ -98,7 +132,6 @@
   text-align: center;
 }
 
-/* X 轴：两端对齐，与柱列共用同一段宽度 */
 .axis {
   border-top: 1px solid var(--tt-border);
   color: var(--tt-text-tertiary);

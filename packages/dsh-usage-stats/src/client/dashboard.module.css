@@ -451,18 +451,16 @@
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
 }
-/* 列宽 minmax(12px, 1fr)：铺满网格但以 max-width 封顶（约 22px/格，
-   介于全宽巨块与 12px 过小之间）；网格在卡片内居中；格子 aspect-ratio 1 保持正方形 */
+/* 铺满卡片宽度：原来的 max-width 700px + margin auto 让网格在大屏上被居中收窄，
+   两侧各留 300~400px 空白（截图实测），是「大片空白」的主要来源。
+   格子用 aspect-ratio 1 但 max-height 22px 封顶 ⇒ 宽屏下是扁矩形、窄屏下退回正方形。 */
 .heatmapGrid {
-  display: grid;
-  grid-template-rows: 20px repeat(7, auto);
-  gap: 3px;
-  width: 100%;
-  max-width: 700px;
-  margin: 0 auto;
   align-items: center;
-  /* 键盘焦点（单一可聚焦单元：栅格焦点承载整块语义） */
   border-radius: 6px;
+  display: grid;
+  gap: 3px;
+  grid-template-rows: 20px repeat(7, auto);
+  width: 100%;
 }
 .heatmapGrid:focus-visible {
   outline: 2px solid var(--tt-brand);
@@ -480,8 +478,9 @@
   line-height: 1;
 }
 .cell {
-  /* 宽高比 1:1：宽度由 grid 列决定，高度自动跟随 */
+  /* 宽度由 grid 列决定；宽屏下由 max-height 封顶成扁矩形，避免 7 行撑出 350px 高 */
   aspect-ratio: 1;
+  max-height: 22px;
   border-radius: 3px;
   background: transparent;
   /* 内描边（inset box-shadow）：绘制在格子内部，不被滚动容器裁剪、

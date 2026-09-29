@@ -22,10 +22,10 @@ const SEG_VAR: Record<string, string> = {
   off: '--tt-seg-off',
 }
 
-/** X 轴刻度：均匀取至多 5 个位置，避免 24 根柱挤满标签。 */
+/** X 轴刻度：均匀取至多 6 个位置，避免 24 根柱挤满标签。 */
 function ticksOf(buckets: readonly TrendBucket[]): string[] {
   if (buckets.length === 0) return []
-  const want = Math.min(5, buckets.length)
+  const want = Math.min(6, buckets.length)
   const out: string[] = []
   for (let i = 0; i < want; i++) {
     const idx = Math.round((i * (buckets.length - 1)) / Math.max(1, want - 1))
@@ -37,8 +37,9 @@ function ticksOf(buckets: readonly TrendBucket[]): string[] {
 /**
  * 手写堆叠柱趋势图（零依赖，替代 recharts）。
  *
- * 图表解剖（P4 视觉修复）：卡片外壳 + 标题行（含峰值与位置）+ 0/50/100% 网格线 + 基线 + X 轴刻度。
- * 之前只有一堆浮在页面背景上的柱子，没有基线也没有量度参照，数据少时看着像排版坏了。
+ * 图表解剖：**Y 轴数值**（0 / 半程 / 峰值）+ 网格线 + 基线 + X 轴刻度 + 卡片标题行。
+ * Y 轴数值是这一版补的 —— 之前只有三条悬空的虚线，没有任何量度，柱子多高全靠猜。
+ * X 轴与绘图区共用同一个 flex 容器，保证刻度与柱列严格同宽对齐。
  *
  * `data-usage-trend` / `data-trend-bar` / `data-trend-seg` 是稳定 DOM 契约。
  * a11y：除色相外还有逐柱 `title`（精确值）与 `aria-label`（峰值摘要），不靠颜色单独传意。
@@ -71,55 +72,62 @@ export function TrendChart({ buckets, metric, unit, controls, t }: TrendChartPro
           {t('usage-stats.trend.empty')}
         </p>
       ) : (
-        <>
-          <div className={styles.plot}>
-            {/* 网格线：纯装饰，不给屏幕阅读器 */}
-            <div className={styles.grid} aria-hidden="true">
-              <i />
-              <i />
-              <i />
+        <div className={styles.plot}>
+          {/* Y 轴数值：与网格线同一组 0 / 50% / 100% 位置 */}
+          <div className={styles.yAxis} aria-hidden="true">
+            <span>{fmt(max)}</span>
+            <span>{max > 0 ? fmt(max / 2) : ''}</span>
+            <span>0</span>
+          </div>
+          <div className={styles.plotArea}>
+            <div className={styles.chartWrap}>
+              <div className={styles.grid} aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </div>
+              <div
+                className={styles.chart}
+                role="img"
+                aria-label={t('usage-stats.trend.title') + ' ' + fmt(max)}
+              >
+                {buckets.map((b) => (
+                  <div
+                    key={b.day}
+                    className={styles.col + (b.segments.length === 0 ? ' ' + styles.colEmpty : '')}
+                    data-trend-bar={b.day}
+                    title={
+                      b.day +
+                      '\n' +
+                      fmt(b.total) +
+                      (b.segments.length > 0
+                        ? '\n' +
+                          b.segments.map((s) => segLabel(s.key) + ' ' + fmt(s.value)).join('\n')
+                        : '')
+                    }
+                  >
+                    {b.segments.map((s) => (
+                      <div
+                        key={s.key}
+                        className={styles.seg}
+                        data-trend-seg={s.key}
+                        style={{
+                          height: segmentRatio(s.value, max) * 100 + '%',
+                          background: 'var(' + SEG_VAR[s.key] + ')',
+                        }}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
             </div>
-            <div
-              className={styles.chart}
-              role="img"
-              aria-label={t('usage-stats.trend.title') + ' ' + fmt(max)}
-            >
-              {buckets.map((b) => (
-                <div
-                  key={b.day}
-                  className={styles.col}
-                  data-trend-bar={b.day}
-                  title={
-                    b.day +
-                    '\n' +
-                    fmt(b.total) +
-                    (b.segments.length > 0
-                      ? '\n' +
-                        b.segments.map((s) => segLabel(s.key) + ' ' + fmt(s.value)).join('\n')
-                      : '')
-                  }
-                >
-                  {b.segments.map((s) => (
-                    <div
-                      key={s.key}
-                      className={styles.seg}
-                      data-trend-seg={s.key}
-                      style={{
-                        height: segmentRatio(s.value, max) * 100 + '%',
-                        background: 'var(' + SEG_VAR[s.key] + ')',
-                      }}
-                    />
-                  ))}
-                </div>
+            <div className={styles.axis} aria-hidden="true">
+              {ticksOf(buckets).map((label, i) => (
+                <span key={label + String(i)}>{label}</span>
               ))}
             </div>
           </div>
-          <div className={styles.axis} aria-hidden="true">
-            {ticksOf(buckets).map((label, i) => (
-              <span key={label + String(i)}>{label}</span>
-            ))}
-          </div>
-        </>
+        </div>
       )}
     </section>
   )

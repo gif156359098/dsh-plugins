@@ -26,21 +26,24 @@ body {
   --tt-heat-2: #6ee7b7;
   --tt-heat-3: #34d399;
   --tt-heat-4: #10b981;
-  /* 图表分段色（趋势图堆叠段 / 构成条）。集中在这里，避免散落硬编码色。
-     色板以 emerald 打头：原来那套冷蓝/青当主色，整页只有 hero 是绿的，看着像两套设计拼的。 */
-  --tt-seg-input: #10b981;
-  --tt-seg-cache: #14b8a6;
-  --tt-seg-output: #f59e0b;
-  --tt-seg-reasoning: #8b5cf6;
+  /* 图表分段色。两条硬规则：
+     ① 占比最大的段必须是品牌 emerald —— 原来 input/cache 用 emerald+teal，而 cache 常占 98%，
+        整张图读出来是 teal，既不是品牌色也不是明确的对立色（用户反馈「配色有点怪」）。
+        现在 cache=emerald（它本就代表便宜，语义也对），图表整体自然读成品牌绿。
+     ② 相邻段必须区分得开：emerald 与 teal 挨着几乎分不出来，改用色相拉开。 */
+  --tt-seg-cache: #10b981;
+  --tt-seg-input: #f59e0b;
+  --tt-seg-output: #38bdf8;
+  --tt-seg-reasoning: #a78bfa;
   --tt-seg-peak: #10b981;
-  --tt-seg-off: #6ee7b7;
-  /* 分类色板（项目 / 模型构成条按序号取用） */
+  --tt-seg-off: #047857;
+  /* 分类色板（项目 / 模型构成条按序号取用）：六色互不相邻，2~3 段时也分得清 */
   --tt-seg-1: #10b981;
-  --tt-seg-2: #14b8a6;
-  --tt-seg-3: #06b6d4;
-  --tt-seg-4: #8b5cf6;
-  --tt-seg-5: #f59e0b;
-  --tt-seg-6: #ec4899;
+  --tt-seg-2: #38bdf8;
+  --tt-seg-3: #f59e0b;
+  --tt-seg-4: #a78bfa;
+  --tt-seg-5: #f472b6;
+  --tt-seg-6: #94a3b8;
   --tt-text-hero: 48px;
   --tt-text-h1: 28px;
   --tt-text-h2: 22px;
