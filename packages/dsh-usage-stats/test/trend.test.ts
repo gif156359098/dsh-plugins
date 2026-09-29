@@ -82,6 +82,26 @@ describe('buildTrend（P3 Task 3）', () => {
     expect(r[0].total).toBe(0)
   })
 
+  it('buildTrendHourly：宿主未提供分量字段时退回峰谷分段（版本错配兜底）', () => {
+    // client 半热更 / host 半要重启，中间宿主发来的 hourly 没有 input 等字段
+    const hours = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      tokens: hour === 9 ? 1000 : 0,
+      cost: hour === 9 ? 5 : 0,
+      tokenPeak: hour === 9 ? 1000 : 0,
+      tokenOff: 0,
+      costPeak: hour === 9 ? 5 : 0,
+      costOff: 0,
+    })) as never
+    const r = buildTrendHourly(hours, 'tokens')
+    // token 口径的兜底必须取 tokenPeak/tokenOff（不是 costPeak —— 口径要跟着 metric 走）
+    expect(r[9].segments.map((s) => s.key)).toEqual(['peak'])
+    expect(r[9].total).toBe(1000)
+    expect(r[0].segments).toEqual([])
+    // cost 口径走 costPeak/costOff
+    expect(buildTrendHourly(hours, 'cost')[9].total).toBe(5)
+  })
+
   it('maxTotal 取最大桶；segmentRatio 夹到 0..1 且对非法输入退化为 0', () => {
     const r = buildTrend([row({ input: 5 }), row({ input: 50 })], 'tokens')
     const max = maxTotal(r)

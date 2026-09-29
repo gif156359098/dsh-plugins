@@ -59,18 +59,27 @@ export function buildTrendHourly(
   metric: TrendMetric,
 ): TrendBucket[] {
   return hourly.map((row) => {
+    // 版本错配兜底：client 半热更、host 半要重启，中间这段时间宿主发来的 hourly
+    // 没有分量字段（P4 才补的）。此时退回峰谷分段，而不是画一排空柱让人以为图表坏了。
+    const hasComponents = typeof row.input === 'number'
     const segments: TrendSegment[] =
       metric === 'cost'
         ? [
             { key: 'peak', value: row.costPeak },
             { key: 'off', value: row.costOff },
           ]
-        : [
-            { key: 'input', value: row.input },
-            { key: 'cache', value: row.cacheRead },
-            { key: 'output', value: row.output },
-            { key: 'reasoning', value: row.reasoning },
-          ]
+        : hasComponents
+          ? [
+              { key: 'input', value: row.input },
+              { key: 'cache', value: row.cacheRead },
+              { key: 'output', value: row.output },
+              { key: 'reasoning', value: row.reasoning },
+            ]
+          : // 宿主没有分量字段：退回 token 峰谷（**不是** costPeak —— 口径必须跟着 metric 走）
+            [
+              { key: 'peak', value: row.tokenPeak },
+              { key: 'off', value: row.tokenOff },
+            ]
     const kept = segments.filter((s) => s.value > 0)
     return {
       day: String(row.hour).padStart(2, '0'),
