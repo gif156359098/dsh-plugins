@@ -77,8 +77,8 @@ describe.skipIf(!REAL)('真实语料端到端', () => {
       const Backend = (await import('@deepseek-ai/dsh-session-persistence-jsonl')).default
       const { Context } = await import('@deepseek-ai/cordis')
       const ctx = new Context()
-      await ctx.plugin(Backend as never, { root: ROOT, compression: 'zstd' })
-      const persistence = ctx.get('sessionPersistence') as {
+      await ctx.plugin(Backend as never, { root: ROOT, compression: 'zstd' } as never)
+      const persistence = ctx.get('sessionPersistence') as unknown as {
         open(id: string, access: 'read'): Promise<{
           header: Record<string, unknown>
           inheritedEventCount?: number

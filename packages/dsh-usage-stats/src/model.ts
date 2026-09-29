@@ -88,8 +88,11 @@ export function numOrZero(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0
 }
 
-/** 本插件 token 口径：含 cacheWrite、不含 reasoning（spec §6 规则 6）。 */
-export function rowTokens(r: UsageRow): number {
+/** 本插件 token 口径：含 cacheWrite、不含 reasoning（spec §6 规则 6）。
+ * 参数刻意放宽到四个计数字段：UsageRow 与 AggBucket 都能直接传（后者没有 time）。 */
+export function rowTokens(
+  r: Pick<UsageRow, 'input' | 'cacheRead' | 'cacheWrite' | 'output'>,
+): number {
   return r.input + r.cacheRead + r.cacheWrite + r.output
 }
 

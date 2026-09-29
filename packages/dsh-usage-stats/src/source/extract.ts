@@ -14,6 +14,8 @@ export interface EventDataLike {
   message?: {
     source?: { kind?: string; provider?: string; model?: string }
   }
+  /** 仅 session/end-seed 携带：标记继承前缀切点（spec §6 规则 3）。 */
+  inherited?: unknown
 }
 
 export interface EventLike {
