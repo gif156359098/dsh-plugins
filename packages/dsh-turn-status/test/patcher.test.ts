@@ -523,13 +523,23 @@ describe('状态文案无动效痕迹（与官方静态文字一致）', () => {
 
 /**
  * 0.2.0-rc.1 状态锚点二次迁移：运行中的状态从回合过程按钮搬到转录区底部的
- * `RunningStatus`（`<div data-chat-running>`），且可见文案**不再在文本节点里** ——
- * 官方 primitives 的 `TextShimmer` 把字符串 children 渲染成
- * `data-shimmer-text` 属性 + CSS `::after { content: attr(...) }`，
- * 真实层与扫光层各有一个属性元素。旧选择器 + 文本节点匹配会让插件在真实会话里
- * **再次完全静默失效**（0.2.0 运行中根本没有 `[data-turn-process]`）。
+ * `RunningStatus`（`<div data-chat-running>`）。官方 primitives 的 `TextShimmer`
+ * 把字符串 children 渲染成**两层**（2026-09-29 用官方组件实渲染 dump 核实）：
+ *
+ * ```html
+ * <span class="_root" data-shimmer="true">
+ *   <span class="_content"><span class="_text">深度求索中，用时 12s</span></span>  ← 真实层：文本节点
+ *   <span class="_decoration" aria-hidden inert><span class="_sweep">
+ *     <span class="_content _highlight"><span class="_text" data-shimmer-text="…"></span></span>
+ *   </span></span>                                                             ← 扫光层：属性
+ * </span>
+ * ```
+ *
+ * 只认「`[data-turn-process] > span` + 文本节点」的旧实现在运行中 0 命中；而只认
+ * `data-shimmer-text` 属性的那一版**只改到 aria-hidden 的扫光层**、用户可见的真实层
+ * 一字未变（线上表现为「插件装了但完全没效果」）。fixture 必须照真实结构复刻。
  */
-describe('0.2.0-rc.1 运行状态锚点（data-chat-running + data-shimmer-text）', () => {
+describe('0.2.0-rc.1 运行状态锚点（data-chat-running + TextShimmer 双层）', () => {
   function setupFlow(): HTMLElement {
     const flow = document.createElement('div')
     flow.setAttribute('data-chat-flow', '')
@@ -537,8 +547,18 @@ describe('0.2.0-rc.1 运行状态锚点（data-chat-running + data-shimmer-text�
     return flow
   }
 
-  /** RunningStatus 的最小真实形态：容器 + 屏幕阅读器层 + TextShimmer 的真实层/扫光层。 */
-  function makeRunningHost(text: string): { running: HTMLDivElement; texts: HTMLSpanElement[] } {
+  /** RunningStatus 的真实形态：容器 + 屏幕阅读器层 + TextShimmer（真实层文本 / 扫光层属性）。 */
+  interface RunningHost {
+    running: HTMLDivElement
+    /** 屏幕阅读器层（aria-live，文案只有裸「深度求索中」）。 */
+    hidden: HTMLSpanElement
+    /** 真实层：**用户实际看到的文案，在文本节点里**。 */
+    primary: HTMLSpanElement
+    /** 扫光层：`data-shimmer-text` 属性（aria-hidden，CSS `::after` 渲染）。 */
+    mirror: HTMLSpanElement
+  }
+
+  function makeRunningHost(text: string): RunningHost {
     const running = document.createElement('div')
     running.setAttribute('data-chat-running', '')
     const hidden = document.createElement('span')
@@ -548,24 +568,24 @@ describe('0.2.0-rc.1 运行状态锚点（data-chat-running + data-shimmer-text�
     root.setAttribute('data-shimmer', 'true')
     const content = document.createElement('span')
     const primary = document.createElement('span')
-    primary.setAttribute('data-shimmer-text', text)
+    primary.textContent = text
     content.append(primary)
     root.append(content)
     const decoration = document.createElement('span')
+    decoration.setAttribute('aria-hidden', 'true')
     const sweep = document.createElement('span')
+    const highlight = document.createElement('span')
     const mirror = document.createElement('span')
     mirror.setAttribute('data-shimmer-text', text)
-    sweep.append(mirror)
+    highlight.append(mirror)
+    sweep.append(highlight)
     decoration.append(sweep)
     root.append(decoration)
     running.append(hidden, root)
-    return { running, texts: [primary, mirror] }
+    return { running, hidden, primary, mirror }
   }
 
-  function appendRunning(
-    flow: HTMLElement,
-    text = '深度求索中，用时 12s...',
-  ): { running: HTMLDivElement; texts: HTMLSpanElement[] } {
+  function appendRunning(flow: HTMLElement, text = '深度求索中，用时 12s...'): RunningHost {
     const host = makeRunningHost(text)
     flow.append(host.running)
     return host
@@ -575,60 +595,88 @@ describe('0.2.0-rc.1 运行状态锚点（data-chat-running + data-shimmer-text�
     return new StatusPatcher(document, () => ({ enabled: true, phrases, refreshInterval }))
   }
 
-  it('新选择器命中属性形态的两个文案元素；运行中没有旧锚点', () => {
+  it('锚点命中容器本身：真实层的可见文案不在属性里，只认属性会漏掉它', () => {
     const flow = setupFlow()
     const host = appendRunning(flow)
     // fixture 用的属性名必须与实现常量一致（否则两边各自漂移、测试仍旧全绿）
     expect(host.running.matches(RUNNING_SELECTOR)).toBe(true)
-    expect(host.texts[0].getAttribute(SHIMMER_TEXT_ATTRIBUTE)).toBe('深度求索中，用时 12s...')
+    expect(host.mirror.getAttribute(SHIMMER_TEXT_ATTRIBUTE)).toBe('深度求索中，用时 12s...')
+    // 真实层没有该属性、且容器内只有扫光层一个属性元素 —— 上一版「只按属性选元素」的实证
+    expect(host.primary.hasAttribute(SHIMMER_TEXT_ATTRIBUTE)).toBe(false)
+    expect(host.running.querySelectorAll('[' + SHIMMER_TEXT_ATTRIBUTE + ']').length).toBe(1)
     expect(flow.querySelector(STATUS_SELECTOR)).toBeNull()
     const found = flow.querySelectorAll(STATUS_TEXT_SELECTOR)
-    expect(found.length).toBe(2)
-    expect(found[0]).toBe(host.texts[0])
-    expect(found[1]).toBe(host.texts[1])
+    expect(found.length).toBe(1)
+    expect(found[0]).toBe(host.running)
   })
 
-  it('属性形态按前缀命中官方中英文案（含时长）', () => {
-    expect(isOriginalStatus(makeRunningHost('深度求索中，用时 12s...').texts[0])).toBe(true)
-    expect(isOriginalStatus(makeRunningHost('Deep diving for 12s...').texts[0])).toBe(true)
-    expect(isOriginalStatus(makeRunningHost('Deep diving...').texts[0])).toBe(true)
+  it('两种承载都按前缀命中官方中英文案（含时长）', () => {
+    for (const text of ['深度求索中，用时 12s...', 'Deep diving for 12s...', 'Deep diving...']) {
+      const host = makeRunningHost(text)
+      expect(isOriginalStatus(host.primary)).toBe(true)
+      expect(isOriginalStatus(host.mirror)).toBe(true)
+    }
   })
 
   it('终态文案不命中（容器随回合卸载，此处为防御性用例）', () => {
-    expect(isOriginalStatus(makeRunningHost('已完成工作').texts[0])).toBe(false)
-    expect(isOriginalStatus(makeRunningHost('用时 12s').texts[0])).toBe(false)
+    for (const text of ['已完成工作', '用时 12s']) {
+      const host = makeRunningHost(text)
+      expect(isOriginalStatus(host.primary)).toBe(false)
+      expect(isOriginalStatus(host.mirror)).toBe(false)
+    }
   })
 
-  it('patchStatusText 改写属性并保留时长后缀', () => {
+  it('patchStatusText 同时支持属性（扫光层）与文本节点（真实层）两种承载', () => {
     const host = makeRunningHost('深度求索中，用时 12s...')
-    expect(patchStatusText(host.texts[0], '摸鱼中')).toBe(true)
-    expect(host.texts[0].getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 12s...')
+    expect(patchStatusText(host.mirror, '摸鱼中')).toBe(true)
+    expect(host.mirror.getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 12s...')
+    expect(patchStatusText(host.primary, '摸鱼中')).toBe(true)
+    expect(host.primary.textContent).toBe('摸鱼中，用时 12s...')
   })
 
-  it('start 时修补已存在的容器，真实层与扫光层写同一短语', () => {
+  it('start 时修补已存在的容器：真实层（文本节点）与扫光层（属性）写同一短语', () => {
     const flow = setupFlow()
     const host = appendRunning(flow)
     const patcher = makePatcher()
     try {
       patcher.start()
-      expect(host.texts[0].getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 12s...')
-      expect(host.texts[1].getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 12s...')
+      // 用户实际看到的那一层 —— 上一版没改它，正是「插件装了却没效果」的直接原因
+      expect(host.primary.textContent).toBe('摸鱼中，用时 12s...')
+      expect(host.mirror.getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 12s...')
+      // aria-live 层各自保留自己的后缀（它只有裸「深度求索中」）
+      expect(host.hidden.textContent).toBe('摸鱼中')
     } finally {
       patcher.dispose()
     }
   })
 
-  it('React 每秒重写属性 → attributes 观察路径用同一短语、新时长重补', async () => {
+  // 官方的两层出自同一个 React 元素实例，时长变化时两处 DOM 必然一起被重写
+  // （真实层走 characterData、扫光层走 attributes），所以用例也一起改。
+  it('React 每秒重渲染（真实层文本 + 扫光层属性同时变）→ 两层用新时长重补', async () => {
     const flow = setupFlow()
     const host = appendRunning(flow)
     const patcher = makePatcher()
     try {
       patcher.start()
-      host.texts[0].setAttribute('data-shimmer-text', '深度求索中，用时 13s...')
-      host.texts[1].setAttribute('data-shimmer-text', '深度求索中，用时 13s...')
+      ;(host.primary.firstChild as Text).data = '深度求索中，用时 13s...'
+      host.mirror.setAttribute('data-shimmer-text', '深度求索中，用时 13s...')
       await new Promise((resolve) => setTimeout(resolve, 20))
-      expect(host.texts[0].getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 13s...')
-      expect(host.texts[1].getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 13s...')
+      expect(host.primary.textContent).toBe('摸鱼中，用时 13s...')
+      expect(host.mirror.getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 13s...')
+    } finally {
+      patcher.dispose()
+    }
+  })
+
+  it('只改扫光层属性（attributes 观察路径）→ 该层按新时长重补', async () => {
+    const flow = setupFlow()
+    const host = appendRunning(flow)
+    const patcher = makePatcher()
+    try {
+      patcher.start()
+      host.mirror.setAttribute('data-shimmer-text', '深度求索中，用时 13s...')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(host.mirror.getAttribute('data-shimmer-text')).toBe('摸鱼中，用时 13s...')
     } finally {
       patcher.dispose()
     }
@@ -641,30 +689,31 @@ describe('0.2.0-rc.1 运行状态锚点（data-chat-running + data-shimmer-text�
       patcher.start()
       const host = appendRunning(flow)
       await new Promise((resolve) => setTimeout(resolve, 20))
-      // 短语随机，只断言「已被接管」且两层一致
-      const value = host.texts[0].getAttribute('data-shimmer-text')
+      // 短语随机，只断言「已被接管」且两层逐字一致
+      const value = host.primary.textContent
       expect(['摸鱼中，用时 12s...', '发呆中，用时 12s...']).toContain(value)
-      expect(host.texts[1].getAttribute('data-shimmer-text')).toBe(value)
+      expect(host.mirror.getAttribute('data-shimmer-text')).toBe(value)
     } finally {
       patcher.dispose()
     }
   })
 
-  it('只改属性值：不新增/不删除元素上的任何属性', () => {
+  it('只改文案：不新增/不删除元素上的任何属性（真实层仍是纯文本节点）', () => {
     const flow = setupFlow()
     const host = appendRunning(flow)
-    const before = [...host.texts[0].getAttributeNames()].sort()
+    const before = [...host.primary.getAttributeNames()].sort()
     const patcher = makePatcher()
     try {
       patcher.start()
-      expect([...host.texts[0].getAttributeNames()].sort()).toEqual(before)
-      expect(host.texts[0].style.getPropertyValue('--dsh-text-shimmer-spread')).toBe('')
+      expect([...host.primary.getAttributeNames()].sort()).toEqual(before)
+      expect(host.primary.style.getPropertyValue('--dsh-text-shimmer-spread')).toBe('')
+      expect(host.primary.firstChild?.nodeType).toBe(Node.TEXT_NODE)
     } finally {
       patcher.dispose()
     }
   })
 
-  it('refreshInterval 到点 → 两层同时换成新短语', () => {
+  it('refreshInterval 到点 → 真实层与扫光层同时换成新短语（时长后缀保留）', () => {
     vi.useFakeTimers()
     try {
       const flow = setupFlow()
@@ -672,13 +721,14 @@ describe('0.2.0-rc.1 运行状态锚点（data-chat-running + data-shimmer-text�
       const patcher = makePatcher(['摸鱼中', '发呆中'], 1)
       patcher.start()
       // pickPhrase 随机且不连续重复 ⇒ 只断言「两层一致」与「换成了另一条」
-      const first = host.texts[0].getAttribute('data-shimmer-text')
+      const first = host.primary.textContent
       expect(['摸鱼中，用时 12s...', '发呆中，用时 12s...']).toContain(first)
-      expect(host.texts[1].getAttribute('data-shimmer-text')).toBe(first)
+      expect(host.mirror.getAttribute('data-shimmer-text')).toBe(first)
       vi.advanceTimersByTime(1100)
-      const second = host.texts[0].getAttribute('data-shimmer-text')
+      const second = host.primary.textContent
       expect(second).not.toBe(first)
-      expect(host.texts[1].getAttribute('data-shimmer-text')).toBe(second)
+      expect(host.mirror.getAttribute('data-shimmer-text')).toBe(second)
+      expect(second?.endsWith('，用时 12s...')).toBe(true)
       patcher.dispose()
     } finally {
       vi.useRealTimers()

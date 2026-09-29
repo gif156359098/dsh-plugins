@@ -3,7 +3,7 @@
 > 优先级：本文件 > 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
 > **规则分三层，别把取证过程塞进每轮上下文**：本文件＝现行规则（始终在上下文，与全局
 > `~/.dsh/AGENTS.md` 共享 65,536 B 预算，写爆会让全局那份被整份丢弃）；
-> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（54 条一行式结论，按需 grep）；
+> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（56 条一行式结论，按需 grep）；
 > [`docs/lessons-history.md`](docs/lessons-history.md)＝完整现场（命令 / 日志 / 被推翻的旧结论）。
 > **新教训三步走**：① 改变了做法 → 改下面的规则小节；② 一行「症状 → 规则」→ 索引；③ 现场细节 → 归档。
 
@@ -115,10 +115,13 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
   `div[role=status][aria-live=polite]` 已缩成 visuallyHidden，仅供屏幕阅读器）。
   **0.2.0-rc.1 起该按钮只在 `turn.status === 'closed'` 时渲染** —— 运行中去查它是 0 命中。
 - `[data-chat-running]` — **运行中**状态容器（0.2.0-rc.1 起，转录区底部 RunningStatus，
-  随回合结束卸载）。里面的可见文案**不是文本节点**：官方 `TextShimmer` 把字符串 children
-  渲染成 `data-shimmer-text` **属性** + CSS `::after { content: attr(…) }`，且真实层与扫光层
-  各有一个该属性元素 ⇒ 改写必须**两层同步**（样板：`packages/dsh-turn-status/src/client/patcher.ts`，
-  它的观察器还多听一路 `attributes`）。
+  随回合结束卸载）。文案由官方 `TextShimmer` 渲染**两层**：**真实层（用户看到的那一层）是文本节点**
+  （`<span class="_content"><span class="_text">深度求索中，用时 12s</span></span>`），
+  只有 `aria-hidden` 的扫光层（`_decoration > _sweep > _content _highlight`）带
+  `data-shimmer-text` **属性** + CSS `._text[data-shimmer-text]::after { content: attr(…) }`。
+  ⇒ **锚点用容器、两种承载都要读写**：只按属性选元素＝只改看不见的扫光层，界面一字不变
+  （2026-09-29 真机事故）。样板：`packages/dsh-turn-status/src/client/patcher.ts`，
+  它的观察器还多听一路 `attributes`（真实层走 characterData、扫光层走属性）。
 
 官方「加载更早」按钮的定位**按结构**：`[data-chat-flow]` 下**不属于任何 `data-chat-flow-key` 行**的
 包裹层里的第一个 `button`（按文案定位会随语言失效）。
@@ -245,7 +248,8 @@ var(--dsw-alias-button-info-fill)`
    `Switch`、`Tag`、`StateDot`、`Modal`、`Icon*Outline*`、
    `TextShimmer`（"运行中"扫光动效；**0.2.0 起签名放宽**为
    `{ children: ReactNode; active?: boolean; className?; contentClassName? }`，并且**官方 RunningStatus 自己就用它**
-   —— 字符串 children 走 `data-shimmer-text` 属性 + CSS `::after`，见「稳定 DOM 契约」那条）；
+   —— 字符串 children 渲染两层（真实层文本节点 + 扫光层 `data-shimmer-text` 属性），
+   见「稳定 DOM 契约」那条）；
    自己的 `.module.css` 只写布局 + 必要的几何对齐。**动效要挂到官方自有 DOM 节点上时组件用不上**
    （它只能渲染自己的 span）——此时逐字镜像它的 CSS，自己写 `data-text-shimmer` 与
    `--dsh-text-shimmer-spread`（口径见 `docs/lessons-index.md` 2026-09-22 扫光动效条）。
@@ -354,7 +358,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
 
 ## 教训记录（结论速查已外置）
 
-**54 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
+**56 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
 **不进上下文**）。本节只保留入口与维护规则：
 
 - **什么时候去读**：出现"冻结 / 卡顿、滚动位置漂移、功能静默失效（无报错但全灭）、插件没注册 / 没生效、
