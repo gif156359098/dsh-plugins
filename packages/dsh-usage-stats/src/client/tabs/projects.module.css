@@ -1,0 +1,108 @@
+.wrap {
+  display: grid;
+  gap: var(--tt-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  padding: var(--tt-space-5);
+}
+
+.empty {
+  color: var(--tt-text-tertiary);
+  grid-column: 1 / -1;
+  padding: var(--tt-space-6) 0;
+  text-align: center;
+}
+
+.card {
+  background: var(--tt-bg-raised);
+  border: 1px solid var(--tt-border-soft);
+  border-radius: var(--tt-radius-lg);
+  padding: var(--tt-space-4);
+}
+
+.head {
+  align-items: baseline;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: var(--tt-space-2);
+  justify-content: space-between;
+  padding: 0;
+  width: 100%;
+}
+
+.head:focus-visible {
+  outline: 2px solid var(--tt-brand);
+  outline-offset: 2px;
+}
+
+.name {
+  color: var(--tt-text);
+  font-size: var(--tt-text-body);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metrics {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  text-align: right;
+}
+
+.metrics b {
+  color: var(--tt-text);
+  font-size: var(--tt-text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics em {
+  color: var(--tt-brand);
+  font-size: var(--tt-text-label);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  background: var(--tt-bg-sunken);
+  border-radius: 999px;
+  height: 4px;
+  margin-top: var(--tt-space-3);
+  overflow: hidden;
+}
+
+.fill {
+  background: var(--tt-brand);
+  height: 100%;
+}
+
+.sub {
+  color: var(--tt-text-tertiary);
+  font-size: var(--tt-text-label);
+  padding-top: var(--tt-space-2);
+}
+
+.list {
+  list-style: none;
+  margin: var(--tt-space-3) 0 0;
+  padding: 0;
+}
+
+.list li {
+  border-top: 0.5px solid var(--tt-border-soft);
+  color: var(--tt-text-secondary);
+  display: flex;
+  font-size: var(--tt-text-label);
+  gap: var(--tt-space-3);
+  justify-content: space-between;
+  padding: var(--tt-space-2) 0;
+}
+
+.sid {
+  color: var(--tt-text-tertiary);
+  font-family: ui-monospace, monospace;
+}

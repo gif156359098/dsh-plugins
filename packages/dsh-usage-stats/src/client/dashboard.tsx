@@ -9,6 +9,9 @@ import type { PrefsStore } from './prefs-store'
 import { Heatmap } from './heatmap'
 import { TabBar, type TabId } from './tabs/tab-bar'
 import { Overview, type Dim } from './tabs/overview'
+import { Sessions } from './tabs/sessions'
+import { Projects } from './tabs/projects'
+import { Detail } from './tabs/detail'
 import { buildTrend } from './viz/trend-model'
 import { TrendChart } from './viz/trend'
 import type { CardModel } from './card-model'
@@ -520,14 +523,17 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
           </div>
         </div>
       )}
-      {/* 未实现的 tab：显式占位，不静默留白（Plan 4 补齐三个 tab） */}
-      {tab !== 'overview' && (
+      {/* 非总览 tab 在数据到位前显式提示，不静默留白 */}
+      {tab !== 'overview' && data === null && (
         <div className={styles.body}>
           <p role="status" className={styles.hint} data-usage-tab-pending={tab}>
-            {t('usage-stats.tab.pending')}
+            {t('usage-stats.tab.loading')}
           </p>
         </div>
       )}
+      {tab === 'sessions' && data !== null && <Sessions data={data} unit={prefsSnap.unit} t={t} />}
+      {tab === 'projects' && data !== null && <Projects data={data} unit={prefsSnap.unit} t={t} />}
+      {tab === 'detail' && data !== null && <Detail data={data} unit={prefsSnap.unit} t={t} />}
     </div>
   )
 }
