@@ -1,6 +1,9 @@
 // client 装配 — trigger + dashboard（含内嵌设置面板）+ locale 接线
 // 官方扩展点: sidebar.footer.action / shell.overlay slots；数据走插件自注册的
 // webServer 精确路由（/usage-stats/summary、/usage-stats/config、/usage-stats/catalog），零 CLI 补丁。
+// 视觉基座 token（非 module CSS：构建走 cssModules:false 的全局注入分支，
+// 变量名不哈希）。P3 起统计页走自有 emerald 视觉，配置表单仍守官方 token。
+import './theme.css'
 import { usageApi } from './usage-api'
 import { catalogApi, type Catalog } from './catalog-api'
 import { getConfig, putConfig } from './config-api'

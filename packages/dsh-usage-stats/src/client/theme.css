@@ -1,0 +1,65 @@
+/* packages/dsh-usage-stats/src/client/theme.css
+   非 module（构建走 cssModules:false 分支）：全局注入一次，类名/变量不哈希。
+   Token 值搬自 TokenTracker 的视觉语言（emerald 品牌色 + 自有字号阶梯 + 圆角/间距），
+   明暗两套由宿主属性 body[data-ds-dark-theme] 切换 —— 实测该属性存在
+   （<html data-ds-theme-source> + <body data-ds-dark-theme>），且 DSH 主题不是
+   prefers-color-scheme 驱动的，所以不能用媒体查询。 */
+:root,
+body {
+  --tt-brand: #059669;
+  --tt-brand-strong: #047857;
+  --tt-brand-soft: #10b981;
+  --tt-bg: #f6f9f6;
+  --tt-bg-raised: #ffffff;
+  --tt-bg-sunken: #eef4ee;
+  --tt-border: #d8e1d8;
+  --tt-border-soft: #e8eee8;
+  --tt-text: #0f130f;
+  --tt-text-secondary: #4d594d;
+  --tt-text-tertiary: #95a395;
+  --tt-danger: #ef4444;
+  --tt-warning: #f59e0b;
+  --tt-heat-0: #ebedf0;
+  --tt-heat-1: #a7f3d0;
+  --tt-heat-2: #6ee7b7;
+  --tt-heat-3: #34d399;
+  --tt-heat-4: #10b981;
+  --tt-text-hero: 48px;
+  --tt-text-h1: 28px;
+  --tt-text-h2: 22px;
+  --tt-text-h3: 18px;
+  --tt-text-body: 14px;
+  --tt-text-caption: 12px;
+  --tt-text-label: 11px;
+  --tt-radius-sm: 4px;
+  --tt-radius-md: 8px;
+  --tt-radius-lg: 12px;
+  --tt-radius-xl: 16px;
+  --tt-space-1: 4px;
+  --tt-space-2: 8px;
+  --tt-space-3: 12px;
+  --tt-space-4: 16px;
+  --tt-space-5: 24px;
+  --tt-space-6: 32px;
+}
+
+body[data-ds-dark-theme] {
+  --tt-brand: #10b981;
+  --tt-brand-strong: #34d399;
+  --tt-brand-soft: #6ee7b7;
+  --tt-bg: #151615;
+  --tt-bg-raised: #1d241d;
+  --tt-bg-sunken: #0f130f;
+  --tt-border: #343d34;
+  --tt-border-soft: #262e26;
+  --tt-text: #f8f8f8;
+  --tt-text-secondary: #c0cbbf;
+  --tt-text-tertiary: #95a395;
+  --tt-danger: #f87171;
+  --tt-warning: #fbbf24;
+  --tt-heat-0: #121212;
+  --tt-heat-1: #065f46;
+  --tt-heat-2: #059669;
+  --tt-heat-3: #10b981;
+  --tt-heat-4: #34d399;
+}
