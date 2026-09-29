@@ -37,6 +37,10 @@ const emptyHourly = (): UsageSummary['hourly'] =>
     tokenOff: 0,
     costPeak: 0,
     costOff: 0,
+    input: 0,
+    cacheRead: 0,
+    output: 0,
+    reasoning: 0,
   }))
 
 const empty: UsageSummary = {
@@ -551,7 +555,12 @@ describe('Dashboard chart toolbar', () => {
         costOff: 0,
       },
     ],
-    hourly: emptyHourly(),
+    // range=today（默认）走小时粒度，所以小时桶必须有非 0 分量，否则趋势图没段可断言
+    hourly: emptyHourly().map((h) =>
+      h.hour === 10
+        ? { ...h, input: 345_000, tokens: 345_000, cost: 1, costPeak: 1, tokenPeak: 345_000 }
+        : h,
+    ),
     meta: { enabled: true, unPricedModels: [], failedSessions: 0, degraded: false, since: null },
   }
   it('renders metric and unit segmented toggles above the chart', async () => {

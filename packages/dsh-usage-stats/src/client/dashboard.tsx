@@ -12,7 +12,7 @@ import { Overview, type Dim } from './tabs/overview'
 import { Sessions } from './tabs/sessions'
 import { Projects } from './tabs/projects'
 import { Detail } from './tabs/detail'
-import { buildTrend } from './viz/trend-model'
+import { buildTrend, buildTrendHourly } from './viz/trend-model'
 import { TrendChart } from './viz/trend'
 import type { CardModel } from './card-model'
 import styles from './dashboard.module.css'
@@ -387,7 +387,12 @@ export function Dashboard(props: DashboardDeps): JSX.Element | null {
             {/* P3/P4：趋势图是手写 div 堆叠柱（零依赖）。旧 recharts 的 ChartPanel 与 charts.tsx
                 已在 P4 删除，格式函数迁到 format.ts。 */}
             <TrendChart
-              buckets={buildTrend(data.daily, prefsSnap.metric)}
+              // 今日看小时粒度（日粒度只有一根柱，整行就一个色块）；其余范围看日粒度
+              buckets={
+                snap.range === 'today'
+                  ? buildTrendHourly(data.hourly, prefsSnap.metric)
+                  : buildTrend(data.daily, prefsSnap.metric)
+              }
               metric={prefsSnap.metric}
               unit={prefsSnap.unit}
               t={t}

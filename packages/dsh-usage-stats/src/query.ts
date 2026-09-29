@@ -31,15 +31,17 @@ export interface QueryResult {
   byDepth: { main: Bucket; subagent: Bucket }
   byModel: Array<{ provider: string; model: string; fallback?: string[] } & Bucket>
   daily: Array<{ day: string } & Bucket>
-  hourly: Array<{
-    hour: number
-    tokens: number
-    cost: number
-    tokenPeak: number
-    tokenOff: number
-    costPeak: number
-    costOff: number
-  }>
+  hourly: Array<
+    {
+      hour: number
+      tokens: number
+      cost: number
+      tokenPeak: number
+      tokenOff: number
+      costPeak: number
+      costOff: number
+    } & Pick<Bucket, 'input' | 'cacheRead' | 'output' | 'reasoning'>
+  >
   sessions: Array<{ id: string; meta: SessionMeta } & Bucket>
   meta: {
     unPricedModels: string[]
@@ -149,7 +151,7 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
       tokenOff: number
       costPeak: number
       costOff: number
-    }
+    } & Pick<Bucket, 'input' | 'cacheRead' | 'output' | 'reasoning'>
   >()
   // 兜底规则命中的键（tier > 1），按 (provider, model) 收集，保留首次命中顺序
   const fallbackByModel = new Map<string, Set<string>>()
@@ -219,10 +221,19 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
         tokenOff: 0,
         costPeak: 0,
         costOff: 0,
+        input: 0,
+        cacheRead: 0,
+        output: 0,
+        reasoning: 0,
       }
       const tokensOfBucket = rowTokens(b)
       hb.tokens += tokensOfBucket
       hb.cost += cost
+      // 分量：小时粒度也要（range=today 的趋势图按 token 类型堆叠，只有 tokens 总量堆不出来）
+      hb.input += b.input
+      hb.cacheRead += b.cacheRead
+      hb.output += b.output
+      hb.reasoning += b.reasoning
       if (peak) {
         hb.tokenPeak += tokensOfBucket
         hb.costPeak += cost
@@ -249,6 +260,10 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
         tokenOff: 0,
         costPeak: 0,
         costOff: 0,
+        input: 0,
+        cacheRead: 0,
+        output: 0,
+        reasoning: 0,
       },
     )
   }

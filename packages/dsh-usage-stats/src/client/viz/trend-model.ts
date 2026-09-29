@@ -50,6 +50,36 @@ export function buildTrend(
   })
 }
 
+/**
+ * 按小时取数（range=today 用）。日粒度在"今日"下只有一根柱 —— 48px 宽的一根柱子摆在
+ * 一整行空白里，看着像图表坏了；小时粒度才有 24 根，形状才出来。
+ */
+export function buildTrendHourly(
+  hourly: readonly QueryResult['hourly'][number][],
+  metric: TrendMetric,
+): TrendBucket[] {
+  return hourly.map((row) => {
+    const segments: TrendSegment[] =
+      metric === 'cost'
+        ? [
+            { key: 'peak', value: row.costPeak },
+            { key: 'off', value: row.costOff },
+          ]
+        : [
+            { key: 'input', value: row.input },
+            { key: 'cache', value: row.cacheRead },
+            { key: 'output', value: row.output },
+            { key: 'reasoning', value: row.reasoning },
+          ]
+    const kept = segments.filter((s) => s.value > 0)
+    return {
+      day: String(row.hour).padStart(2, '0'),
+      total: segments.reduce((a, s) => a + s.value, 0),
+      segments: kept,
+    }
+  })
+}
+
 /** 全图最大值（定高用）。全 0 时返回 0，调用方据此退化，不要除以它。 */
 export function maxTotal(buckets: readonly TrendBucket[]): number {
   let max = 0
