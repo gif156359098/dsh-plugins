@@ -1,7 +1,16 @@
 // 索引持久化：manifest.json（聚合，原子重写、批量落盘）+ index.jsonl（明细，append-only）
 // + index.lock（跨进程独占）+ captureEpoch 守卫。契约见 spec §5 / §7.3 / §8。
 import { randomUUID } from 'node:crypto'
-import { appendFile, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import {
+  appendFile,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   EXTRACTOR_VERSION,
@@ -165,12 +174,13 @@ export class IndexStore {
     }
     const rows = this.pendingRows.get(entry.id) ?? []
     this.pendingRows.delete(entry.id)
-    const text = JSON.stringify({
-      v: INDEX_SCHEMA_VERSION,
-      id: entry.id,
-      captureEpoch: entry.captureEpoch,
-      rows,
-    } satisfies DetailLine) + '\n'
+    const text =
+      JSON.stringify({
+        v: INDEX_SCHEMA_VERSION,
+        id: entry.id,
+        captureEpoch: entry.captureEpoch,
+        rows,
+      } satisfies DetailLine) + '\n'
     const bytes = Buffer.byteLength(text)
     const offset = this.detailBytes
     if (!(await this.tryAppend(text))) {

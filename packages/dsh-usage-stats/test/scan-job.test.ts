@@ -11,7 +11,15 @@ const NOW = Date.UTC(2026, 8, 29, 1, 0, 0)
 const frame = (s: string) => zstdCompressSync(Buffer.from(s, 'utf8'))
 
 function header(id: string, createdAt = NOW) {
-  return { type: 'session', version: 4, id, createdAt, cwd: 'E:\\p', isSeeded: false, delegationDepth: 0 }
+  return {
+    type: 'session',
+    version: 4,
+    id,
+    createdAt,
+    cwd: 'E:\\p',
+    isSeeded: false,
+    delegationDepth: 0,
+  }
 }
 
 function msgEvent(seq: number, input: number) {
@@ -19,7 +27,10 @@ function msgEvent(seq: number, input: number) {
     seq,
     time: NOW,
     type: 'assistant/message',
-    data: { message: { source: { kind: 'model', provider: 'p', model: 'm' } }, usage: { inputTokens: input } },
+    data: {
+      message: { source: { kind: 'model', provider: 'p', model: 'm' } },
+      usage: { inputTokens: input },
+    },
   }
 }
 
@@ -32,7 +43,10 @@ function buildLog(id: string, inputs: number[]): Buffer {
 
 async function makeRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'scanjob-'))
-  for (const [id, inputs] of [['a', [5]], ['b', [7]]] as const) {
+  for (const [id, inputs] of [
+    ['a', [5]],
+    ['b', [7]],
+  ] as const) {
     const dir = join(root, '--E-p--', id)
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'session.v4.jsonl.zstd'), buildLog(id, [...inputs]))

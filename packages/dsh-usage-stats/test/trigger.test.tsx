@@ -10,25 +10,31 @@ const t = (key: string, params?: Record<string, unknown>): string =>
   params ? key + ' ' + JSON.stringify(params) : key
 
 function okSummary(cost: number, enabled = true): () => Promise<UsageApiResult> {
+  const bucket = () => ({
+    requests: 0,
+    input: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    output: 0,
+    reasoning: 0,
+    tokens: 0,
+    cost: 0,
+    costPeak: 0,
+    tokenPeak: 0,
+    costOff: 0,
+    tokenOff: 0,
+  })
   return async () => ({
     ok: true,
     value: {
-      totals: {
-        requests: 1,
-        inputHit: 0,
-        inputMiss: 0,
-        output: 0,
-        tokens: 0,
-        costPeak: cost,
-        costOff: 0,
-        cost,
-        models: 1,
-        providers: 1,
-      },
+      totals: { ...bucket(), requests: 1, costPeak: cost, cost, sessions: 1 },
+      byProject: [],
+      byDepth: { main: bucket(), subagent: bucket() },
       byModel: [],
       daily: [],
       hourly: [],
-      meta: { enabled, unPricedModels: [], corruptedCount: 0, since: null },
+      sessions: [],
+      meta: { enabled, unPricedModels: [], failedSessions: 0, degraded: false, since: null },
     },
   })
 }

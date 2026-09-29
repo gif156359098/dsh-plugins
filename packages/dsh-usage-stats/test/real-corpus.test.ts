@@ -3,7 +3,7 @@
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { describe, expect, it } from 'vitest'
 import { extract } from '../src/source/extract'
-import { discoverSessions, readHeaderOnly, readSessionLog } from '../src/source/session-files'
+import { discoverSessions, readSessionLog } from '../src/source/session-files'
 
 const REAL = process.env.USAGE_STATS_REAL_CORPUS === '1'
 const ROOT = resolveDshHome() + '/sessions'
@@ -38,7 +38,8 @@ describe.skipIf(!REAL)('真实语料端到端', () => {
           })
           rows += r.rows.length
           inheritedDropped += r.inheritedRows
-          for (const row of r.rows) tokens += row.input + row.cacheRead + row.cacheWrite + row.output
+          for (const row of r.rows)
+            tokens += row.input + row.cacheRead + row.cacheWrite + row.output
         } catch {
           failed += 1
         }
@@ -79,7 +80,10 @@ describe.skipIf(!REAL)('真实语料端到端', () => {
       const ctx = new Context()
       await ctx.plugin(Backend as never, { root: ROOT, compression: 'zstd' } as never)
       const persistence = ctx.get('sessionPersistence') as unknown as {
-        open(id: string, access: 'read'): Promise<{
+        open(
+          id: string,
+          access: 'read',
+        ): Promise<{
           header: Record<string, unknown>
           inheritedEventCount?: number
           read(): Promise<{ events: readonly never[] }>

@@ -13,54 +13,82 @@ import chartStyles from '../src/client/charts.module.css'
 
 const t = (k: string) => k
 
-const empty: UsageSummary = {
-  totals: {
-    requests: 0,
-    inputHit: 0,
-    inputMiss: 0,
-    output: 0,
-    tokens: 0,
-    costPeak: 0,
-    costOff: 0,
-    cost: 0,
-    models: 0,
-    providers: 0,
-  },
-  byModel: [],
-  daily: [],
-  hourly: Array.from({ length: 24 }, (_, hour) => ({
+// P2 起客户端直接用宿主 query.ts 的 QueryResult（类型同源，契约变更不再静默通过编译）
+const emptyBucket = () => ({
+  requests: 0,
+  input: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output: 0,
+  reasoning: 0,
+  tokens: 0,
+  cost: 0,
+  costPeak: 0,
+  tokenPeak: 0,
+  costOff: 0,
+  tokenOff: 0,
+})
+
+const emptyHourly = (): UsageSummary['hourly'] =>
+  Array.from({ length: 24 }, (_, hour) => ({
     hour,
     tokens: 0,
+    cost: 0,
     tokenPeak: 0,
     tokenOff: 0,
     costPeak: 0,
     costOff: 0,
-  })),
-  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+  }))
+
+const empty: UsageSummary = {
+  totals: { ...emptyBucket(), sessions: 0 },
+  byProject: [],
+  byDepth: { main: emptyBucket(), subagent: emptyBucket() },
+  byModel: [],
+  daily: [],
+  hourly: emptyHourly(),
+  sessions: [],
+  meta: { enabled: true, unPricedModels: [], failedSessions: 0, degraded: false, since: null },
 }
 
 // Non-empty fixture for the full-page render test (empty data renders the
 // empty state instead of the cards, per the design).
 const sample: UsageSummary = {
   totals: {
+    ...emptyBucket(),
     requests: 1,
-    inputHit: 100,
-    inputMiss: 200,
+    input: 200,
+    cacheRead: 100,
     output: 300,
     tokens: 600,
     costPeak: 3,
     costOff: 1.5,
     cost: 4.5,
-    models: 1,
-    providers: 1,
+    sessions: 1,
   },
+  byProject: [
+    {
+      cwd: '/p',
+      ...emptyBucket(),
+      requests: 1,
+      input: 200,
+      cacheRead: 100,
+      output: 300,
+      tokens: 600,
+      costPeak: 3,
+      costOff: 1.5,
+      cost: 4.5,
+    },
+  ],
+  byDepth: { main: { ...emptyBucket(), requests: 1 }, subagent: emptyBucket() },
   byModel: [
     {
       provider: 'deepseek-official',
       model: 'deepseek-v4-flash',
+      ...emptyBucket(),
       requests: 1,
-      inputHit: 100,
-      inputMiss: 200,
+      input: 200,
+      cacheRead: 100,
       output: 300,
       tokens: 600,
       costPeak: 3,
@@ -71,26 +99,23 @@ const sample: UsageSummary = {
   daily: [
     {
       day: '2026-08-14',
+      ...emptyBucket(),
       requests: 1,
       tokens: 600,
       tokenPeak: 600,
-      tokenOff: 0,
       costPeak: 3,
       costOff: 1.5,
     },
   ],
-  hourly: Array.from({ length: 24 }, (_, hour) => ({
-    hour,
-    tokens: hour === 10 ? 600 : 0,
-    tokenPeak: hour === 10 ? 600 : 0,
-    tokenOff: 0,
-    costPeak: hour === 10 ? 3 : 0,
-    costOff: 0,
-  })),
+  hourly: emptyHourly().map((h) =>
+    h.hour === 10 ? { ...h, tokens: 600, tokenPeak: 600, costPeak: 3, cost: 3 } : h,
+  ),
+  sessions: [],
   meta: {
     enabled: true,
     unPricedModels: [],
-    corruptedCount: 0,
+    failedSessions: 0,
+    degraded: false,
     since: new Date(2026, 7, 14, 10).getTime(),
   },
 }
@@ -225,14 +250,15 @@ describe('Dashboard', () => {
   it('明细表显示供应商显示名、兜底标记与供应商数', async () => {
     const twoProviders: UsageSummary = {
       ...sample,
-      totals: { ...sample.totals, models: 2, providers: 2 },
+      totals: { ...sample.totals },
       byModel: [
         {
+          ...emptyBucket(),
           provider: 'uino',
           model: 'gpt-5.6-terra',
           requests: 2,
-          inputHit: 100,
-          inputMiss: 200,
+          cacheRead: 100,
+          input: 200,
           output: 300,
           tokens: 600,
           costPeak: 3,
@@ -242,11 +268,12 @@ describe('Dashboard', () => {
           fallback: ['uino/*', '*'],
         },
         {
+          ...emptyBucket(),
           provider: 'deepseek-official',
           model: 'deepseek-v4-flash',
           requests: 1,
-          inputHit: 10,
-          inputMiss: 20,
+          cacheRead: 10,
+          input: 20,
           output: 30,
           tokens: 60,
           costPeak: 0.3,
@@ -296,7 +323,7 @@ describe('Dashboard', () => {
   it('catalog 不可用时供应商列回退到 provider id（卡片不空白）', async () => {
     const degraded: UsageSummary = {
       ...sample,
-      totals: { ...sample.totals, models: 2, providers: 2 },
+      totals: { ...sample.totals },
       byModel: [
         { ...sample.byModel[0], provider: 'uino' },
         { ...sample.byModel[0], provider: '', model: 'legacy-model' },
@@ -327,24 +354,24 @@ describe('Dashboard', () => {
     })
     root.unmount()
   })
-  it('shows the writeFailures banner when ledger writes failed', async () => {
+  it('shows the degraded banner when the index could not be persisted', async () => {
     const { host, root } = render({
       summary: async () => ({
         ok: true as const,
-        value: { ...sample, meta: { ...sample.meta, writeFailures: 3 } },
+        value: { ...sample, meta: { ...sample.meta, degraded: true } },
       }),
     })
     await vi.waitFor(() => {
-      expect(host.textContent).toContain('usage-stats.meta.writeFailures')
+      expect(host.textContent).toContain('usage-stats.meta.degraded')
     })
     root.unmount()
   })
-  it('renders no writeFailures banner when absent (defaults 0)', async () => {
+  it('renders no degraded banner when the index is healthy', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })
     await vi.waitFor(() => {
       expect(host.querySelector('.' + styles.dashboard)).toBeTruthy()
     })
-    expect(host.textContent).not.toContain('usage-stats.meta.writeFailures')
+    expect(host.textContent).not.toContain('usage-stats.meta.degraded')
     root.unmount()
   })
   it('discards a stale range response when the range switches mid-flight', async () => {
@@ -488,24 +515,28 @@ describe('Dashboard', () => {
 describe('Dashboard chart toolbar', () => {
   const big: UsageSummary = {
     totals: {
+      ...emptyBucket(),
       requests: 1,
-      inputHit: 0,
-      inputMiss: 345_000,
+      cacheRead: 0,
+      input: 345_000,
       output: 0,
       tokens: 345_000,
       costPeak: 1,
       costOff: 0,
       cost: 1,
-      models: 1,
-      providers: 1,
+      sessions: 1,
     },
+    byProject: [],
+    byDepth: { main: emptyBucket(), subagent: emptyBucket() },
+    sessions: [],
     byModel: [
       {
+        ...emptyBucket(),
         provider: 'deepseek-official',
         model: 'm1',
         requests: 1,
-        inputHit: 0,
-        inputMiss: 345_000,
+        cacheRead: 0,
+        input: 345_000,
         output: 0,
         tokens: 345_000,
         costPeak: 1,
@@ -516,6 +547,7 @@ describe('Dashboard chart toolbar', () => {
     daily: [
       {
         day: '2026-08-14',
+        ...emptyBucket(),
         requests: 1,
         tokens: 345_000,
         tokenPeak: 345_000,
@@ -524,15 +556,8 @@ describe('Dashboard chart toolbar', () => {
         costOff: 0,
       },
     ],
-    hourly: Array.from({ length: 24 }, (_, hour) => ({
-      hour,
-      tokens: 0,
-      tokenPeak: 0,
-      tokenOff: 0,
-      costPeak: 0,
-      costOff: 0,
-    })),
-    meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+    hourly: emptyHourly(),
+    meta: { enabled: true, unPricedModels: [], failedSessions: 0, degraded: false, since: null },
   }
   it('renders metric and unit segmented toggles above the chart', async () => {
     const { host, root } = render({ summary: async () => ({ ok: true as const, value: sample }) })

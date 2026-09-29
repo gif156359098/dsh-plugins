@@ -129,9 +129,7 @@ export class ScanJob {
 
     const cutoff = this.now() - this.recentWindowMs
     const inScope =
-      scope === 'today'
-        ? files.filter((f) => f.mtimeMs >= cutoff || this.dirty.has(f.id))
-        : files
+      scope === 'today' ? files.filter((f) => f.mtimeMs >= cutoff || this.dirty.has(f.id)) : files
     // 优先级：标脏 → 最近写入（spec §7.2）
     const queue = [...inScope].sort((a, b) => {
       const da = this.dirty.has(a.id) ? 0 : 1

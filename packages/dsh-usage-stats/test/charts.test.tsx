@@ -18,6 +18,8 @@ const t = (k: string) => k
 const hourly = Array.from({ length: 24 }, (_, hour) => ({
   hour,
   tokens: 0,
+  // P2 起 QueryResult.hourly 多了总量字段 cost（峰谷之外还要给总量）
+  cost: (hour === 10 ? 3 : 0) + (hour === 20 ? 1.5 : 0),
   tokenPeak: 0,
   tokenOff: 0,
   costPeak: hour === 10 ? 3 : 0,
@@ -161,7 +163,16 @@ describe('DailyBars (recharts)', () => {
         costPeak: 0,
         costOff: 0.25,
       },
-    ]
+    ].map((r) => ({
+      // P2 起 daily 行就是 query.ts 的 Bucket：多了分量字段与总量 cost
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+      cost: r.costPeak + r.costOff,
+      ...r,
+    }))
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -404,7 +415,16 @@ describe('HourlyLines / DailyLines (recharts)', () => {
         costPeak: 0,
         costOff: 0.25,
       },
-    ]
+    ].map((r) => ({
+      // P2 起 daily 行就是 query.ts 的 Bucket：多了分量字段与总量 cost
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+      cost: r.costPeak + r.costOff,
+      ...r,
+    }))
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)

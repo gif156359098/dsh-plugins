@@ -165,7 +165,7 @@ const StatsCards = memo(function StatsCards(props: {
         <b>{fmtTokens(data.totals.tokens, unit)}</b>
         <em>
           {'in ' +
-            fmtTokens(data.totals.inputHit + data.totals.inputMiss, unit) +
+            fmtTokens(data.totals.cacheRead + data.totals.input, unit) +
             ' / out ' +
             fmtTokens(data.totals.output, unit)}
         </em>
@@ -198,8 +198,12 @@ const StatsCards = memo(function StatsCards(props: {
           </svg>
           {t('usage-stats.models')}
         </i>
-        <b>{String(data.totals.models)}</b>
-        <em>{t('usage-stats.providers') + ' ' + String(data.totals.providers)}</em>
+        <b>{String(data.byModel.length)}</b>
+        <em>
+          {t('usage-stats.providers') +
+            ' ' +
+            String(new Set(data.byModel.map((m) => m.provider)).size)}
+        </em>
       </div>
     </div>
   )
@@ -292,8 +296,8 @@ const ModelTable = memo(function ModelTable(props: {
                   )}
                 </td>
                 <td>{String(m.requests)}</td>
-                <td>{fmtTokens(m.inputHit, unit)}</td>
-                <td>{fmtTokens(m.inputMiss, unit)}</td>
+                <td>{fmtTokens(m.cacheRead, unit)}</td>
+                <td>{fmtTokens(m.input, unit)}</td>
                 <td>{fmtTokens(m.output, unit)}</td>
                 <td>{fmtTokens(m.tokens, unit)}</td>
                 <td>{formatYuan(m.costPeak)}</td>
@@ -322,16 +326,12 @@ const MetaBanners = memo(function MetaBanners(props: {
             .replace('{models}', meta.unPricedModels.join(', '))}
         </div>
       )}
-      {meta.corruptedCount > 0 && (
+      {meta.failedSessions > 0 && (
         <div className={styles.banner}>
-          {t('usage-stats.meta.corrupted').replace('{n}', String(meta.corruptedCount))}
+          {t('usage-stats.meta.corrupted').replace('{n}', String(meta.failedSessions))}
         </div>
       )}
-      {(meta.writeFailures ?? 0) > 0 && (
-        <div className={styles.banner}>
-          {t('usage-stats.meta.writeFailures').replace('{n}', String(meta.writeFailures ?? 0))}
-        </div>
-      )}
+      {meta.degraded && <div className={styles.banner}>{t('usage-stats.meta.degraded')}</div>}
       {meta.since !== null && (
         <div className={styles.since}>
           {t('usage-stats.meta.since').replace('{date}', new Date(meta.since).toLocaleString())}

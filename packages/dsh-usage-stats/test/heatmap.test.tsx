@@ -36,6 +36,13 @@ function thirtyDays(
     const o = overrides[day] ?? {}
     out.push({
       day,
+      // P2 起 daily 行就是 query.ts 的 Bucket：补齐分量字段与总量 cost
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+      cost: (o.costPeak ?? 0) + (o.costOff ?? 0),
       requests: 0,
       tokens: o.tokens ?? 0,
       tokenPeak: 0,

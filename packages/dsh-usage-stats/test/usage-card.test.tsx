@@ -22,6 +22,33 @@ const tZh = (k: string): string => zh[k.startsWith(NS + '.') ? k.slice(NS.length
 /** prefs 桩：卡片新增的 prefs prop（get/set 后端同 backend 桩的简化版）。 */
 const stubPrefs = () => createPrefsStore({ get: async () => ({}), set: async () => true })
 
+/** P2：QueryResult 的零值片段（客户端类型与宿主 src/query.ts 同源）。 */
+const bucket = () => ({
+  requests: 0,
+  input: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output: 0,
+  reasoning: 0,
+  tokens: 0,
+  cost: 0,
+  costPeak: 0,
+  tokenPeak: 0,
+  costOff: 0,
+  tokenOff: 0,
+})
+
+const emptySummary = () => ({
+  totals: { ...bucket(), sessions: 0 },
+  byProject: [],
+  byDepth: { main: bucket(), subagent: bucket() },
+  byModel: [],
+  daily: [],
+  hourly: [],
+  sessions: [],
+  meta: { enabled: true, unPricedModels: [], failedSessions: 0, degraded: false, since: null },
+})
+
 /** 原生 input/textarea 赋值 + input 事件（仓库既有模式，见 prices-table.test.tsx）。 */
 function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement
@@ -363,35 +390,8 @@ describe('UsageCard', () => {
     const usage = vi.fn(async () => ({
       ok: true as const,
       value: {
-        totals: {
-          requests: 0,
-          inputHit: 0,
-          inputMiss: 0,
-          output: 0,
-          tokens: 0,
-          costPeak: 0,
-          costOff: 0,
-          cost: 0,
-          models: 1,
-          providers: 1,
-        },
-        byModel: [
-          {
-            provider: 'ledger-provider',
-            model: 'ledger-model',
-            requests: 0,
-            inputHit: 0,
-            inputMiss: 0,
-            output: 0,
-            tokens: 0,
-            costPeak: 0,
-            costOff: 0,
-            cost: 0,
-          },
-        ],
-        daily: [],
-        hourly: [],
-        meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+        ...emptySummary(),
+        byModel: [{ provider: 'ledger-provider', model: 'ledger-model', ...bucket() }],
       },
     }))
     const prefs = stubPrefs()
@@ -424,25 +424,12 @@ describe('UsageCard', () => {
     const usage = vi.fn(async () => ({
       ok: true as const,
       value: {
-        totals: {
-          requests: 0,
-          inputHit: 0,
-          inputMiss: 0,
-          output: 0,
-          tokens: 0,
-          costPeak: 0,
-          costOff: 0,
-          cost: 0,
-          models: 0,
-          providers: 0,
-        },
-        byModel: [],
-        daily: [],
-        hourly: [],
+        ...emptySummary(),
         meta: {
           enabled: true,
           unPricedModels: ['uino/new-model', 'mm'],
-          corruptedCount: 0,
+          failedSessions: 0,
+          degraded: false,
           since: null,
         },
       },
@@ -490,22 +477,14 @@ describe('UsageCard', () => {
       }),
     )
     const summary = {
-      totals: {
-        requests: 0,
-        inputHit: 0,
-        inputMiss: 0,
-        output: 0,
-        tokens: 0,
-        costPeak: 0,
-        costOff: 0,
-        cost: 0,
-        models: 0,
-        providers: 0,
+      ...emptySummary(),
+      meta: {
+        enabled: true,
+        unPricedModels: ['uino/new-model'],
+        failedSessions: 0,
+        degraded: false,
+        since: null,
       },
-      byModel: [],
-      daily: [],
-      hourly: [],
-      meta: { enabled: true, unPricedModels: ['uino/new-model'], corruptedCount: 0, since: null },
     }
     let resolveBackfill: (result: { ok: true; value: typeof summary }) => void = () => {}
     let calls = 0

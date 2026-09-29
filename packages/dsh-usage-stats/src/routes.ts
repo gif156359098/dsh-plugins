@@ -243,9 +243,7 @@ export function routeSessionDetail(deps: SessionDetailDeps) {
     const id = url.searchParams.get('id')
     if (id === null || id.length === 0) {
       res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(
-        JSON.stringify({ ok: false, error: { code: 'bad-request', message: 'id required' } }),
-      )
+      res.end(JSON.stringify({ ok: false, error: { code: 'bad-request', message: 'id required' } }))
       return
     }
     const rawLimit = Number(url.searchParams.get('limit') ?? String(SESSION_DETAIL_MAX_ROWS))

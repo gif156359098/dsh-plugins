@@ -102,7 +102,10 @@ export function extract(input: ExtractInput): ExtractResult {
     rows.push(row)
 
     // 规则 5：官方 totalTokens 口径与本插件不同，只作交叉校验、绝不参与累加
-    if (usage.totalTokens !== undefined && numOrZero(usage.totalTokens) !== usageTotalTokens(usage)) {
+    if (
+      usage.totalTokens !== undefined &&
+      numOrZero(usage.totalTokens) !== usageTotalTokens(usage)
+    ) {
       warnings += 1
     }
 

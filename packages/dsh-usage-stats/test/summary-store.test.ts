@@ -2,45 +2,54 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSummaryStore } from '../src/client/summary-store'
 import type { UsageApiResult, UsageSummary } from '../src/client/usage-api'
 
+// P2 起客户端直接用宿主 query.ts 的 QueryResult
+const emptyBucket = () => ({
+  requests: 0,
+  input: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output: 0,
+  reasoning: 0,
+  tokens: 0,
+  cost: 0,
+  costPeak: 0,
+  tokenPeak: 0,
+  costOff: 0,
+  tokenOff: 0,
+})
+
 const empty: UsageSummary = {
-  totals: {
-    requests: 0,
-    inputHit: 0,
-    inputMiss: 0,
-    output: 0,
-    tokens: 0,
-    costPeak: 0,
-    costOff: 0,
-    cost: 0,
-    models: 0,
-    providers: 0,
-  },
+  totals: { ...emptyBucket(), sessions: 0 },
+  byProject: [],
+  byDepth: { main: emptyBucket(), subagent: emptyBucket() },
   byModel: [],
   daily: [],
   hourly: Array.from({ length: 24 }, (_, hour) => ({
     hour,
     tokens: 0,
+    cost: 0,
     tokenPeak: 0,
     tokenOff: 0,
     costPeak: 0,
     costOff: 0,
   })),
-  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null },
+  sessions: [],
+  meta: { enabled: true, unPricedModels: [], failedSessions: 0, degraded: false, since: null },
 }
 
 const sample: UsageSummary = {
   ...empty,
   totals: {
+    ...emptyBucket(),
+    sessions: 1,
     requests: 1,
-    inputHit: 100,
-    inputMiss: 200,
+    input: 200,
+    cacheRead: 100,
     output: 300,
     tokens: 600,
     costPeak: 3,
     costOff: 1.5,
     cost: 4.5,
-    models: 1,
-    providers: 1,
   },
 }
 

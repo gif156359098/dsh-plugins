@@ -182,6 +182,54 @@ describe('峰谷拆分（价格规则 hours 非空 = 高峰，spec §9 / P2 Task
     expect(r.totals.tokenOff).toBe(500)
   })
 
+  it('hourly 也带峰谷拆分（旧 UI 的 24 小时峰谷图依赖它）', () => {
+    const e = entry('x', {
+      agg: [bucket('2026-09-29', 10, 'p', 'm', 1000), bucket('2026-09-29', 3, 'p', 'm', 2000)],
+    })
+    const r = query([e], { range: 'all', now: NOW, prices: PEAK })
+    expect(r.hourly).toHaveLength(24)
+    expect(r.hourly[10].tokenPeak).toBe(1000)
+    expect(r.hourly[10].costPeak).toBeCloseTo((1000 / 1e6) * 10, 10)
+    expect(r.hourly[3].tokenOff).toBe(2000)
+    expect(r.hourly[3].costOff).toBeCloseTo((2000 / 1e6) * 5, 10)
+    expect(r.hourly[0].tokenPeak).toBe(0)
+  })
+
+  it('byModel.fallback：跨供应商兜底（tier 3）时给出规则键', () => {
+    // tier 是"规则键的匹配层级"（tierOf）：provider 留空的规则对 provider='p' 的桶就是 tier 3。
+    // 与旧 aggregate.ts 的语义一致：tier > 1 才记兜底键。
+    const e = entry('x', { agg: [bucket('2026-09-29', 3, 'p', 'm', 1000)] })
+    const r = query([e], { range: 'all', now: NOW, prices: PEAK })
+    expect(r.byModel[0].fallback).toBeDefined()
+    expect(r.byModel[0].fallback).toHaveLength(1)
+    expect(r.byModel[0].fallback?.[0]).toContain('m')
+  })
+
+  it('byModel.fallback：provider 与 model 都精确（tier 1）时不标兜底', () => {
+    const EXACT: PriceRule[] = [
+      { provider: 'p', model: 'm', days: 'daily', hours: '', hit: 1, miss: 10, out: 100 },
+    ]
+    const e = entry('x', { agg: [bucket('2026-09-29', 3, 'p', 'm', 1000)] })
+    const r = query([e], { range: 'all', now: NOW, prices: EXACT })
+    expect(r.byModel[0].fallback).toBeUndefined()
+  })
+
+  it('meta.since 取有数据的最早时间点；无数据为 null', () => {
+    const e = entry('x', {
+      agg: [bucket('2026-09-29', 10, 'p', 'm', 1000), bucket('2026-08-01', 3, 'p', 'm', 2000)],
+    })
+    const r = query([e], { range: 'all', now: NOW, prices: PRICES })
+    expect(r.meta.since).toBe(new Date(2026, 7, 1, 3).getTime())
+    expect(query([], { range: 'all', now: NOW, prices: PRICES }).meta.since).toBeNull()
+  })
+
+  it('meta.degraded 透传自 options（索引写入降级必须可见）', () => {
+    expect(query([], { range: 'all', now: NOW, prices: PRICES }).meta.degraded).toBe(false)
+    expect(
+      query([], { range: 'all', now: NOW, prices: PRICES, degraded: true }).meta.degraded,
+    ).toBe(true)
+  })
+
   it('byModel / byProject / daily 也带峰谷拆分', () => {
     const e = entry('x', {
       agg: [bucket('2026-09-29', 10, 'p', 'm', 1000), bucket('2026-09-29', 3, 'p', 'm', 2000)],

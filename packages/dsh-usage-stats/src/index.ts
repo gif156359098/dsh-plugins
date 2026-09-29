@@ -59,6 +59,8 @@ export class UsageStatsService extends Service {
       now: this.now(),
       prices: cfg.prices,
       retentionDays: cfg.retentionDays,
+      degraded: this.store.degraded,
+      enabled: cfg.enabled,
     })
   }
 }
@@ -104,8 +106,7 @@ export async function apply(ctx: Context): Promise<void> {
   // live 会话游标：给 scan-job 的一致性重试用（spec §7.3）。sessions 缺席时返回 null。
   const lastSeqOf = (id: string): number | null => {
     const sessions = ctx.get('sessions') as
-      | { get(sessionId: string): { seq?: number } | undefined }
-      | undefined
+      { get(sessionId: string): { seq?: number } | undefined } | undefined
     if (sessions === undefined || typeof sessions.get !== 'function') return null
     try {
       const live = sessions.get(id)

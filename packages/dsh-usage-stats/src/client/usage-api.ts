@@ -1,67 +1,14 @@
-export type Range = 'today' | '7d' | '30d' | 'all'
+// 客户端不再自绘响应类型：直接复用宿主 query.ts 的 QueryResult，避免两边漂移。
+// 教训（P2 Task 4）：自绘类型让"宿主换了响应体"这种事**静默通过编译** —— 字段名对不上时
+// UI 只会渲染出 undefined/NaN，没有任何报错。类型同源是唯一可靠的约束。
+import type { QueryResult, Range } from '../query'
 
-export interface UsageTotals {
-  requests: number
-  inputHit: number
-  inputMiss: number
-  output: number
-  tokens: number
-  costPeak: number
-  costOff: number
-  cost: number
-  models: number
-  /** 不同供应商数。 */
-  providers: number
-}
-
-export interface UsageModelRow {
-  provider: string
-  model: string
-  requests: number
-  inputHit: number
-  inputMiss: number
-  output: number
-  tokens: number
-  costPeak: number
-  costOff: number
-  cost: number
-  /** 用 2/3/4 级兜底规则计费时命中的规则键（去重、按首次命中顺序）。 */
-  fallback?: string[]
-}
-
-export interface UsageDayRow {
-  day: string
-  requests: number
-  tokens: number
-  tokenPeak: number
-  tokenOff: number
-  costPeak: number
-  costOff: number
-}
-
-export interface UsageHourRow {
-  hour: number
-  tokens: number
-  tokenPeak: number
-  tokenOff: number
-  costPeak: number
-  costOff: number
-}
-
-export interface UsageSummary {
-  totals: UsageTotals
-  byModel: UsageModelRow[]
-  daily: UsageDayRow[]
-  hourly: UsageHourRow[]
-  meta: {
-    enabled: boolean
-    unPricedModels: string[]
-    corruptedCount: number
-    since: number | null
-    /** Ledger append failures since startup; absent on older hosts -> 0. */
-    writeFailures?: number
-  }
-}
+export type { Range } from '../query'
+export type UsageSummary = QueryResult
+export type UsageTotals = QueryResult['totals']
+export type UsageModelRow = QueryResult['byModel'][number]
+export type UsageDayRow = QueryResult['daily'][number]
+export type UsageHourRow = QueryResult['hourly'][number]
 
 export type UsageApiResult =
   { ok: true; value: UsageSummary } | { ok: false; error: { code: string; message: string } }

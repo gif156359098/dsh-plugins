@@ -36,9 +36,17 @@ const summary = (over: Partial<QueryResult> = {}): QueryResult => ({
   byDepth: { main: emptyBucket(), subagent: emptyBucket() },
   byModel: [],
   daily: [],
-  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, cost: 0 })),
+  hourly: Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    tokens: 0,
+    cost: 0,
+    tokenPeak: 0,
+    tokenOff: 0,
+    costPeak: 0,
+    costOff: 0,
+  })),
   sessions: [],
-  meta: { unPricedModels: [], failedSessions: 0 },
+  meta: { unPricedModels: [], failedSessions: 0, degraded: false, enabled: true, since: null },
   ...over,
 })
 

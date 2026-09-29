@@ -5,6 +5,9 @@ import { costOf, formatKey, matchPriceAt, type PriceRule, type UsageRecord } fro
 
 export type Range = 'today' | '7d' | '30d' | 'all' | 'custom'
 
+/** 聚合键分隔符（与 extract.ts 同款：NUL 不会出现在 provider/model 里）。 */
+const SEP_MODEL = '\u0000'
+
 export interface Bucket {
   requests: number
   input: number
@@ -26,11 +29,28 @@ export interface QueryResult {
   totals: Bucket & { sessions: number }
   byProject: Array<{ cwd: string } & Bucket>
   byDepth: { main: Bucket; subagent: Bucket }
-  byModel: Array<{ provider: string; model: string } & Bucket>
+  byModel: Array<{ provider: string; model: string; fallback?: string[] } & Bucket>
   daily: Array<{ day: string } & Bucket>
-  hourly: Array<{ hour: number; tokens: number; cost: number }>
+  hourly: Array<{
+    hour: number
+    tokens: number
+    cost: number
+    tokenPeak: number
+    tokenOff: number
+    costPeak: number
+    costOff: number
+  }>
   sessions: Array<{ id: string; meta: SessionMeta } & Bucket>
-  meta: { unPricedModels: string[]; failedSessions: number }
+  meta: {
+    unPricedModels: string[]
+    failedSessions: number
+    /** 索引未落盘（写失败）——降级必须可见（spec §11）。 */
+    degraded: boolean
+    /** 配置开关快照（客户端靠它决定是否隐藏用量 UI）。 */
+    enabled: boolean
+    /** 有数据的最早一天（本地日键起点），无数据为 null。 */
+    since: number | null
+  }
 }
 
 export interface QueryOptions {
@@ -41,6 +61,10 @@ export interface QueryOptions {
   to?: number
   /** 只过滤显示，绝不删除任何源数据（spec §14）。0 = 全部。 */
   retentionDays?: number
+  /** 索引写入是否降级（由调用方从 IndexStore 传入）。 */
+  degraded?: boolean
+  /** 配置开关快照（默认 true）。 */
+  enabled?: boolean
 }
 
 function emptyBucket(): Bucket {
@@ -115,7 +139,21 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
   const byProject = new Map<string, Bucket>()
   const byModel = new Map<string, Bucket & { provider: string; model: string }>()
   const byDay = new Map<string, Bucket & { day: string }>()
-  const byHour = new Map<number, { hour: number; tokens: number; cost: number }>()
+  const byHour = new Map<
+    number,
+    {
+      hour: number
+      tokens: number
+      cost: number
+      tokenPeak: number
+      tokenOff: number
+      costPeak: number
+      costOff: number
+    }
+  >()
+  // 兜底规则命中的键（tier > 1），按 (provider, model) 收集，保留首次命中顺序
+  const fallbackByModel = new Map<string, Set<string>>()
+  let since: number | null = null
   const byDepth = { main: emptyBucket(), subagent: emptyBucket() }
   const sessions: Array<{ id: string; meta: SessionMeta } & Bucket> = []
   const unPriced = new Set<string>()
@@ -145,6 +183,14 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
         rule === undefined ? 0 : costOf(record, { hit: rule.hit, miss: rule.miss, out: rule.out })
       if (rule === undefined) unPriced.add(formatKey(record))
       const peak = rule !== undefined && rule.hours !== ''
+      if (since === null || t < since) since = t
+      // 与旧 aggregate.ts 同口径：tier > 1 = 走了 2/3/4 级兜底规则
+      if (match !== undefined && match.tier > 1 && rule !== undefined) {
+        const key = b.provider + SEP_MODEL + b.model
+        const set = fallbackByModel.get(key) ?? new Set<string>()
+        set.add(formatKey(rule))
+        fallbackByModel.set(key, set)
+      }
 
       addBucket(totals, b, cost, peak)
       addBucket(sessionAgg, b, cost, peak)
@@ -165,9 +211,25 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
       addBucket(db, b, cost, peak)
       byDay.set(b.day, db)
 
-      const hb = byHour.get(b.hour) ?? { hour: b.hour, tokens: 0, cost: 0 }
-      hb.tokens += rowTokens(b)
+      const hb = byHour.get(b.hour) ?? {
+        hour: b.hour,
+        tokens: 0,
+        cost: 0,
+        tokenPeak: 0,
+        tokenOff: 0,
+        costPeak: 0,
+        costOff: 0,
+      }
+      const tokensOfBucket = rowTokens(b)
+      hb.tokens += tokensOfBucket
       hb.cost += cost
+      if (peak) {
+        hb.tokenPeak += tokensOfBucket
+        hb.costPeak += cost
+      } else {
+        hb.tokenOff += tokensOfBucket
+        hb.costOff += cost
+      }
       byHour.set(b.hour, hb)
     }
     if (bucketsInRange > 0) {
@@ -176,17 +238,40 @@ export function query(entries: readonly SessionEntry[], opts: QueryOptions): Que
     }
   }
 
-  const hourly: Array<{ hour: number; tokens: number; cost: number }> = []
-  for (let h = 0; h < 24; h++) hourly.push(byHour.get(h) ?? { hour: h, tokens: 0, cost: 0 })
+  const hourly: QueryResult['hourly'] = []
+  for (let h = 0; h < 24; h++) {
+    hourly.push(
+      byHour.get(h) ?? {
+        hour: h,
+        tokens: 0,
+        cost: 0,
+        tokenPeak: 0,
+        tokenOff: 0,
+        costPeak: 0,
+        costOff: 0,
+      },
+    )
+  }
+
+  const byModelList = [...byModel.values()].map((m) => {
+    const set = fallbackByModel.get(m.provider + SEP_MODEL + m.model)
+    return set === undefined || set.size === 0 ? m : { ...m, fallback: [...set] }
+  })
 
   return {
     totals,
     byProject: [...byProject.entries()].map(([cwd, b]) => ({ cwd, ...b })),
     byDepth,
-    byModel: [...byModel.values()].sort((a, b) => b.cost - a.cost),
+    byModel: byModelList.sort((a, b) => b.cost - a.cost),
     daily: [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
     hourly,
     sessions: sessions.sort((a, b) => b.tokens - a.tokens),
-    meta: { unPricedModels: [...unPriced].sort(), failedSessions },
+    meta: {
+      unPricedModels: [...unPriced].sort(),
+      failedSessions,
+      degraded: opts.degraded === true,
+      enabled: opts.enabled !== false,
+      since,
+    },
   }
 }
