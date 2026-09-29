@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
-import type { Range, Summary } from '../src/aggregate'
+import type { QueryResult, Range } from '../src/query'
 import { DEFAULT_CONFIG } from '../src/config-store'
 import {
   SESSION_DETAIL_MAX_ROWS,
@@ -15,30 +15,30 @@ import {
 } from '../src/routes'
 import type { SyncPriceOutcome } from '../src/sync-prices'
 
-const summary = (over: Partial<Summary> = {}): Summary => ({
-  totals: {
-    requests: 0,
-    inputHit: 0,
-    inputMiss: 0,
-    output: 0,
-    tokens: 0,
-    costPeak: 0,
-    costOff: 0,
-    cost: 0,
-    models: 0,
-    providers: 0,
-  },
+const emptyBucket = () => ({
+  requests: 0,
+  input: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output: 0,
+  reasoning: 0,
+  tokens: 0,
+  cost: 0,
+  costPeak: 0,
+  tokenPeak: 0,
+  costOff: 0,
+  tokenOff: 0,
+})
+
+const summary = (over: Partial<QueryResult> = {}): QueryResult => ({
+  totals: { ...emptyBucket(), sessions: 0 },
+  byProject: [],
+  byDepth: { main: emptyBucket(), subagent: emptyBucket() },
   byModel: [],
   daily: [],
-  hourly: Array.from({ length: 24 }, (_, hour) => ({
-    hour,
-    tokens: 0,
-    tokenPeak: 0,
-    tokenOff: 0,
-    costPeak: 0,
-    costOff: 0,
-  })),
-  meta: { enabled: true, unPricedModels: [], corruptedCount: 0, since: null, writeFailures: 0 },
+  hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tokens: 0, cost: 0 })),
+  sessions: [],
+  meta: { unPricedModels: [], failedSessions: 0 },
   ...over,
 })
 
@@ -74,16 +74,7 @@ function fakeReq(method: string, body?: string): IncomingMessage {
 
 function routes(over: Partial<UsageRoutes> = {}): UsageRoutes {
   return {
-    summary: async () =>
-      summary({
-        meta: {
-          enabled: true,
-          unPricedModels: [],
-          corruptedCount: 0,
-          since: null,
-          writeFailures: 0,
-        },
-      }),
+    summary: async () => summary(),
     getConfig: () => DEFAULT_CONFIG,
     setConfig: async () => true,
     // syncPrices 缺省 undefined → routeSyncPrices 返回 internal（测试覆盖）

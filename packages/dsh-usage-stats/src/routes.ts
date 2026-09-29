@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { Range, Summary } from './aggregate'
+import type { QueryResult, Range } from './query'
 import { normalizeConfig, type UsageStatsConfig } from './config-store'
 import type { SyncPriceOutcome, SyncPriceRequest, SyncPriceRoutes } from './sync-prices'
 
@@ -28,7 +28,7 @@ export interface Catalog {
 }
 
 export interface UsageRoutes {
-  summary(range: Range): Promise<Summary>
+  summary(range: Range): Promise<QueryResult>
   getConfig(): UsageStatsConfig
   setConfig(config: UsageStatsConfig): Promise<boolean>
   /** 供应商显示名与模型目录；llm service 缺席或异常时返回空目录（降级，不抛错）。 */

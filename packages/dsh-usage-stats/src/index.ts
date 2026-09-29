@@ -1,21 +1,24 @@
+import { rename } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { summarize, type Range, type Summary } from './aggregate'
-import { Ledger } from './ledger'
-import { Recorder } from './recorder'
 import { ConfigStore, normalizeConfig, type UsageStatsConfig } from './config-store'
 import { collectModelNames, type ModelLibraryLike } from './collect-models'
+import { IndexStore } from './index-store'
+import { query, type QueryResult, type Range } from './query'
 import {
   routeCatalog,
   routeConfig,
+  routeSessionDetail,
+  routeStatus,
   routeSummary,
   routeSyncPrices,
   type Catalog,
   type CatalogProvider,
   type UsageRoutes,
 } from './routes'
+import { ScanJob } from './source/scan-job'
 import { createSyncPriceRoutes } from './sync-wiring'
-import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 
 export const name = 'dsh-usage-stats'
 
@@ -24,45 +27,38 @@ export const name = 'dsh-usage-stats'
 // （usage/config.json + /usage-stats/* 路由），没有 settings schema，故这里既无
 // NS 也无 Config —— 旧版注册空 schema 只为让设置系统 serve 该 namespace；
 // 0.1.7 的插件页配置区完全由 plugins.bundle.config 槽位注册驱动，不再需要它。
+//
+// P2 起数据源是**会话文件**（spec §16.3 路线 B′）：自读帧解析 + 落盘索引，
+// 官方 persistence 只作抽样校验。session/event 从「记账」降级为「标脏」。
 
 export type { UsageStatsConfig } from './config-store'
 
 export interface UsageStatsDeps {
   config: () => UsageStatsConfig
-  ledger: Ledger
+  store: IndexStore
   now?: () => number
-  /** Current ledger-append failure count (degradation reporting, spec §6). */
-  getWriteFailures?: () => number
 }
 
 export class UsageStatsService extends Service {
   private readonly config: () => UsageStatsConfig
-  private readonly ledger: Ledger
+  private readonly store: IndexStore
   private readonly now: () => number
-  private readonly getWriteFailures: () => number
 
   constructor(ctx: Context, deps: UsageStatsDeps) {
     super(ctx, 'usageStats')
     this.config = deps.config
-    this.ledger = deps.ledger
+    this.store = deps.store
     this.now = deps.now ?? (() => Date.now())
-    this.getWriteFailures = deps.getWriteFailures ?? (() => 0)
   }
 
-  async summary(payload: { range?: Range } = {}): Promise<Summary> {
+  async summary(payload: { range?: Range } = {}): Promise<QueryResult> {
     const cfg = this.config()
-    if (cfg.retentionDays > 0) {
-      const cutoff = this.now() - cfg.retentionDays * 86_400_000
-      await this.ledger.prune(cutoff)
-    }
-    const { rows, corrupted } = await this.ledger.readAll()
-    return summarize(rows, {
+    // enabled=false ⇒ 停止索引新数据，但已有索引照常显示；retentionDays 只过滤显示（spec §14）
+    return query(this.store.entries(), {
       range: payload.range ?? 'today',
       now: this.now(),
       prices: cfg.prices,
-      enabled: cfg.enabled,
-      corruptedCount: corrupted,
-      writeFailures: this.getWriteFailures(),
+      retentionDays: cfg.retentionDays,
     })
   }
 }
@@ -90,40 +86,72 @@ interface LlmCatalogLike {
 }
 
 export async function apply(ctx: Context): Promise<void> {
-  const ledgerPath = resolveDshHome() + '/usage/usage.jsonl'
-  const configPath = resolveDshHome() + '/usage/config.json'
-  const ledger = new Ledger(ledgerPath)
-  const configStore = new ConfigStore(configPath)
+  const usageDir = resolveDshHome() + '/usage'
+  const configStore = new ConfigStore(usageDir + '/config.json')
 
   // In-memory live config: seeded from disk at startup, replaced on save.
   let config: UsageStatsConfig = normalizeConfig(await configStore.load())
-  // ctx.inject: settings 是异步可用的 service（提供者需先加载文档），直接
-  // ctx.settings 访问会因未声明 inject 报错；回调在 settings 可用后执行，
-  // 加载时序无关（settings 缺席时仅无设置卡片，其余功能照常）。
-  // Degradation reporting (spec §6): ledger append failures are surfaced as a
-  // log line (ctx.logger.warn, console.warn as fallback) AND as a counter the
-  // usageStats service exposes in Summary.meta.writeFailures (page hint).
-  const writeFailures = { count: 0 }
-  const recorder = new Recorder({
-    isEnabled: () => config.enabled,
-    ledger,
-    onAppendFailure: (error) => {
-      writeFailures.count += 1
-      const detail = error instanceof Error ? error.message : String(error)
-      const msg = '[dsh-usage-stats] ledger append failed: ' + detail
-      if (ctx.logger !== undefined) ctx.logger.warn(msg)
-      else console.warn(msg)
-    },
-  })
-  ctx.on('session/event', (session: Session, event: SessionEvent) => {
-    recorder.handleEvent(session, event)
-  })
 
-  ctx.plugin(UsageStatsService, {
-    config: () => config,
-    ledger,
-    getWriteFailures: () => writeFailures.count,
-  } as UsageStatsDeps)
+  // 旧账本归档（spec §14）：只改名、不导入、不 union —— 会话语料是它的严格超集，
+  // 合并必然重复计数。改名失败（文件被占用 / 已归档）一律忽略，不影响启动。
+  await rename(usageDir + '/usage.jsonl', usageDir + '/usage.jsonl.pre-sessions.bak').catch(
+    () => undefined,
+  )
+
+  const store = await IndexStore.open({ dir: usageDir })
+  ctx.effect(() => () => void store.close(), 'dsh-usage-stats: index-store')
+
+  // live 会话游标：给 scan-job 的一致性重试用（spec §7.3）。sessions 缺席时返回 null。
+  const lastSeqOf = (id: string): number | null => {
+    const sessions = ctx.get('sessions') as
+      | { get(sessionId: string): { seq?: number } | undefined }
+      | undefined
+    if (sessions === undefined || typeof sessions.get !== 'function') return null
+    try {
+      const live = sessions.get(id)
+      return typeof live?.seq === 'number' ? live.seq : null
+    } catch {
+      return null
+    }
+  }
+
+  const job = new ScanJob({ root: resolveDshHome() + '/sessions', store, lastSeqOf })
+
+  // session/event 从「记账」降级为「标脏 + 防抖重读」（spec §4.2）。绝不在此写行。
+  const dirtyTimers = new Map<string, NodeJS.Timeout>()
+  const schedule = (id: string): void => {
+    if (!config.enabled) return
+    job.markDirty(id)
+    const prev = dirtyTimers.get(id)
+    if (prev !== undefined) clearTimeout(prev)
+    dirtyTimers.set(
+      id,
+      setTimeout(() => {
+        dirtyTimers.delete(id)
+        void job.start('today')
+      }, 1500),
+    )
+  }
+  ctx.on('session/event', (session: Session) => {
+    schedule(session.id)
+  })
+  ctx.on('session/flush', (session: Session) => {
+    if (config.enabled) job.markDirty(session.id)
+  })
+  // 会话离开 store 前做最终 capture（spec §4.2）。disposed 是通知不是屏障，故不 await。
+  ctx.on('session/disposed', () => {
+    if (config.enabled) void job.start('today')
+  })
+  ctx.effect(
+    () => () => {
+      for (const t of dirtyTimers.values()) clearTimeout(t)
+      dirtyTimers.clear()
+      job.abort()
+    },
+    'dsh-usage-stats: scan-job',
+  )
+
+  ctx.plugin(UsageStatsService, { config: () => config, store } as UsageStatsDeps)
 
   // 供应商/模型目录（GET /usage-stats/catalog）：llm 是异步可用 service，
   // 用 ctx.inject 拿引用——apply 内直接访问 ctx.llm 会在并行加载时序下抛
@@ -195,6 +223,9 @@ export async function apply(ctx: Context): Promise<void> {
   // endpoints without any CLI patch.
   const routes: UsageRoutes = {
     summary: (range) => {
+      // 首次扫描的触发点 ①（spec §7.2）：懒启动、不 await —— 立刻用已索引的部分作答，
+      // 扫描在后台推进。绝不放在插件 load 时（那会抢占 agent loop）。
+      if (config.enabled && job.progress.phase === 'idle') void job.start('all')
       const svc = ctx.get('usageStats') as UsageStatsService | undefined
       if (svc === undefined) throw new Error('usage-stats service unavailable')
       return svc.summary({ range })
@@ -208,13 +239,15 @@ export async function apply(ctx: Context): Promise<void> {
     catalog: loadCatalog,
   }
   // AI 同步价格表：优先检索的模型清单 = DSH 模型库（llm 服务的 provider
-  // 路由 + 各自模型，含从未使用过的）+ 账本中出现过的模型 + 价格表已配置
+  // 路由 + 各自模型，含从未使用过的）+ 索引中出现过的模型 + 价格表已配置
   // 的模型（去重、最多 MAX_MODELS）。服务按请求解析：加载顺序无关，
-  // llm 缺席时自动回退账本 + 价格表。
+  // llm 缺席时自动回退索引 + 价格表。
   const collectModels = (): Promise<string[]> =>
     collectModelNames({
       library: ctx.get('llm') as ModelLibraryLike | undefined,
-      ledgerModels: async () => (await ledger.readAll()).rows.map((row) => row.model),
+      indexModels: async () => [
+        ...new Set(store.entries().flatMap((e) => e.agg.map((b) => b.model))),
+      ],
       priceModels: () => config.prices.map((p) => p.model),
     })
   const syncRoutes = createSyncPriceRoutes((name) => ctx.get(name), collectModels)
@@ -224,7 +257,7 @@ export async function apply(ctx: Context): Promise<void> {
   // register 返回注销函数，裸调用（丢掉返回值）时 fiber 卸载**不会**撤销路由 ——
   // profile 产物一变就热重载，新 fiber 注册同一路径即
   // `webserver: duplicate exact route "/usage-stats/summary"` ⇒ 该 entry 激活失败
-  // （连带 `session/event` 记账监听一起失效），旧路由却留在进程里成僵尸。
+  // （连带 `session/event` 标脏监听一起失效），旧路由却留在进程里成僵尸。
   const webServer = ctx.get('webServer') as WebServerLike | undefined
   if (webServer !== undefined && typeof webServer.register === 'function') {
     const mount = (path: string, handler: RouteHandler): void => {
@@ -239,6 +272,32 @@ export async function apply(ctx: Context): Promise<void> {
     mount(
       '/usage-stats/sync-prices',
       routeSyncPrices({ ...routes, syncPrices: syncRoutes.syncPrices }),
+    )
+    mount(
+      '/usage-stats/status',
+      routeStatus({
+        status: () => ({
+          available: true,
+          backend: 'files',
+          degraded: store.degraded,
+          progress: job.progress,
+          failedSessions: store.entries().filter((e) => e.status === 'failed').length,
+          unknownGenerations: job.progress.unknownGenerations,
+          badFrames: 0,
+          suspectSessions: 0,
+        }),
+      }),
+    )
+    mount(
+      '/usage-stats/session-detail',
+      routeSessionDetail({
+        detail: async (id, limit) => {
+          const entry = store.get(id)
+          if (entry === undefined) return null
+          const rows = await store.readDetail(id, limit)
+          return { id, meta: entry.meta, rows, total: rows.length }
+        },
+      }),
     )
   } else {
     console.warn('[dsh-usage-stats] webServer service missing — HTTP routes not registered')

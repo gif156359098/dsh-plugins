@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { apply, UsageStatsService } from '../src/index'
-import { Ledger, type LedgerRow } from '../src/ledger'
+import { normalizeConfig } from '../src/config-store'
+import { IndexStore } from '../src/index-store'
+import type { AggBucket, SessionEntry } from '../src/model'
+import { localDayKey } from '../src/source/extract'
 
 let dir: string
 beforeEach(() => {
@@ -14,19 +17,66 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
-  v: 1,
-  time: new Date(2026, 7, 14, 10, 0).getTime(),
-  session: 's1',
-  provider: 'deepseek',
-  model: 'deepseek-v4-flash',
-  input: 1_000_000,
-  cacheRead: 0,
-  output: 0,
-  reasoning: 0,
-  cacheWrite: 0,
-  ...over,
-})
+// P2：数据源是索引（SessionEntry.agg），不再是账本行
+const HOUR = new Date(2026, 7, 14, 10, 0).getTime() // 本地时间周五 10:00（落在高峰时段内）
+
+const PEAK_PRICES = [
+  {
+    provider: '',
+    model: 'deepseek-v4-flash',
+    days: 'weekday',
+    hours: '9-12,14-18',
+    hit: 0.1,
+    miss: 3.0,
+    out: 9.0,
+  },
+  {
+    provider: '',
+    model: 'deepseek-v4-flash',
+    days: 'daily',
+    hours: '',
+    hit: 0.05,
+    miss: 1.5,
+    out: 4.5,
+  },
+]
+
+function aggOf(over: Partial<AggBucket> = {}): AggBucket {
+  return {
+    day: localDayKey(HOUR),
+    hour: new Date(HOUR).getHours(),
+    provider: 'deepseek',
+    model: 'deepseek-v4-flash',
+    input: 1_000_000,
+    cacheRead: 0,
+    cacheWrite: 0,
+    output: 0,
+    reasoning: 0,
+    count: 1,
+    ...over,
+  }
+}
+
+function entryOf(id: string, agg: AggBucket[], over: Partial<SessionEntry> = {}): SessionEntry {
+  return {
+    id,
+    fingerprint: 'fp-' + id,
+    sizeBytes: 1,
+    captureEpoch: 1,
+    status: 'indexed',
+    meta: { createdAt: 0, depth: 0, isSubagent: false },
+    agg,
+    inheritedRows: 0,
+    warnings: 0,
+    ...over,
+  }
+}
+
+async function storeWith(entries: SessionEntry[]): Promise<IndexStore> {
+  const store = await IndexStore.open({ dir: join(dir, 'usage') })
+  for (const e of entries) await store.apply(e)
+  return store
+}
 
 // 简报缺陷修复：Service 构造器在 super(ctx, "usageStats") 中调用 ctx.reflect.provide，
 // 测试需传入最小 Context 占位作为第一参数（生产 apply() 由 cordis 传入真实 ctx）。
@@ -85,126 +135,77 @@ async function bootCatalog(llm: unknown) {
   }
 }
 
-describe('UsageStatsService.summary', () => {
-  it('aggregates the ledger with live config (peak hour -> peak price)', async () => {
-    const ledger = new Ledger(join(dir, 'usage.jsonl'))
-    await ledger.append(row())
-    const config = () => ({
-      enabled: true,
-      prices: [
-        {
-          provider: '',
-          model: 'deepseek-v4-flash',
-          days: 'weekday',
-          hours: '9-12,14-18',
-          hit: 0.1,
-          miss: 3.0,
-          out: 9.0,
-        },
-        {
-          provider: '',
-          model: 'deepseek-v4-flash',
-          days: 'daily',
-          hours: '',
-          hit: 0.05,
-          miss: 1.5,
-          out: 4.5,
-        },
-        {
-          provider: '',
-          model: 'deepseek-v4-pro',
-          days: 'weekday',
-          hours: '9-12,14-18',
-          hit: 0.3,
-          miss: 9.0,
-          out: 27.0,
-        },
-        {
-          provider: '',
-          model: 'deepseek-v4-pro',
-          days: 'daily',
-          hours: '',
-          hit: 0.15,
-          miss: 4.5,
-          out: 13.5,
-        },
-      ],
-      retentionDays: 0,
-      refreshSeconds: 15,
-    })
+describe('UsageStatsService.summary（P2：数据源是索引）', () => {
+  it('高峰时段的桶按高峰价计费，并计入 costPeak', async () => {
+    const store = await storeWith([entryOf('s1', [aggOf()])])
     const svc = new UsageStatsService(fakeCtx, {
-      config,
-      ledger,
-      now: () => new Date(2026, 7, 14, 12, 0).getTime(),
+      config: () => normalizeConfig({ prices: PEAK_PRICES, retentionDays: 0 }),
+      store,
+      now: () => HOUR,
     } as never)
     const s = await svc.summary({ range: 'all' })
     expect(s.totals.costPeak).toBeCloseTo(3.0)
     expect(s.totals.costOff).toBe(0)
-    expect(s.meta.enabled).toBe(true)
-    expect(s.meta.since).toBe(row().time)
+    expect(s.totals.tokens).toBe(1_000_000)
+    expect(s.totals.requests).toBe(1)
+    await store.close()
   })
-  it('returns zero summary when the ledger is empty', async () => {
-    const ledger = new Ledger(join(dir, 'usage.jsonl'))
+
+  it('时段外（凌晨 3 点）落闲时价，计入 costOff', async () => {
+    const store = await storeWith([entryOf('s1', [aggOf({ hour: 3 })])])
+    const svc = await new UsageStatsService(fakeCtx, {
+      config: () => normalizeConfig({ prices: PEAK_PRICES, retentionDays: 0 }),
+      store,
+      now: () => HOUR,
+    } as never)
+    const s = await svc.summary({ range: 'all' })
+    expect(s.totals.costPeak).toBe(0)
+    expect(s.totals.costOff).toBeCloseTo(1.5)
+    await store.close()
+  })
+
+  it('空索引返回零值而不是抛错，daily 为空数组', async () => {
+    const store = await storeWith([])
     const svc = new UsageStatsService(fakeCtx, {
-      config: () => ({
-        enabled: true,
-        prices: [],
-        retentionDays: 0,
-        refreshSeconds: 15,
-      }),
-      ledger,
+      config: () => normalizeConfig({ prices: [], retentionDays: 0 }),
+      store,
       now: () => Date.now(),
     } as never)
     const s = await svc.summary({ range: 'today' })
     expect(s.totals.requests).toBe(0)
     expect(s.totals.cost).toBe(0)
-    expect(s.daily.length).toBe(1)
+    expect(s.daily).toEqual([])
+    await store.close()
   })
-  it('prunes when retentionDays is set', async () => {
-    const ledger = new Ledger(join(dir, 'usage.jsonl'))
-    await ledger.append(row({ time: 100 }))
-    await ledger.append(row({ time: 200 }))
+
+  it('retentionDays 只过滤显示，绝不删索引里的数据（spec §14）', async () => {
+    const store = await storeWith([entryOf('s1', [aggOf()])])
     const svc = new UsageStatsService(fakeCtx, {
-      config: () => ({
-        enabled: true,
-        prices: [],
-        retentionDays: 1,
-        refreshSeconds: 15,
-      }),
-      ledger,
-      now: () => 200 + 86_400_000,
+      config: () => normalizeConfig({ prices: PEAK_PRICES, retentionDays: 1 }),
+      store,
+      now: () => HOUR + 30 * 86_400_000,
     } as never)
-    await svc.summary({ range: 'all' })
-    const { rows } = await ledger.readAll()
-    expect(rows.length).toBe(1)
-    expect(rows[0].time).toBe(200)
+    const s = await svc.summary({ range: 'all' })
+    expect(s.totals.requests).toBe(0)
+    // 源数据原封不动：改回 0 天历史立刻回来
+    expect(store.get('s1')?.agg).toHaveLength(1)
+    await store.close()
   })
-  it('surfaces ledger write failures in summary meta (defaults to 0)', async () => {
-    const ledger = new Ledger(join(dir, 'usage.jsonl'))
+
+  it('failed 会话计入 meta.failedSessions，且不进 totals', async () => {
+    const store = await storeWith([
+      entryOf('ok', [aggOf()]),
+      entryOf('bad', [], { status: 'failed', failReason: 'corrupt' }),
+    ])
     const svc = new UsageStatsService(fakeCtx, {
-      config: () => ({
-        enabled: true,
-        prices: [],
-        retentionDays: 0,
-        refreshSeconds: 15,
-      }),
-      ledger,
-      now: () => Date.now(),
-      getWriteFailures: () => 2,
+      config: () => normalizeConfig({ prices: PEAK_PRICES, retentionDays: 0 }),
+      store,
+      now: () => HOUR,
     } as never)
-    const s = await svc.summary({ range: 'today' })
-    expect(s.meta.writeFailures).toBe(2)
-    const svc0 = new UsageStatsService(fakeCtx, {
-      config: () => ({
-        enabled: true,
-        prices: [],
-        retentionDays: 0,
-        refreshSeconds: 15,
-      }),
-      ledger,
-      now: () => Date.now(),
-    } as never)
-    expect((await svc0.summary({ range: 'today' })).meta.writeFailures).toBe(0)
+    const s = await svc.summary({ range: 'all' })
+    expect(s.meta.failedSessions).toBe(1)
+    expect(s.totals.requests).toBe(1)
+    await store.close()
   })
 })
 

@@ -11,7 +11,7 @@ describe('collectModelNames', () => {
             ? [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }]
             : [{ id: 'qwen-max' }, { id: 'gpt-5.6-terra' }],
       },
-      ledgerModels: async () => ['deepseek-v4-flash', 'gpt-5.6-terra'],
+      indexModels: async () => ['deepseek-v4-flash', 'gpt-5.6-terra'],
       priceModels: () => ['deepseek-v4-flash'],
     })
     // 模型库 → 账本 → 价格表，去重保序
@@ -25,7 +25,7 @@ describe('collectModelNames', () => {
   })
   it('模型库缺席时回退账本 + 价格表', async () => {
     const names = await collectModelNames({
-      ledgerModels: async () => ['deepseek-v4-flash'],
+      indexModels: async () => ['deepseek-v4-flash'],
       priceModels: () => ['gpt-5.6-terra'],
     })
     expect(names).toEqual(['deepseek-v4-flash', 'gpt-5.6-terra'])
@@ -39,7 +39,7 @@ describe('collectModelNames', () => {
           return [{ id: 'qwen-plus' }]
         },
       },
-      ledgerModels: async () => ['deepseek-v4-flash'],
+      indexModels: async () => ['deepseek-v4-flash'],
     })
     expect(names).toEqual(['qwen-plus', 'deepseek-v4-flash'])
   })
@@ -51,7 +51,7 @@ describe('collectModelNames', () => {
         },
         listModels: async () => [],
       },
-      ledgerModels: async () => ['deepseek-v4-flash'],
+      indexModels: async () => ['deepseek-v4-flash'],
       priceModels: () => [],
     })
     expect(names).toEqual(['deepseek-v4-flash'])
@@ -62,7 +62,7 @@ describe('collectModelNames', () => {
         listProviders: () => [{ id: 'uino' }],
         listModels: async () => [{ id: 'qwen-max' }],
       },
-      ledgerModels: async () => {
+      indexModels: async () => {
         throw new Error('ledger unreadable')
       },
       priceModels: () => ['deepseek-v4-pro'],
