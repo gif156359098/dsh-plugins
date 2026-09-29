@@ -1,20 +1,30 @@
 /* dsh-mcp-manager
-   服务器列表行：官方页面的行语言（border-bottom 0.5px hairline、padding 12px 2px、
-   末行无分隔），交互控件来自官方 primitives（Switch/Button/Tag/StateDot），
-   本文件只留布局与少量覆盖，且只使用官方 design token。 */
+   服务器列表行：结构逐字对齐官方插件页的行语言（`ui-plugin-manager` 的
+   `row / rowLine / rowMain / rowIcon / actions`）：
+     .item     一个条目 = 主行 + 可选的删除确认条（border-bottom 0.5px hairline、末条无分隔）
+     .row      主行 flex：状态点(flex:none) + 身份列(flex:1) + 徽标/开关/动作(flex:none)，gap 16
+     .rowMain  身份列：名称 + 一条等宽的端点摘要（官方 rowMain 是「id + module」两行）
+   两条**刻意与官方对齐**的取舍：
+   ① 余量由 `rowMain{flex:1}` 独占，**任何地方都不用 `margin-left:auto`** —— 弹性行里两个 auto
+      外边距会把剩余空间**平分**，控件被推到行中间、中间留一条谁也不挨着的空档；
+   ② **不做悬停淡出**（官方该页只有 `:disabled{opacity:.5}`，没有整组动作淡到 0.6 的写法）：
+      半透明会把 13px 文字压到对比度线以下，管理台的动作也不必藏。 */
+.item {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+.item:last-child {
+  border-bottom: 0;
+}
 .row {
   position: relative; /* sr-only 状态文本的定位锚点 */
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   align-items: center;
-  gap: 8px;
+  gap: 16px;
   padding: 12px 2px;
   display: flex;
+  min-width: 0;
   color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.row:last-child {
-  border-bottom: 0;
 }
 /* unknown（尚未探活）与 offline 同为官方 idle 灰：把官方 StateDot 的实心核心改成虚线环，
    外观可区分，语义仍由 sr-only 文本 + title 承载。
@@ -23,68 +33,100 @@
   background: transparent;
   border: 1px dashed currentColor;
 }
-.actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  transition: opacity 0.16s;
-}
-/* 键盘焦点恢复不透明度（无 hover 能力设备上操作恒显） */
-.actions:focus-within {
-  opacity: 1;
-}
-/* 悬停揭示仅对 hover 设备生效：触屏/无指针设备上操作按钮完全可见 */
-@media (hover: hover) {
-  .actions {
-    opacity: 0.6;
-  }
-  .row:hover .actions {
-    opacity: 1;
-  }
+/* 身份列（官方 rowMain）：独占余量，长名称在这里截断而不是去挤动作区 */
+.rowMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
 }
 .serverName {
-  min-width: 0;
-  flex: 1;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+}
+/* 端点摘要（官方 rowModule 的位置与字号）：stdio 是命令行、http 是 URL。
+   单行省略号截断，完整值走 title —— 不给这一行，就得打开「编辑」弹窗才知道它跑的是什么。 */
+.rowDetail {
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 启用开关：状态控件，与动作区分开一格（间距由 .row 的 gap 给） */
+.statusToggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 /* 危险动作：官方插件页同款做法（在官方 Button 上叠一个危险色类）。
    双类名提高特异性，避免与官方 .button 的 color 打架。 */
 .danger.danger {
   color: var(--dsw-alias-state-error-primary);
 }
+/* 官方 Button 默认按文字留 10px 横向内边距；纯图标按钮要收回官方 Icon_container
+   的 28×28 正方形形态（Button.module.css 注释里点名的 icon-only 形态）。 */
+.iconButton.iconButton {
+  width: 28px;
+  padding: 0;
+}
+/* 两段式删除的确认条**另起一行**：不挤占动作区，确认时行内控件不会位移 */
 .confirmBar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  gap: 10px;
+  padding: 0 2px 12px;
 }
 .confirmText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  margin-right: auto;
+}
+.confirmTitle {
   color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.confirmHint {
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 1.5;
-  margin: 0;
-  white-space: nowrap;
 }
-@media (prefers-reduced-motion: reduce) {
-  .actions {
-    transition: none;
-  }
+.confirmActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* 导出反馈的落点：主行下面一行，不挤占名称与动作区 */
+.notice {
+  padding: 0 2px 12px;
 }
 .exported {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 1.5;
-  flex: none;
 }
 .exportFailed {
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 1.5;
-  flex: none;
 }
 /* 屏幕阅读器专用文本：视觉隐藏、可访问树保留 */
 .srOnly {

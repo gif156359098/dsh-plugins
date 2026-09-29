@@ -1,12 +1,25 @@
-import { useRef, useState } from 'react'
-import { Button, Checkbox, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Button,
+  IconChevronDownOutlineRegular,
+  IconCloseOutlineRegular,
+  IconPlusOutlineRegular,
+  IconPlayOutlineRegular,
+  IconSlidersTwoOutlineRegular,
+  Input,
+  SegmentedControl,
+  Switch,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { McpServerEntry } from '../model.js'
+import { TestResultView } from './TestResultView.js'
+import { McpDialog } from './McpDialog.js'
 import styles from './mcp-editor.module.css'
 
 // 与 ../model.ts 的 SERVER_NAME_PATTERN 保持一致的本地副本：client 模块表
 // （dsh-client-modules）不提供 @deepseek-ai/schemastery，不能运行时引入 model.ts
 // （其顶层 z.object 副作用会带入 schemastery）。此处仅做输入校验，纯字符串正则。
 const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
+const URL_PATTERN = /^https?:\/\//
 
 export interface TestOutcome {
   ok: boolean
@@ -23,14 +36,16 @@ export interface EntryEditorProps {
   existingServerNames: string[]
   t: (key: string, params?: Record<string, string>) => string
   busy: boolean
-  /** 服务端/存储层错误（保存失败等），弹窗顶部以 alert 显示（遮罩外不可见的旧位置移除） */
+  /** 服务端/存储层错误（保存失败等），弹窗顶部以 alert 显示 */
   errorMessage?: string
   /** 工具列表分隔符（zh 顿号 / en 逗号）；缺省按 zh */
   locale?: 'zh' | 'en'
-  /** 只读模式（详情查看）：字段全部禁用，无保存/测试/增删行，底部仅「关闭」。
-   *  注意：当前 McpPanel 未启用该模式（readOnly 仅随 fileError 全局只读），
-   *  保留供后续「详情查看」扩展。 */
+  /** 只读模式（详情查看）：字段全部禁用，无保存/测试/增删行，底部仅「关闭」 */
   readOnly?: boolean
+  /** 弹窗标题与说明；缺省按 entry 是否为 null 取「新增 / 编辑」文案 */
+  title?: string
+  description?: string
+  closeLabel: string
   onSave(entry: McpServerEntry): void
   onCancel(): void
   /** 弹窗内「测试连接」：以当前表单值发起连接测试（保存前验证配置） */
@@ -40,6 +55,8 @@ export interface EntryEditorProps {
 interface KvRow {
   key: string
   value: string
+  /** 该行是否明文显示（默认掩码；逐行独立，查看一个密钥不会连带暴露其他行） */
+  revealed?: boolean
 }
 
 interface EditorForm {
@@ -60,7 +77,54 @@ interface EditorForm {
   reconnectMaxAttempts: string
 }
 
-const URL_PATTERN = /^https?:\/\//
+/** 校验错误的字段 id（同时是 DOM id 与跳转锚点）；`cwd` 不参与校验，只借这套 id 生成 */
+type FieldKey =
+  | 'id'
+  | 'serverName'
+  | 'command'
+  | 'cwd'
+  | 'url'
+  | 'toolCallTimeoutMs'
+  | 'reconnectInitialDelayMs'
+  | 'reconnectMaxDelayMs'
+  | 'reconnectMaxAttempts'
+
+const FIELD_DOM_ID: Record<FieldKey, string> = {
+  id: 'dmm-id',
+  serverName: 'dmm-serverName',
+  command: 'dmm-command',
+  cwd: 'dmm-cwd',
+  url: 'dmm-url',
+  toolCallTimeoutMs: 'dmm-timeout',
+  reconnectInitialDelayMs: 'dmm-reconnect-initial',
+  reconnectMaxDelayMs: 'dmm-reconnect-maxdelay',
+  reconnectMaxAttempts: 'dmm-reconnect-attempts',
+}
+/** 摘要里错误的展示顺序（与表单自上而下的阅读顺序一致） */
+const FIELD_ORDER: FieldKey[] = [
+  'id',
+  'serverName',
+  'command',
+  'url',
+  'toolCallTimeoutMs',
+  'reconnectInitialDelayMs',
+  'reconnectMaxDelayMs',
+  'reconnectMaxAttempts',
+]
+/** 落在「高级设置」折叠里的字段：跳转前必须先展开，否则焦点目标不可见 */
+const ADVANCED_FIELDS: FieldKey[] = [
+  'toolCallTimeoutMs',
+  'reconnectInitialDelayMs',
+  'reconnectMaxDelayMs',
+  'reconnectMaxAttempts',
+]
+
+const NUMBER_FIELDS: FieldKey[] = [
+  'toolCallTimeoutMs',
+  'reconnectInitialDelayMs',
+  'reconnectMaxDelayMs',
+  'reconnectMaxAttempts',
+]
 
 function initialForm(entry: McpServerEntry | null): EditorForm {
   if (entry === null) {
@@ -70,10 +134,10 @@ function initialForm(entry: McpServerEntry | null): EditorForm {
       transport: 'stdio',
       command: '',
       argsText: '',
-      envRows: [{ key: '', value: '' }],
+      envRows: [],
       cwd: '',
       url: '',
-      headersRows: [{ key: '', value: '' }],
+      headersRows: [],
       toolCallTimeoutMs: '60000',
       failOnStartupError: false,
       reconnectEnabled: true,
@@ -83,19 +147,18 @@ function initialForm(entry: McpServerEntry | null): EditorForm {
     }
   }
   // 外部条目可能来自全局配置解析，env/headers 等字段可能缺省；防御式读取
-  const envRows = Object.entries(entry.env ?? {}).map(([key, value]) => ({ key, value }))
-  const headersRows = Object.entries(entry.headers ?? {}).map(([key, value]) => ({ key, value }))
+  const toRows = (source: Record<string, string> | undefined): KvRow[] =>
+    Object.entries(source ?? {}).map(([key, value]) => ({ key, value }))
   return {
     id: entry.id,
     serverName: entry.serverName,
     transport: entry.transport,
     command: entry.command ?? '',
     argsText: entry.args.join('\n'),
-    // 空对象也保留一行空行，便于直接输入
-    envRows: envRows.length > 0 ? envRows : [{ key: '', value: '' }],
+    envRows: toRows(entry.env),
     cwd: entry.cwd,
     url: entry.url ?? '',
-    headersRows: headersRows.length > 0 ? headersRows : [{ key: '', value: '' }],
+    headersRows: toRows(entry.headers),
     toolCallTimeoutMs: String(entry.toolCallTimeoutMs),
     failOnStartupError: entry.failOnStartupError,
     reconnectEnabled: entry.reconnect.enabled,
@@ -105,10 +168,25 @@ function initialForm(entry: McpServerEntry | null): EditorForm {
   }
 }
 
+/** 正整数文本 → number；空/非数字返回 null。 */
+function toNumber(value: string): number | null {
+  if (value.trim() === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+/** 下一帧执行（等错误摘要/折叠区渲染出来再移动焦点）；无 rAF 的宿主回落 setTimeout。 */
+function nextFrame(fn: () => void): void {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn)
+  else setTimeout(fn, 0)
+}
+
 /**
- * 编辑表单（弹窗内容）：transport 联动字段组、env/headers 键值行（值默认掩码）、
- * 保存时校验（serverName 正则 / id·serverName 冲突 / stdio command / http url），
- * 高级区（details 折叠）承载超时与重连配置；底部操作条含「测试连接」（可选）。
+ * 编辑表单（弹窗主体）。分区呈现：标识 → 传输方式 → 连接配置 → 高级设置，
+ * 高级区是受控折叠（校验失败时**不**粗暴展开，而是由错误摘要的跳转链接按需展开并聚焦）。
+ *
+ * 弹窗外壳（尺寸、滚动区、常驻动作条、焦点管理）在 {@link McpDialog}；
+ * 测试结果与结果弹窗共用 {@link TestResultView}。
  */
 export function EntryEditor({
   entry,
@@ -117,39 +195,42 @@ export function EntryEditor({
   t,
   busy,
   errorMessage,
-  locale = 'zh',
   readOnly = false,
+  title,
+  description,
+  closeLabel,
   onSave,
   onCancel,
   onTest,
 }: EntryEditorProps): JSX.Element {
   const [form, setForm] = useState<EditorForm>(() => initialForm(entry))
-  const [masked, setMasked] = useState(true)
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [testing, setTesting] = useState(false)
   const [testOutcome, setTestOutcome] = useState<TestOutcome | undefined>(undefined)
-  const localeSeparator = locale === 'en' ? ', ' : '、'
-  // 新增模式 id 建议：用户手改过 id 后不再自动覆盖
+  /** 新增模式 id 建议：用户手改过 id 后不再自动覆盖 */
   const idEditedRef = useRef(false)
-  // 高级区（details）：校验失败时自动展开，保证折叠内错误可见
-  const advancedRef = useRef<HTMLDetailsElement>(null)
-  // 只读（详情查看）时所有输入一律禁用
+  /** 错误摘要容器：校验失败后把焦点移过去（键盘/读屏用户立刻知道出了什么） */
+  const summaryRef = useRef<HTMLDivElement>(null)
   const locked = readOnly || busy
+  const editing = entry !== null
+  const dialogTitle = title ?? t(editing ? 'editor.edit' : 'editor.new')
+  const dialogDescription = description ?? t(editing ? 'editor.editHint' : 'editor.newHint')
+  const errorFields = FIELD_ORDER.filter((field) => errors[field] !== undefined)
 
-  /** 提交校验失败：记录错误并展开高级区（数字/超时错误在折叠内）。 */
-  const failWith = (nextErrors: Record<string, string>): void => {
-    setErrors(nextErrors)
-    if (Object.keys(nextErrors).length > 0) {
-      advancedRef.current?.setAttribute('open', '')
-    }
-  }
+  // 高级区里有报错时自动展开一次：错误不该藏在看不见的地方（仅在错误集合变化时触发）
+  const advancedHasError = errorFields.some((field) => ADVANCED_FIELDS.includes(field))
+  useEffect(() => {
+    if (advancedHasError) setAdvancedOpen(true)
+  }, [advancedHasError])
 
-  /** 正整数文本 → number；空/非数字返回 null。 */
-  const toNumber = (value: string): number | null => {
-    if (value.trim() === '') return null
-    const n = Number(value)
-    return Number.isFinite(n) ? n : null
-  }
+  const aria = (field: FieldKey): Record<string, unknown> =>
+    errors[field] === undefined
+      ? {}
+      : { 'aria-invalid': true, 'aria-describedby': `${FIELD_DOM_ID[field]}-error` }
+
+  const inputClass = (field: FieldKey): string =>
+    errors[field] === undefined ? styles.fieldInput : styles.fieldInput + ' ' + styles.inputInvalid
 
   const update = (patch: Partial<EditorForm>): void => {
     setForm((f) => ({ ...f, ...patch }))
@@ -159,19 +240,16 @@ export function EntryEditor({
   const validateName = (field: 'id' | 'serverName', value: string): void => {
     setErrors((prev) => {
       const next = { ...prev }
-      if (field === 'serverName' && !SERVER_NAME_PATTERN.test(value)) {
-        next.serverName = t('form.serverNameInvalid')
-        return next
-      }
-      if (
-        field === 'serverName' &&
-        existingServerNames.includes(value) &&
-        value !== entry?.serverName
-      ) {
-        next.serverName = t('form.conflict', { field: t('form.serverName'), value })
-        return next
-      }
-      if (field === 'id' && existingIds.includes(value) && value !== entry?.id) {
+      if (field === 'serverName') {
+        if (!SERVER_NAME_PATTERN.test(value)) {
+          next.serverName = t('form.serverNameInvalid')
+          return next
+        }
+        if (existingServerNames.includes(value) && value !== entry?.serverName) {
+          next.serverName = t('form.conflict', { field: t('form.serverName'), value })
+          return next
+        }
+      } else if (existingIds.includes(value) && value !== entry?.id) {
         next.id = t('form.conflict', { field: t('form.id'), value })
         return next
       }
@@ -195,12 +273,9 @@ export function EntryEditor({
     validateName('id', value)
   }
 
-  const updateRow = (rows: KvRow[], index: number, patch: Partial<KvRow>): KvRow[] =>
-    rows.map((row, i) => (i === index ? { ...row, ...patch } : row))
-
-  /** 保存时全量校验，返回错误表（空表表示通过） */
-  const validate = (): Record<string, string> => {
-    const next: Record<string, string> = {}
+  /** 保存/测试前的全量校验，返回错误表（空表表示通过） */
+  const validate = (): Partial<Record<FieldKey, string>> => {
+    const next: Partial<Record<FieldKey, string>> = {}
     if (!SERVER_NAME_PATTERN.test(form.serverName)) {
       next.serverName = t('form.serverNameInvalid')
     } else if (
@@ -226,15 +301,34 @@ export function EntryEditor({
       else if (!URL_PATTERN.test(url)) next.url = t('form.urlInvalid')
     }
     // 数字字段：非数字/空直接拒绝，避免 NaN 静默写成 null 配置
-    for (const key of [
-      'toolCallTimeoutMs',
-      'reconnectInitialDelayMs',
-      'reconnectMaxDelayMs',
-      'reconnectMaxAttempts',
-    ] as const) {
+    for (const key of NUMBER_FIELDS) {
       if (toNumber(form[key]) === null) next[key] = t('form.numberInvalid')
     }
     return next
+  }
+
+  /**
+   * 校验失败：写入错误表，把焦点移到错误摘要（WCAG 的做法——摘要可聚焦、条目链接到
+   * 出错字段），而不是让用户自己找红字。
+   */
+  const failWith = (nextErrors: Partial<Record<FieldKey, string>>): void => {
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length === 0) return
+    // 摘要此刻可能还没挂载/还没滚动到可视区，下一帧再聚焦
+    nextFrame(() => summaryRef.current?.focus())
+  }
+
+  /** 点错误摘要里的条目：展开所在分区 → 聚焦到出错字段 */
+  const jumpTo = (field: FieldKey): void => {
+    if (ADVANCED_FIELDS.includes(field)) setAdvancedOpen(true)
+    const focus = (): void => {
+      const el = document.getElementById(FIELD_DOM_ID[field])
+      el?.focus()
+      // jsdom 没有 scrollIntoView，宿主也可能裁剪它：有则滚到视野中央
+      el?.scrollIntoView?.({ block: 'center' })
+    }
+    // 高级区刚展开时目标尚未挂载，等两帧（一次提交、一次布局）
+    nextFrame(() => nextFrame(focus))
   }
 
   const buildEntry = (): McpServerEntry => {
@@ -296,426 +390,399 @@ export function EntryEditor({
     }
   }
 
-  /**
-   * 官方 Input 的 className 落在最外层 wrapper 上（native input 在里面），
-   * 因此布局与错误态都作用于 wrapper；错误边框用双类名提高特异性，
-   * 以便覆盖官方 .wrap 的 0.5px 边框色。
-   */
-  const inputClass = (invalid: boolean): string =>
-    invalid ? styles.fieldInput + ' ' + styles.inputInvalid : styles.fieldInput
+  const updateRow = (rows: KvRow[], index: number, patch: Partial<KvRow>): KvRow[] =>
+    rows.map((row, i) => (i === index ? { ...row, ...patch } : row))
 
-  const kvRow = (
+  /**
+   * 键值行（env / headers 共用）：左边一对输入、右边动作按钮。
+   * 掩码逐行独立——查看一个密钥不会连带把其他行的值也暴露出来。
+   */
+  const kvList = (
     rows: KvRow[],
     onChange: (rows: KvRow[]) => void,
     keyLabel: string,
     valueLabel: string,
-  ) =>
-    rows.map((row, i) => (
-      <div className={styles.kvRow} key={i}>
-        <Input
-          className={styles.fieldInput + ' ' + styles.kvKey}
-          value={row.key}
-          placeholder={keyLabel}
-          aria-label={keyLabel}
-          onChange={(e) => onChange(updateRow(rows, i, { key: e.target.value }))}
-          disabled={locked}
-        />
-        <Input
-          className={styles.fieldInput + ' ' + styles.kvValue}
-          type={masked ? 'password' : 'text'}
-          value={row.value}
-          placeholder={valueLabel}
-          aria-label={valueLabel}
-          onChange={(e) => onChange(updateRow(rows, i, { value: e.target.value }))}
-          disabled={locked}
-        />
-        {/* 掩码切换编辑/查看均保留且可用（查看场景需要主动查看敏感值）；删除行仅编辑模式 */}
-        <Button
-          size="sm"
-          variant="ghost"
-          className={styles.maskToggle}
-          onClick={() => setMasked(!masked)}
-          disabled={busy}
-        >
-          {masked ? t('form.show') : t('form.hide')}
-        </Button>
-        {!readOnly && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className={styles.removeRow}
-            aria-label={t('form.removeRow')}
-            onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            disabled={locked}
-          >
-            ×
-          </Button>
-        )}
-      </div>
-    ))
-
-  return (
-    <div className={styles.editor}>
-      {errorMessage !== undefined && errorMessage !== '' && (
-        <p className={styles.errorSummary} role="alert">
-          {t('editor.saveFailed', { message: errorMessage })}
-        </p>
-      )}
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="dmm-id">
-          {t('form.id')}
-        </label>
-        <Input
-          id="dmm-id"
-          className={inputClass(errors.id !== undefined)}
-          value={form.id}
-          placeholder={entry === null ? 'mcp-' : undefined}
-          onChange={(e) => onIdChange(e.target.value)}
-          disabled={locked}
-          aria-invalid={errors.id !== undefined}
-          aria-describedby={errors.id !== undefined ? 'dmm-id-error' : undefined}
-        />
-        {errors.id !== undefined ? (
-          <p id="dmm-id-error" className={styles.invalid}>
-            {errors.id}
-          </p>
-        ) : (
-          <p className={styles.hint}>{t('form.idHint')}</p>
-        )}
-      </div>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="dmm-serverName">
-          {t('form.serverName')}
-        </label>
-        <Input
-          id="dmm-serverName"
-          className={inputClass(errors.serverName !== undefined)}
-          value={form.serverName}
-          onChange={(e) => onServerNameChange(e.target.value)}
-          disabled={locked}
-          aria-invalid={errors.serverName !== undefined}
-          aria-describedby={errors.serverName !== undefined ? 'dmm-serverName-error' : undefined}
-        />
-        {errors.serverName !== undefined ? (
-          <p id="dmm-serverName-error" className={styles.invalid}>
-            {errors.serverName}
-          </p>
-        ) : (
-          <p className={styles.hint}>{t('form.serverNameHint')}</p>
-        )}
-      </div>
-      <div className={styles.field}>
-        <span className={styles.label}>{t('form.transport')}</span>
-        <div className={styles.transportRow}>
-          <label className={styles.transportLabel}>
-            <input
-              type="radio"
-              name="dmm-transport"
-              value="stdio"
-              checked={form.transport === 'stdio'}
-              onChange={() => update({ transport: 'stdio' })}
-              disabled={locked}
-            />
-            {t('form.transportStdio')}
-          </label>
-          <label className={styles.transportLabel}>
-            <input
-              type="radio"
-              name="dmm-transport"
-              value="streamable-http"
-              checked={form.transport === 'streamable-http'}
-              onChange={() => update({ transport: 'streamable-http' })}
-              disabled={locked}
-            />
-            {t('form.transportHttp')}
-          </label>
-        </div>
-      </div>
-      {form.transport === 'stdio' && (
-        <>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="dmm-command">
-              {t('form.command')}
-            </label>
+    emptyLabel: string,
+  ): ReactNode => (
+    <div className={styles.kvList}>
+      {rows.length === 0 && <p className={styles.kvEmpty}>{emptyLabel}</p>}
+      {rows.map((row, i) => (
+        <div className={styles.kvRow} key={i}>
+          <div className={styles.kvFields}>
             <Input
-              id="dmm-command"
-              className={inputClass(errors.command !== undefined)}
-              value={form.command}
-              onChange={(e) => update({ command: e.target.value })}
-              disabled={locked}
-              aria-invalid={errors.command !== undefined}
-              aria-describedby={errors.command !== undefined ? 'dmm-command-error' : undefined}
-            />
-            {errors.command !== undefined && (
-              <p id="dmm-command-error" className={styles.invalid}>
-                {errors.command}
-              </p>
-            )}
-          </div>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="dmm-args">
-              {t('form.args')}
-            </label>
-            <textarea
-              id="dmm-args"
-              className={styles.textarea}
-              value={form.argsText}
-              onChange={(e) => update({ argsText: e.target.value })}
-              disabled={locked}
-            />
-          </div>
-          <div className={styles.field}>
-            <span className={styles.label}>{t('form.env')}</span>
-            {kvRow(
-              form.envRows,
-              (rows) => update({ envRows: rows }),
-              t('form.envKey'),
-              t('form.envValue'),
-            )}
-            {!readOnly && (
-              <Button
-                size="sm"
-                variant="outline"
-                className={styles.addRow}
-                onClick={() => update({ envRows: [...form.envRows, { key: '', value: '' }] })}
-                disabled={locked}
-              >
-                {t('form.addRow')}
-              </Button>
-            )}
-          </div>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="dmm-cwd">
-              {t('form.cwd')}
-            </label>
-            <Input
-              id="dmm-cwd"
               className={styles.fieldInput}
-              value={form.cwd}
-              onChange={(e) => update({ cwd: e.target.value })}
+              value={row.key}
+              placeholder={keyLabel}
+              aria-label={keyLabel}
+              onChange={(e) => onChange(updateRow(rows, i, { key: e.target.value }))}
               disabled={locked}
             />
-          </div>
-        </>
-      )}
-      {form.transport === 'streamable-http' && (
-        <>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="dmm-url">
-              {t('form.url')}
-            </label>
             <Input
-              id="dmm-url"
-              className={inputClass(errors.url !== undefined)}
-              value={form.url}
-              onChange={(e) => update({ url: e.target.value })}
+              className={styles.fieldInput}
+              type={row.revealed === true ? 'text' : 'password'}
+              value={row.value}
+              placeholder={valueLabel}
+              aria-label={valueLabel}
+              onChange={(e) => onChange(updateRow(rows, i, { value: e.target.value }))}
               disabled={locked}
-              aria-invalid={errors.url !== undefined}
-              aria-describedby={errors.url !== undefined ? 'dmm-url-error' : undefined}
             />
-            {errors.url !== undefined && (
-              <p id="dmm-url-error" className={styles.invalid}>
-                {errors.url}
-              </p>
-            )}
           </div>
-          <div className={styles.field}>
-            <span className={styles.label}>{t('form.headers')}</span>
-            {kvRow(
-              form.headersRows,
-              (rows) => update({ headersRows: rows }),
-              t('form.envKey'),
-              t('form.envValue'),
-            )}
-            {!readOnly && (
-              <Button
-                size="sm"
-                variant="outline"
-                className={styles.addRow}
-                onClick={() =>
-                  update({ headersRows: [...form.headersRows, { key: '', value: '' }] })
-                }
-                disabled={locked}
-              >
-                {t('form.addRow')}
-              </Button>
-            )}
-          </div>
-        </>
-      )}
-      <details ref={advancedRef} className={styles.advanced}>
-        {/* ic_ds_chevron_down_outline_14 — pixel-identical to the official
-            IconChevronDownOutlineMedium, inlined; 展开态旋转 180° 提供折叠 affordance */}
-        <summary className={styles.advancedSummary}>
-          {t('form.advanced')}
-          <svg
-            className={styles.advancedChevron}
-            width={14}
-            height={14}
-            viewBox="0 0 14 14"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-          >
-            <path
-              d="M11.8486 5.5L11.4238 5.92383L8.69727 8.65137C8.44157 8.90706 8.21562 9.13382 8.01172 9.29785C7.79912 9.46883 7.55595 9.61756 7.25 9.66602C7.08435 9.69222 6.91565 9.69222 6.75 9.66602C6.44405 9.61756 6.20088 9.46883 5.98828 9.29785C5.78438 9.13382 5.55843 8.90706 5.30273 8.65137L2.57617 5.92383L2.15137 5.5L3 4.65137L3.42383 5.07617L6.15137 7.80273C6.42595 8.07732 6.59876 8.24849 6.74023 8.3623C6.87291 8.46904 6.92272 8.47813 6.9375 8.48047C6.97895 8.48703 7.02105 8.48703 7.0625 8.48047C7.07728 8.47813 7.12709 8.46904 7.25977 8.3623C7.40124 8.24849 7.57405 8.07732 7.84863 7.80273L10.5762 5.07617L11 4.65137L11.8486 5.5Z"
-              fill="currentColor"
-            />
-          </svg>
-        </summary>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="dmm-timeout">
-            {t('form.toolCallTimeoutMs')}
-          </label>
-          <Input
-            id="dmm-timeout"
-            className={inputClass(errors.toolCallTimeoutMs !== undefined)}
-            value={form.toolCallTimeoutMs}
-            onChange={(e) => update({ toolCallTimeoutMs: e.target.value })}
-            disabled={locked}
-            aria-invalid={errors.toolCallTimeoutMs !== undefined}
-            aria-describedby={
-              errors.toolCallTimeoutMs !== undefined ? 'dmm-timeout-error' : undefined
-            }
-          />
-          {errors.toolCallTimeoutMs !== undefined && (
-            <p id="dmm-timeout-error" className={styles.invalid}>
-              {errors.toolCallTimeoutMs}
-            </p>
-          )}
-        </div>
-        <Checkbox
-          className={styles.checkRow}
-          checked={form.failOnStartupError}
-          label={t('form.failOnStartupError')}
-          onChange={(next) => update({ failOnStartupError: next })}
-          disabled={locked}
-        />
-        <Checkbox
-          className={styles.checkRow}
-          checked={form.reconnectEnabled}
-          label={t('form.reconnectEnabled')}
-          onChange={(next) => update({ reconnectEnabled: next })}
-          disabled={locked}
-        />
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="dmm-reconnect-initial">
-            {t('form.reconnectInitialDelayMs')}
-          </label>
-          <Input
-            id="dmm-reconnect-initial"
-            className={inputClass(errors.reconnectInitialDelayMs !== undefined)}
-            value={form.reconnectInitialDelayMs}
-            onChange={(e) => update({ reconnectInitialDelayMs: e.target.value })}
-            disabled={locked}
-            aria-invalid={errors.reconnectInitialDelayMs !== undefined}
-            aria-describedby={
-              errors.reconnectInitialDelayMs !== undefined
-                ? 'dmm-reconnect-initial-error'
-                : undefined
-            }
-          />
-          {errors.reconnectInitialDelayMs !== undefined && (
-            <p id="dmm-reconnect-initial-error" className={styles.invalid}>
-              {errors.reconnectInitialDelayMs}
-            </p>
-          )}
-        </div>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="dmm-reconnect-maxdelay">
-            {t('form.reconnectMaxDelayMs')}
-          </label>
-          <Input
-            id="dmm-reconnect-maxdelay"
-            className={inputClass(errors.reconnectMaxDelayMs !== undefined)}
-            value={form.reconnectMaxDelayMs}
-            onChange={(e) => update({ reconnectMaxDelayMs: e.target.value })}
-            disabled={locked}
-            aria-invalid={errors.reconnectMaxDelayMs !== undefined}
-            aria-describedby={
-              errors.reconnectMaxDelayMs !== undefined ? 'dmm-reconnect-maxdelay-error' : undefined
-            }
-          />
-          {errors.reconnectMaxDelayMs !== undefined && (
-            <p id="dmm-reconnect-maxdelay-error" className={styles.invalid}>
-              {errors.reconnectMaxDelayMs}
-            </p>
-          )}
-        </div>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="dmm-reconnect-attempts">
-            {t('form.reconnectMaxAttempts')}
-          </label>
-          <Input
-            id="dmm-reconnect-attempts"
-            className={inputClass(errors.reconnectMaxAttempts !== undefined)}
-            value={form.reconnectMaxAttempts}
-            onChange={(e) => update({ reconnectMaxAttempts: e.target.value })}
-            disabled={locked}
-            aria-invalid={errors.reconnectMaxAttempts !== undefined}
-            aria-describedby={
-              errors.reconnectMaxAttempts !== undefined ? 'dmm-reconnect-attempts-error' : undefined
-            }
-          />
-          {errors.reconnectMaxAttempts !== undefined && (
-            <p id="dmm-reconnect-attempts-error" className={styles.invalid}>
-              {errors.reconnectMaxAttempts}
-            </p>
-          )}
-        </div>
-      </details>
-      <div className={styles.dialogFoot}>
-        {readOnly ? (
-          <Button variant="primary" size="sm" className={styles.save} onClick={onCancel}>
-            {t('modal.close')}
-          </Button>
-        ) : (
-          <>
-            {testOutcome !== undefined &&
-              (testOutcome.ok ? (
-                <p className={styles.testResult + ' ' + styles.testOk}>
-                  {t('card.testOk', { n: String(testOutcome.tools?.length ?? 0) })}
-                  {testOutcome.tools !== undefined && testOutcome.tools.length > 0 && (
-                    <span className={styles.tools}> {testOutcome.tools.join(localeSeparator)}</span>
-                  )}
-                </p>
-              ) : (
-                <p className={styles.testResult + ' ' + styles.testFail}>
-                  {t('card.testFail', { message: testOutcome.error ?? '' })}
-                </p>
-              ))}
-            {onTest !== undefined && (
-              <Button
-                size="sm"
-                variant="outline"
-                className={styles.testBtn}
-                onClick={() => void handleTest()}
-                disabled={locked || testing}
-              >
-                {testing ? t('card.testing') : t('editor.test')}
-              </Button>
-            )}
+          <div className={styles.kvActions}>
+            {/* 掩码切换编辑/查看均保留且可用（查看场景需要主动查看敏感值）。
+                `data-mcp-reveal` / `data-mcp-remove-row` 是测试与探针的稳定钩子
+                （官方组件不保证类名，自己的标记类又会撞样式守卫的死类校验）。 */}
             <Button
               size="sm"
               variant="ghost"
-              className={styles.discard}
-              onClick={onCancel}
-              disabled={locked || testing}
+              data-mcp-reveal
+              aria-label={row.revealed === true ? t('form.hide') : t('form.show')}
+              title={row.revealed === true ? t('form.hide') : t('form.show')}
+              onClick={() => onChange(updateRow(rows, i, { revealed: row.revealed !== true }))}
+              disabled={busy}
             >
-              {t('editor.discard')}
+              {row.revealed === true ? t('form.hide') : t('form.show')}
             </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              className={styles.save}
-              onClick={handleSave}
-              disabled={locked || testing}
-            >
-              {busy ? t('editor.saving') : t('editor.save')}
-            </Button>
-          </>
+            {!readOnly && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-mcp-remove-row
+                className={styles.iconOnly}
+                aria-label={t('form.removeRow')}
+                title={t('form.removeRow')}
+                icon={<IconCloseOutlineRegular size={14} />}
+                onClick={() => onChange(rows.filter((_, j) => j !== i))}
+                disabled={locked}
+              />
+            )}
+          </div>
+        </div>
+      ))}
+      {!readOnly && (
+        <Button
+          size="sm"
+          variant="outline"
+          className={styles.addRow}
+          icon={<IconPlusOutlineRegular size={14} />}
+          onClick={() => onChange([...rows, { key: '', value: '' }])}
+          disabled={locked}
+        >
+          {t('form.addRow')}
+        </Button>
+      )}
+    </div>
+  )
+
+  const field = (
+    key: FieldKey,
+    label: string,
+    control: ReactNode,
+    hint?: string,
+    className?: string,
+  ): ReactNode => (
+    <div className={className ?? styles.field}>
+      <label className={styles.label} htmlFor={FIELD_DOM_ID[key]}>
+        {label}
+      </label>
+      {control}
+      {errors[key] !== undefined ? (
+        <p id={`${FIELD_DOM_ID[key]}-error`} className={styles.invalid}>
+          {errors[key]}
+        </p>
+      ) : hint !== undefined ? (
+        <p className={styles.hint}>{hint}</p>
+      ) : null}
+    </div>
+  )
+
+  const numberField = (key: FieldKey, label: string, value: string): ReactNode =>
+    field(
+      key,
+      label,
+      <Input
+        id={FIELD_DOM_ID[key]}
+        className={inputClass(key)}
+        value={value}
+        onChange={(e) => update({ [key]: e.target.value } as Partial<EditorForm>)}
+        disabled={locked}
+        {...aria(key)}
+      />,
+    )
+
+  const switchRow = (
+    label: string,
+    checked: boolean,
+    onChange: (next: boolean) => void,
+  ): ReactNode => (
+    <div className={styles.switchRow}>
+      <Switch checked={checked} label={label} onChange={onChange} disabled={locked} />
+      {/* 可见文案与 Switch 的 label 同源：对读屏隐藏这一份，避免同一名称被念两遍
+          （官方 Switch 签名很窄，透传不了 aria-labelledby） */}
+      <span className={styles.switchLabel} aria-hidden="true">
+        {label}
+      </span>
+    </div>
+  )
+
+  const footer = readOnly ? (
+    <Button variant="primary" className={styles.save} onClick={onCancel}>
+      {t('modal.close')}
+    </Button>
+  ) : (
+    <div className={styles.dialogFoot}>
+      {testOutcome !== undefined && <TestResultView result={testOutcome} t={t} variant="inline" />}
+      <div className={styles.dialogFootRow}>
+        {onTest !== undefined && (
+          <Button
+            variant="outline"
+            className={styles.testBtn}
+            icon={<IconPlayOutlineRegular size={14} />}
+            onClick={() => void handleTest()}
+            disabled={locked || testing}
+          >
+            {testing ? t('card.testing') : t('editor.test')}
+          </Button>
         )}
+        <span className={styles.dialogFootFill} />
+        <Button variant="ghost" onClick={onCancel} disabled={locked || testing}>
+          {t('editor.discard')}
+        </Button>
+        <Button
+          variant="primary"
+          className={styles.save}
+          onClick={handleSave}
+          disabled={locked || testing}
+        >
+          {busy ? t('editor.saving') : t('editor.save')}
+        </Button>
       </div>
     </div>
+  )
+
+  return (
+    <McpDialog
+      title={dialogTitle}
+      description={dialogDescription}
+      closeLabel={closeLabel}
+      size="form"
+      busy={busy}
+      footer={footer}
+      onClose={onCancel}
+    >
+      <div className={styles.editor} data-mcp-editor>
+        {errorMessage !== undefined && errorMessage !== '' && (
+          <p className={styles.errorSummary} role="alert">
+            {t('editor.saveFailed', { message: errorMessage })}
+          </p>
+        )}
+        {errorFields.length > 0 && (
+          <div
+            className={styles.errorSummary}
+            role="alert"
+            tabIndex={-1}
+            ref={summaryRef}
+            aria-labelledby="dmm-error-title"
+          >
+            <p className={styles.errorTitle} id="dmm-error-title">
+              {t('form.errorTitle', { n: String(errorFields.length) })}
+            </p>
+            <ul className={styles.errorList}>
+              {errorFields.map((key) => (
+                <li key={key}>
+                  <button type="button" className={styles.errorLink} onClick={() => jumpTo(key)}>
+                    {errors[key]}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <section className={styles.section} data-mcp-section="identity">
+          <h3 className={styles.sectionTitle}>{t('form.sectionIdentity')}</h3>
+          <div className={styles.grid}>
+            {field(
+              'id',
+              t('form.id'),
+              <Input
+                id={FIELD_DOM_ID.id}
+                className={inputClass('id')}
+                value={form.id}
+                placeholder={entry === null ? 'mcp-' : undefined}
+                onChange={(e) => onIdChange(e.target.value)}
+                disabled={locked}
+                {...aria('id')}
+              />,
+              t('form.idHint'),
+            )}
+            {field(
+              'serverName',
+              t('form.serverName'),
+              <Input
+                id={FIELD_DOM_ID.serverName}
+                className={inputClass('serverName')}
+                value={form.serverName}
+                onChange={(e) => onServerNameChange(e.target.value)}
+                disabled={locked}
+                {...aria('serverName')}
+              />,
+              t('form.serverNameHint'),
+            )}
+          </div>
+        </section>
+
+        <section className={styles.section} data-mcp-section="transport">
+          <h3 className={styles.sectionTitle}>{t('form.sectionTransport')}</h3>
+          {/* 官方 SegmentedControl：tablist 语义 + 方向键走查，替掉自绘的两个裸 radio */}
+          <SegmentedControl
+            id="dmm-transport"
+            label={t('form.transport')}
+            value={form.transport}
+            options={[
+              { value: 'stdio', label: t('form.transportStdio') },
+              { value: 'streamable-http', label: t('form.transportHttp') },
+            ]}
+            onChange={(next) => update({ transport: next })}
+            disabled={locked}
+          />
+        </section>
+
+        <section className={styles.section} data-mcp-section="connection">
+          <h3 className={styles.sectionTitle}>{t('form.sectionConnection')}</h3>
+          {form.transport === 'stdio' ? (
+            <div className={styles.grid}>
+              {field(
+                'command',
+                t('form.command'),
+                <Input
+                  id={FIELD_DOM_ID.command}
+                  className={inputClass('command')}
+                  value={form.command}
+                  onChange={(e) => update({ command: e.target.value })}
+                  disabled={locked}
+                  {...aria('command')}
+                />,
+                undefined,
+                styles.field + ' ' + styles.wide,
+              )}
+              <div className={styles.field + ' ' + styles.wide}>
+                <label className={styles.label} htmlFor="dmm-args">
+                  {t('form.args')}
+                </label>
+                <textarea
+                  id="dmm-args"
+                  className={styles.textarea}
+                  value={form.argsText}
+                  onChange={(e) => update({ argsText: e.target.value })}
+                  disabled={locked}
+                />
+                <p className={styles.hint}>{t('form.argsHint')}</p>
+              </div>
+              <div className={styles.field + ' ' + styles.wide}>
+                <span className={styles.label}>{t('form.env')}</span>
+                {kvList(
+                  form.envRows,
+                  (rows) => update({ envRows: rows }),
+                  t('form.envKey'),
+                  t('form.envValue'),
+                  t('form.envEmpty'),
+                )}
+                <p className={styles.hint}>{t('form.envHint')}</p>
+              </div>
+              {field(
+                'cwd',
+                t('form.cwd'),
+                <Input
+                  id={FIELD_DOM_ID.cwd}
+                  className={styles.fieldInput}
+                  value={form.cwd}
+                  onChange={(e) => update({ cwd: e.target.value })}
+                  disabled={locked}
+                />,
+                undefined,
+                styles.field + ' ' + styles.wide,
+              )}
+            </div>
+          ) : (
+            <div className={styles.grid}>
+              {field(
+                'url',
+                t('form.url'),
+                <Input
+                  id={FIELD_DOM_ID.url}
+                  className={inputClass('url')}
+                  value={form.url}
+                  onChange={(e) => update({ url: e.target.value })}
+                  disabled={locked}
+                  {...aria('url')}
+                />,
+                undefined,
+                styles.field + ' ' + styles.wide,
+              )}
+              <div className={styles.field + ' ' + styles.wide}>
+                <span className={styles.label}>{t('form.headers')}</span>
+                {kvList(
+                  form.headersRows,
+                  (rows) => update({ headersRows: rows }),
+                  t('form.envKey'),
+                  t('form.envValue'),
+                  t('form.headersEmpty'),
+                )}
+                <p className={styles.hint}>{t('form.headersHint')}</p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className={styles.section} data-mcp-section="advanced">
+          <button
+            type="button"
+            className={styles.disclosure}
+            aria-expanded={advancedOpen}
+            aria-controls="dmm-advanced"
+            onClick={() => setAdvancedOpen(!advancedOpen)}
+          >
+            <IconSlidersTwoOutlineRegular size={14} />
+            {t('form.sectionAdvanced')}
+            <IconChevronDownOutlineRegular
+              size={14}
+              className={advancedOpen ? styles.chevronOpen : styles.chevron}
+            />
+          </button>
+          {advancedOpen && (
+            <div className={styles.grid} id="dmm-advanced">
+              {numberField(
+                'toolCallTimeoutMs',
+                t('form.toolCallTimeoutMs'),
+                form.toolCallTimeoutMs,
+              )}
+              {/* 开关行占两列中的一列，另一个留白；说明走 hint 行 */}
+              {switchRow(t('form.failOnStartupError'), form.failOnStartupError, (next) =>
+                update({ failOnStartupError: next }),
+              )}
+              {numberField(
+                'reconnectInitialDelayMs',
+                t('form.reconnectInitialDelayMs'),
+                form.reconnectInitialDelayMs,
+              )}
+              {numberField(
+                'reconnectMaxDelayMs',
+                t('form.reconnectMaxDelayMs'),
+                form.reconnectMaxDelayMs,
+              )}
+              {numberField(
+                'reconnectMaxAttempts',
+                t('form.reconnectMaxAttempts'),
+                form.reconnectMaxAttempts,
+              )}
+              {switchRow(t('form.reconnectEnabled'), form.reconnectEnabled, (next) =>
+                update({ reconnectEnabled: next }),
+              )}
+              <p className={styles.hint + ' ' + styles.wide}>{t('form.advancedHint')}</p>
+            </div>
+          )}
+        </section>
+      </div>
+    </McpDialog>
   )
 }

@@ -1,0 +1,127 @@
+/* dsh-mcp-manager
+   测试结果面板：编辑弹窗页脚与结果弹窗共用（同一份状态语言，两处不会各写一套）。
+   状态色只取官方 token（success / error），几何与文字沿用官方字段基准。 */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-3);
+  padding: 12px;
+  box-sizing: border-box;
+}
+/* 面板态（结果弹窗）不画容器：它本身就是弹窗主体，再套一层边框是双重描边 */
+.bare {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  gap: 12px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.icon {
+  flex: none;
+  display: inline-flex;
+}
+.summary {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+}
+.pending {
+  color: var(--dsw-alias-label-secondary);
+}
+.ok {
+  color: var(--dsw-alias-state-success-primary);
+}
+.fail {
+  color: var(--dsw-alias-state-error-primary);
+}
+.hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* 工具清单：限高 + 内部滚动，几十个工具也不会把弹窗撑爆（长名字用 anywhere 折行，
+   不用 word-break: break-all —— 后者会把单词从中间切开）。 */
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.toolsHead {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.toolsCount {
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.toolsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.toolChip {
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* 错误块：等宽、可选中、限高滚动；错误原文常带换行与长路径，保留原样最有用 */
+.errorBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+.errorText {
+  margin: 0;
+  width: 100%;
+  box-sizing: border-box;
+  max-height: 220px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dsw-alias-state-error-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: 8px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 内嵌（编辑器页脚）时更矮：页脚不该吃掉表单的可视高度 */
+.inline .errorText,
+.inline .toolsList {
+  max-height: 132px;
+}

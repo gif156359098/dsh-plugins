@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { McpApi } from './api.js'
 import { createListModel } from './list-model.js'
-import { McpEntryModal } from './McpEntryModal.js'
 import { EntryEditor } from './EntryEditor.js'
 import { McpServerRow } from './McpServerRow.js'
 import { McpTestDialog } from './McpTestDialog.js'
@@ -24,23 +23,17 @@ export interface McpPanelProps extends Omit<PluginConfigViewProps, 'view'> {
   locale: 'zh' | 'en'
 }
 
-/** 导出条目 JSON 到剪贴板；clipboard 不可用时静默跳过，不显示「已复制」提示。 */
-async function copyEntry(entry: McpServerEntry): Promise<boolean> {
-  if (navigator.clipboard === undefined) return false
-  try {
-    await navigator.clipboard.writeText(JSON.stringify(entry, null, 2))
-    return true
-  } catch {
-    return false
-  }
+/** 导出条目 JSON 到剪贴板（官方 primitives 的 writeClipboard：无 Clipboard API 时回落 execCommand）。 */
+function copyEntry(entry: McpServerEntry): Promise<boolean> {
+  return writeClipboard(JSON.stringify(entry, null, 2))
 }
 
 /**
  * dsh-mcp-manager 的管理台，注册在侧栏「插件」页的 `plugins.bundle.config`，
  * 渲染在该组合包详情页的「描述」与「包含的组件」之间：
  * 工具栏 + 统一服务器列表（~/.dsh/cordis.patch.yml 里的全部 MCP 服务器，
- * 托管与手写一视同仁）。新增/编辑走弹窗（EntryEditor 套 McpEntryModal），
- * 测试结果走 McpTestDialog，删除是两段式行内确认；保存会把条目物理搬进托管块，
+ * 托管与手写一视同仁）。新增/编辑与测试结果都走弹窗（EntryEditor / McpTestDialog，
+ * 两者共用 McpDialog 外壳），删除是两段式行内确认；保存会把条目物理搬进托管块，
  * 配置文件里永不出现重复 id。
  */
 export function McpPanel({ view, t, api, locale }: McpPanelProps) {
@@ -153,40 +146,35 @@ export function McpPanel({ view, t, api, locale }: McpPanelProps) {
         ))}
       </div>
       {editing !== null && (
-        <McpEntryModal
-          title={t(editing.kind === 'new' ? 'editor.new' : 'editor.edit')}
-          closeLabel={t('modal.close')}
+        <EntryEditor
+          entry={editing.kind === 'new' ? null : editing.entry}
+          existingIds={entries.map((e) => e.id)}
+          existingServerNames={entries.map((e) => e.serverName)}
+          t={t}
           busy={snapshot.busy}
-          onClose={model.cancelEdit}
-        >
-          <EntryEditor
-            entry={editing.kind === 'new' ? null : editing.entry}
-            existingIds={entries.map((e) => e.id)}
-            existingServerNames={entries.map((e) => e.serverName)}
-            t={t}
-            busy={snapshot.busy}
-            locale={locale}
-            errorMessage={snapshot.errorMessage}
-            onSave={(e) => void model.save(e)}
-            onCancel={model.cancelEdit}
-            onTest={async (entry) => {
-              const r = await api.test(entry)
-              return r.ok
-                ? { ok: r.value.ok, tools: r.value.tools, error: r.value.error }
-                : { ok: false, error: r.error.message }
-            }}
-          />
-        </McpEntryModal>
+          locale={locale}
+          errorMessage={snapshot.errorMessage}
+          closeLabel={t('modal.close')}
+          onSave={(e) => void model.save(e)}
+          onCancel={model.cancelEdit}
+          onTest={async (entry) => {
+            const r = await api.test(entry)
+            return r.ok
+              ? { ok: r.value.ok, tools: r.value.tools, error: r.value.error }
+              : { ok: false, error: r.error.message }
+          }}
+        />
       )}
       {testingEntry !== undefined && (
         <McpTestDialog
           serverName={testingEntry.serverName}
           result={testResult}
           t={t}
+          onRetest={() => void model.test(testingEntry)}
           onClose={() => setTestingId(null)}
         />
       )}
-      {snapshot.errorMessage !== undefined && editing === null && (
+      {snapshot.errorMessage !== undefined && editing === null && testingId === null && (
         <p className={styles.failed} role="alert">
           {t('card.saveFailed', { message: snapshot.errorMessage })}
         </p>

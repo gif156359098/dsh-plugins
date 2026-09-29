@@ -125,7 +125,8 @@ export function createListModel(
       }
     },
     async test(entry) {
-      snapshot = { ...snapshot, busy: true }
+      // 先清掉上一次结果：重测时界面回到「进行中」，不会把旧结果当成新结果展示
+      snapshot = { ...snapshot, busy: true, testResult: undefined }
       emit()
       try {
         const r = await api.test(entry)
