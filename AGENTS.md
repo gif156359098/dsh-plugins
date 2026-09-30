@@ -10,11 +10,11 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖对齐运行环境：`@deepseek-ai/*` **0.2.0-rc.1**、cordis 4.0.4、schemastery 3.18.4。
+- 依赖对齐运行环境：`@deepseek-ai/*` **0.2.0-rc.2**、cordis 4.0.4、schemastery 3.18.4。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
-  品牌类型不兼容），流程：7 个 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
+  品牌类型不兼容），流程：6 个带官方依赖的 `package.json`（`dsh-search-lib` 只有 js-yaml）+ `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
-  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.0-rc.1 实测仍未修复），靠
+  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.0-rc.2 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**（扫法见 `docs/lessons-index.md`）。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`（路由注册在进程内存里）。
   运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`
