@@ -11,16 +11,11 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 
 ### 活跃插件（packages/）
 
-| 包                            | 说明                                                                                                                                                                    |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                                                                                            |
-| `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                                                                                         |
-| `packages/dsh-usage-stats/`   | token/花费统计：每日/每周/每月 token、费用、请求次数；DeepSeek 峰谷计价；全屏仪表盘（图表切换、侧栏成本、偏好持久化）；设置卡片（设置 → 插件/插件配置 页 + 仪表盘内嵌） |
-| `packages/dsh-mcp-manager/`   | MCP 服务器管理设置卡片：增删改查/启停/测试连接/工具查看/密钥掩码/导出；托管 `~/.dsh/cordis.patch.yml` managed 区块（保留块外内容 + 自动备份 + 坏文件只读保护）          |
-| `packages/dsh-search-lib/`    | DSH 插件共享搜索库：MCP 直连（exa/通用搜索类）+ 算法预选（cordis.patch.yml 解析/工具识别/评分/缓存）                                                                    |
-| `packages/dsh-session-tools/` | DSH 会话工具：三点菜单 AI 重命名（按当前会话内容重新生成标题）+ 工作区清空会话（批量归档）                                                                              |
-| `packages/dsh-turn-fold/`     | 长会话窗口策略（官方 API 实现）：滚动接近顶部自动续页（等效点击官方「加载更早」，复用官方锚定）+ 空闲回收（`session.resync()`）；配置在侧栏「插件」页组合包配置         |
-| `packages/dsh-settings-sync/` | DSH settings sync via GitHub Gist（类 VSCode 设置同步：GitHub 账号备份/还原 DSH 完整环境）                                                                              |
+| 包                            | 说明                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `packages/dsh-input-history/` | 键盘上下键切换当前会话历史输入记录（↑/↓ + 「历史 n/m」徽标）                                         |
+| `packages/dsh-turn-status/`   | AI 工作状态提示语替换为随机趣味短语（设置卡片自定义，保留时钟；✨ AI 生成热梗）                      |
+| `packages/dsh-search-lib/`    | DSH 插件共享搜索库：MCP 直连（exa/通用搜索类）+ 算法预选（cordis.patch.yml 解析/工具识别/评分/缓存） |
 
 ### 废弃插件（packages-archived/）
 
@@ -35,6 +30,11 @@ DSH 私有插件 monorepo（当前分支：`main`）。一个功能一个插件�
 | `packages-archived/dsh-memsearch/`     | ~~持久跨 agent 记忆（capture/inject/recall + 记忆中心 UI）~~（**已废弃**：官方已提供第三方记忆 MCP 服务方案（Memorix），见 [连接第三方记忆 MCP 服务](https://deepseek-harness.github.io/deepseek-harness/guide/mcp-memory#启用一个)） |
 | `packages-archived/dsh-desktop/`       | ~~桌面客户端插件：桌面快捷方式、自定义标题栏 + 原生系统通知~~（**已退役**：改用官方 Electron 桌面客户端（随 DSH 源码分发、可本地编译），配套自建壳一并退役）                                                                          |
 | `packages-archived/dsh-desktop-shell/` | ~~Tauri 2 桌面壳：无边框双 WebView、骨架页、自动拉起 dsh 服务、通知桥~~（**已退役**：同上，官方桌面客户端已覆盖）                                                                                                                     |
+| `packages-archived/dsh-mcp-manager/`   | ~~MCP 服务器管理设置卡片（增删改查/启停/测试连接/工具查看/密钥掩码/导出）~~（**已退役**：MCP 管理已由 magpie 统一提供，本插件功能被替代）                                                                                             |
+| `packages-archived/dsh-session-tools/` | ~~会话三点菜单 AI 重命名 + 工作区批量清空会话~~（**已退役**：会话管理已由 magpie 提供，本插件功能被替代）                                                                                                                             |
+| `packages-archived/dsh-settings-sync/` | ~~通过 GitHub Gist 同步设置（类 VSCode 设置同步）~~（**已退役**：设置同步已由 magpie 提供，本插件功能被替代）                                                                                                                         |
+| `packages-archived/dsh-usage-stats/`   | ~~token/花费统计与全屏仪表盘（DeepSeek 峰谷计价）~~（**已退役**：用量统计已由 magpie 提供，本插件功能被替代）                                                                                                                         |
+| `packages-archived/dsh-turn-fold/`     | ~~长会话窗口策略（自动续页 + 空闲回收）~~（**已退役**：官方 0.1.7-alpha.1 重构会话渲染后由官方接管，本插件已无必要）                                                                                                                  |
 
 ### 其他目录
 

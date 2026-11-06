@@ -9,7 +9,7 @@ allowBuilds:
 # rc.8 发布不足 24h 时放行供应链策略（官方 @deepseek-ai 包）
 minimumReleaseAge: 0
 
-# 官方 0.1.5-rc.2 起，客户端 UI 包发布时 dependencies 被整体剥掉（0.2.0-rc.2 实测仍未修复：
+# 官方 0.1.5-rc.2 起，客户端 UI 包发布时 dependencies 被整体剥掉（0.2.2-rc.1 实测仍未修复：
 # primitives / input-trigger / client-store / renderer / settings-plugins / slots / home-paths
 # 的 deps 全是 {}；conversation 只剩 schemastery），导致 vitest/Vite 无法解析
 # 这些包 lib/ 里的裸导入（首个报错：Failed to resolve import "anser" from
@@ -18,10 +18,10 @@ minimumReleaseAge: 0
 # （官方发布时保留了完整清单，实测与 lib 裸导入 1:1 对应，比 grep 裸导入更省事）。
 # 注意：**每次升级官方版本都要把下方键的版本号同步改**，并重扫新增的裸导入与 @deepseek-ai 依赖；
 # 官方修复发布后删除本段（见 AGENTS.md 教训记录 2026-09-11 / 2026-09-15 / 2026-09-17）。
-# 2026-09-30 升 0.2.0-rc.2：重扫 primitives / client-store / input-trigger / conversation 的裸导入
-# 与各自 devDependencies —— **零新增**，故本次升级只需把版本键换成 0.2.0-rc.2。
+# 2026-09-30 升 0.2.2-rc.1：重扫 primitives / client-store / input-trigger / conversation 的裸导入
+# 与各自 devDependencies —— **零新增**，故本次升级只需把版本键换成 0.2.2-rc.1。
 packageExtensions:
-  '@deepseek-ai/dsh-client-ui-primitives@0.2.0-rc.2':
+  '@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.1':
     dependencies:
       anser: ^2.3.5
       clsx: ^2.0.0
@@ -47,21 +47,21 @@ packageExtensions:
       micromark-core-commonmark: ^2.0.3
       # 0.1.7 新增的 @deepseek-ai 静态依赖（lib/index.js 顶层 import）。两者都不在本仓库依赖图里：
       # util-workspace-path 旧版靠 api-session-controller 顺带带入，0.1.7 的它已不再依赖 ⇒ 必须显式复原。
-      '@deepseek-ai/dsh-client-store': 0.2.0-rc.2
-      '@deepseek-ai/dsh-util-workspace-path': 0.2.0-rc.2
+      '@deepseek-ai/dsh-client-store': 0.2.2-rc.1
+      '@deepseek-ai/dsh-util-workspace-path': 0.2.2-rc.1
       # 0.2.0 新增：官方 primitives 的 devDependencies 多出 util-code-language（deps 同样被剥空）
-      '@deepseek-ai/dsh-util-code-language': 0.2.0-rc.2
+      '@deepseek-ai/dsh-util-code-language': 0.2.2-rc.1
   # 0.1.7 新增条目：client-store 的 dependencies 同样被剥空，lib/index.js 裸导入
   # zustand/vanilla|middleware|shallow 与 immer（仓库里 zustand 没装、immer 只有 recharts 带的 11.x，
   # 不满足官方 ^10.1.1）—— 不补则 primitives 能解析、一加载就二次炸。
-  '@deepseek-ai/dsh-client-store@0.2.0-rc.2':
+  '@deepseek-ai/dsh-client-store@0.2.2-rc.1':
     dependencies:
       immer: ^10.1.1
       zustand: ~4.4.7
   # 以下两条：0.1.7 起 client 产物新引入 client-store 的官方包（本包加载时会解析它）。
-  '@deepseek-ai/dsh-client-ui-input-trigger@0.2.0-rc.2':
+  '@deepseek-ai/dsh-client-ui-input-trigger@0.2.2-rc.1':
     dependencies:
-      '@deepseek-ai/dsh-client-store': 0.2.0-rc.2
-  '@deepseek-ai/dsh-client-ui-conversation@0.2.0-rc.2':
+      '@deepseek-ai/dsh-client-store': 0.2.2-rc.1
+  '@deepseek-ai/dsh-client-ui-conversation@0.2.2-rc.1':
     dependencies:
-      '@deepseek-ai/dsh-client-store': 0.2.0-rc.2
+      '@deepseek-ai/dsh-client-store': 0.2.2-rc.1

@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "MCP 管理台",
-    "description": "管理 cordis.patch.yml 里的 MCP 服务器：列表、新增、编辑、测试、删除。"
-  }
-}

@@ -10,11 +10,11 @@
 ## 通用
 
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖对齐运行环境：`@deepseek-ai/*` **0.2.0-rc.2**、cordis 4.0.4、schemastery 3.18.4。
+- 依赖对齐运行环境：`@deepseek-ai/*` **0.2.2-rc.1**、cordis 4.0.4、schemastery 3.18.4。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
   品牌类型不兼容），流程：6 个带官方依赖的 `package.json`（`dsh-search-lib` 只有 js-yaml）+ `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
-  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.0-rc.2 实测仍未修复），靠
+  官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.2-rc.1 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**（扫法见 `docs/lessons-index.md`）。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`（路由注册在进程内存里）。
   运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`
@@ -91,7 +91,7 @@ plugins-card / input-history / drag-freeze / turn-status / paging-fold-anchor）
 ```bash
 node scripts/browser-probe.mjs --check-auth                        # 自检：能现签认证 cookie（不打印任何密钥）
 node scripts/browser-probe.mjs --scenario conversation             # 当前会话视口指标（滚动位置/行数/折叠行/「加载更早」按钮）
-node scripts/browser-probe.mjs --scenario plugins-card --bundle dsh-turn-fold   # 打开侧栏「插件」页并断言配置表单
+node scripts/browser-probe.mjs --scenario plugins-card --bundle dsh-turn-status   # 打开侧栏「插件」页并断言配置表单
 node scripts/browser-probe.mjs --eval "document.title"             # 任意求值（默认先等应用外壳就绪，--no-wait 关闭）
 node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs   # 复杂场景（多步 + 断言）
 # 另有 --wait/--poll/--click-text/--wait-text 等即时断言开关（见 --help）
@@ -211,11 +211,11 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
 2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
    - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css` +
      `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` +
-     `settings-card.tsx`）、`dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）
-   - 弹窗类：`dsh-mcp-manager` 的 `McpDialog.tsx` + `mcp-dialog.module.css`（官方 Modal 的
+     `settings-card.tsx`）、`packages-archived/dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）
+   - 弹窗类：`packages-archived/dsh-mcp-manager`（已归档）的 `McpDialog.tsx` + `mcp-dialog.module.css`（官方 Modal 的
      可滚动消费者范式，见下条 11）、`McpTestDialog.tsx`、`TestResultView.tsx` + `test-result.module.css`；
      `dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`；
-     `dsh-usage-stats` 按组件拆 `usage-card/trigger/dashboard/charts.module.css`
+     `packages-archived/dsh-usage-stats`（已归档）按组件拆 `usage-card/trigger/dashboard/charts.module.css`
      （recharts 第三方类用 `:global(...)` 包裹）
    - 全局样式参考：`packages-archived/dsh-turn-fold/src/client/fold-bar.css`（非 module，类名不哈希）
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
@@ -269,7 +269,7 @@ var(--dsw-alias-button-info-fill)`
    3. **官方 `Modal` 没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）：保留自己的焦点包装——
       打开聚焦对话框、关闭还原焦点、Tab 陷阱用 `boxRef.current.closest('[role="dialog"]')` 拿到官方对话框
       （官方自绘的关闭按钮也在陷阱内）、busy 时把 `onClose` 换成 no-op（一处同时禁用 Esc 与遮罩）。
-      样板：`packages/dsh-mcp-manager/src/client/McpDialog.tsx`（尺寸/滚动契约见下条 11）。
+      样板：`packages-archived/dsh-mcp-manager/src/client/McpDialog.tsx`（尺寸/滚动契约见下条 11）。
    4. **vitest 必须 inline 官方 client-ui 包**：它们自带 `.module.css`，externalize 后交给 Node 原生 ESM
       会报 `Unknown file extension ".css"`；inline 收窄到实际用到的包名（见「UI 代码风格统一」末条）。
    5. **`StateDot`/`Tag`/`Switch` 不接受任意透传属性**（签名很窄）：别指望 `data-*` 穿透，
@@ -301,7 +301,7 @@ var(--dsw-alias-button-info-fill)`
    （DSH 主题不是 `prefers-color-scheme` 驱动）⇒ 颜色必须在 SVG 里定死，用**官方品牌色板**：
    主形 `#67C7FE → #3F77D8` 蓝色线性渐变，点缀 `#45D9E7` 青 / `#F2AF63` 橙（板来自官方实验包的
    `icon.svg` 实拍，非臆造）。**彩色图标一律纯填充、无描边**，形制抄那两个官方样例：单渐变整体填充
-   （voice-input）或多色块面 + 渐变（agent-team）。本仓库 7 个插件已按此补齐（`packages/*/icon.svg`）。
+   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 3 个插件已按此补齐（`packages/*/icon.svg`）。
 9. **插件标题与描述的本地化走包内 `locale/<语言>.json`（官方 `readPluginMeta`），不是 README**：形状
    `{ "meta": { "title": "…", "description": "…" } }`，放 `locale/en.json` + `locale/zh.json`。
    宿主以 `<包名>/locale/en.json` 为**锚点**、扫**同目录**下所有 `<语言>.json`（文件名须匹配
@@ -311,7 +311,7 @@ var(--dsw-alias-button-info-fill)`
    `ERR_PACKAGE_PATH_NOT_EXPORTED`，而该错误被**当作"没有元数据"静默回退**到 `package.json` 的
    `description`（现象：图标、开关、插件本身都正常，只有文案还是中英混排）；② `files` 必须有
    `locale/*.json`。`package.json.description` 只写英文（回退 + npm 展示那一条）。缺 `locale/` 时
-   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库 7 个插件已按此补齐，
+   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 3 个插件已按此补齐，
    钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
    `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
    与插件页显示的文案无关——别照着那个做。
@@ -325,7 +325,7 @@ var(--dsw-alias-button-info-fill)`
     其中的控件加 `no-drag`；macOS（`html[data-platform='darwin']`）给红绿灯让出 100.667px。**
     两条配套事实：① **`immersive: true` 官方不认**（0.1.7-rc.1 的前端 bundle 与 slot 注册器里
     全无该字样），别指望它隐藏窗口控件；② 这类 overlay 要自带**稳定 data 契约**（类名是
-    CSS Modules 哈希），否则探针无从定位。钉子 `scripts/probes/usage-dashboard-titlebar.mjs`。
+    CSS Modules 哈希），否则探针无从定位。钉子 `scripts/probes/usage-dashboard-titlebar.mjs`（已随 dsh-usage-stats 归档删除）。
 11. **官方 `Modal` 是「确认框」不是「放内容的盒子」——放表单必须按它的消费者契约传三个参数**：
     `.dialog` 固定 `width: min(380px, 100%)` + `overflow: hidden` 且**自身不带滚动**；官方注释
     点名的做法（参考实现 = `RiskConfirmation.module.css`）是
@@ -339,11 +339,11 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
     窗口 chrome，而 `max-height: 100%` 相对 `.root` 内边距盒解析、已经把 clearance 算进去了。
     ③ 官方 `Modal` **没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）⇒ 自己补 open 聚焦 /
     关闭还原 / Tab 陷阱 / busy 时 onClose 换 no-op。钉子 `scripts/probes/mcp-manager-dialog.mjs`
-    （几何/滚动 17 条 + 列表行排版 4 条，共 21 条断言）。
+    （几何/滚动 17 条 + 列表行排版 4 条，共 21 条断言；该探针已随 dsh-mcp-manager 归档删除）。
 
-### 显式豁免：dsh-usage-stats 的统计页（2026-09-29 用户批准）
+### 显式豁免：dsh-usage-stats 的统计页（2026-09-29 用户批准；该插件已归档，恢复维护时沿用）
 
-「所有插件 UI 必须与官方一致」对 `packages/dsh-usage-stats` 的**全屏统计页**（`shell.overlay` 里那四个 tab）
+「所有插件 UI 必须与官方一致」对 `packages-archived/dsh-usage-stats` 的**全屏统计页**（`shell.overlay` 里那四个 tab）
 **不适用** —— 用户要求照 TokenTracker 的视觉语言重做：自有色板 `--tt-*`（emerald 品牌色，定义在
 `src/client/theme.css`，非 module 全局注入）、自有字号阶梯、明暗跟随 `body[data-ds-dark-theme]`。
 **边界**：① 该插件的**配置表单**（`usage-card.module.css`）仍必须守上面的官方 token 规则 —— 它渲染在侧栏
