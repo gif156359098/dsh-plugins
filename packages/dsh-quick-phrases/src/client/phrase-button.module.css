@@ -1,0 +1,17 @@
+/* 工具行入口：与官方 composer 工具行按钮（28×28 圆形、bg-layer-3 填充）同形。 */
+.trigger.trigger {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.trigger.trigger:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.trigger.trigger:disabled {
+  opacity: 0.5;
+}

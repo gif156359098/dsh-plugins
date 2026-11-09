@@ -168,6 +168,7 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
   `ensureCardStyles()` 式手动注入。注入到**任意 Document root** 的全局样式（如 fold-bar）走非 module
   `.css` + `cssModules: false` 分支（类名不哈希、仅全局注入），见
   `packages-archived/dsh-turn-fold/src/client/fold-bar.css`。
+- **CSS Modules 的 hash 必须以包为命名空间**：`scripts/css-modules.mjs` 的 `filename` 用 `pkgId + '/' + fileId`（不是 basename）；否则不同包同名 `.module.css`（如 quick-phrases 与 turn-status 的 `dialog.module.css`）编译出同一 `[hash]_[local]`，后加载包会静默覆盖前一个包的类样式（2026-11-07 实锤：官方 Modal 被 turn-status 旧式 shell 的 padding:20px / border:1px / gap:12px 污染）。
 - 删类/删变量后必须 grep 残留引用：CSS Modules 类名引用 typecheck 抓不到（残留 `styles.input` 渲染成
   `className="undefined"`、删 `open` 后静默解析成全局 `window.open`）——"没报错"≠"没用到"。
   守卫：`test/style-guards.test.ts`（类名定义↔引用双向校验、0.5px 边框、禁旧 token/硬编码色/死类）。

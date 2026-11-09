@@ -10,7 +10,7 @@ import { transform } from 'lightningcss'
  */
 export function compileCssModule({ source, pkgId, fileId, modules = true }) {
   const r = transform({
-    filename: fileId,
+    filename: pkgId + '/' + fileId,
     code: Buffer.from(source),
     cssModules: modules ? { pattern: '[hash]_[local]' } : false,
     minify: true,

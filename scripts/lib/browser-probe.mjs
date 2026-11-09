@@ -320,17 +320,30 @@ export async function scenarioPluginCard(session, bundle, options = {}) {
   // `@gif156359098/dsh-turn-fold` → `turn-fold`），因此按"后缀匹配"定位标题按钮。
   // 先等列表渲染出可点击标题（拿不到时**返回诊断**而不是干等超时，便于排查页面形态变化）。
   const shortName = (bundle.split('/').pop() ?? bundle).replace(/^dsh-/, '')
-  const titles = await waitFor(
+  // 侧栏也有若干按钮，单看「按钮数 >= 3」会在插件页渲染前就提前返回；先等插件页标志按钮出现。
+  await waitFor(
     session,
-    "(() => { const texts = [...document.querySelectorAll('button')]" +
-      " .map((element) => (element.textContent || '').trim())" +
-      " .filter((text) => text.length > 0 && text.length <= 40 && !/^(保存|取消|添加插件|卸载|配置)$/.test(text));" +
-      " return texts.length >= 3 ? texts : false; })()",
+    "(() => [...document.querySelectorAll('button')].some((element) => (element.textContent || '').trim() === '添加插件'))()",
     { timeoutMs: options.timeoutMs ?? 30_000 },
   )
-  const hit = titles.find(
+  // 注意：侧栏本身就有 7 个按钮，「按钮数 >= 3」会立刻返回，早于插件页列表渲染。
+  // 必须等到**目标组合包标题按钮**出现（按短名/全名后缀匹配），不能用按钮总数当就绪信号。
+  const readTitles =
+    "(() => [...document.querySelectorAll('button')]" +
+    " .map((element) => (element.textContent || '').trim())" +
+    " .filter((text) => text.length > 0 && text.length <= 40 && !/^(保存|取消|添加插件|卸载|配置)$/.test(text)))()"
+  let titles = await session.eval(readTitles)
+  let hit = titles.find(
     (text) => text === shortName || text === bundle || text.endsWith(shortName),
   )
+  const deadline = Date.now() + (options.timeoutMs ?? 30_000)
+  while (!hit && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    titles = await session.eval(readTitles)
+    hit = titles.find(
+      (text) => text === shortName || text === bundle || text.endsWith(shortName),
+    )
+  }
   if (!hit) {
     return {
       opened: false,
