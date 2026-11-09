@@ -34,7 +34,7 @@ import {
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PhraseAction } from '../data.js'
-import { getConfig, type QuickPhrasesPayload } from './config-api.js'
+import { getConfig, type ApiResult, type QuickPhrasesPayload } from './config-api.js'
 import type { PhrasePanelBus } from './panel-bus.js'
 import { executePhrase, pickPhraseAction } from './run-phrase.js'
 import { DEFAULT_SETTINGS } from './settings.js'
@@ -56,6 +56,33 @@ interface Row {
   text: string
   action?: PhraseAction
   count?: number
+}
+
+/** 骨架行的宽度节奏：让加载态看起来像即将出现的短语行，而不是一条灰色空块。 */
+const SKELETON_WIDTHS = ['62%', '43%', '71%', '51%', '66%', '47%', '58%']
+
+/**
+ * 短语库是全局配置。面板每次打开都重新拉取，若无缓存会先出现空白/“载入中”
+ * 再突然变成列表，即用户看到的闪烁。这里做进程内 SWR 缓存：
+ * - 首次无缓存：渲染骨架屏占位；
+ * - 已有缓存：打开即渲染旧数据，同时后台刷新，不闪骨架；
+ * - 并发打开多个会话：共享同一个请求。
+ */
+let cachedPayload: QuickPhrasesPayload | null = null
+let pendingLoad: Promise<ApiResult<QuickPhrasesPayload>> | null = null
+
+function loadConfig(): Promise<ApiResult<QuickPhrasesPayload>> {
+  if (pendingLoad === null) {
+    pendingLoad = getConfig()
+      .then((result) => {
+        if (result.ok) cachedPayload = result.value
+        return result
+      })
+      .finally(() => {
+        pendingLoad = null
+      })
+  }
+  return pendingLoad
 }
 
 function focusComposer(): void {
@@ -80,8 +107,10 @@ export function PhrasePanel({
   const phase = useInput((s) => s.phase)
   const open = state.open
 
-  const [payload, setPayload] = useState<QuickPhrasesPayload | null>(null)
-  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [payload, setPayload] = useState<QuickPhrasesPayload | null>(cachedPayload)
+  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>(
+    cachedPayload === null ? 'idle' : 'ready',
+  )
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(0)
   const [manageOpen, setManageOpen] = useState(false)
@@ -112,15 +141,28 @@ export function PhrasePanel({
   }
 
   const load = useCallback(async () => {
-    setStatus('loading')
-    const result = await getConfig()
+    // 有缓存时不进入 loading 态：旧数据直接上屏，刷新在后台完成（SWR），
+    // 避免每次打开都先闪一下骨架。只有首次加载才显示骨架屏。
+    if (cachedPayload === null) setStatus('loading')
+    const result = await loadConfig()
     if (result.ok) {
       setPayload(result.value)
       setStatus('ready')
-    } else {
+    } else if (cachedPayload === null) {
       setStatus('error')
     }
   }, [])
+
+  // 组件挂载后预热一次：用户点开面板时数据通常已经就绪，
+  // 慢网络/冷启动时才落到骨架屏。
+  useEffect(() => {
+    if (cachedPayload !== null) {
+      setPayload(cachedPayload)
+      setStatus('ready')
+      return
+    }
+    void load()
+  }, [load])
 
   // 打开时记录插入点并拉取数据；关闭时清空搜索。
   useEffect(() => {
@@ -254,6 +296,9 @@ export function PhrasePanel({
 
   if (!open) return null
 
+  // 首次加载（没有缓存）用骨架屏占位；错误态让位给重试提示。
+  const loading = payload === null && status !== 'error'
+
   // 对齐官方 @ 面板：以 composer 卡面为锚点，宽度与 composer 完全一致，向上留 4px。
   // 触发按钮的 rect（state.anchor）只作为拿不到 composer 时的兜底。
   const host =
@@ -323,8 +368,33 @@ export function PhrasePanel({
             onClick={() => setManageOpen(true)}
           />
         </div>
-        <div className={styles.viewport} role="menu" aria-label={t('button.label')}>
-          {status === 'loading' && <div className={styles.status}>{t('panel.loading')}</div>}
+        <div
+          className={styles.viewport}
+          role="menu"
+          aria-label={t('button.label')}
+          aria-busy={loading}
+        >
+          {loading && (
+            <div
+              className={styles.skeleton}
+              data-quick-phrases-skeleton=""
+              role="status"
+              aria-label={t('panel.loading')}
+            >
+              <span className={styles.skeletonHeading} />
+              {SKELETON_WIDTHS.slice(0, 4).map((width, index) => (
+                <div className={styles.skeletonRow} key={'skeleton-a-' + index}>
+                  <span className={styles.skeletonBar} style={{ width }} />
+                </div>
+              ))}
+              <span className={`${styles.skeletonHeading} ${styles.skeletonHeadingMined}`} />
+              {SKELETON_WIDTHS.slice(4).map((width, index) => (
+                <div className={styles.skeletonRow} key={'skeleton-b-' + index}>
+                  <span className={styles.skeletonBar} style={{ width }} />
+                </div>
+              ))}
+            </div>
+          )}
           {status === 'error' && (
             <div className={styles.status}>
               {t('panel.loadFailed')}{' '}

@@ -3,7 +3,7 @@ export const NS = 'dsh-quick-phrases'
 
 export const zh = {
   'button.label': '快捷短语',
-  'button.title': '快捷短语（可配置全局快捷键）',
+  'button.title': '快捷短语',
   'panel.search': '搜索短语...',
   'panel.empty': '还没有短语，点右上角设置添加',
   'panel.emptySearch': '没有匹配的短语',
@@ -49,6 +49,12 @@ export const zh = {
   'dialog.loadFailed': '数据加载失败',
   'dialog.count': '出现 {n} 次',
   'settings.unavailable': '插件未加载或未启用，配置不可用',
+  'settings.manage': '短语管理',
+  'settings.manage.hint': '添加、编辑和删除短语，并处理从历史提炼的候选',
+  'settings.manage.button': '管理短语',
+  'settings.shortcut': '全局快捷键',
+  'settings.shortcut.hint': '在「设置 → 通用设置 → 快捷键」中为「打开快捷短语面板」录制快捷键',
+  'settings.shortcut.button': '配置快捷键',
   'settings.defaultAction': '默认动作',
   'settings.defaultAction.hint': '点击短语时：插入到输入框，或直接发送',
   'settings.miningEnabled': '从历史提炼',
@@ -71,7 +77,7 @@ export const zh = {
 
 export const en = {
   'button.label': 'Quick phrases',
-  'button.title': 'Quick phrases (assign a global shortcut in Settings)',
+  'button.title': 'Quick phrases',
   'panel.search': 'Search phrases...',
   'panel.empty': 'No phrases yet. Use the gear to add some.',
   'panel.emptySearch': 'No matching phrases',
@@ -117,6 +123,13 @@ export const en = {
   'dialog.loadFailed': 'Failed to load data',
   'dialog.count': 'seen {n} times',
   'settings.unavailable': 'The plugin is not loaded or enabled; its settings are unavailable',
+  'settings.manage': 'Phrase management',
+  'settings.manage.hint': 'Add, edit and delete phrases, and review mined candidates',
+  'settings.manage.button': 'Manage phrases',
+  'settings.shortcut': 'Global shortcut',
+  'settings.shortcut.hint':
+    'Assign a shortcut to “Open quick phrases panel” in Settings → General → Shortcuts',
+  'settings.shortcut.button': 'Configure shortcut',
   'settings.defaultAction': 'Default action',
   'settings.defaultAction.hint': 'Clicking a phrase inserts it, or sends it directly',
   'settings.miningEnabled': 'Mine from history',

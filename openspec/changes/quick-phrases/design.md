@@ -29,7 +29,7 @@
 
 ### D1 入口与面板：工具行按钮 + `conversation.input.overlay` 官方 Menu 组合浮层
 
-工具行按钮放 `conversation.input.left`（“+”与权限选择器之间），使用官方 `Button variant="toolbar"` + `IconSparkleRegular`（`size=16`，16 网格 / 1px 描边）。面板渲染在 `conversation.input.overlay`，以 composer 卡面 rect 用 `position:fixed` 定位（`spaceAbove > 320` 时向上开、宽度与 composer 完全一致、向上留 4px、超出视口钳制）；卡面与官方 @ 面板同源（`MenuSurface` 材质 + `--dsw-elevation-prominent` elevation 阴影 + `--dsw-alias-border-l1` 描边、16px 圆角），内部由 `MenuGroup + MenuItemButton` 组合：无边框搜索行、11px 分组标题、35px 行高、选中行深蓝底 + 细蓝边、send 行尾「即发」胶囊、候选行尾纯文本 `×N`、单行键位 footer；管理齿轮在搜索行右侧。
+工具行按钮放 `conversation.input.left`（“+”与权限选择器之间），使用官方 `Button variant="toolbar"` + `IconSparkleRegular`（`size=16`，16 网格 / 1px 描边）。面板渲染在 `conversation.input.overlay`，以 composer 卡面 rect 用 `position:fixed` 定位（`spaceAbove > 320` 时向上开、宽度与 composer 完全一致、向上留 4px、超出视口钳制）；卡面与官方 @ 面板同源（`MenuSurface` 材质 + `--dsw-elevation-prominent` elevation 阴影 + `--dsw-alias-border-l1` 描边、16px 圆角），内部由 `MenuGroup + MenuItemButton` 组合：无边框搜索行、11px 分组标题、35px 行高、选中行深蓝底 + 细蓝边、send 行尾「即发」胶囊、候选行尾纯文本 `×N`、单行键位 footer；管理齿轮在搜索行右侧。面板打开后数据加载阶段不渲染空白或占位文字，而是立即渲染 7 行 shimmer 骨架（2 个分组标题占位 + 4/3 行短语占位，`[data-quick-phrases-skeleton]`，`aria-busy` 标记，`prefers-reduced-motion` 关闭动效），数据就绪后原地替换为列表；模块级缓存 `cachedPayload` + `pendingLoad` 让二次打开与并发加载都命中缓存/复用同一请求，避免重复闪烁。
 
 - **Alternatives**：① 常驻 chip 条（占空间，短语多时挤压输入区）；② 注册 `/` source 复用官方菜单（`PickOutcome` 无提交语义，且会在用户输入 `/` 时混入短语组）；③ `conversation.input.activity` 展开式（会隐藏附件控件，语义过重）；④ 全局命令面板（可发现性差）。
 - **Rationale**：overlay 是会话作用域组件，能直接拿到 `useInput/inputActions`，插入与提交都是一等能力；视觉仍与官方菜单同构。
@@ -78,7 +78,7 @@
 
 ### D7 UI 形态
 
-- 管理对话框从面板头部齿轮打开（官方 `Modal`），包含默认动作 segmented、提炼开关与参数、短语列表 CRUD、提炼候选的“转入手动/忽略”。**不**在插件设置卡片里加额外按钮，设置卡片保持官方 `SettingsForm` 的“字段 + 保存”形态。
+- 管理对话框可从面板头部齿轮打开，也可从插件设置卡片的「短语管理」按钮打开（官方 `Modal`），包含默认动作 segmented、提炼开关与参数、短语列表 CRUD、提炼候选的“转入手动/忽略”。设置卡片仍在官方 `SettingsForm` 的“字段 + 保存”形态内，但在字段前增加两行入口：「短语管理」直接打开同一 `ManageDialog`，「全局快捷键」深链官方「设置 → 通用设置 → 快捷键」；不新增自绘键位管理组件。
 - 管理 `Modal` 由官方 portal 到 `document.body`，不在面板 DOM 内：面板的外部 `pointerdown` 关闭必须在 target 命中 `[role=dialog]` 或 `[data-quick-phrases-manage-dialog]` 仍存在时跳过，否则点 Modal 会把面板与 Modal 一起卸载。面板 `.layer` 的 `z-index` 固定低于官方 Modal 的 1000（取 900），保证 Modal 的动作区不被面板盖住。
 - 管理 Modal 的样式类由 quick-phrases 的 `dialog.module.css` 提供；CSS Modules 的 hash 必须以 `pkgId` 为命名空间（`scripts/css-modules.mjs` 的 `filename = pkgId + '/' + fileId`），否则与同仓库 `dsh-turn-status` 的同名 `dialog.module.css` 撞成同一哈希，后加载的旧式 shell 样式会覆盖官方 Modal（padding/border/gap 全被污染）。`dialog.module.css` 只放 `className` 限宽与 `contentClassName` 滚动区，区块间距放内层 `.sections`。
 - 面板与管理对话框均用 CSS Modules + 官方 token；图标一律 import 官方 primitives，不手写 SVG。

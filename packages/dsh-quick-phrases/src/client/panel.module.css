@@ -167,6 +167,65 @@
   flex: none;
 }
 
+/* 首次加载的骨架屏：行高/搜索行/ footer 与真实面板一致，避免“空白 → 列表”的高度跳变。
+   背景用 label-primary 的低透明度叠色，明暗主题自适应；不使用硬编码颜色。 */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeletonHeading,
+.skeletonBar {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent) 25%,
+    color-mix(in srgb, var(--dsw-alias-label-primary) 15%, transparent) 37%,
+    color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent) 63%
+  );
+  background-size: 400% 100%;
+  animation: skeleton-shimmer 1.4s ease infinite;
+}
+
+.skeletonHeading {
+  width: 32%;
+  height: 11px;
+  margin: 7px 8px 5px;
+  border-radius: 4px;
+}
+
+.skeletonHeadingMined {
+  margin-top: 9px;
+}
+
+.skeletonRow {
+  min-height: 35px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+}
+
+.skeletonBar {
+  height: 14px;
+  border-radius: 4px;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonHeading,
+  .skeletonBar {
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
 .status {
   padding: 12px 8px;
   color: var(--dsw-alias-label-tertiary);

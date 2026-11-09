@@ -80,8 +80,13 @@ export function apply(ctx: ClientContext): void {
         name: 'plugins.bundle.config',
         key: '@gif156359098/dsh-quick-phrases',
         locale: NS,
-        inject: (): { scope: ConfigForm<unknown>; t: (key: string) => string } => ({
+        inject: (): {
+          scope: ConfigForm<unknown>
+          settings: ConfigForm<unknown>
+          t: (key: string) => string
+        } => ({
           scope: settings,
+          settings,
           t,
         }),
       },
