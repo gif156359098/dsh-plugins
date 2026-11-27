@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Subagent Models",
+    "description": "A per-session Subagent tab that shows the child models this session may use and lets you sync it to the latest configuration."
+  }
+}
