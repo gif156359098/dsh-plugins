@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createCardModel } from '../src/client/card-model.js'
+import { createCardModel, type SettingsJsonValue } from '../src/client/card-model.js'
 import { DEFAULT_PHRASES_EN, DEFAULT_PHRASES_ZH } from '../src/client/phrases.js'
 
 interface FakeScopeOptions {
@@ -32,7 +32,7 @@ function fakeScope(options: FakeScopeOptions = {}) {
     // 0.1.7-alpha.1：写入面从逐字段 set(field, value) 换成 ConfigForm.mutate(ops)
     // （一次 revision 栅栏的原子提交；host 拒绝 resolve false，传输失败才 reject）。
     // 逐 op 记进 calls，保持既有断言的形状 [field, value]。
-    mutate: async (ops: readonly { op: 'set'; path: readonly string[]; value: unknown }[]) => {
+    mutate: async (ops: readonly { op: 'set'; path: string[]; value: SettingsJsonValue }[]) => {
       if (options.reject === true) throw new Error('rejected')
       if (options.refuse === true) return false
       for (const op of ops) calls.push([op.path[0]!, op.value])

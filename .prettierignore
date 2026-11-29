@@ -12,3 +12,5 @@ pnpm-lock.yaml
 .dsh/
 # codegraph MCP 的索引目录（二进制 SQLite；服务在跑时文件被占用，会让 format 报 EBUSY）
 .codegraph/
+# AOCI 认知层：机器写入的治理/指纹 JSON（与 .codegraph 同理，非手写源码）
+.aoci/

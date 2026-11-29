@@ -70,6 +70,13 @@ export interface CardModel {
   discard(): void
 }
 
+/**
+ * 设置值的 JSON 形状。0.2.2-rc.5 的 `ConfigForm.mutate` 把 ops 的 value 收窄成
+ * `JsonValue`（rc.1 时是 `unknown`），结构替身必须同宽，否则传不进官方 mutate。
+ */
+export type SettingsJsonValue =
+  string | number | boolean | null | SettingsJsonValue[] | { [key: string]: SettingsJsonValue }
+
 /** Structural subset of the official ConfigForm the card model needs (testable without cordis). */
 export interface SettingsScopeLike {
   getSnapshot(): { status: string; value?: unknown; user?: unknown; writable: boolean }
@@ -79,7 +86,7 @@ export interface SettingsScopeLike {
    * 的原子写入（取代旧的逐字段 `set(field, value)`）；host 拒绝时 resolve false，
    * 传输失败才 reject。
    */
-  mutate(ops: readonly { op: 'set'; path: readonly string[]; value: unknown }[]): Promise<boolean>
+  mutate(ops: readonly { op: 'set'; path: string[]; value: SettingsJsonValue }[]): Promise<boolean>
 }
 
 interface Baseline {
