@@ -1,0 +1,139 @@
+/*
+ * 团队协作开关的几何、浮层与停用确认弹窗。Switch / Button / Modal / Tooltip 的
+ * 视觉全部来自官方 primitives，这里只补布局、浮层位置与淡出动画；
+ * 颜色、圆角、焦点环一律走官方 token（--dsw-alias-* / --dsw-radius / --dsw-focus /
+ * --dsw-elevation），不写任何硬编码色（渐变是等级滑块专属，本文件没有）。
+ */
+
+.team {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 锁定：整段淡出（设计文档 §3.6）；Switch 同时 disabled，点击不会弹确认。 */
+.team[data-locked='true'] {
+  opacity: 0.45;
+}
+
+.switchWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.teamIcon {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 窄档（<420，设计文档 §3.5）：只留 Switch，图标让位；tooltip 与 aria-label 仍在。 */
+.team[data-seat-tier='compact'] .teamIcon {
+  display: none;
+}
+
+/* toast 与失败提示都浮在控件上方 6px（与等级滑块浮层同一条基线）。绝对定位，
+   不占工具行的布局宽度，撑不开三件套。 */
+.toast,
+.error {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  max-width: 260px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+/* 入场 120ms；停留到 2.2s 后淡出，与 2.4s 的卸载定时器对齐。 */
+.toast {
+  color: var(--dsw-alias-label-primary);
+  animation:
+    teamFeedbackIn 120ms ease-out,
+    teamFeedbackOut 200ms ease 2200ms forwards;
+}
+
+.error {
+  color: var(--dsw-alias-label-error);
+  animation: teamFeedbackIn 120ms ease-out;
+}
+
+@keyframes teamFeedbackIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes teamFeedbackOut {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 减少动态偏好：取消入场位移，只保留结尾那段淡出。 */
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: teamFeedbackOut 200ms ease 2200ms forwards;
+  }
+
+  .error {
+    animation: none;
+  }
+}
+
+/*
+ * 停用确认弹窗（官方 Modal 的消费者契约，见项目 AGENTS 的 UI 一致性第 11 条）：
+ * className 里限宽 + border-box + max-height:100%，contentClassName 是唯一滚动区。
+ * 不抄官方的 100dvh 兜底：max-height:100% 已相对 Modal 根的内边距盒解析。
+ */
+.confirm {
+  box-sizing: border-box;
+  width: min(420px, 100%);
+  max-height: 100%;
+}
+
+.confirmContent {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.confirmBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirmText {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.confirmWarning {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.confirmError {
+  margin: 0;
+  color: var(--dsw-alias-label-error);
+  font-size: 12.5px;
+  line-height: 18px;
+}

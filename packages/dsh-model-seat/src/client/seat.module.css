@@ -1,0 +1,11 @@
+/*
+ * 三件套容器只负责一行排布：视觉细节都在各控件各自的 module 样式里
+ * （构建期 lightningcss 以「包名/文件名」为命名空间哈希，互不覆盖）。
+ */
+
+.seat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}

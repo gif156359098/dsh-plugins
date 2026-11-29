@@ -1,0 +1,380 @@
+/*
+ * 推理等级滑块（设计文档 §3.3 / §4 的 E 变体：柔和渐变）。
+ * 除「已选段渐变」的四个色标（本插件唯一获批的硬编码色）外，颜色一律走官方
+ * --dsw-alias-* token；圆角 / 焦点环 / 面板投影分别用 radius / focus / elevation token。
+ * 几何：轨道 108×6，thumb 圆心活动范围 [6, W-6]（两端各留 6px 余量）。
+ */
+
+.effort {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 2px;
+}
+
+/* 轨道的定位上下文：浮层以它为参照居中（悬停 / 拖动时显示等级名）。 */
+.rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.track {
+  position: relative;
+  flex: none;
+  width: 108px;
+  height: 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  cursor: pointer;
+  touch-action: none;
+}
+
+/* 6px 的轨道太窄，上下各扩 8px 作为指针热区（不参与几何测量）。 */
+.track::before {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+
+.track:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid
+    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.track[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.trackBase {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  /* 未选段：官方主文字色 18% 的淡灰，不引入硬编码色。 */
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
+}
+
+.trackFill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  /* 唯一获批的硬编码色：低 → 高强度的柔和渐变（设计文档 §4）。
+     渐变固定铺满整条轨道、已选段只做裁剪，拖动时颜色语义不随长度漂移。 */
+  background-image: linear-gradient(90deg, #3fbf72 0%, #b7a83e 40%, #e09a45 72%, #ef6357 100%);
+  background-size: 108px 100%;
+  background-repeat: no-repeat;
+  transition: width 100ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 刻度：N 档在轨道上均分（位置由组件按比例算），当前档稍大。 */
+.tick {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-primary);
+  opacity: 0.35;
+  transform: translate(-50%, -50%);
+  transition:
+    width 90ms ease,
+    height 90ms ease,
+    opacity 90ms ease;
+  pointer-events: none;
+}
+
+.tickCurrent {
+  width: 3px;
+  height: 3px;
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .track:hover .tickCurrent {
+    width: 4px;
+    height: 4px;
+  }
+}
+
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-bg-layer-1);
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-primary);
+  /* 1.5px 表面色描边 = 0.5px 边框 + 1px 外扩阴影（深色下就是官方 bg-1 环）。 */
+  box-shadow: 0 0 0 1px var(--dsw-alias-bg-layer-1);
+  transform: translate(-50%, -50%);
+  transition:
+    left 100ms cubic-bezier(0.2, 0, 0, 1),
+    width 120ms cubic-bezier(0.2, 0, 0, 1),
+    height 120ms cubic-bezier(0.2, 0, 0, 1);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .track:hover .thumb {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+/* 拖动 / 预览：0ms 跟手，不给位移任何过渡。 */
+.dragging .thumb {
+  width: 12px;
+  height: 12px;
+  transition: none;
+}
+
+.dragging .trackFill {
+  transition: none;
+}
+
+/* 提交中：thumb 透明度 1↔0.55 呼吸 720ms（交互锁定在组件里）。 */
+@keyframes effort-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.effort[data-seat-state='pending'] .thumb {
+  animation: effort-breathe 720ms ease-in-out infinite;
+}
+
+.effort[data-seat-state='pending'] .tickCurrent {
+  width: 4px;
+  height: 4px;
+}
+
+/* 成功：thumb 140ms 回落到 10px。 */
+.effort[data-seat-state='success'] .thumb {
+  width: 10px;
+  height: 10px;
+  transition-duration: 140ms;
+}
+
+/* 失败：180ms 平滑退回父级确认值（不抖动、不弹 Toast）。 */
+.effort[data-seat-state='failed'] .thumb {
+  width: 10px;
+  height: 10px;
+  transition:
+    left 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    width 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    height 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.effort[data-seat-state='failed'] .trackFill {
+  transition: width 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 拖动时的「上次确认值」幽灵点（§3.3 可选规格，仅当两者不同时出现）。 */
+.ghost {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-primary);
+  opacity: 0.35;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* 常显计数 3/5：11px 等宽数字、次要色；等级名不进常显位。 */
+.count {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 等级名 / 状态浮层：控件上方 6px、单行，几何对齐官方 Tooltip。 */
+.popover {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  z-index: 100;
+  max-width: 240px;
+  padding: 3px 7px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-tooltip-bg);
+  color: var(--dsw-alias-tooltip-label);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: effort-popover-in 120ms ease;
+}
+
+@keyframes effort-popover-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* 失败文案较长，允许折行并改用官方错误色。 */
+.popoverFailed {
+  color: var(--dsw-alias-state-error-primary);
+  white-space: normal;
+  text-align: center;
+}
+
+/* ---------- compact（<420）：图标按钮 + 向上弹的等级列表 ---------- */
+
+.compact {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .compact:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.compact:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.compact[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.compact:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid
+    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 140px;
+  padding: 4px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
+  animation: effort-list-in 120ms ease;
+}
+
+@keyframes effort-list-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.listOption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .listOption:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.listOption:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid
+    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.listOptionCurrent {
+  font-weight: 500;
+}
+
+.listOptionName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.listOptionCheck {
+  flex: none;
+  color: var(--dsw-alias-brand-primary);
+}
+
+/* 降低动效偏好：关掉呼吸与位移动画，状态改用静态不透明度区分。 */
+@media (prefers-reduced-motion: reduce) {
+  .trackFill,
+  .tick,
+  .thumb,
+  .ghost,
+  .popover,
+  .list {
+    transition: none;
+    animation: none;
+  }
+
+  .effort[data-seat-state='pending'] .thumb {
+    opacity: 0.55;
+  }
+}

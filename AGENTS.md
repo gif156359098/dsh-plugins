@@ -3,7 +3,7 @@
 > 优先级：本文件 > 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
 > **规则分三层，别把取证过程塞进每轮上下文**：本文件＝现行规则（始终在上下文，与全局
 > `~/.dsh/AGENTS.md` 共享 65,536 B 预算，写爆会让全局那份被整份丢弃）；
-> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（56 条一行式结论，按需 grep）；
+> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（65 条一行式结论，按需 grep）；
 > [`docs/lessons-history.md`](docs/lessons-history.md)＝完整现场（命令 / 日志 / 被推翻的旧结论）。
 > **新教训三步走**：① 改变了做法 → 改下面的规则小节；② 一行「症状 → 规则」→ 索引；③ 现场细节 → 归档。
 
@@ -175,6 +175,12 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
 - 新 import 官方 primitives 的包必须补 `vitest.config.ts` 的 `test.server.deps.inline`，且**收窄到实际
   用到的包名**（宽匹配 `/@deepseek-ai\/dsh-client-ui-/` 会把整条依赖链塞进 Vite 管线、压爆其他包的 5s 超时用例）。
 
+- **自绘拖拽排序一律走 Pointer Events**（`pointerdown` 里 `preventDefault()` + `setPointerCapture`，
+  `pointermove` 按行 `getBoundingClientRect().bottom` 现算落位行，**`pointerup` 才提交**）；键盘等价路径挂在
+  手柄按钮的 `↑/↓` 上，不另立一套可见箭头；**落位线用伪元素 2px 背景块**（样式守卫只允许 `border` 宽
+  `0.5px`）。探针必须用 CDP 真实指针事件（`Input.dispatchMouseEvent`），页面内合成 `PointerEvent` 不经过
+  命中测试 ⇒ 假绿。样板 `packages/dsh-model-seat/src/client/SeatCard.tsx` + `scripts/probes/model-seat.mjs` ⑬ 段。
+
 - 构建脚本有防呆：源码里出现裸 `.css` 引用即报错（**注释里写 `X.module.css` 也会中招**）；
   删了 `src/**` 里的源文件必须同时删该包的 `lib/`（`.css-src/` 留着旧副本会让 prepare 炸）。
 
@@ -302,7 +308,8 @@ var(--dsw-alias-button-info-fill)`
    （DSH 主题不是 `prefers-color-scheme` 驱动）⇒ 颜色必须在 SVG 里定死，用**官方品牌色板**：
    主形 `#67C7FE → #3F77D8` 蓝色线性渐变，点缀 `#45D9E7` 青 / `#F2AF63` 橙（板来自官方实验包的
    `icon.svg` 实拍，非臆造）。**彩色图标一律纯填充、无描边**，形制抄那两个官方样例：单渐变整体填充
-   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 3 个插件已按此补齐（`packages/*/icon.svg`）。
+   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 5 个插件（`dsh-input-history` / `dsh-model-seat` / `dsh-quick-phrases` /
+   `dsh-subagent-models` / `dsh-turn-status`）已按此补齐（`packages/*/icon.svg`；`dsh-search-lib` 是纯库）。
 9. **插件标题与描述的本地化走包内 `locale/<语言>.json`（官方 `readPluginMeta`），不是 README**：形状
    `{ "meta": { "title": "…", "description": "…" } }`，放 `locale/en.json` + `locale/zh.json`。
    宿主以 `<包名>/locale/en.json` 为**锚点**、扫**同目录**下所有 `<语言>.json`（文件名须匹配
@@ -312,8 +319,8 @@ var(--dsw-alias-button-info-fill)`
    `ERR_PACKAGE_PATH_NOT_EXPORTED`，而该错误被**当作"没有元数据"静默回退**到 `package.json` 的
    `description`（现象：图标、开关、插件本身都正常，只有文案还是中英混排）；② `files` 必须有
    `locale/*.json`。`package.json.description` 只写英文（回退 + npm 展示那一条）。缺 `locale/` 时
-   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 3 个插件已按此补齐，
-   钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
+   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 5 个插件（清单见上条 8）已按此补齐（`dsh-search-lib`
+   是纯库，无 locale），钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
    `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
    与插件页显示的文案无关——别照着那个做。
 10. **全屏 overlay（`shell.overlay` 槽）必须让出官方 Desktop 的窗口 chrome**：Windows 桌面壳走
@@ -360,7 +367,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
 
 ## 教训记录（结论速查已外置）
 
-**56 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
+**65 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
 **不进上下文**）。本节只保留入口与维护规则：
 
 - **什么时候去读**：出现"冻结 / 卡顿、滚动位置漂移、功能静默失效（无报错但全灭）、插件没注册 / 没生效、
@@ -372,6 +379,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
 - **推翻旧结论**：改写索引条目 + 归档保留原文并标注，别只改一处。
 
 <!-- aoci:begin -->
+
 ## AOCI 仓库认知
 
 AOCI 为本仓库维护一个稳定、可版本化、可增量更新的仓库级认知层，供模型跨任务复用对系统的理解。
