@@ -11,3 +11,5 @@ package-lock.json
 .memsearch/
 # apidiff 工作流临时快照目录（官方仓库拷贝，不入库）
 .tmp-apidiff/
+# AOCI 主机 MCP 集成配置（机器绑定的绝对路径，不入库；认知资产 aoci*.txt / AGENTS.md 不在此列）
+.mcp.json
