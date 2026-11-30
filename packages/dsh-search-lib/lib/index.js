@@ -3136,6 +3136,17 @@ function entryFromRow(row) {
   }
   return void 0;
 }
+var ROUTER_FINDER = /^find[_-]?tools$/i;
+var ROUTER_CALLER = /^call[_-]?tool$/i;
+function isRouterMetaTool(name) {
+  return ROUTER_FINDER.test(name) || ROUTER_CALLER.test(name);
+}
+function routerPair(tools) {
+  const finder = tools.find((t) => ROUTER_FINDER.test(t.name))?.name;
+  const caller = tools.find((t) => ROUTER_CALLER.test(t.name))?.name;
+  if (finder === void 0 || caller === void 0) return void 0;
+  return { finder, caller };
+}
 function searchScore(tool) {
   const name = tool.name.toLowerCase();
   const desc = (tool.description ?? "").toLowerCase();
@@ -3148,50 +3159,116 @@ function searchScore(tool) {
   if (/web search|search the web|联网搜索|web检索/.test(desc)) return 10;
   return 0;
 }
-function pickSearchTool(tools) {
+var ROUTER_MIN_SCORE = 40;
+function pickSearchTool(tools, minScore = 0) {
   let best;
   for (const t of tools) {
+    if (isRouterMetaTool(t.name)) continue;
     const score = searchScore(t);
-    if (score > 0 && (best === void 0 || score > best.score)) {
+    if (score > 0 && score >= minScore && (best === void 0 || score > best.score)) {
       best = { name: t.name, score };
     }
   }
   return best;
 }
+var QUERY_KEYS = ["query", "q", "keyword", "searchQuery", "search_query"];
+var NUM_RESULTS_KEYS = ["numResults", "num_results", "maxResults", "max_results"];
+function readProperties(inputSchema) {
+  if (typeof inputSchema !== "object" || inputSchema === null) return void 0;
+  const props = inputSchema.properties;
+  if (typeof props !== "object" || props === null) return void 0;
+  return props;
+}
+function readRequired(inputSchema) {
+  if (typeof inputSchema !== "object" || inputSchema === null) return [];
+  const required = inputSchema.required;
+  if (!Array.isArray(required)) return [];
+  return required.filter((r) => typeof r === "string");
+}
+function buildRouterArgs(inputSchema) {
+  const props = readProperties(inputSchema);
+  if (props === void 0) return null;
+  const keys = Object.keys(props);
+  const queryKey = QUERY_KEYS.find((k) => keys.includes(k));
+  if (queryKey === void 0) return null;
+  const numResultsKey = NUM_RESULTS_KEYS.find((k) => keys.includes(k));
+  return {
+    queryKey,
+    objectiveRequired: keys.includes("objective") && readRequired(inputSchema).includes("objective"),
+    ...numResultsKey !== void 0 ? { numResultsKey } : {}
+  };
+}
 async function preselectSearchSource(deps) {
-  const patch = deps.patchText();
-  if (patch === null) return void 0;
-  const entries = parseMcpEntries(patch);
-  if (entries.length === 0) return void 0;
-  const results = [];
-  for (const entry of entries) {
-    const url = entry.url;
-    const cacheHit = deps.cache.get(url);
-    if (cacheHit !== void 0) {
-      results.push(...cacheHit.sources);
-      continue;
-    }
-    let tools;
-    try {
-      tools = await deps.probe(url, entry.headers);
-    } catch {
-      tools = null;
-    }
-    if (tools === null) continue;
-    const picked = pickSearchTool(tools);
-    const sources = picked !== void 0 ? [
-      {
-        kind: "mcp-direct",
-        serverName: entry.serverName,
-        url,
-        headers: entry.headers,
-        toolName: picked.name,
-        score: picked.score
-      }
-    ] : [];
-    deps.cache.set(url, { at: deps.cache.now(), sources });
-    results.push(...sources);
+  const texts = deps.patchTexts !== void 0 ? deps.patchTexts() : deps.patchText !== void 0 ? [deps.patchText()] : [];
+  const entries = [];
+  for (const text of texts) {
+    if (typeof text !== "string" || text.trim() === "") continue;
+    entries.push(...parseMcpEntries(text));
   }
+  const seen = /* @__PURE__ */ new Set();
+  const unique = entries.filter((entry) => {
+    const url = entry.url;
+    if (seen.has(url)) return false;
+    seen.add(url);
+    return true;
+  });
+  if (unique.length === 0) return void 0;
+  const results = [];
+  await Promise.all(
+    unique.map(async (entry) => {
+      const url = entry.url;
+      const cacheHit = deps.cache.get(url);
+      if (cacheHit !== void 0) {
+        results.push(...cacheHit.sources);
+        return;
+      }
+      let tools;
+      try {
+        tools = await deps.probe(url, entry.headers);
+      } catch {
+        tools = null;
+      }
+      if (tools === null) return;
+      const sources = [];
+      const pair = routerPair(tools);
+      if (pair !== void 0 && deps.probeRouter !== void 0) {
+        let route = null;
+        try {
+          route = await deps.probeRouter(url, entry.headers);
+        } catch {
+          route = null;
+        }
+        if (route !== null) {
+          sources.push({
+            kind: "mcp-router",
+            serverName: entry.serverName,
+            url,
+            headers: entry.headers,
+            finderTool: pair.finder,
+            callerTool: pair.caller,
+            targetTool: route.targetTool,
+            args: route.args,
+            score: route.score
+          });
+        }
+      }
+      if (sources.length === 0) {
+        const picked = pickSearchTool(tools, pair !== void 0 ? ROUTER_MIN_SCORE : 0);
+        if (picked !== void 0) {
+          sources.push({
+            kind: "mcp-direct",
+            serverName: entry.serverName,
+            url,
+            headers: entry.headers,
+            toolName: picked.name,
+            score: picked.score
+          });
+        }
+      }
+      deps.cache.set(url, { at: deps.cache.now(), sources });
+      results.push(...sources);
+    })
+  );
   results.sort((a, b) => b.score - a.score);
   return results[0];
 }
@@ -3244,13 +3321,24 @@ async function mcpCall(deps, url, headers, payload) {
 function parseSseData(text) {
   const out = [];
   const lines = text.split(/\r?\n/);
+  let sawDataLine = false;
   for (const line of lines) {
     if (!line.startsWith("data:")) continue;
+    sawDataLine = true;
     const payload = line.slice(5).trim();
     if (payload === "") continue;
     try {
       out.push(JSON.parse(payload));
     } catch {
+    }
+  }
+  if (!sawDataLine) {
+    const trimmed = text.trim();
+    if (trimmed !== "") {
+      try {
+        out.push(JSON.parse(trimmed));
+      } catch {
+      }
     }
   }
   return out;
@@ -3300,17 +3388,66 @@ function parseCallTexts(text) {
   }
   return null;
 }
-function callSearchTool(deps, url, headers, toolName, query) {
-  return mcpCall(deps, url, headers, {
+async function callToolTexts(deps, url, headers, toolName, args) {
+  const text = await mcpCall(deps, url, headers, {
     jsonrpc: "2.0",
     id: 2,
     method: "tools/call",
-    params: { name: toolName, arguments: { query } }
-  }).then((text) => {
-    const texts = parseCallTexts(text);
-    if (texts === null) throw new Error("MCP search call produced no tool result");
-    return texts;
+    params: { name: toolName, arguments: args }
   });
+  const texts = parseCallTexts(text);
+  if (texts === null) throw new Error("MCP tool call produced no tool result");
+  return texts;
+}
+function callSearchTool(deps, url, headers, toolName, query) {
+  return callToolTexts(deps, url, headers, toolName, { query });
+}
+var ROUTER_SEARCH_QUERY = "web search";
+function parseRouterToolList(texts) {
+  for (const text of texts) {
+    const start = text.indexOf("[");
+    const end = text.lastIndexOf("]");
+    if (start < 0 || end <= start) continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(text.slice(start, end + 1));
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(parsed)) continue;
+    const tools = [];
+    for (const item of parsed) {
+      if (typeof item !== "object" || item === null) continue;
+      const tool = item;
+      if (typeof tool.name !== "string") continue;
+      tools.push({
+        name: tool.name,
+        description: typeof tool.description === "string" ? tool.description : void 0,
+        inputSchema: tool.inputSchema
+      });
+    }
+    if (tools.length > 0) return tools;
+  }
+  return null;
+}
+async function probeRouterSearchSource(deps, url, headers, finderTool = "find_tools") {
+  const texts = await callToolTexts(deps, url, headers, finderTool, {
+    query: ROUTER_SEARCH_QUERY
+  });
+  const tools = parseRouterToolList(texts);
+  if (tools === null) return null;
+  let best;
+  for (const tool of tools) {
+    if (isRouterMetaTool(tool.name)) continue;
+    const score = searchScore(tool);
+    if (score < ROUTER_MIN_SCORE) continue;
+    if (/fetch/i.test(tool.name)) continue;
+    const args = buildRouterArgs(tool.inputSchema);
+    if (args === null) continue;
+    if (best === void 0 || score > best.score) best = { tool, score, args };
+  }
+  if (best === void 0) return null;
+  return { targetTool: best.tool.name, args: best.args, score: best.score };
 }
 var MAX_SNIPPET_CHARS = 2e3;
 var TITLE_LINE = /^\s*Title:\s*(.*)$/i;
@@ -3366,8 +3503,20 @@ function searchTextToSources(texts) {
   }
   return sources;
 }
-async function mcpSearch(deps, source, query) {
-  const texts = await callSearchTool(deps, source.url, source.headers, source.toolName, query);
+async function mcpSearch(deps, source, query, options) {
+  if (source.kind === "mcp-direct") {
+    const texts2 = await callSearchTool(deps, source.url, source.headers, source.toolName, query);
+    return searchTextToSources(texts2);
+  }
+  const args = { [source.args.queryKey]: query };
+  if (source.args.objectiveRequired) args.objective = query;
+  if (source.args.numResultsKey !== void 0 && options?.maxResults !== void 0) {
+    args[source.args.numResultsKey] = options.maxResults;
+  }
+  const texts = await callToolTexts(deps, source.url, source.headers, source.callerTool, {
+    name: source.targetTool,
+    arguments: args
+  });
   return searchTextToSources(texts);
 }
 export {
@@ -3375,18 +3524,26 @@ export {
   MCP_CLIENT_NAME,
   MCP_MAX_BYTES,
   MCP_TIMEOUT_MS,
+  ROUTER_MIN_SCORE,
+  ROUTER_SEARCH_QUERY,
   SOURCE_CACHE_TTL_MS,
   SourceCache,
+  buildRouterArgs,
   callSearchTool,
+  callToolTexts,
+  isRouterMetaTool,
   mcpCall,
   mcpSearch,
   parseCallTexts,
   parseMcpEntries,
+  parseRouterToolList,
   parseSseData,
   parseToolList,
   pickSearchTool,
   preselectSearchSource,
   probeMcpTools,
+  probeRouterSearchSource,
+  routerPair,
   searchScore,
   searchTextToSources
 };

@@ -22,6 +22,7 @@ function errorKey(code: string): string {
     'transport',
     'web-unavailable',
     'search-failed',
+    'agent-failed',
     'llm-unavailable',
     'generation-failed',
     'parse-failed',
@@ -72,8 +73,11 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
 
   const replaceHint =
     existingCount > 0 ? t('dialog.replaceHint').replace('{count}', String(existingCount)) : null
+  // agent 兜底路径没有可引用的来源：0 条时不显示「参考来源 0 个」
   const sourcesText =
-    result !== null ? t('dialog.sources').replace('{count}', String(result.sources.length)) : null
+    result !== null && result.sources.length > 0
+      ? t('dialog.sources').replace('{count}', String(result.sources.length))
+      : null
   const errorText = error !== null ? interpolate(errorKey(error.code)) : null
 
   return (

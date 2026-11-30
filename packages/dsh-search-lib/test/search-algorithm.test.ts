@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildRouterArgs,
+  isRouterMetaTool,
   MCP_CLIENT_NAME,
   parseMcpEntries,
   pickSearchTool,
   preselectSearchSource,
+  routerPair,
   searchScore,
   SourceCache,
   type McpPatchEntry,
+  type McpToolInfo,
 } from '../src/search-algorithm'
 
 const patchText = `# Machine-level user patch layer
@@ -146,7 +150,8 @@ describe('preselectSearchSource', () => {
       cache: new SourceCache(),
     })
     expect(source?.serverName).toBe('b')
-    expect(source?.toolName).toBe('web_search_exa')
+    if (source?.kind !== 'mcp-direct') throw new Error('expected mcp-direct source')
+    expect(source.toolName).toBe('web_search_exa')
   })
   it('缓存命中跳过探测', async () => {
     let probes = 0
@@ -180,7 +185,8 @@ describe('preselectSearchSource', () => {
       },
       cache,
     })
-    expect(source?.toolName).toBe('web_search')
+    if (source?.kind !== 'mcp-direct') throw new Error('expected mcp-direct source')
+    expect(source.toolName).toBe('web_search')
     expect(probes).toBe(0)
   })
   it('全失败 → undefined', async () => {
@@ -197,6 +203,160 @@ describe('preselectSearchSource', () => {
       probe: async () => {
         throw new Error('down')
       },
+      cache: new SourceCache(),
+    })
+    expect(source).toBeUndefined()
+  })
+})
+
+/** 单条 mcp-client 条目（preselect 的 patch 文本片段）。 */
+function patchFor(serverName: string, url: string): string {
+  return `- insert:
+    - id: mcp-${serverName}
+      name: "${MCP_CLIENT_NAME}"
+      config:
+        serverName: ${serverName}
+        transport: streamable-http
+        url: "${url}"
+`
+}
+
+describe('isRouterMetaTool / routerPair', () => {
+  it('识别 find_tools + call_tool 元工具', () => {
+    expect(isRouterMetaTool('find_tools')).toBe(true)
+    expect(isRouterMetaTool('call_tool')).toBe(true)
+    expect(isRouterMetaTool('web_search_exa')).toBe(false)
+    expect(routerPair([{ name: 'find_tools' }, { name: 'call_tool' }])).toEqual({
+      finder: 'find_tools',
+      caller: 'call_tool',
+    })
+  })
+  it('只有其中一个 → 不是聚合 MCP', () => {
+    expect(routerPair([{ name: 'find_tools' }])).toBeUndefined()
+    expect(routerPair([{ name: 'call_tool' }])).toBeUndefined()
+  })
+  it('元工具不参与直连搜索评分（否则 find_tools 描述里的 web search 会误导）', () => {
+    const picked = pickSearchTool([
+      { name: 'find_tools', description: 'Finds tools; Exa: web search…' },
+      { name: 'call_tool', description: 'Runs a tool' },
+    ])
+    expect(picked).toBeUndefined()
+  })
+})
+
+describe('buildRouterArgs', () => {
+  it('query + 必填 objective + numResults（Exa 形态）', () => {
+    const args = buildRouterArgs({
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        objective: { type: 'string' },
+        numResults: { type: 'number' },
+      },
+      required: ['query', 'objective'],
+    })
+    expect(args).toEqual({
+      queryKey: 'query',
+      objectiveRequired: true,
+      numResultsKey: 'numResults',
+    })
+  })
+  it('objective 非必填时不补', () => {
+    const args = buildRouterArgs({
+      type: 'object',
+      properties: { query: { type: 'string' }, objective: { type: 'string' } },
+      required: ['query'],
+    })
+    expect(args).toEqual({ queryKey: 'query', objectiveRequired: false })
+  })
+  it('没有查询字段（如只吃 url 的抓取工具）→ null', () => {
+    expect(buildRouterArgs({ type: 'object', properties: { url: { type: 'string' } } })).toBeNull()
+    expect(buildRouterArgs(undefined)).toBeNull()
+  })
+})
+
+describe('preselectSearchSource 元工具路由', () => {
+  const magpieTools: McpToolInfo[] = [
+    { name: 'find_tools', description: 'Tools of Exa (Web search and code search…)' },
+    { name: 'call_tool', description: 'Runs a tool of the MCP servers behind this one' },
+    { name: 'codegraph_explore', description: 'Explore source' },
+    { name: 'memory_search', description: 'Search what is remembered' },
+  ]
+
+  it('聚合 MCP 优先走 find_tools/call_tool 路由，而不是直连 memory_search', async () => {
+    const source = await preselectSearchSource({
+      patchText: () => patchFor('magpie', 'http://127.0.0.1:3425/mcp/magpie/hub/dsh'),
+      probe: async () => magpieTools,
+      probeRouter: async () => ({
+        targetTool: 'Exa__web_search_exa',
+        args: { queryKey: 'query', objectiveRequired: true, numResultsKey: 'numResults' },
+        score: 40,
+      }),
+      cache: new SourceCache(),
+    })
+    expect(source?.kind).toBe('mcp-router')
+    if (source?.kind !== 'mcp-router') throw new Error('expected mcp-router source')
+    expect(source.finderTool).toBe('find_tools')
+    expect(source.callerTool).toBe('call_tool')
+    expect(source.targetTool).toBe('Exa__web_search_exa')
+    expect(source.args.objectiveRequired).toBe(true)
+  })
+  it('路由探测失败且无直连搜索工具 → 该端点不出源', async () => {
+    const source = await preselectSearchSource({
+      patchText: () => patchFor('magpie', 'http://127.0.0.1:1/dead'),
+      probe: async () => magpieTools,
+      probeRouter: async () => null,
+      cache: new SourceCache(),
+    })
+    expect(source).toBeUndefined()
+  })
+  it('没有 probeRouter 注入时保持旧行为（直连挑选）', async () => {
+    const source = await preselectSearchSource({
+      patchText: () => patchFor('exa', 'https://mcp.exa.ai/mcp'),
+      probe: async () => [{ name: 'web_search_exa', description: 'Search the web' }],
+      cache: new SourceCache(),
+    })
+    expect(source?.kind).toBe('mcp-direct')
+  })
+})
+
+describe('preselectSearchSource 多层 patch', () => {
+  it('machine 层 + profile 层一起解析（profile 层才是 MCP 实际所在）', async () => {
+    const probed: string[] = []
+    const source = await preselectSearchSource({
+      patchTexts: () => [
+        null, // machine 层文件不存在
+        patchFor('magpie', 'http://127.0.0.1:3425/mcp/magpie/hub/dsh'),
+        null,
+      ],
+      probe: async (url) => {
+        probed.push(url)
+        return [{ name: 'web_search_exa', description: 'Search the web' }]
+      },
+      cache: new SourceCache(),
+    })
+    expect(probed).toEqual(['http://127.0.0.1:3425/mcp/magpie/hub/dsh'])
+    expect(source?.serverName).toBe('magpie')
+  })
+  it('同一端点出现在多层 → 只探测一次（按 URL 去重）', async () => {
+    let probes = 0
+    await preselectSearchSource({
+      patchTexts: () => [
+        patchFor('magpie', 'http://127.0.0.1:3425/mcp/magpie/hub/dsh'),
+        patchFor('magpie', 'http://127.0.0.1:3425/mcp/magpie/hub/dsh'),
+      ],
+      probe: async () => {
+        probes++
+        return [{ name: 'web_search_exa' }]
+      },
+      cache: new SourceCache(),
+    })
+    expect(probes).toBe(1)
+  })
+  it('多层都无 MCP 条目 → undefined（上层降级 ctx.web）', async () => {
+    const source = await preselectSearchSource({
+      patchTexts: () => ['- id: ui-theme\n  config: {}\n', null],
+      probe: async () => [{ name: 'web_search_exa' }],
       cache: new SourceCache(),
     })
     expect(source).toBeUndefined()

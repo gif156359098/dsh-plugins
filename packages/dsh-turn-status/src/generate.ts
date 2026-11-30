@@ -25,6 +25,7 @@ export type GenerateErrorCode =
   | 'parse-failed'
   | 'web-unavailable'
   | 'llm-unavailable'
+  | 'agent-failed'
   | 'internal'
 
 export interface GenerateError {
@@ -133,31 +134,35 @@ function buildUserMessage(
   return `${lead}\n\n${lines.join('\n')}`
 }
 
-export async function generatePhrases(
-  deps: GenerateDeps,
-  request: GenerateRequest,
-): Promise<GenerateOutcome> {
+/** 生成端的窄依赖（搜索已由调用方完成）。 */
+export interface CompleteDeps {
+  complete(system: string, user: string): Promise<string>
+}
+
+/** 校验请求并生成：搜索与生成拆开，便于 wiring 做「多候选搜索 → agent 兜底」。 */
+export function validateRequest(request: GenerateRequest): GenerateError | null {
   if (request.locale !== 'zh' && request.locale !== 'en') {
-    return { ok: false, error: { code: 'bad-request', message: 'locale must be "zh" or "en"' } }
+    return { code: 'bad-request', message: 'locale must be "zh" or "en"' }
   }
   if (request.count !== undefined && !Number.isInteger(request.count)) {
-    return { ok: false, error: { code: 'bad-request', message: 'count must be an integer' } }
+    return { code: 'bad-request', message: 'count must be an integer' }
   }
+  return null
+}
+
+/**
+ * 已经有检索资料时的生成段：模型按资料产 JSON 短语数组。
+ * sources 为空数组也允许（agent 兜底路径没有可引用的来源）。
+ */
+export async function completePhrases(
+  deps: CompleteDeps,
+  request: GenerateRequest,
+  sources: readonly { url: string; title?: string; snippet?: string }[],
+): Promise<GenerateOutcome> {
+  const invalid = validateRequest(request)
+  if (invalid !== null) return { ok: false, error: invalid }
   const target = clampCount(request.count ?? DEFAULT_COUNT)
   const locale = request.locale
-
-  let sources: readonly { url: string; title?: string; snippet?: string }[]
-  try {
-    sources = (await deps.search(queryForLocale(locale))).sources
-  } catch (err) {
-    return {
-      ok: false,
-      error: { code: 'search-failed', message: err instanceof Error ? err.message : String(err) },
-    }
-  }
-  if (sources.length === 0) {
-    return { ok: false, error: { code: 'search-failed', message: 'no search results' } }
-  }
 
   let output: string
   try {
@@ -186,6 +191,29 @@ export async function generatePhrases(
     ok: true,
     value: { phrases, sources: sources.map((s) => ({ url: s.url, title: s.title })) },
   }
+}
+
+/** 搜索 + 生成（保留给「搜索在本函数内完成」的调用方与既有测试）。 */
+export async function generatePhrases(
+  deps: GenerateDeps,
+  request: GenerateRequest,
+): Promise<GenerateOutcome> {
+  const invalid = validateRequest(request)
+  if (invalid !== null) return { ok: false, error: invalid }
+
+  let sources: readonly { url: string; title?: string; snippet?: string }[]
+  try {
+    sources = (await deps.search(queryForLocale(request.locale))).sources
+  } catch (err) {
+    return {
+      ok: false,
+      error: { code: 'search-failed', message: err instanceof Error ? err.message : String(err) },
+    }
+  }
+  if (sources.length === 0) {
+    return { ok: false, error: { code: 'search-failed', message: 'no search results' } }
+  }
+  return completePhrases(deps, request, sources)
 }
 
 const MAX_BODY_BYTES = 1 << 20

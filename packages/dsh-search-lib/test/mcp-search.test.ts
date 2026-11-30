@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   callSearchTool,
+  callToolTexts,
   mcpCall,
   mcpSearch,
   parseCallTexts,
+  parseRouterToolList,
   parseSseData,
   parseToolList,
   probeMcpTools,
+  probeRouterSearchSource,
   searchTextToSources,
   type McpFetchDeps,
   type McpRawResponse,
 } from '../src/mcp-search'
+import type { RouterCallArgs } from '../src/search-algorithm'
 
 /** 构造 SSE 响应（单事件 data 行 JSON）。 */
 function sseResponse(payload: unknown): McpRawResponse {
@@ -44,6 +48,17 @@ describe('parseSseData', () => {
   it('容忍非 JSON / 空 data 行', () => {
     const out = parseSseData('event: message\ndata: [DONE]\n\n')
     expect(out).toEqual([])
+  })
+  it('没有 data: 行时按整段 JSON 解析（Streamable HTTP 可直接回 JSON，magpie 实测）', () => {
+    const body = JSON.stringify({
+      id: 1,
+      jsonrpc: '2.0',
+      result: { tools: [{ name: 'find_tools' }] },
+    })
+    expect(parseSseData(body)).toEqual([JSON.parse(body)])
+  })
+  it('整段非 JSON（网关 HTML 报错）→ 空数组', () => {
+    expect(parseSseData('<html>502 Bad Gateway</html>')).toEqual([])
   })
 })
 
@@ -162,11 +177,189 @@ describe('probeMcpTools / callSearchTool / mcpSearch', () => {
     ) as never
     const sources = await mcpSearch(
       { fetch: f },
-      { url: 'https://x', headers: {}, toolName: 'web_search_exa' },
+      {
+        kind: 'mcp-direct',
+        serverName: 'exa',
+        url: 'https://x',
+        headers: {},
+        toolName: 'web_search_exa',
+        score: 50,
+      },
       'query',
     )
     expect(sources).toHaveLength(1)
     expect(sources[0].url).toBe('https://api-docs.deepseek.com/pricing')
+  })
+})
+
+/** find_tools 的真实返回形态：一段说明 + 一个 JSON 工具数组。 */
+function routerToolsText(tools: unknown[]): string {
+  return (
+    'Run one with call_tool, its name and arguments as its inputSchema says.\n' +
+    JSON.stringify(tools, null, 1)
+  )
+}
+
+const exaSearchTool = {
+  name: 'Exa__web_search_exa',
+  description: 'Search the web for any topic and get clean, ready-to-use content.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string' },
+      objective: { type: 'string' },
+      numResults: { type: 'number' },
+    },
+    required: ['query', 'objective'],
+  },
+}
+
+const exaFetchTool = {
+  name: 'Exa__web_fetch_exa',
+  description: 'Fetch a URL and read its content.',
+  inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+}
+
+describe('callToolTexts', () => {
+  it('任意工具名 + 任意入参（不走 {query} 硬编码）', async () => {
+    let seen: { name?: string; arguments?: unknown } = {}
+    const f = vi.fn(async (_url: string, init: { body: string }) => {
+      const payload = JSON.parse(init.body) as { params?: { name?: string; arguments?: unknown } }
+      seen = payload.params ?? {}
+      return sseResponse({
+        jsonrpc: '2.0',
+        id: 2,
+        result: { content: [{ type: 'text', text: 'ok' }] },
+      })
+    }) as never
+    const texts = await callToolTexts({ fetch: f }, 'https://x', {}, 'call_tool', {
+      name: 'Exa__web_search_exa',
+      arguments: { query: 'q' },
+    })
+    expect(texts).toEqual(['ok'])
+    expect(seen.name).toBe('call_tool')
+    expect(seen.arguments).toEqual({ name: 'Exa__web_search_exa', arguments: { query: 'q' } })
+  })
+})
+
+describe('parseRouterToolList', () => {
+  it('解析「说明 + JSON 数组」形态并保留 inputSchema', () => {
+    const tools = parseRouterToolList([routerToolsText([exaSearchTool, exaFetchTool])])
+    expect(tools?.map((t) => t.name)).toEqual(['Exa__web_search_exa', 'Exa__web_fetch_exa'])
+    expect(tools?.[0].inputSchema).toEqual(exaSearchTool.inputSchema)
+  })
+  it('没有结果 / 不是 JSON → null', () => {
+    expect(parseRouterToolList(['No tools match your query.'])).toBeNull()
+    expect(parseRouterToolList(['[]'])).toBeNull()
+  })
+})
+
+describe('probeRouterSearchSource', () => {
+  it('find_tools 查出 Exa 搜索工具 → 选它并推导参数（跳过抓取型工具）', async () => {
+    const f = vi.fn(async () =>
+      sseResponse({
+        jsonrpc: '2.0',
+        id: 2,
+        result: {
+          content: [{ type: 'text', text: routerToolsText([exaSearchTool, exaFetchTool]) }],
+        },
+      }),
+    ) as never
+    const route = await probeRouterSearchSource({ fetch: f }, 'https://x', {}, 'find_tools')
+    expect(route?.targetTool).toBe('Exa__web_search_exa')
+    expect(route?.args).toEqual({
+      queryKey: 'query',
+      objectiveRequired: true,
+      numResultsKey: 'numResults',
+    })
+    expect(route?.score).toBe(40)
+  })
+  it('路由后面没有搜索工具 → null（上层不用这个端点）', async () => {
+    const f = vi.fn(async () =>
+      sseResponse({
+        jsonrpc: '2.0',
+        id: 2,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: routerToolsText([
+                {
+                  name: 'memory_search',
+                  description: 'Search memory',
+                  inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+                },
+              ]),
+            },
+          ],
+        },
+      }),
+    ) as never
+    const route = await probeRouterSearchSource({ fetch: f }, 'https://x', {}, 'find_tools')
+    expect(route).toBeNull()
+  })
+})
+
+describe('mcpSearch 路由型', () => {
+  const source = {
+    kind: 'mcp-router' as const,
+    serverName: 'magpie',
+    url: 'https://magpie/mcp',
+    headers: {},
+    finderTool: 'find_tools',
+    callerTool: 'call_tool',
+    targetTool: 'Exa__web_search_exa',
+    args: {
+      queryKey: 'query',
+      objectiveRequired: true,
+      numResultsKey: 'numResults',
+    } satisfies RouterCallArgs,
+    score: 40,
+  }
+  it('经 call_tool 转发，query/objective/numResults 都按探测到的形状填', async () => {
+    let seen: { name?: string; arguments?: unknown } = {}
+    const f = vi.fn(async (_url: string, init: { body: string }) => {
+      const payload = JSON.parse(init.body) as { params?: { name?: string; arguments?: unknown } }
+      seen = payload.params ?? {}
+      return sseResponse({
+        jsonrpc: '2.0',
+        id: 2,
+        result: {
+          content: [
+            { type: 'text', text: 'Title: 大肥鱼\nURL: https://example.com/a\nHighlights: 摸鱼中' },
+          ],
+        },
+      })
+    }) as never
+    const sources = await mcpSearch({ fetch: f }, source, 'DeepSeek 热梗', { maxResults: 8 })
+    expect(seen.name).toBe('call_tool')
+    expect(seen.arguments).toEqual({
+      name: 'Exa__web_search_exa',
+      arguments: { query: 'DeepSeek 热梗', objective: 'DeepSeek 热梗', numResults: 8 },
+    })
+    expect(sources).toHaveLength(1)
+    expect(sources[0].url).toBe('https://example.com/a')
+  })
+  it('目标工具 schema 没有 numResults 时不写该字段', async () => {
+    let seen: { arguments?: { arguments?: Record<string, unknown> } } = {}
+    const f = vi.fn(async (_url: string, init: { body: string }) => {
+      const payload = JSON.parse(init.body) as {
+        params?: { arguments?: { arguments?: Record<string, unknown> } }
+      }
+      seen = payload.params ?? {}
+      return sseResponse({
+        jsonrpc: '2.0',
+        id: 2,
+        result: { content: [{ type: 'text', text: 'plain' }] },
+      })
+    }) as never
+    await mcpSearch(
+      { fetch: f },
+      { ...source, args: { queryKey: 'query', objectiveRequired: false } },
+      'q',
+      { maxResults: 8 },
+    )
+    expect(seen.arguments?.arguments).toEqual({ query: 'q' })
   })
 })
 

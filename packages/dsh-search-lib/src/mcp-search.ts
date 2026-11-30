@@ -8,7 +8,16 @@
  * 超时/字节上限兜底：端点不结束流时截断解析已有 data 行。
  * fetch 可注入（测试），生产用全局 fetch（Node 18+）。
  */
-import type { McpToolInfo } from './search-algorithm.js'
+import {
+  buildRouterArgs,
+  isRouterMetaTool,
+  ROUTER_MIN_SCORE,
+  searchScore,
+  type McpToolInfo,
+  type RouterCallArgs,
+  type RouterProbe,
+  type SearchSource,
+} from './search-algorithm.js'
 
 /** 搜索结果条目（url/title/摘要）；与 search-algorithm 的 SearchSource（预选数据源）区分。 */
 export interface SearchResult {
@@ -91,12 +100,18 @@ export async function mcpCall(
   }
 }
 
-/** 解析 SSE 文本：提取每个 data: 事件行，返回 JSON 值数组（容忍非 data 行/注释）。 */
+/**
+ * 解析 MCP 响应文本：提取每个 data: 事件行，返回 JSON 值数组（容忍非 data 行/注释）。
+ * 不带 data: 行的响应按**整段 JSON** 解析——Streamable HTTP 允许服务器直接回
+ * application/json（magpie hub 实测就是这样），只认 SSE 会把可用端点判成不可用。
+ */
 export function parseSseData(text: string): unknown[] {
   const out: unknown[] = []
   const lines = text.split(/\r?\n/)
+  let sawDataLine = false
   for (const line of lines) {
     if (!line.startsWith('data:')) continue
+    sawDataLine = true
     const payload = line.slice(5).trim()
     if (payload === '') continue
     // SSE 多行 data（分隔的数据段可拼接）：这里每行独立解析（MCP 端点通常单行 JSON）
@@ -104,6 +119,16 @@ export function parseSseData(text: string): unknown[] {
       out.push(JSON.parse(payload))
     } catch {
       // 非 JSON data 行（如 [DONE]）忽略
+    }
+  }
+  if (!sawDataLine) {
+    const trimmed = text.trim()
+    if (trimmed !== '') {
+      try {
+        out.push(JSON.parse(trimmed))
+      } catch {
+        // 非 JSON 响应（网关 HTML 报错等）：交给上层按「无结果」处理
+      }
     }
   }
   return out
@@ -170,8 +195,27 @@ export function parseCallTexts(text: string): string[] | null {
   return null
 }
 
+/** tools/call 的通用执行入口：返回 content[].text（无结果抛错）。 */
+export async function callToolTexts(
+  deps: McpFetchDeps,
+  url: string,
+  headers: Record<string, string>,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<string[]> {
+  const text = await mcpCall(deps, url, headers, {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: { name: toolName, arguments: args },
+  })
+  const texts = parseCallTexts(text)
+  if (texts === null) throw new Error('MCP tool call produced no tool result')
+  return texts
+}
+
 /**
- * MCP 搜索调用 → SyncPriceSource[]。
+ * MCP 直连搜索 → sources。
  * 搜索结果文本通常是「Title: xxx \n URL: xxx \n Highlights: ...」格式；
  * 解析出 url（第一行 URL: / https://）与 title，snippet 取 Highlights 片段。
  * 解析不出结构化字段时整段作为 snippet（LLM 仍可用）。
@@ -183,16 +227,75 @@ export function callSearchTool(
   toolName: string,
   query: string,
 ): Promise<string[]> {
-  return mcpCall(deps, url, headers, {
-    jsonrpc: '2.0',
-    id: 2,
-    method: 'tools/call',
-    params: { name: toolName, arguments: { query } },
-  }).then((text) => {
-    const texts = parseCallTexts(text)
-    if (texts === null) throw new Error('MCP search call produced no tool result')
-    return texts
+  return callToolTexts(deps, url, headers, toolName, { query })
+}
+
+/** find_tools 的查询词：聚合 MCP 一般按名称/描述做模糊匹配。 */
+export const ROUTER_SEARCH_QUERY = 'web search'
+
+/**
+ * 解析 find_tools 的返回文本 → 工具清单。
+ * magpie 的返回形如「Run one with call_tool, …\n[ {\"name\":…, \"inputSchema\":…} ]」
+ * （前缀说明 + 一个 JSON 数组），故取首个 '[' 到末个 ']' 的切片解析；不是 JSON
+ * 或没有工具 → null。inputSchema 保留，供 buildRouterArgs 推导参数形状。
+ */
+export function parseRouterToolList(texts: readonly string[]): McpToolInfo[] | null {
+  for (const text of texts) {
+    const start = text.indexOf('[')
+    const end = text.lastIndexOf(']')
+    if (start < 0 || end <= start) continue
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text.slice(start, end + 1))
+    } catch {
+      continue
+    }
+    if (!Array.isArray(parsed)) continue
+    const tools: McpToolInfo[] = []
+    for (const item of parsed) {
+      if (typeof item !== 'object' || item === null) continue
+      const tool = item as { name?: unknown; description?: unknown; inputSchema?: unknown }
+      if (typeof tool.name !== 'string') continue
+      tools.push({
+        name: tool.name,
+        description: typeof tool.description === 'string' ? tool.description : undefined,
+        inputSchema: tool.inputSchema,
+      })
+    }
+    if (tools.length > 0) return tools
+  }
+  return null
+}
+
+/**
+ * 聚合 MCP 的路由探测：find_tools 查「web search」→ 选最优搜索工具 →
+ * 从它的 inputSchema 推导调用参数形状。用于 preselectSearchSource 的
+ * probeRouter 注入；失败（端点不可达/没有搜索工具/无查询字段）→ null。
+ */
+export async function probeRouterSearchSource(
+  deps: McpFetchDeps,
+  url: string,
+  headers: Record<string, string>,
+  finderTool = 'find_tools',
+): Promise<RouterProbe | null> {
+  const texts = await callToolTexts(deps, url, headers, finderTool, {
+    query: ROUTER_SEARCH_QUERY,
   })
+  const tools = parseRouterToolList(texts)
+  if (tools === null) return null
+  let best: { tool: McpToolInfo; score: number; args: RouterCallArgs } | undefined
+  for (const tool of tools) {
+    // 元工具自身、以及抓取类工具（web_fetch_exa 等）不是搜索入口
+    if (isRouterMetaTool(tool.name)) continue
+    const score = searchScore(tool)
+    if (score < ROUTER_MIN_SCORE) continue
+    if (/fetch/i.test(tool.name)) continue
+    const args = buildRouterArgs(tool.inputSchema)
+    if (args === null) continue
+    if (best === undefined || score > best.score) best = { tool, score, args }
+  }
+  if (best === undefined) return null
+  return { targetTool: best.tool.name, args: best.args, score: best.score }
 }
 
 /**
@@ -279,12 +382,35 @@ export function searchTextToSources(texts: readonly string[]): SearchResult[] {
   return sources
 }
 
-/** 便捷入口：一次调用返回 sources（供 sync-prices 的 search 依赖）。 */
+/** 路由型搜索的 options（结果条数只在目标工具 schema 支持时写入）。 */
+export interface McpSearchOptions {
+  maxResults?: number
+}
+
+/**
+ * 便捷入口：一次调用返回 sources（供 generate / sync-prices 的 search 依赖）。
+ * 直连型直接 tools/call；路由型按探测到的参数形状组装 call_tool 入参，
+ * 并用 maxResults 填目标工具的条数字段（有则填）。
+ */
 export async function mcpSearch(
   deps: McpFetchDeps,
-  source: { url: string; headers: Record<string, string>; toolName: string },
+  source: SearchSource,
   query: string,
+  options?: McpSearchOptions,
 ): Promise<SearchResult[]> {
-  const texts = await callSearchTool(deps, source.url, source.headers, source.toolName, query)
+  if (source.kind === 'mcp-direct') {
+    const texts = await callSearchTool(deps, source.url, source.headers, source.toolName, query)
+    return searchTextToSources(texts)
+  }
+  const args: Record<string, unknown> = { [source.args.queryKey]: query }
+  // Exa 的 web_search_exa 把 objective 列为必填：用查询文本补一位描述性目标
+  if (source.args.objectiveRequired) args.objective = query
+  if (source.args.numResultsKey !== undefined && options?.maxResults !== undefined) {
+    args[source.args.numResultsKey] = options.maxResults
+  }
+  const texts = await callToolTexts(deps, source.url, source.headers, source.callerTool, {
+    name: source.targetTool,
+    arguments: args,
+  })
   return searchTextToSources(texts)
 }
