@@ -12,8 +12,3 @@
   /* n/m 数字宽度稳定（1→10 时数字宽度不变，避免徽标自身抖动） */
   font-variant-numeric: tabular-nums;
 }
-
-/* 未激活时占位不消失：导航激活/退出时工具行零布局跳动（CLS） */
-.hidden {
-  visibility: hidden;
-}

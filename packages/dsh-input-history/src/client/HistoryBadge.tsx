@@ -11,10 +11,11 @@ interface HistoryBadgeProps {
 }
 
 /**
- * 工具行徽标：导航激活时显示「历史 n/m」，未激活时隐藏但保留占位
- * （visibility 切换，工具行零布局跳动）；role="status" 供屏幕阅读器
- * 播报导航位置。back === 0 表示"越过最新"的过渡位（sentinel）：
- * 草稿仍显示最新条目，再按 ↓ 将恢复原始草稿（title 提示）。
+ * 工具行徽标：导航激活时显示「历史 n/m」，未激活时完全不渲染（不占位）。
+ * role="status" 供屏幕阅读器播报导航位置。back === 0 表示"越过最新"的过渡位
+ * （sentinel）：草稿仍显示最新条目，再按 ↓ 将恢复原始草稿（title 提示）。
+ *
+ * 无历史条目时同样不渲染 —— 否则新会话工具行会常驻一段空白。
  */
 export function HistoryBadge({ nav, t }: HistoryBadgeProps) {
   const [state, setState] = useState(nav.get())
@@ -22,12 +23,14 @@ export function HistoryBadge({ nav, t }: HistoryBadgeProps) {
 
   const active = state.cursor !== null
   const total = state.entries.length
+  // 没有历史条目 / 未激活：不渲染任何 DOM（不保留占位）。
+  if (total === 0 || !active) return null
   // 从最近往回数：cursor=len-1 → 1；sentinel（cursor===len，越过最新）→ 0
   const back = active ? total - (state.cursor as number) : 0
-  const label = active ? `${t('badge.history')} ${back}/${total}` : ''
+  const label = `${t('badge.history')} ${back}/${total}`
   return (
     <span
-      className={active ? css.badge : `${css.badge} ${css.hidden}`}
+      className={css.badge}
       role="status"
       aria-atomic="true"
       data-plugin="dsh-input-history"
