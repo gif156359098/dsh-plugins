@@ -34,14 +34,20 @@
 }
 
 /* toast 与失败提示都浮在控件上方 6px（与等级滑块浮层同一条基线）。绝对定位，
-   不占工具行的布局宽度，撑不开三件套。 */
+   不占工具行的布局宽度，撑不开三件套。
+   **必须显式 width: max-content**：包含块就是开关本身（.team 只有 ~58px 宽），
+   绝对定位盒只设 right 时按「包含块可用宽度」收缩（实测内容宽只剩 36px），一句
+   「已开启智能体团队协作」会被压成 4 行、高 86px（2026-11-30 真机现场）。
+   max-content 取内容自然宽度，再由 max-width 限宽换行（失败文案是长句，仍会换行）。 */
 .toast,
 .error {
   position: absolute;
   right: 0;
   bottom: calc(100% + 6px);
   z-index: 20;
-  max-width: 260px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 24px));
   padding: 6px 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm, 8px);

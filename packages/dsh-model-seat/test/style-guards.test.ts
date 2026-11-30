@@ -100,6 +100,14 @@ describe('design token 与几何', () => {
     expect(hand).toEqual(['effort.module.css'])
   })
 
+  it('浮层（toast / 失败提示）显式取内容宽度，不被开关的窄包含块压扁', () => {
+    // 绝对定位盒的包含块是开关自身（~58px）；只设 right 时宽度按「可用宽度」收缩，
+    // 文案会被压成每行 2~3 字（2026-11-30 真机现场：4 行 / 58×86）。
+    const match = read('team.module.css').match(/\.toast,\s*\.error\s*\{([\s\S]*?)\n\}/)
+    const block = match === null ? '' : match[1]
+    expect(block).toContain('width: max-content')
+  })
+
   it('渐变只在已选段上使用（轨道底色仍是官方 token）', () => {
     const gradientUses = [...allCss.matchAll(/linear-gradient\(/g)]
     expect(gradientUses).toHaveLength(1)
