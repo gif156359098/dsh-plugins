@@ -417,22 +417,27 @@ export function apply(ctx: ClientContext): void {
       // 末行扩展到行尾），Alt/Ctrl/Meta 属于系统快捷键或官方手势，绝不劫持。
       if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return
       if (e.isComposing || e.keyCode === 229) return
+      // 自动重复（长按）不触发历史回填：按住 ↑ 让光标逐行上移时，只要经过一个空行，
+      // 下一帧的 repeat 就会在"光标落在空行"的瞬间命中拦截，把整段草稿换掉。
+      // 官方 composer 对 Enter 也做同样的 repeat 守卫（KEY_ENTER_COMMAND 分支）。
+      if (e.repeat) return
       const surface = resolveSurface(e.target)
       if (surface === null) return
       if (!menuClosed()) return
 
       const dir = e.key === 'ArrowUp' ? 'up' : 'down'
-      // 视觉行守卫（Claude Code 语义）：光标在首/末视觉行才拦截；
-      // 中间行按官方默认行为移动光标（空行/多块/soft-wrap 均正确）。
-      const allowed = arrowAllowed(dir, surface.visualLine())
-      if (!allowed) return
-
       const input = currentInput()
       if (!input) return
 
       // 草稿以官方输入状态为准（DOM innerText 对空编辑面返回 "\n"，
       // 会把空草稿当成有内容——见 draft-source.ts 的 2026-09-20 事故说明）。
+      // 先读草稿再判视觉行：判不出行号（unknown）时 arrowAllowed 只对**空草稿**放行，
+      // 非空草稿一律交还官方编辑器移动光标（2026-11-30 空行误触事故）。
       const draft = readDraft(input, () => surface.getDraft())
+      // 视觉行守卫（Claude Code 语义）：光标在首/末视觉行才拦截；
+      // 中间行按官方默认行为移动光标（空行/多块/soft-wrap 均正确）。
+      if (!arrowAllowed(dir, surface.visualLine(), draft)) return
+
       const result = navStep(nav.get(), dir, draft, freshEntries())
       if (result.draft === null) return
 

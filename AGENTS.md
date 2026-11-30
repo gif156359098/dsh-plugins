@@ -67,6 +67,13 @@
   `owner.effect(() => owner.webServer.register(…))` 包好了。钉子 `test/host.test.ts` 的
   「路由注册随 fiber 卸载注销」（拆掉 `ctx.effect` 必红）。
 
+- **会覆盖用户输入的按键判据，判不出来时必须"不动作"**：composer 的「`↑` 翻历史」这类破坏性劫持，
+  几何/结构都判不出光标行号时返回 `unknown` → **只在空草稿时拦截**（唯一主用例），非空草稿一律放行给
+  官方编辑器。行号优先按 **DOM 结构**数硬换行（`<br>`（排除 Lexical 的 `data-lexical-managed-linebreak`
+  占位）+ 文本换行符 + 块边界），几何只做 soft-wrap 细化；按键守卫必须挡 `e.repeat` 与非折叠选区。
+  「`getBoundingClientRect()` 返回全 0」在空行/元素边界上是**正常现象**，不是「未渲染光标」。
+  （2026-11-30 空行误触事故，现场与竞品对照见 `docs/lessons-index.md` 同日条目）
+
 ## 开发环境工具（根目录统一）
 
 - Prettier（`.prettierrc.json`：无分号/单引号/2 空格/printWidth 100/LF）+ ESLint 9 flat config
