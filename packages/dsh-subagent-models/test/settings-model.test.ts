@@ -7,7 +7,7 @@ function fakeScope(initial: {
   writable?: boolean
   mutateResult?: boolean
 }): SettingsScopeLike & { publish(value: unknown, status?: string): void; calls: unknown[] } {
-  let snap = {
+  let snap: { status: string; value: unknown; writable: boolean } = {
     status: initial.status ?? 'ready',
     value: initial.value ?? {},
     writable: initial.writable ?? true,

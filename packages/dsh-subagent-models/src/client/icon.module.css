@@ -21,8 +21,13 @@
   opacity: 0.5;
 }
 
-/* 「有差异」提示点：落在圆形按钮的右上弧上，不遮挡图标。 */
-.dot {
+/*
+ * 「有差异」角标：用伪元素而不是额外 DOM 节点。
+ * 额外 <span> 会在状态切换时增删子节点、触发重渲染，视觉上表现为图标横跳；
+ * 伪元素只随 data 属性出现，不进入布局树，图标位置恒定。
+ */
+.trigger[data-diff]::after {
+  content: '';
   position: absolute;
   top: 3px;
   right: 3px;
@@ -34,6 +39,6 @@
 }
 
 /* 全局级差异用次级色，避免与会话级差异抢注意力。 */
-.dotGlobal {
+.trigger[data-diff='global']::after {
   background: var(--dsw-alias-label-secondary);
 }

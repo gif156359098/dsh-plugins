@@ -5,14 +5,21 @@
  * - 本会话快照 ≠ 全局列表（sessionNeedsSync）
  * - 全局列表 ≠ 模型目录（globalNeedsSync）
  *
- * 数据刷新时机（不轮询）：组件挂载/会话切换、全局子代理配置变更（configForms 订阅）、
- * 窗口重新获得焦点（用户从设置页回到会话）。
+ * 刷新时机（不轮询）：命令执行完成后（sync-bus 广播）、全局子代理配置变更
+ * （configForms 订阅）、窗口重新获得焦点、组件挂载/会话切换。
+ *
+ * 图标用官方 IconAgentPresetOutlineRegular（子代理语义）：用户从 8 个候选里选定 ——
+ * 「刷新型」图标读不出插件职责，而子代理头像一眼能对上是「子代理模型」。
+ *
+ * 状态角标用 CSS 伪元素 + data 属性承载：Button 的子节点恒为一个图标，属性变化不触发
+ * 子节点增删，因此不会出现「角标出现/消失时图标横跳」的观感（2026-11-30 真机反馈）。
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { describeSession, type SyncState } from './config-api.js'
+import { subscribeSync } from './sync-bus.js'
 import styles from './icon.module.css'
 
 export interface SyncIconProps {
@@ -54,6 +61,9 @@ export function SyncIcon({ sessionId, t, useInput, inputActions, settings }: Syn
     load()
   }, [sessionId, load])
 
+  // 命令执行完毕：Host 已改写配置/投影，重新判定差异
+  useEffect(() => subscribeSync(load), [load])
+
   // 全局配置变更（用户在设置页改了子代理模型）
   useEffect(() => {
     if (settings === undefined || typeof settings.subscribe !== 'function') return
@@ -85,14 +95,15 @@ export function SyncIcon({ sessionId, t, useInput, inputActions, settings }: Syn
       title={phase === 'plain' ? title : t('icon.busy')}
       disabled={phase !== 'plain'}
       data-subagent-models-icon=""
+      // 角标由 CSS 伪元素渲染：只切换这个属性，子节点结构不变。
+      data-diff={state.sessionNeedsSync ? 'session' : 'global'}
       onClick={() => {
         const span = inputActions.captureInsertion()
         if (!inputActions.insertText('/subagent-models', span)) return
         focusComposer()
       }}
     >
-      <IconRefreshOutlineRegular size={16} />
-      <span className={state.sessionNeedsSync ? styles.dot : styles.dotGlobal} aria-hidden="true" />
+      <IconAgentPresetOutlineRegular size={16} />
     </Button>
   )
 }

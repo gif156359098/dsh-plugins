@@ -15,6 +15,7 @@ import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primit
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
 import { describeSession, syncNow } from './config-api.js'
 import { buildOptions, targetOf, type SelectOptionLike } from './options.js'
+import { notifySynced } from './sync-bus.js'
 
 /** 官方客户端命令回调能拿到的会话上下文。 */
 export interface OperationSession {
@@ -91,6 +92,8 @@ export function installSubagentModelsCommand(deps: CommandDeps): (() => void) | 
           if (target === undefined) return
           const result = await syncNow(session.sessionId, target)
           if (!result.ok) throw new Error(result.error.message)
+          // 写入完成：通知底部 Icon 重新判定差异（否则它会一直停在「有差异」）。
+          notifySynced()
         },
       },
     })
