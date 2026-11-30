@@ -40,12 +40,15 @@ function invoke(
   })
 }
 
+const stub = (over: Partial<SubagentModelsRoutes> = {}): SubagentModelsRoutes => ({
+  describe: (id) => ({ sessionId: id ?? null }),
+  sync: async () => ({ ok: true }),
+  ...over,
+})
+
 describe('routes', () => {
-  it('GET /subagent-models/session returns describe envelope', async () => {
-    const h = mount({
-      describe: (id) => ({ sessionId: id ?? null, current: [], ok: true }),
-      apply: async () => ({ ok: true }),
-    })
+  it('GET /subagent-models/session 返回 describe 信封', async () => {
+    const h = mount(stub({ describe: (id) => ({ sessionId: id ?? null, ok: true }) }))
     const r = await invoke(
       h['/subagent-models/session'],
       'GET',
@@ -56,37 +59,61 @@ describe('routes', () => {
     expect(r.json.value.sessionId).toBe('s1')
   })
 
-  it('GET rejects non-GET', async () => {
-    const h = mount({ describe: () => ({}), apply: async () => ({ ok: true }) })
+  it('GET 拒绝非 GET', async () => {
+    const h = mount(stub())
     const r = await invoke(h['/subagent-models/session'], 'POST', '/subagent-models/session')
     expect(r.status).toBe(405)
   })
 
-  it('POST /apply requires sessionId', async () => {
-    const h = mount({ describe: () => ({}), apply: async () => ({ ok: true }) })
-    const r = await invoke(h['/subagent-models/apply'], 'POST', '/subagent-models/apply', {})
+  it('POST /sync 要求 sessionId', async () => {
+    const h = mount(stub())
+    const r = await invoke(h['/subagent-models/sync'], 'POST', '/subagent-models/sync', {})
     expect(r.json.ok).toBe(false)
     expect(r.json.error.code).toBe('bad-request')
   })
 
-  it('POST /apply success passes value through', async () => {
-    const h = mount({
-      describe: () => ({}),
-      apply: async () => ({ ok: true, result: { status: 'updated' } }),
-    })
-    const r = await invoke(h['/subagent-models/apply'], 'POST', '/subagent-models/apply', {
+  it('POST /sync 透传 target 与 mode', async () => {
+    const seen: unknown[] = []
+    const h = mount(
+      stub({
+        sync: async (input) => {
+          seen.push(input)
+          return { ok: true, global: { status: 'updated', added: 1, removed: 0, total: 2 } }
+        },
+      }),
+    )
+    const r = await invoke(h['/subagent-models/sync'], 'POST', '/subagent-models/sync', {
       sessionId: 's1',
+      target: 'global',
+      mode: 'full',
     })
+    expect(seen).toEqual([{ sessionId: 's1', target: 'global', mode: 'full' }])
     expect(r.json.ok).toBe(true)
-    expect(r.json.value.result.status).toBe('updated')
+    expect(r.json.value.global.added).toBe(1)
   })
 
-  it('POST /apply error envelope passes through', async () => {
-    const h = mount({
-      describe: () => ({}),
-      apply: async () => ({ ok: false, error: { code: 'no-session', message: 'x' } }),
+  it('POST /sync 缺省 target 为 both、非法 mode 被丢弃', async () => {
+    const seen: any[] = []
+    const h = mount(
+      stub({
+        sync: async (input) => {
+          seen.push(input)
+          return { ok: true }
+        },
+      }),
+    )
+    await invoke(h['/subagent-models/sync'], 'POST', '/subagent-models/sync', {
+      sessionId: 's1',
+      mode: 'weird',
     })
-    const r = await invoke(h['/subagent-models/apply'], 'POST', '/subagent-models/apply', {
+    expect(seen[0]).toEqual({ sessionId: 's1', target: 'both' })
+  })
+
+  it('POST /sync 错误信封透传', async () => {
+    const h = mount(
+      stub({ sync: async () => ({ ok: false, error: { code: 'no-session', message: 'x' } }) }),
+    )
+    const r = await invoke(h['/subagent-models/sync'], 'POST', '/subagent-models/sync', {
       sessionId: 's1',
     })
     expect(r.json.ok).toBe(false)

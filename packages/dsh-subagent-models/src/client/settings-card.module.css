@@ -1,0 +1,106 @@
+/* dsh-subagent-models 设置表单
+   官方 PluginConfigForm / fields.module.css 的同构镜像（官方包运行时只导出类型，
+   组件不可 import，故以同款 token + 同构结构承载）。无卡片外壳、无「未保存」徽标、
+   无「放弃修改」按钮 —— 与 0.1.6-alpha.2 起的官方插件配置契约一致。 */
+.form {
+  flex-direction: column;
+  display: flex;
+}
+.readOnly,
+.unavailable {
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.field {
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  display: flex;
+}
+.field + .field {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.label {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.radios {
+  flex-direction: column;
+  gap: 8px;
+  display: flex;
+}
+.checkRow {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  margin: 0;
+}
+.checkRow input {
+  accent-color: var(--dsw-alias-button-info-fill);
+  margin: 3px 0 0;
+  cursor: pointer;
+  flex: none;
+}
+.checkRow input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.radioText {
+  flex-direction: column;
+  gap: 2px;
+  display: flex;
+  min-width: 0;
+}
+.hint {
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.footer {
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  display: flex;
+}
+.failed {
+  min-width: 0;
+  color: var(--dsw-alias-label-error);
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.save {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-3);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 5px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-left: auto;
+}
+.save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.save:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}

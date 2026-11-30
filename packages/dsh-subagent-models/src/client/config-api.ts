@@ -1,20 +1,30 @@
+/**
+ * 客户端数据面：读 Host 的同步视图（/subagent-models/session）。
+ *
+ * 视图结构与 host 的 state.ts 对齐；差异判定由 Host 算好（集合比较、顺序无关），
+ * 客户端只负责渲染与触发。
+ */
 export interface AllowedModelRoute {
   provider: string
   model: string
 }
 
-export interface SessionDescribe {
-  sessionId: string | null
-  current: AllowedModelRoute[] | null
-  global: { enabled: boolean; allowedModels: AllowedModelRoute[] }
-  available: { provider: string; models: string[] }[]
-  autoAlign: boolean
+export interface ProviderCatalogView {
+  provider: string
+  name: string
+  models: string[]
 }
 
-export interface ApplyResult {
-  status: 'updated' | 'skipped' | 'failed'
-  reason?: string
-  current?: AllowedModelRoute[] | null
+export interface SyncState {
+  sessionId: string | null
+  session: AllowedModelRoute[] | null
+  global: { enabled: boolean; routes: AllowedModelRoute[] }
+  catalog: { providers: ProviderCatalogView[]; ok: boolean }
+  sessionNeedsSync: boolean
+  globalNeedsSync: boolean
+  globalDiff: { added: number; removed: number }
+  sessionDiff: { added: number; removed: number }
+  mode: 'add' | 'full'
 }
 
 export type ApiResult<T> =
@@ -23,24 +33,25 @@ export type ApiResult<T> =
 async function call<T>(
   path: string,
   method: 'GET' | 'POST',
-  body?: unknown,
+  payload?: unknown,
 ): Promise<ApiResult<T>> {
   try {
     const res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      ...(payload === undefined
+        ? {}
+        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }),
     })
     if (!res.ok) return { ok: false, error: { code: 'transport', message: 'HTTP ' + res.status } }
     const parsed: unknown = await res.json()
     if (typeof parsed !== 'object' || parsed === null) {
       return { ok: false, error: { code: 'transport', message: 'bad response' } }
     }
-    const b = parsed as { ok?: unknown; value?: T; error?: { code?: string; message?: string } }
-    if (b.ok === true && b.value !== undefined) return { ok: true, value: b.value }
+    const body = parsed as { ok?: unknown; value?: T; error?: { code?: string; message?: string } }
+    if (body.ok === true && body.value !== undefined) return { ok: true, value: body.value }
     return {
       ok: false,
-      error: { code: b.error?.code ?? 'unknown', message: b.error?.message ?? 'unknown' },
+      error: { code: body.error?.code ?? 'unknown', message: body.error?.message ?? 'unknown' },
     }
   } catch (err) {
     return {
@@ -50,10 +61,23 @@ async function call<T>(
   }
 }
 
-export function describeSession(sessionId: string): Promise<ApiResult<SessionDescribe>> {
+/** 读取某个会话的同步视图。 */
+export function describeSession(sessionId: string): Promise<ApiResult<SyncState>> {
   return call('/subagent-models/session?sessionId=' + encodeURIComponent(sessionId), 'GET')
 }
 
-export function applySession(sessionId: string): Promise<ApiResult<ApplyResult>> {
-  return call('/subagent-models/apply', 'POST', { sessionId })
+/** 同步目标：全局列表 / 本会话快照 / 两者。 */
+export type SyncTarget = 'global' | 'session' | 'both'
+
+/** 执行一次同步（全局按设置模式，或用 mode 覆盖）。 */
+export function syncNow(
+  sessionId: string,
+  target: SyncTarget,
+  mode?: 'add' | 'full',
+): Promise<ApiResult<unknown>> {
+  return call('/subagent-models/sync', 'POST', {
+    sessionId,
+    target,
+    ...(mode === undefined ? {} : { mode }),
+  })
 }

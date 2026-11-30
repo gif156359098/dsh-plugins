@@ -43,15 +43,18 @@ export interface RouteWebServer {
   }): () => void
 }
 
+/** 同步目标：全局列表 / 本会话快照 / 两者。 */
+export type SyncTarget = 'global' | 'session' | 'both'
+
 export interface SubagentModelsRoutes {
-  /** 读取某会话：本会话当前 route、全局配置、自动开关。 */
-  describe(sessionId: string | undefined): unknown
-  /** 将某会话同步为全局最新；返回 { ok, value | error }。 */
-  apply(sessionId: string | undefined): Promise<unknown>
+  /** 读取某会话的完整同步视图（会话快照 / 全局配置 / 模型目录 / 差异计数）。 */
+  describe(sessionId: string | undefined): Promise<unknown> | unknown
+  /** 执行一次同步；返回 { ok, value | error }。 */
+  sync(input: { sessionId: string; target: SyncTarget; mode?: 'add' | 'full' }): Promise<unknown>
 }
 
 function routeSession(routes: SubagentModelsRoutes) {
-  return (req: IncomingMessage, res: ServerResponse): void => {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'GET') {
       sendError(res, 'method-not-allowed', 'method not allowed', 405)
       return
@@ -59,14 +62,15 @@ function routeSession(routes: SubagentModelsRoutes) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const sessionId = url.searchParams.get('sessionId') ?? undefined
     try {
-      sendJson(res, { ok: true, value: routes.describe(sessionId) })
+      const value = await routes.describe(sessionId)
+      sendJson(res, { ok: true, value })
     } catch (err) {
       sendError(res, 'internal', err instanceof Error ? err.message : String(err))
     }
   }
 }
 
-function routeApply(routes: SubagentModelsRoutes) {
+function routeSync(routes: SubagentModelsRoutes) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'POST') {
       sendError(res, 'method-not-allowed', 'method not allowed', 405)
@@ -80,13 +84,23 @@ function routeApply(routes: SubagentModelsRoutes) {
       sendError(res, 'bad-request', 'invalid JSON body')
       return
     }
-    const sessionId = asRecord(body).sessionId
+    const input = asRecord(body)
+    const sessionId = input.sessionId
     if (typeof sessionId !== 'string' || sessionId.length === 0) {
       sendError(res, 'bad-request', 'sessionId is required')
       return
     }
+    const rawTarget = input.target
+    const target: SyncTarget =
+      rawTarget === 'global' || rawTarget === 'session' || rawTarget === 'both' ? rawTarget : 'both'
+    const rawMode = input.mode
+    const mode = rawMode === 'add' || rawMode === 'full' ? rawMode : undefined
     try {
-      const value = await routes.apply(sessionId)
+      const value = await routes.sync({
+        sessionId,
+        target,
+        ...(mode === undefined ? {} : { mode }),
+      })
       const v = asRecord(value)
       if (v.ok === false) sendJson(res, value)
       else sendJson(res, { ok: true, value })
@@ -108,6 +122,10 @@ export function registerSubagentModelsRoutes(
       'dsh-subagent-models: ' + p,
     )
   }
-  mount('/subagent-models/session', routeSession(routes))
-  mount('/subagent-models/apply', routeApply(routes))
+  mount('/subagent-models/session', (req, res) => {
+    void routeSession(routes)(req, res)
+  })
+  mount('/subagent-models/sync', (req, res) => {
+    void routeSync(routes)(req, res)
+  })
 }

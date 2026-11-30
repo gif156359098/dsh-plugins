@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Subagent Models",
-    "description": "A per-session Subagent tab that shows the child models this session may use and lets you sync it to the latest configuration."
+    "title": "Subagent models",
+    "description": "Keep existing sessions in sync with the latest subagent model allowlist: a conditional composer icon plus a /subagent-models command that also aligns the global list with the model catalog."
   }
 }

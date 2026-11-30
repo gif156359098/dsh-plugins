@@ -1,0 +1,39 @@
+/*
+ * 条件 Icon 的几何：与官方 composer 工具行按钮同形
+ * （28×28 圆形、bg-layer-3 填充 —— 口径同 dsh-quick-phrases 的 phrase-button.module.css）。
+ * 双类名提高特异性，压过官方 Button 的默认 padding / border-radius / hover 底色。
+ */
+.trigger.trigger {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.trigger.trigger:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.trigger.trigger:disabled {
+  opacity: 0.5;
+}
+
+/* 「有差异」提示点：落在圆形按钮的右上弧上，不遮挡图标。 */
+.dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary);
+  pointer-events: none;
+}
+
+/* 全局级差异用次级色，避免与会话级差异抢注意力。 */
+.dotGlobal {
+  background: var(--dsw-alias-label-secondary);
+}
