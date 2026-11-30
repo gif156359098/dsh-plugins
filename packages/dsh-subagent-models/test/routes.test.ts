@@ -43,6 +43,7 @@ function invoke(
 const stub = (over: Partial<SubagentModelsRoutes> = {}): SubagentModelsRoutes => ({
   describe: (id) => ({ sessionId: id ?? null }),
   sync: async () => ({ ok: true }),
+  diag: () => ({ settingsAvailable: true }),
   ...over,
 })
 
@@ -57,6 +58,13 @@ describe('routes', () => {
     expect(r.status).toBe(200)
     expect(r.json.ok).toBe(true)
     expect(r.json.value.sessionId).toBe('s1')
+  })
+
+  it('GET /diag 返回诊断信封', async () => {
+    const h = mount(stub({ diag: () => ({ settingsAvailable: true, found: true, revision: 3 }) }))
+    const r = await invoke(h['/subagent-models/diag'], 'GET', '/subagent-models/diag')
+    expect(r.json.ok).toBe(true)
+    expect(r.json.value.found).toBe(true)
   })
 
   it('GET 拒绝非 GET', async () => {

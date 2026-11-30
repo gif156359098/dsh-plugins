@@ -91,15 +91,31 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
-/** 从 describe 结果里取出某个 namespace 的 revision。 */
+/**
+ * 从 describe 结果里取出某个 namespace 的 revision。
+ *
+ * 官方 `SettingsForms.describe()` 返回的是 **`SettingsDescriptor[]` 数组**
+ * （每项 `{ ns, revision, schema, value, base, user, ... }`），不是 `{ namespaces: [] }`。
+ * 2026-11-30 曾按后者解析 ⇒ 永远拿不到 revision ⇒ 每次全局同步都停在 namespace-missing
+ * 静默失败（用户看到「命令执行了但官方设置页没变、按钮不消失」）。
+ * 这里同时兼容两种形状，避免宿主版本差异再踩一次。
+ * @param describeValue - describe() 的返回值。
+ * @param ns - profile 条目 id。
+ * @returns revision；找不到该 namespace 时 undefined。
+ */
 export function namespaceRevision(describeValue: unknown, ns: string): number | undefined {
-  const root = asRecord(describeValue)
-  const list = root?.namespaces
+  const list = Array.isArray(describeValue)
+    ? describeValue
+    : (asRecord(describeValue)?.namespaces as unknown[] | undefined)
   if (!Array.isArray(list)) return undefined
   for (const entry of list) {
     const item = asRecord(entry)
-    if (item?.ns !== ns) continue
-    return typeof item.revision === 'number' ? item.revision : undefined
+    if (!item) continue
+    // 官方字段名是 ns；兼容个别版本用 id 表示条目身份。
+    const key = item.ns ?? item.id
+    if (key !== ns) continue
+    const revision = item.revision
+    return typeof revision === 'number' ? revision : undefined
   }
   return undefined
 }

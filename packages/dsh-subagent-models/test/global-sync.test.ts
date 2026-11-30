@@ -99,7 +99,7 @@ describe('applyGlobalSync', () => {
   it('无差异 -> unchanged，不写', async () => {
     const mutate = vi.fn()
     const outcome = await applyGlobalSync({
-      settings: { describe: () => ({ namespaces: [{ ns: 'n', revision: 1 }] }), mutate },
+      settings: { describe: () => [{ ns: 'n', revision: 1 }], mutate },
       namespace: 'n',
       merged: { routes: [{ provider: 'magpie', model: 'a' }], added: 0, removed: 0 },
       mode: 'add',
@@ -122,7 +122,7 @@ describe('applyGlobalSync', () => {
 
   it('namespace 不存在 -> failed', async () => {
     const outcome = await applyGlobalSync({
-      settings: { describe: () => ({ namespaces: [] }), mutate: vi.fn() },
+      settings: { describe: () => [], mutate: vi.fn() },
       namespace: 'n',
       merged,
       mode: 'add',
@@ -134,7 +134,7 @@ describe('applyGlobalSync', () => {
   it('写入成功 -> 带 revision 的 mutate', async () => {
     const mutate = vi.fn(async () => undefined)
     const outcome = await applyGlobalSync({
-      settings: { describe: () => ({ namespaces: [{ ns: 'n', revision: 5 }] }), mutate },
+      settings: { describe: () => [{ ns: 'n', revision: 5 }], mutate },
       namespace: 'n',
       merged,
       mode: 'add',
@@ -150,7 +150,7 @@ describe('applyGlobalSync', () => {
   it('写入被拒 -> failed reason write-refused', async () => {
     const outcome = await applyGlobalSync({
       settings: {
-        describe: () => ({ namespaces: [{ ns: 'n', revision: 1 }] }),
+        describe: () => [{ ns: 'n', revision: 1 }],
         mutate: async () => {
           throw new Error('conflict')
         },

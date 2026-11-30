@@ -51,6 +51,8 @@ export interface SubagentModelsRoutes {
   describe(sessionId: string | undefined): Promise<unknown> | unknown
   /** 执行一次同步；返回 { ok, value | error }。 */
   sync(input: { sessionId: string; target: SyncTarget; mode?: 'add' | 'full' }): Promise<unknown>
+  /** 只读诊断：设置服务是否可用、目标配置条目是否存在（不写任何东西）。 */
+  diag(): unknown
 }
 
 function routeSession(routes: SubagentModelsRoutes) {
@@ -64,6 +66,20 @@ function routeSession(routes: SubagentModelsRoutes) {
     try {
       const value = await routes.describe(sessionId)
       sendJson(res, { ok: true, value })
+    } catch (err) {
+      sendError(res, 'internal', err instanceof Error ? err.message : String(err))
+    }
+  }
+}
+
+function routeDiag(routes: SubagentModelsRoutes) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    if (req.method !== 'GET') {
+      sendError(res, 'method-not-allowed', 'method not allowed', 405)
+      return
+    }
+    try {
+      sendJson(res, { ok: true, value: routes.diag() })
     } catch (err) {
       sendError(res, 'internal', err instanceof Error ? err.message : String(err))
     }
@@ -125,6 +141,7 @@ export function registerSubagentModelsRoutes(
   mount('/subagent-models/session', (req, res) => {
     void routeSession(routes)(req, res)
   })
+  mount('/subagent-models/diag', routeDiag(routes))
   mount('/subagent-models/sync', (req, res) => {
     void routeSync(routes)(req, res)
   })

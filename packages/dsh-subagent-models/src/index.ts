@@ -11,6 +11,7 @@ import { providerIndex, readCatalog } from './catalog.js'
 import {
   applyGlobalSync,
   mergeCatalog,
+  namespaceRevision,
   type GlobalSyncMode,
   type SettingsWriter,
 } from './global-sync.js'
@@ -52,6 +53,14 @@ interface EventsLike {
 
 /** 全局同步去抖窗口：模型目录可能连续多次宣告更新。 */
 const AUTO_SYNC_DEBOUNCE_MS = 800
+
+/** 全局同步失败原因 → 可直接展示给用户的中文说明。 */
+const GLOBAL_FAILURE_TEXT: Record<string, string> = {
+  'empty-catalog': '未读到模型目录（LLM 服务不可用）',
+  'no-settings': '设置服务不可用',
+  'namespace-missing': '找不到「子代理模型选择」的配置条目',
+  'write-refused': '配置写入被拒绝（可能被并发修改，请重试）',
+}
 
 export function apply(ctx: Context, config: SubagentModelsSettings): void {
   const get = (service: string): unknown => {
@@ -128,7 +137,44 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
 
   const syncSessionNow = async (session: unknown) => syncSession(buildDeps(), session)
 
+  /** 只读诊断：把「设置服务 / 目标配置条目 / revision」一次说清楚（排查写入失败用）。 */
+  const diag = (): unknown => {
+    const settings = get('settings') as SettingsWriter | undefined
+    const out: {
+      settingsAvailable: boolean
+      namespace: string
+      found: boolean
+      revision: number | null
+      namespaces: string[]
+      globalEnabled: boolean
+      mode: GlobalSyncMode
+      catalogProviders: number
+    } = {
+      settingsAvailable: settings !== undefined && typeof settings.describe === 'function',
+      namespace: SETTINGS_NS,
+      found: false,
+      revision: null,
+      namespaces: [],
+      globalEnabled: readGlobal().enabled,
+      mode: mode(),
+      catalogProviders: 0,
+    }
+    if (!out.settingsAvailable) return out
+    try {
+      const d = settings!.describe({ redactSecrets: true })
+      const list = Array.isArray(d) ? d : ([] as unknown[])
+      out.namespaces = list.map((x) => String((x as { ns?: unknown }).ns ?? '?'))
+      const rev = namespaceRevision(d, SETTINGS_NS)
+      out.found = rev !== undefined
+      out.revision = rev ?? null
+    } catch {
+      /* 诊断尽力而为 */
+    }
+    return out
+  }
+
   const routes: SubagentModelsRoutes = {
+    diag,
     async describe(sessionId) {
       return buildState(sessionId)
     },
@@ -150,7 +196,37 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
         state?: SyncState
       } = {}
       if (input.target === 'global' || input.target === 'both') {
-        result.global = await syncGlobalNow(input.mode ?? mode())
+        const globalOutcome = await syncGlobalNow(input.mode ?? mode())
+        result.global = globalOutcome
+        // 失败必须回错误信封：否则客户端以为成功（用户看到的是「命令执行了、配置没变」）。
+        if (globalOutcome.status === 'failed') {
+          const reason = globalOutcome.reason ?? 'unknown'
+          // 配置条目名写错时，把宿主实际可用的 ns 打出来，免得只能靠猜。
+          if (reason === 'namespace-missing') {
+            try {
+              const d = (get('settings') as SettingsWriter | undefined)?.describe({
+                redactSecrets: true,
+              })
+              const names = Array.isArray(d)
+                ? d.map((x: unknown) => String((x as { ns?: unknown }).ns ?? '?'))
+                : []
+              console.warn(
+                '[dsh-subagent-models] 找不到配置条目 "' +
+                  SETTINGS_NS +
+                  '"，宿主可用的有：' +
+                  (names.join(', ') || '(空)'),
+              )
+            } catch {
+              /* 诊断失败不阻塞错误返回 */
+            }
+          }
+          console.warn('[dsh-subagent-models] 全局同步失败：' + reason)
+          return {
+            ok: false,
+            error: { code: 'global-sync-failed', message: GLOBAL_FAILURE_TEXT[reason] ?? reason },
+            state: await buildState(input.sessionId),
+          }
+        }
       }
       if (input.target === 'session' || input.target === 'both') {
         result.session = await syncSessionNow(session)
