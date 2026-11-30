@@ -33,6 +33,13 @@ import {
   type SeatOrder,
 } from './order.js'
 import { SeatCard } from './SeatCard.js'
+import {
+  installCommandFallbacks,
+  type AgentTeamsRemoteLike,
+  type CommandUiLike,
+  type ModelDirectoriesLike,
+  type SessionsLike,
+} from './commands.js'
 import { TEAM_UNAVAILABLE } from './types.js'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -151,6 +158,66 @@ export function apply(ctx: ClientContext): void {
       ),
     )
   })
+
+  /**
+   * 命令补齐：模型 / 推理等级 / 团队协作三条斜杠命令。
+   *
+   * 走**客户端贡献**而不是 host 命令：host 命令描述符没有 icon 字段，菜单图标是官方
+   * presentation.ts 按第一方 definitionId 硬编码的；只有客户端贡献能带图标与本地化 label
+   * （官方 /file、/model 同款）。检测也在这里做：官方已有客户端贡献 → register 抛
+   * duplicate 被吞掉让位；官方 host 命令 → 拉会话目录三通道判定后让位。
+   *
+   * 单独一层 inject：commandUi / remote.commands 缺失只让命令缺席，座位照常渲染。
+   */
+  ctx.inject(
+    ['commandUi', 'sessions', 'modelDirectories', 'remote', 'remote.commands'],
+    (scope) => {
+      // remote.agentTeams 是嵌套服务名，必须单独注入才能读 scope.remote.agentTeams。
+      let agentTeams: AgentTeamsRemoteLike | undefined
+      scope.inject(['remote.agentTeams'], (teamScope) => {
+        agentTeams = (teamScope.remote as unknown as { agentTeams?: AgentTeamsRemoteLike })
+          .agentTeams
+        return () => {
+          agentTeams = undefined
+        }
+      })
+      const t = scope.locale.bind(NS) as unknown as (
+        key: string,
+        params?: Record<string, unknown>,
+      ) => string
+      void installCommandFallbacks({
+        commandUi: scope.get('commandUi') as unknown as CommandUiLike,
+        sessions: scope.get('sessions') as unknown as SessionsLike,
+        directories: scope.get('modelDirectories') as unknown as ModelDirectoriesLike,
+        catalog: scope.remote.commands,
+        agentTeams: () => agentTeams,
+        sessionIds: () => {
+          const list = (
+            scope.get('sessions') as unknown as {
+              list?: { getSnapshot(): { ids?: readonly SessionId[] } }
+            }
+          ).list
+          return list?.getSnapshot()?.ids ?? []
+        },
+        onSessionsChange: (listener) => {
+          const list = (
+            scope.get('sessions') as unknown as {
+              list?: { subscribe(fn: () => void): () => void }
+            }
+          ).list
+          list?.subscribe(listener)
+        },
+        t,
+        onCommandsChange: (listener) => scope.remote.$on('commands/change', listener),
+      }).then((installed) => {
+        // 一条 info：排障时一眼看出「注入是否满足 / 哪条让位了」。
+        console.info(
+          '[dsh-model-seat] command fallbacks: ' +
+            installed.map((entry) => '/' + entry.name + '=' + entry.outcome).join(', '),
+        )
+      })
+    },
+  )
 
   // 配置卡片：注册进侧栏「插件」页的组合包配置槽位。
   // **key = 组合包名**（profile 的 dsh.profile.bundles 里用的那个），

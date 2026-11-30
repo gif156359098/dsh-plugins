@@ -1,4 +1,6 @@
 /** 本插件在 composer 模型工具行里的文案。 */
+import { EFFORT_VALUE_TEXT, TEAM_DISABLED_TEXT, TEAM_ENABLED_TEXT } from './copy.js'
+
 export const NS = 'dsh-model-seat'
 
 export const zh = {
@@ -24,7 +26,7 @@ export const zh = {
   'menu.recentHint': '最近使用',
   'effort.label': '推理等级',
   'effort.locked': '当前会话不可切换推理等级',
-  'effort.value': '{name}（{index}/{total}）',
+  'effort.value': EFFORT_VALUE_TEXT.zh,
   'effort.count': '{index}/{total}',
   'effort.confirmed': '已设为：{name}',
   'effort.failed': '切换推理等级失败：{message}',
@@ -36,8 +38,8 @@ export const zh = {
   'team.locked': '当前会话不可切换团队协作',
   'team.failed': '切换团队协作失败：{message}',
   'team.unavailable': '当前客户端没有提供团队协作服务',
-  'team.enabled': '已开启智能体团队协作',
-  'team.disabled': '已停用智能体团队协作',
+  'team.enabled': TEAM_ENABLED_TEXT.zh,
+  'team.disabled': TEAM_DISABLED_TEXT.zh,
   'team.confirmTitle': '确认停用智能体团队协作？',
   'team.confirmDescription': '对话过程中停用智能体团队协作，将停止共享任务工具和团队协调指令。',
   'team.confirmWarning':
@@ -61,6 +63,20 @@ export const zh = {
   'card.saveFailed': '保存失败，请重试',
   'card.unavailable': '当前不可配置',
   'card.readOnly': '当前设置不可修改',
+  'command.model.label': '模型',
+  'command.model.description': '选择本会话使用的模型',
+  'command.model.failed': '切换模型失败：{message}',
+  'command.model.unavailable': '当前客户端没有提供模型目录服务',
+  'command.effort.label': '推理等级',
+  'command.effort.description': '选择本会话的推理等级',
+  'command.effort.empty': '当前模型没有可调节的推理等级',
+  'command.effort.noSelection': '当前会话还没有选择模型',
+  'command.effort.failed': '切换推理等级失败：{message}',
+  'command.team.label': '团队协作',
+  'command.team.description': '开启或关闭智能体团队协作',
+  'command.search.placeholder': '搜索…',
+  'command.search.empty': '没有可选项',
+  'command.search.noResults': '没有匹配项',
 }
 
 export const en = {
@@ -86,7 +102,7 @@ export const en = {
   'menu.recentHint': 'Recently used',
   'effort.label': 'Reasoning effort',
   'effort.locked': 'Reasoning effort cannot change in this session',
-  'effort.value': '{name} ({index}/{total})',
+  'effort.value': EFFORT_VALUE_TEXT.en,
   'effort.count': '{index}/{total}',
   'effort.confirmed': 'Set to: {name}',
   'effort.failed': 'Could not switch reasoning effort: {message}',
@@ -98,8 +114,8 @@ export const en = {
   'team.locked': 'Team mode cannot change in this session',
   'team.failed': 'Could not switch team mode: {message}',
   'team.unavailable': 'Agent teamwork is not available in this client',
-  'team.enabled': 'Agent teamwork enabled',
-  'team.disabled': 'Agent teamwork disabled',
+  'team.enabled': TEAM_ENABLED_TEXT.en,
+  'team.disabled': TEAM_DISABLED_TEXT.en,
   'team.confirmTitle': 'Disable agent teamwork?',
   'team.confirmDescription':
     'Disabling agent teamwork during a conversation stops the use of shared task tools and team coordination instructions.',
@@ -124,6 +140,20 @@ export const en = {
   'card.saveFailed': 'Could not save. Try again.',
   'card.unavailable': 'Not configurable right now',
   'card.readOnly': 'Settings are read-only',
+  'command.model.label': 'Model',
+  'command.model.description': 'Choose the model for this session',
+  'command.model.failed': 'Could not switch model: {message}',
+  'command.model.unavailable': 'This client does not provide the model directory service',
+  'command.effort.label': 'Reasoning effort',
+  'command.effort.description': 'Choose the reasoning effort for this session',
+  'command.effort.empty': 'The current model has no adjustable reasoning effort',
+  'command.effort.noSelection': 'This session has not chosen a model yet',
+  'command.effort.failed': 'Could not switch reasoning effort: {message}',
+  'command.team.label': 'Team mode',
+  'command.team.description': 'Turn agent teamwork on or off',
+  'command.search.placeholder': 'Search…',
+  'command.search.empty': 'Nothing to choose',
+  'command.search.noResults': 'No matches',
 }
 
 export type ModelSeatKey = keyof typeof zh
