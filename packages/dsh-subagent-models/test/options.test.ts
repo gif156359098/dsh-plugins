@@ -101,7 +101,7 @@ describe('computeSyncState', () => {
     expect(s.sessionNeedsSync).toBe(false)
     expect(s.sessionDiff).toEqual({ added: 0, removed: 0 })
   })
-  it('全局未启用时不报任何差异（Icon 不该亮出一个点了只说「先开启」的按钮）', () => {
+  it('全局未启用且目录有模型 -> 报全局差异（该同步动作是「启用+对齐」，可执行）', () => {
     const s = computeSyncState({
       sessionId: 's1',
       session: [{ provider: 'm', model: 'z' }],
@@ -114,6 +114,18 @@ describe('computeSyncState', () => {
       globalDiff: { added: 1, removed: 0 },
     })
     expect(s.sessionNeedsSync).toBe(false)
+    expect(s.globalNeedsSync).toBe(true)
+  })
+
+  it('全局未启用且目录为空 -> 不报差异（无可启用对象）', () => {
+    const s = computeSyncState({
+      sessionId: 's1',
+      session: null,
+      global: { enabled: false, routes: [] },
+      catalog: { providers: [], routes: [], ok: false },
+      mode: 'add',
+      globalDiff: { added: 0, removed: 0 },
+    })
     expect(s.globalNeedsSync).toBe(false)
   })
 

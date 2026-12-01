@@ -97,12 +97,13 @@ export function computeSyncState(input: {
     input.global.enabled &&
     input.session !== null &&
     !sameRouteSet(input.session, input.global.routes)
-  // 全局未启用时两级都不可执行：一个都不能报「需要同步」，否则会亮出一个点了只弹
-  // 「先到设置页开启」的按钮（2026-11-30 真机：新会话与当前会话都常亮）。
+  // 未启用也要亮：此时的同步动作是「启用 + 对齐目录」，本身可执行（host 已放行）。
+  // 只有「目录为空」（llm 服务缺失）才算无可同步——否则图标会常亮却点不动。
   const globalNeedsSync =
-    input.global.enabled &&
     input.catalog.ok &&
-    (input.globalDiff.added > 0 || input.globalDiff.removed > 0)
+    (input.global.enabled
+      ? input.globalDiff.added > 0 || input.globalDiff.removed > 0
+      : input.catalog.routes.length > 0)
   return {
     sessionId: input.sessionId,
     session: input.session,

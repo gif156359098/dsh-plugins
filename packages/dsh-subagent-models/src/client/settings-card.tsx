@@ -5,11 +5,9 @@
  * 没有「未保存」徽标与「放弃修改」按钮（官方契约：离开页面即丢弃暂存）。
  * 字段控件官方只提供文本/数字/密钥三种，枚举与布尔需自绘字段行，但外壳口径不变。
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { getDiag, syncNow } from './config-api.js'
 import { createSettingsModel, type SettingsScopeLike } from './settings-model.js'
-import { notifySynced } from './sync-bus.js'
 import styles from './settings-card.module.css'
 
 export interface SettingsCardProps {
@@ -24,33 +22,6 @@ export interface SettingsCardProps {
 export function SettingsCard({ view, scope, t }: SettingsCardProps) {
   const model = useMemo(() => createSettingsModel(scope as unknown as SettingsScopeLike), [scope])
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot)
-  // 官方「子代理模型选择」条目的启用状态：未启用时整个插件没有可同步的对象，
-  // 这里是用户唯一能自己发现并开启的地方（命令弹层也有，但设置页更符合心智）。
-  const [enabled, setEnabled] = useState<boolean | undefined>(undefined)
-  const [enabling, setEnabling] = useState(false)
-  const [enableError, setEnableError] = useState<string | undefined>(undefined)
-
-  const readEnabled = useCallback(() => {
-    void getDiag().then((result) => {
-      if (result.ok) setEnabled(result.value.globalEnabled)
-    })
-  }, [])
-  useEffect(readEnabled, [readEnabled])
-
-  const enableAndSync = useCallback(() => {
-    setEnabling(true)
-    setEnableError(undefined)
-    void syncNow(undefined, 'global')
-      .then((result) => {
-        if (!result.ok) {
-          setEnableError(result.error.message)
-          return
-        }
-        setEnabled(true)
-        notifySynced()
-      })
-      .finally(() => setEnabling(false))
-  }, [])
   if (view === 'summary') return null
   if (!state.ready) {
     return (
@@ -67,32 +38,6 @@ export function SettingsCard({ view, scope, t }: SettingsCardProps) {
           {t('card.readOnly')}
         </p>
       )}
-
-      <div className={styles.field}>
-        <span className={styles.label}>{t('card.selection.label')}</span>
-        {enabled === false ? (
-          <div className={styles.enableRow}>
-            <span className={styles.hint}>{t('card.selection.off')}</span>
-            <button
-              type="button"
-              className={styles.enable}
-              disabled={enabling}
-              onClick={enableAndSync}
-            >
-              {enabling ? t('card.selection.enabling') : t('card.selection.enable')}
-            </button>
-          </div>
-        ) : (
-          <span className={styles.hint}>
-            {enabled === true ? t('card.selection.on') : t('card.selection.unknown')}
-          </span>
-        )}
-        {enableError !== undefined && (
-          <p className={styles.failed} role="status">
-            {enableError}
-          </p>
-        )}
-      </div>
 
       <div className={styles.field}>
         <span className={styles.label}>{t('card.mode.label')}</span>
