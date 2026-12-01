@@ -17,23 +17,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { describeSession, type SyncState } from './config-api.js'
-import type { InputTriggerControllerLike } from './index.js'
+import type { TokenSpanLike } from './index.js'
 import { subscribeSync } from './sync-bus.js'
 import styles from './icon.module.css'
 
 export interface SyncIconProps {
   sessionId: string
   t: (key: string) => string
-  /** 由官方 slot 自动注入：订阅输入区状态。 */
-  useInput: <T>(selector: (state: InputState) => T) => T
   /** 由官方 slot 自动注入：写入草稿。 */
   inputActions: InputActions
   /** 官方「子代理模型选择」配置表单（用于感知设置页的改动）。 */
   settings?: ConfigForm<unknown>
-  /** 官方斜杠面板控制器；不可用时退化为插入命令文本。 */
-  triggers?: InputTriggerControllerLike
+  /**
+   * 打开官方 `/` 命令面板（与手敲 `/` 等价）。返回 false 表示服务未就绪，
+   * 调用方退化为插入命令文本。
+   */
+  openCommandPanel?: (span: TokenSpanLike) => boolean
 }
 
 /** 进程内缓存：会话切换来回时先渲染旧结论，避免图标闪烁。 */
@@ -57,13 +58,10 @@ function focusComposerIfIdle(): void {
 export function SyncIcon({
   sessionId,
   t,
-  useInput,
   inputActions,
   settings,
-  triggers,
+  openCommandPanel,
 }: SyncIconProps) {
-  const phase = useInput((state) => state.phase)
-  const draft = useInput((state) => state.draft)
   const [state, setState] = useState<SyncState | undefined>(() => cache.get(sessionId))
 
   const load = useCallback(() => {
@@ -111,28 +109,17 @@ export function SyncIcon({
       variant="toolbar"
       className={styles.trigger}
       aria-label={t('icon.label')}
-      title={phase === 'plain' ? title : t('icon.busy')}
-      disabled={phase !== 'plain'}
+      title={title}
       data-subagent-models-icon=""
       // 角标由 CSS 伪元素渲染：只切换这个属性，子节点结构不变。
       data-diff={state.sessionNeedsSync ? 'session' : 'global'}
       onClick={() => {
-        // 与「手动输入 / 再用上下键选命令」完全等价：只打开官方命令面板，
-        // 不往草稿里写任何字符——选中执行后官方按 trigger span 收尾，草稿保持干净。
-        if (triggers !== undefined && draft.trim().length === 0) {
-          const span = inputActions.captureInsertion()
-          triggers.toggleSource('command', {
-            trigger: '/',
-            query: '',
-            quoted: false,
-            position: 'leading',
-            span,
-          })
-          return
-        }
-        // 降级：宿主没有 inputTriggers 服务，或草稿非空（inline 触发另算）。
+        // 目标交互：点击 = 手敲 `/` 打开官方命令面板，再用上下键选命令执行。
+        // 这样官方按 trigger span 收尾，草稿里不会残留任何命令文本。
         focusComposerIfIdle()
         const span = inputActions.captureInsertion()
+        if (openCommandPanel?.(span) === true) return
+        // 降级：宿主没有 inputTriggers（或会话未 retain）时退回插入命令文本。
         inputActions.insertText('/subagent-models', span)
       }}
     >

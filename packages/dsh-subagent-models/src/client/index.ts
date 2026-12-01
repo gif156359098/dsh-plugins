@@ -24,39 +24,67 @@ export const inject = ['slots', 'locale', 'configForms']
 /** 官方「子代理模型选择」配置条目 id，与 host 的 SETTINGS_NS 保持一致。 */
 export const SUBAGENT_SETTINGS_NS = 'subagent-model-selection-settings'
 
-/** 官方斜杠面板控制器的最小结构面（避免依赖官方包类型）。 */
-export interface InputTriggerControllerLike {
-  toggleSource(
-    source: string,
-    hit: {
-      trigger: '/' | '@'
-      query: string
-      quoted: boolean
-      position: 'leading' | 'inline'
-      span: { start: number; end: number; draftRev: number }
-    },
-  ): void
+/** 一个插入点（与 inputActions.captureInsertion() 的返回一致）。 */
+export interface TokenSpanLike {
+  start: number
+  end: number
+  draftRev: number
 }
 
 /**
- * 取官方 input-trigger 控制器：用它程序化打开 `/` 命令面板。
- * 拿不到时返回 undefined，图标退化为「插入命令文本」的旧行为。
+ * 程序化打开官方 `/` 命令面板 —— 与用户手敲 `/` 完全等价，不往草稿写任何字符。
+ *
+ * 官方把能力分成两层：`ctx.inputTriggers` 是 Service（只有 registerSource / sessionOf），
+ * `toggleSource` 挂在 per-session 的 controller 上。因此必须先用 `sessions.scope(id)`
+ * 解析出 session scoped ctx，再交给 `sessionOf()` 换 controller。
+ * 服务或会话未就绪时返回 false，由调用方降级。
  */
-function readTriggers(ctx: ClientContext): InputTriggerControllerLike | undefined {
-  try {
-    const getter = (ctx as unknown as { get(name: string): unknown }).get
-    const service = getter.call(ctx, 'inputTriggers')
-    return service !== null && typeof service === 'object'
-      ? (service as unknown as InputTriggerControllerLike)
-      : undefined
-  } catch {
-    return undefined
+function createCommandPanelOpener(ctx: ClientContext) {
+  const get = (name: string): unknown => {
+    try {
+      const getter = (ctx as unknown as { get(name: string): unknown }).get
+      return getter.call(ctx, name)
+    } catch {
+      return undefined
+    }
+  }
+
+  return (sessionId: string, span: TokenSpanLike): boolean => {
+    try {
+      const sessions = get('sessions') as
+        | { scope?(id: string): unknown; binding?(id: string): { ctx?: unknown } | undefined }
+        | undefined
+      const triggers = get('inputTriggers') as
+        | { sessionOf(actx: unknown): { toggleSource(source: string, hit: unknown): void } }
+        | undefined
+      if (!sessions || !triggers || typeof triggers.sessionOf !== 'function') return false
+
+      // scope() 是公开的「借用已 retain 的 session ctx」；拿不到再退回 binding().ctx。
+      const scope = typeof sessions.scope === 'function' ? sessions.scope(sessionId) : undefined
+      const actx =
+        scope ??
+        (typeof sessions.binding === 'function' ? sessions.binding(sessionId)?.ctx : undefined)
+      if (actx === undefined || actx === null) return false
+
+      const controller = triggers.sessionOf(actx)
+      controller.toggleSource('command', {
+        trigger: '/',
+        query: '',
+        quoted: false,
+        position: 'leading',
+        span: { start: span.start, end: span.end, draftRev: span.draftRev },
+      })
+      return true
+    } catch {
+      // 会话未 retain / 服务缺失 / 面板源未注册：交给调用方降级，绝不让点击抛出去。
+      return false
+    }
   }
 }
-
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-subagent-models: dictionaries')
   const t = ctx.locale.bind(NS) as (key: string) => string
+  const openCommandPanel = createCommandPanelOpener(ctx)
 
   ctx.slots.inject('conversation.input.left', () =>
     ctx.slots.register(
@@ -71,7 +99,7 @@ export function apply(ctx: ClientContext): void {
           sessionId: String(sessionId),
           t,
           settings: ctx.configForms.get(SUBAGENT_SETTINGS_NS),
-          triggers: readTriggers(ctx),
+          openCommandPanel: (span: TokenSpanLike) => openCommandPanel(String(sessionId), span),
         }),
       },
       SyncIcon,
