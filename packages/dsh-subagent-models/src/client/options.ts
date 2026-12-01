@@ -31,17 +31,6 @@ export function buildOptions(
   state: SyncState,
   t: (key: string) => string,
 ): readonly SelectOptionLike[] {
-  if (!state.global.enabled) {
-    // 未启用不是死路：这一项本身就是「启用 + 同步」，与 default 动作同样走 both。
-    return [
-      {
-        id: 'both',
-        label: t('command.option.enable'),
-        detail: t('command.option.enableDetail'),
-        active: true,
-      },
-    ]
-  }
   const globalDetail = diffText(state.globalDiff, t)
   const sessionDetail =
     state.session === null ? t('command.option.noPolicy') : diffText(state.sessionDiff, t)

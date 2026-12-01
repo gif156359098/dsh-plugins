@@ -138,7 +138,7 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
   const syncSessionNow = async (session: unknown) => syncSession(buildDeps(), session)
 
   /** 只读诊断：把「设置服务 / 目标配置条目 / revision」一次说清楚（排查写入失败用）。 */
-  const diag = (): unknown => {
+  const diag = async (): Promise<unknown> => {
     const settings = get('settings') as SettingsWriter | undefined
     const out: {
       settingsAvailable: boolean
@@ -149,6 +149,8 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
       globalEnabled: boolean
       mode: GlobalSyncMode
       catalogProviders: number
+      catalogRoutes?: number
+      catalogOk?: boolean
     } = {
       settingsAvailable: settings !== undefined && typeof settings.describe === 'function',
       namespace: SETTINGS_NS,
@@ -158,6 +160,14 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
       globalEnabled: readGlobal().enabled,
       mode: mode(),
       catalogProviders: 0,
+    }
+    try {
+      const catalog = await readCatalog(get('llm'))
+      out.catalogProviders = catalog.providers.length
+      out.catalogRoutes = catalog.routes.length
+      out.catalogOk = catalog.ok
+    } catch {
+      /* 目录读取失败：保持 0，由 catalogOk=false 表达 */
     }
     if (!out.settingsAvailable) return out
     try {
@@ -179,19 +189,6 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
       return buildState(sessionId)
     },
     async sync(input) {
-      const global = readGlobal()
-      // 未启用只挡「只同步本会话」（没有全局列表可对齐）。global / both 必须放行：
-      // 同步动作本身会把 enabled 写 true，否则用户永远开不起来——现场表现就是
-      // 「插件开着、命令却只回一句『先到设置页开启』」。
-      if (!global.enabled && input.target === 'session') {
-        return {
-          ok: false,
-          error: {
-            code: 'disabled',
-            message: '子代理模型选择尚未启用，先执行一次全局同步即可启用',
-          },
-        }
-      }
       const needsSession = input.target !== 'global'
       const session = needsSession ? getSession(input.sessionId) : undefined
       if (needsSession && !session) {

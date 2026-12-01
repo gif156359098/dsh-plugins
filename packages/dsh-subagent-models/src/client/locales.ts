@@ -6,7 +6,6 @@ export const zh = {
   'icon.globalDiff': '全局子代理模型列表与模型目录不一致，点击打开同步命令',
   'icon.bothDiff': '本会话与全局子代理模型均需同步，点击打开同步命令',
   'icon.busy': '会话处理中，稍后再试',
-  'icon.notEnabled': '子代理模型选择未启用，点击开启并按模式同步全局列表',
   'command.label': '子代理模型',
   'command.description': '同步子代理模型列表与模型目录',
   'command.option.both': '同步全局与本会话',
@@ -14,8 +13,6 @@ export const zh = {
   'command.option.session': '只同步本会话快照',
   'command.option.bothDetail': '先按设置把全局对齐模型目录，再把本会话快照对齐全局',
   'command.option.noPolicy': '本会话无策略事件（新会话自动跟随全局）',
-  'command.option.enable': '启用子代理模型选择并同步',
-  'command.option.enableDetail': '当前未启用；执行后会自动开启，并把全局列表对齐到模型目录',
   'command.diff.count': '待同步',
   'command.diff.none': '已是最新',
   'command.search.placeholder': '搜索动作',
@@ -46,8 +43,6 @@ export const en = {
   'icon.bothDiff':
     'Both this session and the global subagent models need syncing — click to open the sync command',
   'icon.busy': 'Session is busy, try again later',
-  'icon.notEnabled':
-    'Subagent model selection is off — click to enable it and sync the global list',
   'command.label': 'Subagent models',
   'command.description': 'Sync subagent model lists with the model catalog',
   'command.option.both': 'Sync global and this session',
@@ -57,9 +52,6 @@ export const en = {
     'Align the global list to the catalog by the configured mode, then align this session to the global list',
   'command.option.noPolicy':
     'This session has no policy event (new sessions follow the global list)',
-  'command.option.enable': 'Enable subagent model selection and sync',
-  'command.option.enableDetail':
-    'Currently disabled; running this turns it on and aligns the global list with the model catalog',
   'command.diff.count': 'pending',
   'command.diff.none': 'up to date',
   'command.search.placeholder': 'Search actions',

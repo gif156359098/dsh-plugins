@@ -101,7 +101,7 @@ describe('computeSyncState', () => {
     expect(s.sessionNeedsSync).toBe(false)
     expect(s.sessionDiff).toEqual({ added: 0, removed: 0 })
   })
-  it('全局未启用且目录有模型 -> 报全局差异（该同步动作是「启用+对齐」，可执行）', () => {
+  it('enabled=false 不是功能开关：只要有目录差异就报（官方语义是「不限制模型」）', () => {
     const s = computeSyncState({
       sessionId: 's1',
       session: [{ provider: 'm', model: 'z' }],
@@ -113,11 +113,11 @@ describe('computeSyncState', () => {
       mode: 'add',
       globalDiff: { added: 1, removed: 0 },
     })
-    expect(s.sessionNeedsSync).toBe(false)
+    expect(s.sessionNeedsSync).toBe(true)
     expect(s.globalNeedsSync).toBe(true)
   })
 
-  it('全局未启用且目录为空 -> 不报差异（无可启用对象）', () => {
+  it('目录为空 -> 不报差异（无可同步对象）', () => {
     const s = computeSyncState({
       sessionId: 's1',
       session: null,
@@ -152,12 +152,9 @@ describe('diffText', () => {
 })
 
 describe('buildOptions', () => {
-  it('全局未启用 -> 单条「启用并同步」可执行项', () => {
+  it('enabled=false 时照常给三个动作（不再有「启用」特例）', () => {
     const opts = buildOptions(state({ global: { enabled: false, routes: [] } }), t)
-    expect(opts).toHaveLength(1)
-    expect(opts[0]!.id).toBe('both')
-    expect(opts[0]!.label).toBe('command.option.enable')
-    expect(opts[0]!.active).toBe(true)
+    expect(opts.map((o) => o.id)).toEqual(['both', 'global', 'session'])
   })
   it('有差异 -> 三条动作项且 both 高亮', () => {
     const opts = buildOptions(

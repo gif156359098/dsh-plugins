@@ -94,16 +94,12 @@ export function computeSyncState(input: {
   const sessionDiff =
     input.session === null ? { added: 0, removed: 0 } : diffOf(input.session, input.global.routes)
   const sessionNeedsSync =
-    input.global.enabled &&
-    input.session !== null &&
-    !sameRouteSet(input.session, input.global.routes)
-  // 未启用也要亮：此时的同步动作是「启用 + 对齐目录」，本身可执行（host 已放行）。
-  // 只有「目录为空」（llm 服务缺失）才算无可同步——否则图标会常亮却点不动。
+    input.session !== null && !sameRouteSet(input.session, input.global.routes)
+  // 只按「目录 vs 全局列表」的差异判断。
+  // 注意官方 enabled 的语义是「是否限制子代理可用模型」（默认 false = 不限制），
+  // 不是「功能开关」，所以它不参与差异判定。
   const globalNeedsSync =
-    input.catalog.ok &&
-    (input.global.enabled
-      ? input.globalDiff.added > 0 || input.globalDiff.removed > 0
-      : input.catalog.routes.length > 0)
+    input.catalog.ok && (input.globalDiff.added > 0 || input.globalDiff.removed > 0)
   return {
     sessionId: input.sessionId,
     session: input.session,

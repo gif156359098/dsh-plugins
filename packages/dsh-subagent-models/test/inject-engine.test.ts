@@ -83,13 +83,13 @@ describe('filterByProviders', () => {
 })
 
 describe('syncSession guards', () => {
-  it('disabled -> skipped', async () => {
+  it('enabled=false 不再阻止同步（官方语义是「不限制模型」，不是功能开关）', async () => {
     const { projections, session } = fakeProjections(OLD)
     const r = await syncSession(
       { projections, selection: { current: () => ({ enabled: false, allowedModels: NEW }) } },
       session,
     )
-    expect(r).toMatchObject({ status: 'skipped', reason: 'disabled' })
+    expect(r.status).toBe('updated')
   })
 
   it('null state (new session) -> skipped, no write (B1)', async () => {

@@ -143,7 +143,6 @@ export async function syncSession(deps: SyncDeps, session: unknown): Promise<Syn
     } catch {
       return { status: 'failed', reason: 'current-threw' }
     }
-    if (!current.enabled) return { status: 'skipped', reason: 'disabled' }
 
     const projections = recordOf(deps.projections)
     if (!projections || typeof projections.stateOf !== 'function') {

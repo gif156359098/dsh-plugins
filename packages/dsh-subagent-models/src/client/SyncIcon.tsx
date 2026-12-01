@@ -88,10 +88,8 @@ export function SyncIcon({ sessionId, t, useInput, inputActions, settings }: Syn
   const diff = state !== undefined && (state.sessionNeedsSync || state.globalNeedsSync)
   if (!diff) return null
 
-  // 未启用时图标就是「启用入口」，tooltip 直接说明点了会发生什么。
-  const title = !state.global.enabled
-    ? t('icon.notEnabled')
-    : state.sessionNeedsSync && state.globalNeedsSync
+  const title =
+    state.sessionNeedsSync && state.globalNeedsSync
       ? t('icon.bothDiff')
       : state.sessionNeedsSync
         ? t('icon.diff')
