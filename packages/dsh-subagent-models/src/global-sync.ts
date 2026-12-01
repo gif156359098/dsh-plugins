@@ -103,7 +103,20 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * @param ns - profile 条目 id。
  * @returns revision；找不到该 namespace 时 undefined。
  */
-export function namespaceRevision(describeValue: unknown, ns: string): number | undefined {
+/**
+ * 从 settings.describe() 结果里取出某个 namespace 的描述符。
+ *
+ * 官方 `SettingsForms.describe()` 返回 **SettingsDescriptor[] 数组**
+ * （{ ns, autoGenerate, schema, value, revision, applies }）；旧宿主可能包成
+ * `{ namespaces: [...] }`，两种形态都认。条目身份字段官方叫 `ns`，个别版本用 `id`。
+ * @param describeValue - describe() 的返回值。
+ * @param ns - profile 条目 id。
+ * @returns 描述符；找不到时 undefined。
+ */
+export function findNamespace(
+  describeValue: unknown,
+  ns: string,
+): Record<string, unknown> | undefined {
   const list = Array.isArray(describeValue)
     ? describeValue
     : (asRecord(describeValue)?.namespaces as unknown[] | undefined)
@@ -111,13 +124,21 @@ export function namespaceRevision(describeValue: unknown, ns: string): number | 
   for (const entry of list) {
     const item = asRecord(entry)
     if (!item) continue
-    // 官方字段名是 ns；兼容个别版本用 id 表示条目身份。
     const key = item.ns ?? item.id
-    if (key !== ns) continue
-    const revision = item.revision
-    return typeof revision === 'number' ? revision : undefined
+    if (key === ns) return item
   }
   return undefined
+}
+
+/**
+ * 取出某个 namespace 的 revision。
+ * @param describeValue - describe() 的返回值。
+ * @param ns - profile 条目 id。
+ * @returns revision；找不到该 namespace 时 undefined。
+ */
+export function namespaceRevision(describeValue: unknown, ns: string): number | undefined {
+  const revision = findNamespace(describeValue, ns)?.revision
+  return typeof revision === 'number' ? revision : undefined
 }
 
 /**

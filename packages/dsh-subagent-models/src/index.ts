@@ -10,6 +10,7 @@ import {
 import { providerIndex, readCatalog } from './catalog.js'
 import {
   applyGlobalSync,
+  findNamespace,
   mergeCatalog,
   namespaceRevision,
   type GlobalSyncMode,
@@ -62,6 +63,12 @@ const GLOBAL_FAILURE_TEXT: Record<string, string> = {
   'write-refused': '配置写入被拒绝（可能被并发修改，请重试）',
 }
 
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
 export function apply(ctx: Context, config: SubagentModelsSettings): void {
   const get = (service: string): unknown => {
     try {
@@ -93,17 +100,73 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
     }
   }
 
-  const readGlobal = (): { enabled: boolean; routes: AllowedModelRoute[] } => {
-    const selection = get('subagentModelSelection') as { current(): CurrentSelection } | undefined
-    if (!selection || typeof selection.current !== 'function') return { enabled: false, routes: [] }
-    try {
-      const current = selection.current()
-      return { enabled: current.enabled, routes: current.allowedModels.map((r) => ({ ...r })) }
-    } catch {
-      return { enabled: false, routes: [] }
-    }
+  /** 官方服务的两种历史面：0.2.x 只有 allowedRoutes()，旧版才有 current()。 */
+  interface SelectionLike {
+    allowedRoutes?(): AllowedModelRoute[] | undefined
+    current?(): CurrentSelection
   }
 
+  /**
+   * 读取全局子代理模型列表。
+   *
+   * 2026-12-01 真机事故：官方 `SubagentModelSelectionConfig` 只有 `allowedRoutes()` 与
+   * `defaultRoute()`，**没有 current()**。此前一直调 current()，异常被 catch 吞掉，
+   * 全局列表恒为空 ⇒ 差异恒为「0 → N」⇒ 同步后界面毫无变化、图标永远亮着。
+   * 现在按官方真实面读，并保留两条同级兜底（旧版 current()、直接读设置条目）。
+   */
+  const readGlobal = (): { enabled: boolean; routes: AllowedModelRoute[] } => {
+    const selection = get('subagentModelSelection') as SelectionLike | undefined
+
+    // ① 官方 0.2.x：allowedRoutes() —— 未启用时返回 undefined
+    if (selection !== undefined && typeof selection.allowedRoutes === 'function') {
+      try {
+        const routes = selection.allowedRoutes()
+        if (Array.isArray(routes)) {
+          return {
+            enabled: true,
+            routes: routes.map((r) => ({ provider: r.provider, model: r.model })),
+          }
+        }
+        return { enabled: false, routes: [] }
+      } catch {
+        // enabled=true 但列表为空/畸形：继续往下读设置里的原始值
+      }
+    }
+
+    // ② 旧版兜底
+    if (selection !== undefined && typeof selection.current === 'function') {
+      try {
+        const current = selection.current()
+        return {
+          enabled: current.enabled,
+          routes: current.allowedModels.map((r) => ({ provider: r.provider, model: r.model })),
+        }
+      } catch {
+        /* 继续 ③ */
+      }
+    }
+
+    // ③ 直接读设置条目的 value（服务缺失或不认识时）
+    try {
+      const settings = get('settings') as SettingsWriter | undefined
+      const descriptor = findNamespace(settings?.describe?.({ redactSecrets: true }), SETTINGS_NS)
+      if (descriptor !== undefined) {
+        const value = recordOf(descriptor.value)
+        const enabled = value?.enabled === true
+        const list = Array.isArray(value?.allowedModels) ? value.allowedModels : []
+        const routes: AllowedModelRoute[] = []
+        for (const item of list) {
+          const route = recordOf(item)
+          if (typeof route?.provider !== 'string' || typeof route.model !== 'string') continue
+          routes.push({ provider: route.provider, model: route.model })
+        }
+        return { enabled, routes }
+      }
+    } catch {
+      /* 诊断路径，失败即返回空 */
+    }
+    return { enabled: false, routes: [] }
+  }
   const buildState = async (sessionId: string | undefined): Promise<SyncState> => {
     const deps = buildDeps()
     const catalog = await readCatalog(get('llm'))
@@ -149,6 +212,8 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
       globalEnabled: boolean
       mode: GlobalSyncMode
       catalogProviders: number
+      globalRoutes?: number
+      selectionApi?: string
       catalogRoutes?: number
       catalogOk?: boolean
     } = {
@@ -158,6 +223,7 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
       revision: null,
       namespaces: [],
       globalEnabled: readGlobal().enabled,
+      globalRoutes: readGlobal().routes.length,
       mode: mode(),
       catalogProviders: 0,
     }
@@ -169,6 +235,16 @@ export function apply(ctx: Context, config: SubagentModelsSettings): void {
     } catch {
       /* 目录读取失败：保持 0，由 catalogOk=false 表达 */
     }
+    const selection = get('subagentModelSelection') as
+      { allowedRoutes?: unknown; current?: unknown } | undefined
+    out.selectionApi =
+      selection === undefined
+        ? 'missing'
+        : typeof selection.allowedRoutes === 'function'
+          ? 'allowedRoutes'
+          : typeof selection.current === 'function'
+            ? 'current'
+            : 'unknown'
     if (!out.settingsAvailable) return out
     try {
       const d = settings!.describe({ redactSecrets: true })
