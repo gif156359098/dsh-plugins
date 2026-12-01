@@ -19,6 +19,7 @@ import { Button, IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-u
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { describeSession, type SyncState } from './config-api.js'
+import type { InputTriggerControllerLike } from './index.js'
 import { subscribeSync } from './sync-bus.js'
 import styles from './icon.module.css'
 
@@ -31,6 +32,8 @@ export interface SyncIconProps {
   inputActions: InputActions
   /** 官方「子代理模型选择」配置表单（用于感知设置页的改动）。 */
   settings?: ConfigForm<unknown>
+  /** 官方斜杠面板控制器；不可用时退化为插入命令文本。 */
+  triggers?: InputTriggerControllerLike
 }
 
 /** 进程内缓存：会话切换来回时先渲染旧结论，避免图标闪烁。 */
@@ -51,8 +54,16 @@ function focusComposerIfIdle(): void {
   if (document.activeElement !== el) el.focus()
 }
 
-export function SyncIcon({ sessionId, t, useInput, inputActions, settings }: SyncIconProps) {
+export function SyncIcon({
+  sessionId,
+  t,
+  useInput,
+  inputActions,
+  settings,
+  triggers,
+}: SyncIconProps) {
   const phase = useInput((state) => state.phase)
+  const draft = useInput((state) => state.draft)
   const [state, setState] = useState<SyncState | undefined>(() => cache.get(sessionId))
 
   const load = useCallback(() => {
@@ -106,7 +117,20 @@ export function SyncIcon({ sessionId, t, useInput, inputActions, settings }: Syn
       // 角标由 CSS 伪元素渲染：只切换这个属性，子节点结构不变。
       data-diff={state.sessionNeedsSync ? 'session' : 'global'}
       onClick={() => {
-        // 先确保编辑器可写（无焦点时才聚焦），再插入；插入后**不再**触碰焦点。
+        // 与「手动输入 / 再用上下键选命令」完全等价：只打开官方命令面板，
+        // 不往草稿里写任何字符——选中执行后官方按 trigger span 收尾，草稿保持干净。
+        if (triggers !== undefined && draft.trim().length === 0) {
+          const span = inputActions.captureInsertion()
+          triggers.toggleSource('command', {
+            trigger: '/',
+            query: '',
+            quoted: false,
+            position: 'leading',
+            span,
+          })
+          return
+        }
+        // 降级：宿主没有 inputTriggers 服务，或草稿非空（inline 触发另算）。
         focusComposerIfIdle()
         const span = inputActions.captureInsertion()
         inputActions.insertText('/subagent-models', span)

@@ -24,6 +24,36 @@ export const inject = ['slots', 'locale', 'configForms']
 /** 官方「子代理模型选择」配置条目 id，与 host 的 SETTINGS_NS 保持一致。 */
 export const SUBAGENT_SETTINGS_NS = 'subagent-model-selection-settings'
 
+/** 官方斜杠面板控制器的最小结构面（避免依赖官方包类型）。 */
+export interface InputTriggerControllerLike {
+  toggleSource(
+    source: string,
+    hit: {
+      trigger: '/' | '@'
+      query: string
+      quoted: boolean
+      position: 'leading' | 'inline'
+      span: { start: number; end: number; draftRev: number }
+    },
+  ): void
+}
+
+/**
+ * 取官方 input-trigger 控制器：用它程序化打开 `/` 命令面板。
+ * 拿不到时返回 undefined，图标退化为「插入命令文本」的旧行为。
+ */
+function readTriggers(ctx: ClientContext): InputTriggerControllerLike | undefined {
+  try {
+    const getter = (ctx as unknown as { get(name: string): unknown }).get
+    const service = getter.call(ctx, 'inputTriggers')
+    return service !== null && typeof service === 'object'
+      ? (service as unknown as InputTriggerControllerLike)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-subagent-models: dictionaries')
   const t = ctx.locale.bind(NS) as (key: string) => string
@@ -41,6 +71,7 @@ export function apply(ctx: ClientContext): void {
           sessionId: String(sessionId),
           t,
           settings: ctx.configForms.get(SUBAGENT_SETTINGS_NS),
+          triggers: readTriggers(ctx),
         }),
       },
       SyncIcon,
