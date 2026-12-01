@@ -13,7 +13,7 @@ export const zh = {
   'command.option.session': '只同步本会话快照',
   'command.option.bothDetail': '先按设置把全局对齐模型目录，再把本会话快照对齐全局',
   'command.option.noPolicy': '本会话无策略事件（新会话自动跟随全局）',
-  'command.diff.count': '待同步',
+  'command.diff.pending': '待同步',
   'command.diff.none': '已是最新',
   'command.search.placeholder': '搜索动作',
   'command.search.empty': '没有可执行的同步动作',
@@ -52,7 +52,7 @@ export const en = {
     'Align the global list to the catalog by the configured mode, then align this session to the global list',
   'command.option.noPolicy':
     'This session has no policy event (new sessions follow the global list)',
-  'command.diff.count': 'pending',
+  'command.diff.pending': 'pending',
   'command.diff.none': 'up to date',
   'command.search.placeholder': 'Search actions',
   'command.search.empty': 'No sync action available',

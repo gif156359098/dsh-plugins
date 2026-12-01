@@ -12,13 +12,20 @@ export interface SelectOptionLike {
   readonly active?: boolean
 }
 
-/** 差异摘要：+N / −M；都为零时给「已是最新」。 */
+/** 目录里可用模型总数（客户端视图只给 providers，按模型累加）。 */
+function catalogCount(providers: readonly { models: readonly string[] }[]): number {
+  return providers.reduce((total, provider) => total + provider.models.length, 0)
+}
+
+/** 差异摘要：+N / −M（当前 → 目标）；都为零时给「已是最新」。 */
 export function diffText(
   diff: { added: number; removed: number },
   t: (key: string) => string,
+  counts?: { current: number; target: number },
 ): string {
-  if (diff.added === 0 && diff.removed === 0) return t('command.diff.none')
-  return t('command.diff.pending') + ' +' + diff.added + ' / −' + diff.removed
+  const scale = counts === undefined ? '' : '（' + counts.current + ' → ' + counts.target + '）'
+  if (diff.added === 0 && diff.removed === 0) return t('command.diff.none') + scale
+  return t('command.diff.pending') + ' +' + diff.added + ' / −' + diff.removed + scale
 }
 
 /**
@@ -31,9 +38,17 @@ export function buildOptions(
   state: SyncState,
   t: (key: string) => string,
 ): readonly SelectOptionLike[] {
-  const globalDetail = diffText(state.globalDiff, t)
+  const globalDetail = diffText(state.globalDiff, t, {
+    current: state.global.routes.length,
+    target: catalogCount(state.catalog.providers),
+  })
   const sessionDetail =
-    state.session === null ? t('command.option.noPolicy') : diffText(state.sessionDiff, t)
+    state.session === null
+      ? t('command.option.noPolicy')
+      : diffText(state.sessionDiff, t, {
+          current: state.session.length,
+          target: state.global.routes.length,
+        })
   const bothDiffers = state.globalNeedsSync || state.sessionNeedsSync
   return [
     {

@@ -13,7 +13,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // 类型级 import：声明 SlotMap['plugins.bundle.config']（侧栏「插件」页的插件配置落点）
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { installSubagentModelsCommand, type CommandUiLike } from './commands.js'
+import {
+  COMMAND_NAME,
+  createCommandSpec,
+  installSubagentModelsCommand,
+  type CommandUiLike,
+  type CommandUiSpecLike,
+} from './commands.js'
 import { NS, en, zh } from './locales.js'
 import { SettingsCard } from './settings-card.jsx'
 import { SyncIcon } from './SyncIcon.jsx'
@@ -31,15 +37,24 @@ export interface TokenSpanLike {
   draftRev: number
 }
 
+/** 官方 commandUi 运行时里我们要用的两个入口。 */
+interface CommandUiRuntimeLike extends CommandUiLike {
+  popupFor(actx: unknown): {
+    open(command: string, spec: unknown, context: unknown, segment: unknown): void
+  }
+}
+
 /**
- * 程序化打开官方 `/` 命令面板 —— 与用户手敲 `/` 完全等价，不往草稿写任何字符。
+ * 点击图标 = 直接打开「子代理模型」的三动作弹层（二级）。
  *
- * 官方把能力分成两层：`ctx.inputTriggers` 是 Service（只有 registerSource / sessionOf），
- * `toggleSource` 挂在 per-session 的 controller 上。因此必须先用 `sessions.scope(id)`
- * 解析出 session scoped ctx，再交给 `sessionOf()` 换 controller。
- * 服务或会话未就绪时返回 false，由调用方降级。
+ * 三级策略，逐级降级：
+ * 1. `commandUi.popupFor(actx).open(...)` —— 与「输入 /subagent-models 回车」落到同一个
+ *    官方 PopupSelectController，样式与行为完全一致，且不写草稿；
+ * 2. `inputTriggers.sessionOf(actx).toggleSource("command", ...)` —— 打开一级斜杠面板，
+ *    用户再用上下键选（官方把能力分成 Service/Controller 两层，controller 才在 session scope 上）；
+ * 3. 返回 false，由调用方插入命令文本。
  */
-function createCommandPanelOpener(ctx: ClientContext) {
+function createCommandOpener(ctx: ClientContext, spec: CommandUiSpecLike) {
   const get = (name: string): unknown => {
     try {
       const getter = (ctx as unknown as { get(name: string): unknown }).get
@@ -49,25 +64,44 @@ function createCommandPanelOpener(ctx: ClientContext) {
     }
   }
 
-  return (sessionId: string, span: TokenSpanLike): boolean => {
+  const sessionCtxOf = (sessionId: string): unknown => {
+    const sessions = get('sessions') as
+      | { scope?(id: string): unknown; binding?(id: string): { ctx?: unknown } | undefined }
+      | undefined
+    if (!sessions) return undefined
+    const scoped = typeof sessions.scope === 'function' ? sessions.scope(sessionId) : undefined
+    if (scoped !== undefined && scoped !== null) return scoped
+    return typeof sessions.binding === 'function' ? sessions.binding(sessionId)?.ctx : undefined
+  }
+
+  /** ① 直接打开官方 popupSelect（二级弹层）。 */
+  const openPopup = (actx: unknown, span: TokenSpanLike, sessionId: string): boolean => {
     try {
-      const sessions = get('sessions') as
-        | { scope?(id: string): unknown; binding?(id: string): { ctx?: unknown } | undefined }
-        | undefined
+      const commandUi = get('commandUi') as CommandUiRuntimeLike | undefined
+      if (!commandUi || typeof commandUi.popupFor !== 'function') return false
+      commandUi.popupFor(actx).open(
+        COMMAND_NAME,
+        spec,
+        { sessionId },
+        {
+          via: 'menu',
+          span: { start: span.start, end: span.end, draftRev: span.draftRev },
+        },
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** ② 打开一级斜杠面板（用户再用上下键选）。 */
+  const openTriggerMenu = (actx: unknown, span: TokenSpanLike): boolean => {
+    try {
       const triggers = get('inputTriggers') as
-        | { sessionOf(actx: unknown): { toggleSource(source: string, hit: unknown): void } }
+        | { sessionOf(scope: unknown): { toggleSource(source: string, hit: unknown): void } }
         | undefined
-      if (!sessions || !triggers || typeof triggers.sessionOf !== 'function') return false
-
-      // scope() 是公开的「借用已 retain 的 session ctx」；拿不到再退回 binding().ctx。
-      const scope = typeof sessions.scope === 'function' ? sessions.scope(sessionId) : undefined
-      const actx =
-        scope ??
-        (typeof sessions.binding === 'function' ? sessions.binding(sessionId)?.ctx : undefined)
-      if (actx === undefined || actx === null) return false
-
-      const controller = triggers.sessionOf(actx)
-      controller.toggleSource('command', {
+      if (!triggers || typeof triggers.sessionOf !== 'function') return false
+      triggers.sessionOf(actx).toggleSource('command', {
         trigger: '/',
         query: '',
         quoted: false,
@@ -76,7 +110,18 @@ function createCommandPanelOpener(ctx: ClientContext) {
       })
       return true
     } catch {
-      // 会话未 retain / 服务缺失 / 面板源未注册：交给调用方降级，绝不让点击抛出去。
+      return false
+    }
+  }
+
+  return (sessionId: string, span: TokenSpanLike): boolean => {
+    try {
+      const actx = sessionCtxOf(sessionId)
+      if (actx === undefined || actx === null) return false
+      if (openPopup(actx, span, sessionId)) return true
+      if (openTriggerMenu(actx, span)) return true
+      return false
+    } catch {
       return false
     }
   }
@@ -84,7 +129,7 @@ function createCommandPanelOpener(ctx: ClientContext) {
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-subagent-models: dictionaries')
   const t = ctx.locale.bind(NS) as (key: string) => string
-  const openCommandPanel = createCommandPanelOpener(ctx)
+  const openCommandPanel = createCommandOpener(ctx, createCommandSpec(t))
 
   ctx.slots.inject('conversation.input.left', () =>
     ctx.slots.register(

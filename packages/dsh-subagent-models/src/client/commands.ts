@@ -61,6 +61,39 @@ export interface CommandDeps {
 }
 
 /**
+ * 构造命令的 `popupSelect` 规格（三动作弹层）。
+ *
+ * 单独导出：底部 Icon 点击时直接用它打开官方弹层，与「输入 /subagent-models 回车」
+ * 落到同一个控制器、同一套样式与行为，不必先经过一级斜杠面板。
+ * @param t - 文案函数。
+ * @returns 官方 ui 规格。
+ */
+export function createCommandSpec(t: (key: string) => string): CommandUiSpecLike {
+  return {
+    kind: 'popupSelect',
+    searchMode: 'substring',
+    searchLabels: () => ({
+      placeholder: t('command.search.placeholder'),
+      empty: t('command.search.empty'),
+      noResults: t('command.search.noResults'),
+    }),
+    options: async (session) => {
+      const result = await describeSession(session.sessionId)
+      if (!result.ok) throw new Error(result.error.message)
+      return buildOptions(result.value, t)
+    },
+    onSelect: async (option, session) => {
+      const target = targetOf(option.id)
+      if (target === undefined) return
+      const result = await syncNow(session.sessionId, target)
+      if (!result.ok) throw new Error(result.error.message)
+      // 写入完成：通知底部 Icon 重新判定差异（否则它会一直停在「有差异」）。
+      notifySynced()
+    },
+  }
+}
+
+/**
  * 注册「子代理模型」客户端命令贡献。
  * @param deps - 命令 UI 服务与文案函数。
  * @returns 注销函数；注册失败（撞名）返回 undefined。
@@ -74,28 +107,7 @@ export function installSubagentModelsCommand(deps: CommandDeps): (() => void) | 
       description: () => t('command.description'),
       icon: IconAgentPresetOutlineRegular,
       available: () => true,
-      ui: {
-        kind: 'popupSelect',
-        searchMode: 'substring',
-        searchLabels: () => ({
-          placeholder: t('command.search.placeholder'),
-          empty: t('command.search.empty'),
-          noResults: t('command.search.noResults'),
-        }),
-        options: async (session) => {
-          const result = await describeSession(session.sessionId)
-          if (!result.ok) throw new Error(result.error.message)
-          return buildOptions(result.value, t)
-        },
-        onSelect: async (option, session) => {
-          const target = targetOf(option.id)
-          if (target === undefined) return
-          const result = await syncNow(session.sessionId, target)
-          if (!result.ok) throw new Error(result.error.message)
-          // 写入完成：通知底部 Icon 重新判定差异（否则它会一直停在「有差异」）。
-          notifySynced()
-        },
-      },
+      ui: createCommandSpec(t),
     })
   } catch (error) {
     console.warn(
