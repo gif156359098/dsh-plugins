@@ -90,7 +90,7 @@ describe('shortlist', () => {
     expect(shortlist({})).toEqual([])
   })
 
-  it('常用按次数、最近按时间，交替出榜且同一模型只出现一次', () => {
+  it('常用整段在前（按次数），最近整段在后（按时间），不交替', () => {
     const table = tableOf({
       'a/1': { count: 9, lastUsedAt: 100 },
       'b/2': { count: 7, lastUsedAt: 900 },
@@ -98,13 +98,26 @@ describe('shortlist', () => {
       'd/4': { count: 1, lastUsedAt: 700 },
       'e/5': { count: 1, lastUsedAt: 600 },
     })
-    // 次数榜 a b c d e；时间榜 b c d e a；交替 F₁ R₁ F₂ R₂… 并去重
+    // 常用段 a b c（次数降序）整段在顶；最近段只剩 d e（时间降序）
+    expect(shortlist(table)).toEqual([
+      { key: 'a/1', kind: 'pinned' },
+      { key: 'b/2', kind: 'pinned' },
+      { key: 'c/3', kind: 'pinned' },
+      { key: 'd/4', kind: 'recent' },
+      { key: 'e/5', kind: 'recent' },
+    ])
+  })
+
+  it('只用过一次的模型不进常用段，按最近时间补在后面', () => {
+    const table = tableOf({
+      'a/1': { count: 4, lastUsedAt: 100 },
+      'b/2': { count: 1, lastUsedAt: 900 },
+      'c/3': { count: 1, lastUsedAt: 800 },
+    })
     expect(shortlist(table)).toEqual([
       { key: 'a/1', kind: 'pinned' },
       { key: 'b/2', kind: 'recent' },
-      { key: 'c/3', kind: 'pinned' },
-      { key: 'd/4', kind: 'recent' },
-      { key: 'e/5', kind: 'pinned' },
+      { key: 'c/3', kind: 'recent' },
     ])
   })
 

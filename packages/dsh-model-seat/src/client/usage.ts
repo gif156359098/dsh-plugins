@@ -22,6 +22,9 @@ export type UsageTable = Record<string, UsageEntry>
 /** 上限：超过后丢弃最久未使用的条目，避免无限增长。 */
 const MAX_ENTRIES = 500
 
+/** 进「常用」段的最少使用次数；更少的只算「最近」。 */
+export const FREQUENT_MIN_COUNT = 2
+
 /** 菜单顶部短名单的最大条数。 */
 export const SHORTLIST_LIMIT = 5
 
@@ -95,37 +98,32 @@ export function recordUsage(key: string, now = Date.now()): UsageTable {
 /**
  * 从记账表推出菜单顶部的「常用 + 最近」短名单。
  *
- * 规则：常用按次数、最近按时间，两条队列轮流取（F₁ R₁ F₂ R₂…），同一模型只入榜
- * 一次且优先标成"常用"，总条数不超过 {@link SHORTLIST_LIMIT}。
+ * 规则：**先常用、后最近**——常用（次数 ≥ {@link FREQUENT_MIN_COUNT}）按次数降序整段排在
+ * 前面，剩下的最近使用按时间降序补在后面（已经进常用段的模型不再重复出现），
+ * 总条数不超过 {@link SHORTLIST_LIMIT}。早先的「常用/最近交替出榜」会让置顶行夹在
+ * 最近行之间，用户明确要求分组（置顶在上、最近在下）。
  * @param table - 记账表。
  * @param limit - 最多几条。
  * @returns 短名单（顺序即展示顺序）。
  */
 export function shortlist(table: UsageTable, limit = SHORTLIST_LIMIT): ShortlistEntry[] {
   const entries = Object.entries(table).filter(([, entry]) => entry.count > 0)
-  const byCount = [...entries]
+  const frequent = entries
+    .filter(([, entry]) => entry.count >= FREQUENT_MIN_COUNT)
     .sort((a, b) => b[1].count - a[1].count || b[1].lastUsedAt - a[1].lastUsedAt)
     .map(([key]) => key)
   const byTime = [...entries].sort((a, b) => b[1].lastUsedAt - a[1].lastUsedAt).map(([key]) => key)
   const result: ShortlistEntry[] = []
-  const taken = new Set<string>()
-  let favourite = 0
-  let recent = 0
-  while (result.length < limit && (favourite < byCount.length || recent < byTime.length)) {
-    while (favourite < byCount.length && taken.has(byCount[favourite])) favourite += 1
-    if (favourite < byCount.length && result.length < limit) {
-      const key = byCount[favourite]
-      taken.add(key)
-      result.push({ key, kind: 'pinned' })
-      favourite += 1
-    }
-    while (recent < byTime.length && taken.has(byTime[recent])) recent += 1
-    if (recent < byTime.length && result.length < limit) {
-      const key = byTime[recent]
-      taken.add(key)
-      result.push({ key, kind: 'recent' })
-      recent += 1
-    }
+  const pinned = new Set<string>()
+  for (const key of frequent) {
+    if (result.length >= limit) break
+    pinned.add(key)
+    result.push({ key, kind: 'pinned' })
+  }
+  for (const key of byTime) {
+    if (result.length >= limit) break
+    if (pinned.has(key)) continue
+    result.push({ key, kind: 'recent' })
   }
   return result
 }
