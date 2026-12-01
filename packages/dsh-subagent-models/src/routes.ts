@@ -73,13 +73,15 @@ function routeSession(routes: SubagentModelsRoutes) {
 }
 
 function routeDiag(routes: SubagentModelsRoutes) {
-  return (req: IncomingMessage, res: ServerResponse): void => {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'GET') {
       sendError(res, 'method-not-allowed', 'method not allowed', 405)
       return
     }
     try {
-      sendJson(res, { ok: true, value: routes.diag() })
+      // diag 会真实读取模型目录（async）；不 await 会序列化成 {}
+      const value = await routes.diag()
+      sendJson(res, { ok: true, value })
     } catch (err) {
       sendError(res, 'internal', err instanceof Error ? err.message : String(err))
     }
@@ -142,7 +144,9 @@ export function registerSubagentModelsRoutes(
   mount('/subagent-models/session', (req, res) => {
     void routeSession(routes)(req, res)
   })
-  mount('/subagent-models/diag', routeDiag(routes))
+  mount('/subagent-models/diag', (req, res) => {
+    void routeDiag(routes)(req, res)
+  })
   mount('/subagent-models/sync', (req, res) => {
     void routeSync(routes)(req, res)
   })
