@@ -101,6 +101,22 @@ describe('computeSyncState', () => {
     expect(s.sessionNeedsSync).toBe(false)
     expect(s.sessionDiff).toEqual({ added: 0, removed: 0 })
   })
+  it('全局未启用时不报任何差异（Icon 不该亮出一个点了只说「先开启」的按钮）', () => {
+    const s = computeSyncState({
+      sessionId: 's1',
+      session: [{ provider: 'm', model: 'z' }],
+      global: { enabled: false, routes: [{ provider: 'm', model: 'a' }] },
+      catalog: catalog([
+        ['m', 'a'],
+        ['m', 'b'],
+      ]),
+      mode: 'add',
+      globalDiff: { added: 1, removed: 0 },
+    })
+    expect(s.sessionNeedsSync).toBe(false)
+    expect(s.globalNeedsSync).toBe(false)
+  })
+
   it('目录读取失败时不报全局差异（避免 Icon 常亮）', () => {
     const s = computeSyncState({
       sessionId: 's1',

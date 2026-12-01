@@ -97,8 +97,12 @@ export function computeSyncState(input: {
     input.global.enabled &&
     input.session !== null &&
     !sameRouteSet(input.session, input.global.routes)
+  // 全局未启用时两级都不可执行：一个都不能报「需要同步」，否则会亮出一个点了只弹
+  // 「先到设置页开启」的按钮（2026-11-30 真机：新会话与当前会话都常亮）。
   const globalNeedsSync =
-    input.catalog.ok && (input.globalDiff.added > 0 || input.globalDiff.removed > 0)
+    input.global.enabled &&
+    input.catalog.ok &&
+    (input.globalDiff.added > 0 || input.globalDiff.removed > 0)
   return {
     sessionId: input.sessionId,
     session: input.session,

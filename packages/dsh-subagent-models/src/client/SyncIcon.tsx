@@ -36,11 +36,19 @@ export interface SyncIconProps {
 /** 进程内缓存：会话切换来回时先渲染旧结论，避免图标闪烁。 */
 const cache = new Map<string, SyncState>()
 
-function focusComposer(): void {
+/**
+ * 把焦点交给 composer。
+ *
+ * **只在插入之前**调用，且仅在编辑器本来没有焦点时：对 contenteditable 调 focus()
+ * 会在「元素内没有 selection」时把插入点放到开头，插入之后再 focus 会把光标从
+ * 「命令之后」拉回首位，命令面板随即消失（2026-11-30 真机反馈）。
+ */
+function focusComposerIfIdle(): void {
   const el = document.querySelector<HTMLElement>(
     '[data-composer-seat] [contenteditable="true"], [data-composer-seat] textarea',
   )
-  el?.focus()
+  if (!el) return
+  if (document.activeElement !== el) el.focus()
 }
 
 export function SyncIcon({ sessionId, t, useInput, inputActions, settings }: SyncIconProps) {
@@ -98,9 +106,10 @@ export function SyncIcon({ sessionId, t, useInput, inputActions, settings }: Syn
       // 角标由 CSS 伪元素渲染：只切换这个属性，子节点结构不变。
       data-diff={state.sessionNeedsSync ? 'session' : 'global'}
       onClick={() => {
+        // 先确保编辑器可写（无焦点时才聚焦），再插入；插入后**不再**触碰焦点。
+        focusComposerIfIdle()
         const span = inputActions.captureInsertion()
-        if (!inputActions.insertText('/subagent-models', span)) return
-        focusComposer()
+        inputActions.insertText('/subagent-models', span)
       }}
     >
       <IconAgentPresetOutlineRegular size={16} />
