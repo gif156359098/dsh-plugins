@@ -32,11 +32,13 @@ export function buildOptions(
   t: (key: string) => string,
 ): readonly SelectOptionLike[] {
   if (!state.global.enabled) {
+    // 未启用不是死路：这一项本身就是「启用 + 同步」，与 default 动作同样走 both。
     return [
       {
-        id: 'disabled',
-        label: t('command.option.disabled'),
-        detail: t('command.option.disabledDetail'),
+        id: 'both',
+        label: t('command.option.enable'),
+        detail: t('command.option.enableDetail'),
+        active: true,
       },
     ]
   }

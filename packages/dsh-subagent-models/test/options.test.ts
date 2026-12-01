@@ -140,10 +140,12 @@ describe('diffText', () => {
 })
 
 describe('buildOptions', () => {
-  it('全局未启用 -> 单条说明项', () => {
+  it('全局未启用 -> 单条「启用并同步」可执行项', () => {
     const opts = buildOptions(state({ global: { enabled: false, routes: [] } }), t)
     expect(opts).toHaveLength(1)
-    expect(opts[0]!.id).toBe('disabled')
+    expect(opts[0]!.id).toBe('both')
+    expect(opts[0]!.label).toBe('command.option.enable')
+    expect(opts[0]!.active).toBe(true)
   })
   it('有差异 -> 三条动作项且 both 高亮', () => {
     const opts = buildOptions(
@@ -172,5 +174,6 @@ describe('targetOf', () => {
   })
   it('非动作 id 返回 undefined', () => {
     expect(targetOf('disabled')).toBeUndefined()
+    expect(targetOf('unknown')).toBeUndefined()
   })
 })

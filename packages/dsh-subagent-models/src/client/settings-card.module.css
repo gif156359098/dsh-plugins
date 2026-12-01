@@ -104,3 +104,38 @@
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
+
+/* 「未启用 -> 一键启用」行：说明文字占剩余宽度，按钮靠右且不换行。 */
+.enableRow {
+  align-items: center;
+  gap: 12px;
+  display: flex;
+}
+.enableRow .hint {
+  flex: 1;
+  min-width: 0;
+}
+.enable {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  flex: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.enable:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.enable:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.enable:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}

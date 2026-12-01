@@ -50,7 +50,7 @@ export interface SubagentModelsRoutes {
   /** 读取某会话的完整同步视图（会话快照 / 全局配置 / 模型目录 / 差异计数）。 */
   describe(sessionId: string | undefined): Promise<unknown> | unknown
   /** 执行一次同步；返回 { ok, value | error }。 */
-  sync(input: { sessionId: string; target: SyncTarget; mode?: 'add' | 'full' }): Promise<unknown>
+  sync(input: { sessionId?: string; target: SyncTarget; mode?: 'add' | 'full' }): Promise<unknown>
   /** 只读诊断：设置服务是否可用、目标配置条目是否存在（不写任何东西）。 */
   diag(): unknown
 }
@@ -101,14 +101,15 @@ function routeSync(routes: SubagentModelsRoutes) {
       return
     }
     const input = asRecord(body)
-    const sessionId = input.sessionId
-    if (typeof sessionId !== 'string' || sessionId.length === 0) {
-      sendError(res, 'bad-request', 'sessionId is required')
-      return
-    }
+    const sessionId = typeof input.sessionId === 'string' ? input.sessionId : undefined
     const rawTarget = input.target
     const target: SyncTarget =
       rawTarget === 'global' || rawTarget === 'session' || rawTarget === 'both' ? rawTarget : 'both'
+    // 只同步全局时不需要会话（设置页的「启用并同步」按钮走这条）。
+    if (target !== 'global' && (sessionId === undefined || sessionId.length === 0)) {
+      sendError(res, 'bad-request', 'sessionId is required')
+      return
+    }
     const rawMode = input.mode
     const mode = rawMode === 'add' || rawMode === 'full' ? rawMode : undefined
     try {

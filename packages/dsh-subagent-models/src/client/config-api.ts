@@ -69,14 +69,31 @@ export function describeSession(sessionId: string): Promise<ApiResult<SyncState>
 /** 同步目标：全局列表 / 本会话快照 / 两者。 */
 export type SyncTarget = 'global' | 'session' | 'both'
 
+/** 只读诊断视图（host 的 /diag）。 */
+export interface DiagView {
+  settingsAvailable: boolean
+  namespace: string
+  found: boolean
+  revision: number | null
+  namespaces: string[]
+  globalEnabled: boolean
+  mode: 'add' | 'full'
+  catalogProviders: number
+}
+
+/** 读取诊断：设置服务是否可用、官方配置条目是否存在、是否已启用。 */
+export function getDiag(): Promise<ApiResult<DiagView>> {
+  return call('/subagent-models/diag', 'GET')
+}
+
 /** 执行一次同步（全局按设置模式，或用 mode 覆盖）。 */
 export function syncNow(
-  sessionId: string,
+  sessionId: string | undefined,
   target: SyncTarget,
   mode?: 'add' | 'full',
 ): Promise<ApiResult<unknown>> {
   return call('/subagent-models/sync', 'POST', {
-    sessionId,
+    ...(sessionId === undefined ? {} : { sessionId }),
     target,
     ...(mode === undefined ? {} : { mode }),
   })
