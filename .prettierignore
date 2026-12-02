@@ -3,6 +3,7 @@ lib/
 dist-tgz/
 .pnpm-store/
 docs/
+designs/
 .superpowers/
 .memsearch/
 # 废弃插件归档（不再维护，移出后不参与格式检查）

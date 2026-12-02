@@ -11,6 +11,7 @@ export default tseslint.config(
       '**/dist-tgz/**',
       '**/src-tauri/**',
       'docs/**',
+      'designs/**',
       'packages-archived/**',
       '**/*.min.js',
       '.superpowers/**',

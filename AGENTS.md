@@ -341,6 +341,9 @@ var(--dsw-alias-button-info-fill)`
     两条配套事实：① **`immersive: true` 官方不认**（0.1.7-rc.1 的前端 bundle 与 slot 注册器里
     全无该字样），别指望它隐藏窗口控件；② 这类 overlay 要自带**稳定 data 契约**（类名是
     CSS Modules 哈希），否则探针无从定位。钉子 `scripts/probes/usage-dashboard-titlebar.mjs`（已随 dsh-usage-stats 归档删除）。
+    **别把同一套避让套到 `main` 槽的主面板上**：Windows 主面板本身已从标题栏下方开始，再无条件加
+    `--dsh-frame-top-clearance` 会重复让出一次（2026-12-02 会话地图顶部整条空白）；主面板只在
+    `[data-platform='darwin']` 下补 48px 红绿灯带。
 11. **官方 `Modal` 是「确认框」不是「放内容的盒子」——放表单必须按它的消费者契约传三个参数**：
     `.dialog` 固定 `width: min(380px, 100%)` + `overflow: hidden` 且**自身不带滚动**；官方注释
     点名的做法（参考实现 = `RiskConfirmation.module.css`）是

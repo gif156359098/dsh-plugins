@@ -1,0 +1,152 @@
+[data-row-key^='session:'] {
+  position: relative;
+}
+
+[data-row-key^='session:'].dsn-has-tag::before {
+  content: '';
+  position: absolute;
+  /* 官方行有 3px 透明 border-inline + 12px 圆角；色条要落在 padding-box 圆角内。 */
+  inset: 4px auto 4px 4px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--dsn-tag);
+  pointer-events: none;
+  z-index: 0;
+}
+
+[data-row-key^='session:'].dsn-has-tag > *,
+[data-row-key^='session:'].dsn-has-tree > * {
+  position: relative;
+  z-index: 1;
+}
+
+/*
+ * 官方行尾的时间/标签都在 rowResting 里，而官方在 hover 时隐藏 rowResting、显示 rowActions。
+ * 标签只在 hover 时出现：默认藏起 badge；hover 时把承载 badge 的 rowResting 重新显示，
+ * 并藏掉同一容器里的时间/置顶，避免和行尾操作抢空间。
+ */
+[data-row-key^='session:'] [data-session-navigation='row-badges'] {
+  display: none;
+}
+
+[data-row-key^='session:']:hover [data-context-menu-trigger] {
+  display: none;
+}
+
+@media (hover: hover) {
+  [data-row-key^='session:']:hover [data-session-navigation='row-badges'] {
+    display: inline-flex;
+  }
+
+  [data-row-key^='session:']:hover span:has(> [data-slot] [data-session-navigation='row-badges']) {
+    display: inline-flex;
+  }
+
+  [data-row-key^='session:']:hover
+    span:has(> [data-slot] [data-session-navigation='row-badges'])
+    > :not([data-slot]) {
+    display: none;
+  }
+}
+
+html[data-input-modality='keyboard']
+  [data-row-key^='session:']:focus-within
+  [data-session-navigation='row-badges'] {
+  display: inline-flex;
+}
+
+html[data-input-modality='keyboard']
+  [data-row-key^='session:']:focus-within
+  span:has(> [data-slot] [data-session-navigation='row-badges']) {
+  display: inline-flex;
+}
+
+/* 工作集筛选只隐藏会话行，不删官方 DOM，切回「全部」立即恢复。 */
+[data-row-key^='session:'].dsn-row-filtered {
+  display: none !important;
+}
+
+/*
+ * 分支树线画在官方行首 loading 槽位的背景层：竖线落在槽位中线，横臂接到标题起点。
+ * 官方行是扁平列表；子行聚到父级下面，但不改变标题/图标的内边距。
+ */
+[data-sidebar-list-area] {
+  --dsn-tree-line: var(--dsw-alias-border-l3, var(--dsw-alias-border-l4));
+}
+
+[data-row-key^='session:'].dsn-tree-link::after {
+  content: '';
+  position: absolute;
+  inset-block: -2px;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+[data-row-key^='session:'].dsn-tree-root-branch::after {
+  background-image:
+    linear-gradient(var(--dsn-tree-line) 0 0), linear-gradient(var(--dsn-tree-line) 0 0);
+  /* 父级从自己的分支拐点向下接子分支，不再画拐点以上的竖线。 */
+  background-position:
+    var(--dsn-tree-x, 20px) 100%,
+    var(--dsn-tree-x, 20px) 50%;
+  background-size:
+    1px 50%,
+    var(--dsn-tree-arm, 14px) 1px;
+}
+
+[data-row-key^='session:'].dsn-tree-child-last::after {
+  background-image:
+    linear-gradient(var(--dsn-tree-line) 0 0), linear-gradient(var(--dsn-tree-line) 0 0);
+  background-position:
+    var(--dsn-tree-x, 20px) 0,
+    var(--dsn-tree-x, 20px) 50%;
+  background-size:
+    1px 50%,
+    var(--dsn-tree-arm, 14px) 1px;
+}
+
+[data-row-key^='session:'].dsn-tree-child-mid::after,
+[data-row-key^='session:'].dsn-tree-child-branch::after {
+  background-image:
+    linear-gradient(var(--dsn-tree-line) 0 0), linear-gradient(var(--dsn-tree-line) 0 0);
+  background-position:
+    var(--dsn-tree-x, 20px) 0,
+    var(--dsn-tree-x, 20px) 50%;
+  background-size:
+    1px 100%,
+    var(--dsn-tree-arm, 14px) 1px;
+}
+
+/* 拖拽时官方用行伪元素画落位线，先收起树线，避免两层伪元素互相覆盖。 */
+html.dsn-tree-dragging [data-row-key^='session:'].dsn-tree-link::after {
+  background-image: none !important;
+}
+
+/* 官方 groupSection 是 block；改成 flex 才能用 order 做纯视觉聚合，不改 React 数据。 */
+[data-sidebar-list-area] .dsn-tree-group.dsn-tree-group {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-sidebar-list-area] .dsn-tree-group > .dsn-tree-row-wrapper {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+[data-sidebar-list-area] .dsn-tree-group > [data-row-key^='overflow:'] {
+  order: 100000;
+}
+
+/* 筛选有命中项的工作集；空工作区连同标题/操作一起隐藏，切回「全部」即恢复。 */
+[data-sidebar-list-area] .dsn-group-filtered {
+  display: none !important;
+}
+
+/* 组内还有会话被筛选隐藏时，官方「展开其余 N 个会话」会露出这些行，一起收起。 */
+[data-sidebar-list-area] [data-row-key^='overflow:'].dsn-overflow-filtered {
+  display: none !important;
+}

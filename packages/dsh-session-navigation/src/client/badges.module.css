@@ -1,0 +1,36 @@
+.chip {
+  --tag-color: var(--dsw-alias-label-tertiary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 62px;
+  height: 17px;
+  padding: 0 5px;
+  border: 0.5px solid color-mix(in srgb, var(--tag-color) 32%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--tag-color) 14%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tag-color);
+}
+
+.rowBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 2px;
+}
