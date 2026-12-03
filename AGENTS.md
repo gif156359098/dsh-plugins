@@ -3,7 +3,7 @@
 > 优先级：本文件 > 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
 > **规则分三层，别把取证过程塞进每轮上下文**：本文件＝现行规则（始终在上下文，与全局
 > `~/.dsh/AGENTS.md` 共享 65,536 B 预算，写爆会让全局那份被整份丢弃）；
-> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（65 条一行式结论，按需 grep）；
+> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（80 条一行式结论，按需 grep）；
 > [`docs/lessons-history.md`](docs/lessons-history.md)＝完整现场（命令 / 日志 / 被推翻的旧结论）。
 > **新教训三步走**：① 改变了做法 → 改下面的规则小节；② 一行「症状 → 规则」→ 索引；③ 现场细节 → 归档。
 
@@ -12,7 +12,7 @@
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
 - 依赖对齐运行环境：`@deepseek-ai/*` **0.2.2-rc.5**、cordis 4.1.0、schemastery 3.19.0。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
-  品牌类型不兼容），流程：6 个带官方依赖的 `package.json`（`dsh-search-lib` 只有 js-yaml）+ `pnpm-workspace.yaml` 的 `packageExtensions`
+  品牌类型不兼容），流程：7 个带官方依赖的 `package.json`（`dsh-search-lib` 只有 js-yaml）+ `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
   官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.2-rc.5 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**（扫法见 `docs/lessons-index.md`）。
@@ -69,7 +69,7 @@
   （dsh-client-hmr / dsh-host-open-in-app）：`ctx.effect(() => ctx.webServer.register({…}), '<label>')`。
   **两条配套事实**：① **从旧代码热重载到新代码那一次必然撞车**（旧 fiber 的路由清不掉）⇒ 修好也要
   **重启宿主**才干净生效；② `connection.fetch.register`（input-history 用）不受影响——官方内部已经
-  `owner.effect(() => owner.webServer.register(…))` 包好了。钉子 `test/host.test.ts` 的
+  `owner.effect(() => owner.webServer.register(…))` 包好了。钉子 `packages/dsh-turn-status/test/index-registration.test.ts` 的
   「路由注册随 fiber 卸载注销」（拆掉 `ctx.effect` 必红）。
 
 - **会覆盖用户输入的按键判据，判不出来时必须"不动作"**：composer 的「`↑` 翻历史」这类破坏性劫持，
@@ -180,10 +180,10 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
   `ensureCardStyles()` 式手动注入。注入到**任意 Document root** 的全局样式（如 fold-bar）走非 module
   `.css` + `cssModules: false` 分支（类名不哈希、仅全局注入），见
   `packages-archived/dsh-turn-fold/src/client/fold-bar.css`。
-- **CSS Modules 的 hash 必须以包为命名空间**：`scripts/css-modules.mjs` 的 `filename` 用 `pkgId + '/' + fileId`（不是 basename）；否则不同包同名 `.module.css`（如 quick-phrases 与 turn-status 的 `dialog.module.css`）编译出同一 `[hash]_[local]`，后加载包会静默覆盖前一个包的类样式（2026-11-07 实锤：官方 Modal 被 turn-status 旧式 shell 的 padding:20px / border:1px / gap:12px 污染）。
+- **CSS Modules 的 hash 必须以包为命名空间**：`packages/<包>/scripts/css-modules.mjs` 的 `filename` 用 `pkgId + '/' + fileId`（不是 basename）；否则不同包同名 `.module.css`（如 quick-phrases 与 turn-status 的 `dialog.module.css`）编译出同一 `[hash]_[local]`，后加载包会静默覆盖前一个包的类样式（2026-11-07 实锤：官方 Modal 被 turn-status 旧式 shell 的 padding:20px / border:1px / gap:12px 污染）。
 - 删类/删变量后必须 grep 残留引用：CSS Modules 类名引用 typecheck 抓不到（残留 `styles.input` 渲染成
   `className="undefined"`、删 `open` 后静默解析成全局 `window.open`）——"没报错"≠"没用到"。
-  守卫：`test/style-guards.test.ts`（类名定义↔引用双向校验、0.5px 边框、禁旧 token/硬编码色/死类）。
+  守卫：`packages/*/test/style-guards.test.ts`（类名定义↔引用双向校验、0.5px 边框、禁旧 token/硬编码色/死类）。
 - 新 import 官方 primitives 的包必须补 `vitest.config.ts` 的 `test.server.deps.inline`，且**收窄到实际
   用到的包名**（宽匹配 `/@deepseek-ai\/dsh-client-ui-/` 会把整条依赖链塞进 Vite 管线、压爆其他包的 5s 超时用例）。
 
@@ -382,7 +382,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
 
 ## 教训记录（结论速查已外置）
 
-**65 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
+**80 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
 **不进上下文**）。本节只保留入口与维护规则：
 
 - **什么时候去读**：出现"冻结 / 卡顿、滚动位置漂移、功能静默失效（无报错但全灭）、插件没注册 / 没生效、
