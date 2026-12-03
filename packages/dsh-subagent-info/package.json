@@ -55,7 +55,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.6.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "description": "Show each subagent's current model and reasoning effort in the session panel list, the header switcher, and the read-only composer.",
   "repository": {

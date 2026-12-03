@@ -56,7 +56,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.6.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "description": "Session navigation for DSH: inline tags on official rows, a full session map, and a command palette.",
   "repository": {
