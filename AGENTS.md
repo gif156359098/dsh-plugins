@@ -16,6 +16,11 @@
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
   官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.2-rc.5 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**（扫法见 `docs/lessons-index.md`）。
+  **需要 0.2.3 才引入的槽位时不要只升那一个包**：pnpm 的 hoist 区放的是整仓库最常见的版本，
+  官方 0.2.3 包的 d.ts 会解析到 hoist 区那份 0.2.2 的 slots，你的 `declare module` 增强就指向另一个实例
+  （表现：`SlotMap` 全空、`does not satisfy the constraint 'never'`、`[BRAND]` 品牌类型缺失）。
+  做法是按官方 0.2.3 的 d.ts 在本地补声明（样板 `packages/dsh-subagent-info/src/client/session-panel-slots.ts`），
+  运行时由宿主提供真实实现、构建期官方包全 external。
 - client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`（路由注册在进程内存里）。
   运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`
   （官方桌面客户端跑 `desktop` profile，用 `pnpm install:local:desktop`——该 profile 被 Electron 应用独占，
@@ -315,7 +320,7 @@ var(--dsw-alias-button-info-fill)`
    （DSH 主题不是 `prefers-color-scheme` 驱动）⇒ 颜色必须在 SVG 里定死，用**官方品牌色板**：
    主形 `#67C7FE → #3F77D8` 蓝色线性渐变，点缀 `#45D9E7` 青 / `#F2AF63` 橙（板来自官方实验包的
    `icon.svg` 实拍，非臆造）。**彩色图标一律纯填充、无描边**，形制抄那两个官方样例：单渐变整体填充
-   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 5 个插件（`dsh-input-history` / `dsh-model-seat` / `dsh-quick-phrases` /
+   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 7 个插件（`dsh-input-history` / `dsh-model-seat` / `dsh-session-navigation` / `dsh-subagent-info` / `dsh-quick-phrases` /
    `dsh-subagent-models` / `dsh-turn-status`）已按此补齐（`packages/*/icon.svg`；`dsh-search-lib` 是纯库）。
 9. **插件标题与描述的本地化走包内 `locale/<语言>.json`（官方 `readPluginMeta`），不是 README**：形状
    `{ "meta": { "title": "…", "description": "…" } }`，放 `locale/en.json` + `locale/zh.json`。
@@ -326,7 +331,7 @@ var(--dsw-alias-button-info-fill)`
    `ERR_PACKAGE_PATH_NOT_EXPORTED`，而该错误被**当作"没有元数据"静默回退**到 `package.json` 的
    `description`（现象：图标、开关、插件本身都正常，只有文案还是中英混排）；② `files` 必须有
    `locale/*.json`。`package.json.description` 只写英文（回退 + npm 展示那一条）。缺 `locale/` 时
-   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 5 个插件（清单见上条 8）已按此补齐（`dsh-search-lib`
+   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 7 个插件（清单见上条 8）已按此补齐（`dsh-search-lib`
    是纯库，无 locale），钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
    `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
    与插件页显示的文案无关——别照着那个做。

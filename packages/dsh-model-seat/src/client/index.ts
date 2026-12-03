@@ -111,7 +111,9 @@ export function apply(ctx: ClientContext): void {
           priority: -20,
           inject: (sessionId): ModelSeatInjected => {
             const sessions = scope.sessions
-            const available = sessions.subagentAddress(sessionId) === undefined
+            const address = sessions.subagentAddress(sessionId)
+            // 与官方 modelSelectable 同一判据：可继续的子智能体能换模型；一次性/未知模式只读。
+            const available = address === undefined || address.mode === 'continuable'
             let directory: ModelSeatInjected['directory']
             try {
               directory = scope.modelDirectories.directoryFor(sessionId).store

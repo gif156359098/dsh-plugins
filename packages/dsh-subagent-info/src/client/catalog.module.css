@@ -1,0 +1,488 @@
+.root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.switcherRoot {
+  min-width: 0;
+  margin-left: 6px;
+}
+
+.switcherTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  min-width: 0;
+  max-width: 244px;
+  padding: 3px 2px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.ancestorSwitcherTrigger {
+  color: var(--dsw-alias-label-tertiary);
+  font-weight: 400;
+}
+
+.switcherTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcherTrigger svg {
+  flex: none;
+  transition: transform 120ms ease;
+}
+
+.switcherTrigger:focus-visible {
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .switcherTrigger:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.ancestorSwitcherTrigger:focus-visible {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (hover: hover) {
+  .ancestorSwitcherTrigger:hover {
+    color: var(--dsw-alias-label-tertiary);
+  }
+}
+
+.menu {
+  position: fixed;
+  z-index: 100;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: var(--dsh-subagent-menu-width);
+  max-width: calc(100vw - 32px);
+  max-height: min(560px, calc(100dvh - 140px));
+  height: fit-content;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  overflow: hidden;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  /* 固定卡片宽度让 CSS 同时保留触发器左缘与窗口内缩。 */
+  --dsh-subagent-menu-width: min(360px, calc(100vw - 32px));
+  box-shadow: var(--dsw-elevation-prominent);
+  position-area: none;
+  top: calc(anchor(bottom) + 5px);
+  left: clamp(16px, anchor(left), calc(100vw - var(--dsh-subagent-menu-width) - 16px));
+  position-try-fallbacks: --dsh-subagents-above, --dsh-subagents-window;
+}
+
+.menuBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  --dsh-scrollbar-track-margin: 6px;
+}
+
+/* 让共享的 WebKit 滚动条落在菜单右内缩里，而不是内容列。 */
+@supports selector(::-webkit-scrollbar) {
+  .menuBody {
+    margin-right: calc(-1 * var(--dsh-scrollbar-width));
+  }
+}
+
+/* 会话面板负责内缩与滚动。行沿用面板的列：状态点中心距行首 14px、文字距 30px、
+   箭头中心距行尾 14px。 */
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 每行 28px：名称截断，负责人、状态与 token 显示在该行的悬停卡里。 */
+.sectionBody .row {
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 6px;
+}
+
+.sectionBody .clickarea {
+  gap: 8px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.sectionBody .rowActivitySlot {
+  width: 16px;
+  height: 20px;
+}
+
+.sectionBody .disclosure,
+.sectionBody .disclosureSpace {
+  width: 16px;
+  height: 20px;
+}
+
+.sectionBody .label {
+  overflow: hidden;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sectionBody .duration {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* 树的脊线压在状态列中心，并让父行正好停在其 6px 圆点下方。每行都坐在自己的
+   悬停卡锚点包裹层里。 */
+.sectionBody .children {
+  --branch-anchor-y: 14px;
+  margin-left: 14px;
+}
+
+.sectionBody .children::before {
+  top: -10px;
+  height: 10px;
+}
+
+.sectionBody .children > .node > :first-child > .row::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--branch-anchor-y) - 0.25px);
+  left: -3px;
+  width: 9px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.sectionBody .children > .node > :first-child > .row:has(> .disclosureSpace)::before {
+  width: 33px;
+}
+
+/* 面板的列里，箭头的 24px 命中区居中于尾部列并超出 20px 行高，行仍保持 28px。 */
+.sectionBody .sidebarButton,
+.sectionBody .sidebarSpace {
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px -4px;
+}
+
+.node {
+  position: relative;
+  min-width: 0;
+}
+
+.menuBody > [role="tree"] > .node {
+  margin-left: -2px;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 6px 4px 9px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 17px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.row:focus-visible > .clickarea {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+@media (hover: hover) {
+  .clickarea:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.clickarea {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  margin: -4px -6px -4px;
+  padding: 4px 6px;
+  border-radius: var(--dsw-radius-md);
+}
+
+.rowActivitySlot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 17px;
+}
+
+.disclosure,
+.disclosureSpace {
+  flex: none;
+  width: 14px;
+  height: 17px;
+}
+
+.disclosure {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+/* 命中区由行持有，止于状态点之前，且从不旋转。 */
+.disclosure::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 28px;
+  z-index: 1;
+}
+
+.disclosure svg {
+  width: 12px;
+  height: 12px;
+  transition: transform 120ms ease;
+}
+
+@media (hover: hover) {
+  .disclosure:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.disclosureOpen svg {
+  transform: rotate(90deg);
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.label,
+.secondaryLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.label {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.currentLabel {
+  font-weight: 500;
+}
+
+.secondaryLabel {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.metrics {
+  display: grid;
+  grid-template-rows: 17px 15px;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.metricToken {
+  grid-row: 1;
+  line-height: 17px;
+}
+
+.metricDuration {
+  grid-row: 2;
+}
+
+.sidebarSpace {
+  box-sizing: border-box;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 4px 0;
+}
+
+.currentCheck {
+  display: grid;
+  place-items: center;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 箭头共享整行的悬停高亮：24px 命中区、字形变深但不加底色，面板与切换浮窗一致。
+   浮窗中它仍占用当前行勾选标记也是 28px 的尾部列。 */
+.sidebarButton {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 6px 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.sidebarButton:focus-visible {
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .sidebarButton:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.children {
+  /* 首行标记中心：行内缩 4px + 17px 状态列的一半。 */
+  --branch-anchor-y: 12.5px;
+  position: relative;
+  margin-left: 16px;
+  padding-left: 3px;
+}
+
+.children::before,
+.children > .node::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  border-left: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.children::before {
+  top: -23px;
+  height: 23px;
+}
+
+.children > .node::before {
+  top: 0;
+  bottom: 0;
+  left: -3px;
+}
+
+.children > .node:last-child::before {
+  bottom: auto;
+  height: var(--branch-anchor-y);
+}
+
+.children > .node > .row::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--branch-anchor-y) - 0.25px);
+  left: -3px;
+  width: 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+/* 与可展开兄弟并列的叶子节点，在其状态标记前保留同样的展开列。 */
+.children > .node > .row:has(> .disclosureSpace)::before {
+  width: 33px;
+}
+
+.notice,
+.error {
+  padding: 8px 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.refresh svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (hover: hover) {
+  .refresh:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+@position-try --dsh-subagents-above {
+  top: auto;
+  bottom: calc(anchor(top) + 5px);
+}
+
+@position-try --dsh-subagents-window {
+  top: max(16px, var(--dsh-frame-overlay-top, 16px));
+  bottom: 16px;
+  align-self: safe start;
+  justify-self: safe start;
+}

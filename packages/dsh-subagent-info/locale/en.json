@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Subagent info",
+    "description": "Shows each subagent's current model and reasoning effort in the environment panel list, the header switcher, and the read-only composer."
+  }
+}

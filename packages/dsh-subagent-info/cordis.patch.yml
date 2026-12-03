@@ -1,0 +1,4 @@
+# dsh-subagent-info 组合包：宿主半只有一行（client 半由 package.json 的 dsh.client 声明装载）
+- insert:
+    - id: dsh-subagent-info
+      name: '@gif156359098/dsh-subagent-info'
