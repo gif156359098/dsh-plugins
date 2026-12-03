@@ -70,9 +70,43 @@ interface SessionInputLike extends DraftStateLike {
 }
 
 /**
+ * 会话引用（官方 `ISessions.retain` 返回值的最小形状）。
+ *
+ * 本插件只需要两件事：等 `ready`（共享的初始 `Session.open()` 尝试 settle）
+ * 与 `release()`（不延长会话生命周期）。完整 `SessionReference` 依赖官方
+ * client 包的一串内部类型，按最小结构面声明即可，运行时由宿主提供。
+ */
+interface SessionReferenceLike {
+  /** settle 即 host 侧会话已加载，可以查询 /api/dsh-input-history。 */
+  readonly ready: Promise<unknown>
+  release(): void
+}
+
+/** 就绪门控所需的 `ctx.sessions` 最小形状（旧运行时可能没有 retain）。 */
+interface SessionsReadyLike {
+  retain?(
+    target: SessionId,
+    options: { source: 'inputHistory'; signal?: AbortSignal },
+  ): SessionReferenceLike
+}
+
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+  /**
+   * 本插件对会话的临时引用标签（官方 `SessionReferenceSourceMap` 的
+   * declaration-merge 扩展点，见其 d.ts 注释）。只用于等 open 完成，
+   * 拿到即 release。
+   */
+  interface SessionReferenceSourceMap {
+    inputHistory: unknown
+  }
+}
+
+/**
  * 首次拉取失败后的退避重试间隔（ms；列表耗尽后放弃）。
  * 竞态根因：客户端显示的会话来自列表目录，而 host 按需加载会话，
  * 两者之间查询会拿到 404 `session not found`（2026-09-23 桌面壳实测）。
+ * 2026-12-03 起首次请求已由 armLoad 门控到「会话就绪」之后（官方
+ * ISessions.retain 的共享 open 完成），这里的退避只剩兜底价值。
  */
 const LOAD_RETRY_DELAYS = [250, 750, 2000] as const
 /** 退避用尽后，按键触发自愈补拉的最小间隔（ms）。 */
@@ -152,12 +186,16 @@ export function apply(ctx: ClientContext): void {
   let loadToken = 0
   /** 待定的退避重试定时器（会话切换与 effect 卸载时清理）。 */
   let retryTimer: ReturnType<typeof setTimeout> | undefined
+  /** 会话就绪等待的中止器（会话切换/卸载时取消，避免旧会话的等待打到新会话）。 */
+  let readyAbort: AbortController | undefined
   /** 最近一次拉取发起时刻（按键自愈的节流基准）。 */
   let lastLoadAt = 0
 
-  /** 清理待定的退避重试，并作废在途世代（旧会话的结果不再落地）。 */
+  /** 清理待定的退避重试与就绪等待，并作废在途世代（旧会话的结果不再落地）。 */
   function clearPendingRetry(): void {
     loadToken += 1
+    readyAbort?.abort()
+    readyAbort = undefined
     if (retryTimer !== undefined) {
       clearTimeout(retryTimer)
       retryTimer = undefined
@@ -221,6 +259,54 @@ export function apply(ctx: ClientContext): void {
     attempt(0)
   }
 
+  /**
+   * 等 host 侧会话就绪后再拉取——首次请求的正确生命周期时机。
+   *
+   * 竞态根因：客户端显示的会话来自**列表目录**（host 元数据），而 host 是
+   * **按需加载**会话的。页面一挂载就查询，会在 host 尚未加载时拿到
+   * 404 `session not found`（桌面壳下即控制台那条
+   * `dsh-app://app/api/dsh-input-history… 404` 红字）。
+   *
+   * 官方 `ISessions.retain` 会启动/共享该会话的 `Session.open()`，
+   * `reference.ready` settle 即 host 侧已加载——这才是可以查询的时刻。
+   * 拿到引用后立刻 `release()`：只借用 open 结果，不延长会话生命周期。
+   *
+   * 降级：旧运行时没有 `retain` → 立即拉取（保持原行为，退避重试兜底）。
+   */
+  function armLoad(): void {
+    const id = current
+    if (id === undefined) return
+    const token = loadToken
+    const sessions = ctx.sessions as unknown as SessionsReadyLike
+    if (typeof sessions.retain !== 'function') {
+      triggerLoad()
+      return
+    }
+    const controller = new AbortController()
+    let reference: SessionReferenceLike
+    try {
+      reference = sessions.retain(id, { source: 'inputHistory', signal: controller.signal })
+    } catch {
+      // 引用分配失败（会话被移除等）：退回立即拉取，让退避链路兜底。
+      triggerLoad()
+      return
+    }
+    readyAbort = controller
+    const settle = (): void => {
+      try {
+        reference.release()
+      } catch {
+        /* 释放失败不影响后续拉取 */
+      }
+      // 会话已切换 / effect 已卸载：本次等待作废（旧会话不得打到新会话）。
+      if (token !== loadToken || current !== id) return
+      if (readyAbort === controller) readyAbort = undefined
+      // open 失败也照常拉取：退避重试 + 按键自愈仍在，功能不因门控而变哑。
+      triggerLoad()
+    }
+    reference.ready.then(settle, settle)
+  }
+
   // chat 快照增量：新发送消息必在窗口尾部（同步可见）——seq 单调追加缓存
   let chatOff: (() => void) | undefined
   function rebindChatIncrement(): void {
@@ -271,7 +357,7 @@ export function apply(ctx: ClientContext): void {
         clearPendingRetry()
         nav.reset()
         cache.reset(current)
-        triggerLoad()
+        armLoad()
         rebindChatIncrement()
       }
     }

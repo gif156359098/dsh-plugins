@@ -62,7 +62,22 @@ describe('客户端接线：当前会话解析与历史拉取', () => {
     } as unknown as SessionListState
   }
 
-  function makeCtx() {
+  /** 会话引用桩：ready 由用例手动 resolve，release 可断言（就绪门控测试用）。 */
+  function makeRetain() {
+    const refs: Array<{ id: string; resolve: () => void; release: ReturnType<typeof vi.fn> }> = []
+    const retain = (id: string) => {
+      let resolve!: () => void
+      const ready = new Promise<void>((r) => {
+        resolve = r
+      })
+      const release = vi.fn()
+      refs.push({ id, resolve, release })
+      return { ready, release }
+    }
+    return { retain, refs }
+  }
+
+  function makeCtx(options: { retain?: (id: string) => unknown } = {}) {
     const effects: string[] = []
     let notify = () => {}
     const ctx = {
@@ -91,6 +106,7 @@ describe('客户端接线：当前会话解析与历史拉取', () => {
           },
         },
         scope: () => ({ tag: 'agent-scope' }),
+        ...(options.retain === undefined ? {} : { retain: options.retain }),
       },
       uiConversation: {
         binding: () => ({
@@ -193,5 +209,50 @@ describe('客户端接线：当前会话解析与历史拉取', () => {
     expect(h.effects).toContain('dsh-input-history: listeners')
     expect(listeners.keydown?.length).toBe(1)
     expect(listeners.input?.length).toBe(1)
+  })
+
+  // 2026-12-03：首次请求必须门控在「会话就绪」之后——客户端列表来自目录元数据，
+  // host 按需加载会话，挂载即查会拿到 404 session not found（桌面壳控制台红字）。
+  it('会话就绪（retain.ready）之前不请求；就绪后拉一次并立即释放引用', async () => {
+    const gate = makeRetain()
+    const h = makeCtx({ retain: gate.retain })
+    apply(h.ctx as never)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(gate.refs).toHaveLength(1)
+    expect(gate.refs[0].id).toBe('sess-1')
+
+    gate.refs[0].resolve()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(requestedUrls()[0]).toBe('/api/dsh-input-history?sessionId=sess-1&limit=256')
+    // 引用只借用 open 结果：拿到就释放，不延长会话生命周期。
+    expect(gate.refs[0].release).toHaveBeenCalledTimes(1)
+  })
+
+  it('就绪等待期间切换会话 → 旧会话迟到的就绪不触发旧会话请求（仍释放引用）', async () => {
+    const gate = makeRetain()
+    const h = makeCtx({ retain: gate.retain })
+    apply(h.ctx as never)
+    await vi.waitFor(() => expect(gate.refs).toHaveLength(1))
+
+    listSnapshot = makeList([{ id: 'sess-2', mainView: 1 }])
+    h.notify()
+    await vi.waitFor(() => expect(gate.refs).toHaveLength(2))
+
+    gate.refs[0].resolve() // 旧会话迟到的就绪
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(requestedUrls().filter((u) => u.includes('sess-1'))).toHaveLength(0)
+    expect(gate.refs[0].release).toHaveBeenCalledTimes(1)
+
+    gate.refs[1].resolve()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(requestedUrls()[0]).toContain('sess-2')
+  })
+
+  it('运行时没有 retain（旧宿主）→ 退回立即拉取（保持原行为）', async () => {
+    const h = makeCtx()
+    apply(h.ctx as never)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(requestedUrls()[0]).toBe('/api/dsh-input-history?sessionId=sess-1&limit=256')
   })
 })
