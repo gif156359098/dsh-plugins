@@ -1269,7 +1269,8 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
               className={`${styles.segment} ${snap.mapView === 'forest' ? styles.segmentActive : ''}`}
               onClick={() => store.setMapView('forest')}
             >
-              <IconBranch /> {t('map.forest')}
+              <IconBranch />
+              {t('map.forest')}
             </button>
             <button
               type="button"
@@ -1277,7 +1278,8 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
               className={`${styles.segment} ${snap.mapView === 'board' ? styles.segmentActive : ''}`}
               onClick={() => store.setMapView('board')}
             >
-              <IconBoard /> {t('map.board')}
+              <IconBoard />
+              {t('map.board')}
             </button>
             <button
               type="button"
@@ -1285,7 +1287,8 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
               className={`${styles.segment} ${snap.mapView === 'timeline' ? styles.segmentActive : ''}`}
               onClick={() => store.setMapView('timeline')}
             >
-              <IconTimeline /> {t('map.timeline')}
+              <IconTimeline />
+              {t('map.timeline')}
             </button>
           </div>
           <button

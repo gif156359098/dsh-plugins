@@ -494,7 +494,10 @@
 }
 
 .segment {
+  display: inline-flex;
   height: 26px;
+  align-items: center;
+  gap: 4px;
   padding: 0 7px;
   border: 0;
   border-radius: 6px;
@@ -503,7 +506,13 @@
   cursor: pointer;
   font: inherit;
   font-size: 10.5px;
+  line-height: 1;
   white-space: nowrap;
+}
+
+.segment svg {
+  display: block;
+  flex: none;
 }
 
 .segment:hover {

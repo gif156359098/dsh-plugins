@@ -70,8 +70,9 @@
 
 .scopeBar {
   display: flex;
+  flex: none;
   align-items: center;
-  padding: 5px 12px;
+  padding: 5px 0;
   overflow-x: auto;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 72%, transparent);
@@ -86,8 +87,11 @@
   display: flex;
   width: max-content;
   min-width: 100%;
+  flex: none;
   align-items: center;
   gap: 3px;
+  box-sizing: border-box;
+  padding: 0 12px;
 }
 
 .scopeChip {
