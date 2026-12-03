@@ -196,7 +196,7 @@
   min-width: 0;
 }
 
-.menuBody > [role="tree"] > .node {
+.menuBody > [role='tree'] > .node {
   margin-left: -2px;
 }
 
