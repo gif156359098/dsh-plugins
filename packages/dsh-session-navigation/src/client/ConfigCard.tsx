@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
+import { KeybindingField } from './KeybindingField.js'
 import { TagManager } from './TagManager.js'
 import type { NavigationStore } from './store.js'
 import styles from './config.module.css'
@@ -7,28 +9,32 @@ import styles from './config.module.css'
 export interface NavigationConfig {
   readonly autoClassify?: boolean
   readonly showTags?: boolean
+  readonly showRowMenu?: boolean
 }
 
 export interface ConfigCardProps {
   readonly view?: 'summary' | 'page'
   readonly scope: ConfigForm<NavigationConfig>
   readonly store: NavigationStore
+  readonly shortcuts?: Shortcuts
   readonly t: (key: string) => string
 }
 
 type Draft = {
   autoClassify: boolean
   showTags: boolean
+  showRowMenu: boolean
 }
 
 function draftOf(value: NavigationConfig | undefined): Draft {
   return {
     autoClassify: value?.autoClassify !== false,
     showTags: value?.showTags !== false,
+    showRowMenu: value?.showRowMenu !== false,
   }
 }
 
-export function ConfigCard({ view, scope, store, t }: ConfigCardProps) {
+export function ConfigCard({ view, scope, store, shortcuts, t }: ConfigCardProps) {
   const snap = useSyncExternalStore(
     (listener) => scope.subscribe(listener),
     () => scope.getSnapshot(),
@@ -65,6 +71,7 @@ export function ConfigCard({ view, scope, store, t }: ConfigCardProps) {
       const accepted = await scope.mutate([
         { op: 'set', path: ['autoClassify'], value: draft.autoClassify },
         { op: 'set', path: ['showTags'], value: draft.showTags },
+        { op: 'set', path: ['showRowMenu'], value: draft.showRowMenu },
       ])
       if (accepted) setDirty(false)
       else setFailed(true)
@@ -112,6 +119,22 @@ export function ConfigCard({ view, scope, store, t }: ConfigCardProps) {
           </span>
         </label>
       </div>
+      <div className={styles.field}>
+        <label className={styles.checkRow} htmlFor="dsn-show-row-menu">
+          <input
+            id="dsn-show-row-menu"
+            type="checkbox"
+            checked={draft.showRowMenu}
+            disabled={!snap.writable || saving}
+            onChange={(event) => set('showRowMenu', event.target.checked)}
+          />
+          <span>
+            <span className={styles.label}>{t('config.showRowMenu')}</span>
+            <span className={styles.hint}>{t('config.showRowMenuHint')}</span>
+          </span>
+        </label>
+      </div>
+      {shortcuts !== undefined && <KeybindingField shortcuts={shortcuts} t={t} />}
       <TagManager store={store} t={t} />
       <div className={styles.footer}>
         {failed && (

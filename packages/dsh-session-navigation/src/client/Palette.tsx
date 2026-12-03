@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { useNavigation, useSource, type NavigationStore } from './store.js'
 import {
   branchPath,
+  buildFamilies,
   buildRows,
   formatRelative,
   tagMapOf,
@@ -63,6 +72,9 @@ type Item =
 
 type PaletteScope = 'all' | 'today' | 'running' | 'branches'
 
+/** 「按族分组」的持久化键：跨会话记住偏好，默认关（保持按时间找会话的既有心智）。 */
+const GROUP_KEY = 'dsh.session-navigation.palette.group'
+
 function IconSearch() {
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -114,6 +126,22 @@ function IconChat() {
   )
 }
 
+function IconBranch() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="4.5" cy="3.5" r="1.6" stroke="currentColor" strokeWidth="1.1" />
+      <circle cx="4.5" cy="12.5" r="1.6" stroke="currentColor" strokeWidth="1.1" />
+      <circle cx="11.5" cy="6.5" r="1.6" stroke="currentColor" strokeWidth="1.1" />
+      <path
+        d="M4.5 5.1v5.8M4.5 8.2h3.2a2.2 2.2 0 0 0 2.2-2.2v-.8"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 function Highlight({ text, query }: { readonly text: string; readonly query: string }) {
   const needle = query.trim()
   if (needle === '') return <>{text}</>
@@ -138,6 +166,13 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
   const restoreFocus = useRef<HTMLElement | null>(null)
   const [scope, setScope] = useState<PaletteScope>('all')
   const [workspaceScope, setWorkspaceScope] = useState<string | null>(null)
+  const [groupByFamily, setGroupByFamily] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(GROUP_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
   const open = snap.paletteOpen
 
   useEffect(() => {
@@ -202,8 +237,70 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
         }),
     [rows, workspaceScope, scope, todayStart, branchIds],
   )
+  // 「分支」Tab 恒定分组；其他 Tab 由顶部开关决定。分组是树线的前提：只有父子相邻才画得出线。
+  const grouped = scope === 'branches' || groupByFamily
   const query = snap.paletteQuery.trim().replace(/^>\s*/, '')
   const q = query.toLowerCase()
+  // 搜索必须先于分组：否则命中的子行仍带着已被过滤掉的父级缩进，树线会悬空。
+  const searchedRows = useMemo(() => {
+    if (q === '') return scopedRows
+    return scopedRows.filter((row) => {
+      const tag = row.tag === undefined ? '' : (defs.get(row.tag.tagId)?.label ?? '')
+      return `${row.title} ${row.workspaceTitle} ${row.cwd ?? ''} ${tag}`.toLowerCase().includes(q)
+    })
+  }, [scopedRows, q, defs])
+  const displayedRows = useMemo(
+    () => (grouped ? buildFamilies(searchedRows).flatMap((family) => family.all) : searchedRows),
+    [searchedRows, grouped],
+  )
+  const displayedIds = useMemo(() => new Set(displayedRows.map((row) => row.id)), [displayedRows])
+  const titleById = useMemo(() => new Map(rows.map((row) => [row.id, row.title])), [rows])
+  const treeInfo = useMemo(() => {
+    type Info = { depth: number; hasChildren: boolean; isLast: boolean }
+    if (!grouped) return new Map<string, Info>()
+    const byId = new Map(displayedRows.map((row) => [row.id, row]))
+    const childCounts = new Map<string, number>()
+    for (const row of displayedRows) {
+      if (row.parentId === undefined || !byId.has(row.parentId)) continue
+      childCounts.set(row.parentId, (childCounts.get(row.parentId) ?? 0) + 1)
+    }
+    const pathOf = (row: SessionRow): SessionRow[] => {
+      const path = [row]
+      let current = row
+      const seen = new Set<string>([row.id])
+      while (current.parentId !== undefined) {
+        const parent = byId.get(current.parentId)
+        if (parent === undefined || seen.has(parent.id)) break
+        seen.add(parent.id)
+        path.unshift(parent)
+        current = parent
+      }
+      return path
+    }
+    const paths = new Map(displayedRows.map((row) => [row.id, pathOf(row)]))
+    const info = new Map<string, Info>()
+    displayedRows.forEach((row, index) => {
+      const path = paths.get(row.id) ?? [row]
+      const depth = path.length - 1
+      let isLast = true
+      for (let next = index + 1; next < displayedRows.length; next += 1) {
+        const other = displayedRows[next]
+        const otherPath = paths.get(other.id) ?? [other]
+        const otherDepth = otherPath.length - 1
+        if (otherDepth < depth) break
+        if (otherDepth === depth && otherPath[depth - 1]?.id === path[depth - 1]?.id) {
+          isLast = false
+          break
+        }
+      }
+      info.set(row.id, {
+        depth,
+        hasChildren: (childCounts.get(row.id) ?? 0) > 0,
+        isLast,
+      })
+    })
+    return info
+  }, [displayedRows, grouped])
   const commandItems: Item[] = []
   const commands: Array<{
     key: string
@@ -249,12 +346,7 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
       run: command.run,
     })
   }
-  const sessionItems: Item[] = scopedRows
-    .filter((row) => {
-      if (q === '') return true
-      const tag = row.tag === undefined ? '' : (defs.get(row.tag.tagId)?.label ?? '')
-      return `${row.title} ${row.workspaceTitle} ${row.cwd ?? ''} ${tag}`.toLowerCase().includes(q)
-    })
+  const sessionItems: Item[] = displayedRows
     .slice(0, 14)
     .map((row) => ({ kind: 'session', key: row.id, row, run: () => openSession(row.id) }))
   // 会话在前、命令在后：面板一打开就选中第一条会话，右侧预览直接有内容（设计稿 C 的主用例）。
@@ -276,7 +368,14 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
   useEffect(() => {
     if (!open) return
     store.setPaletteIndex(0)
-  }, [open, scope, workspaceScope, store])
+  }, [open, scope, workspaceScope, grouped, store])
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(GROUP_KEY, groupByFamily ? '1' : '0')
+    } catch {
+      // 隐私模式写不进去时只是不记忆，不影响本次会话。
+    }
+  }, [groupByFamily])
 
   useEffect(() => {
     if (!open || selectedIndex < 0) return
@@ -425,6 +524,17 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
             >
               {t('palette.quickBranch')}
             </button>
+            <button
+              type="button"
+              className={`${styles.scopeChip} ${grouped ? styles.scopeChipActive : ''} ${scope === 'branches' ? styles.scopeChipLocked : ''}`}
+              data-palette-group={grouped ? 'on' : 'off'}
+              title={t('palette.groupHint')}
+              aria-pressed={grouped}
+              disabled={scope === 'branches'}
+              onClick={() => setGroupByFamily((value) => !value)}
+            >
+              {t('palette.groupFamilies')}
+            </button>
             <span className={styles.scopeDivider} />
             <span className={styles.scopeLabel}>{t('map.workspaces')}</span>
             <button
@@ -468,6 +578,20 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
                     const index = offset
                     const def =
                       item.row.tag === undefined ? undefined : defs.get(item.row.tag.tagId)
+                    const tree = treeInfo.get(item.row.id)
+                    const showTree = tree !== undefined && (tree.depth > 0 || tree.hasChildren)
+                    const depth = tree?.depth ?? 0
+                    // 分组时父子相邻、树线已经表达同源；只有父不在当前结果里（未分组或跨过滤）才用来源标记兜底。
+                    const parentTitle =
+                      item.row.parentId === undefined ||
+                      (grouped && displayedIds.has(item.row.parentId))
+                        ? undefined
+                        : titleById.get(item.row.parentId)
+                    const archived = item.row.archived ? ` · ${t('palette.archived')}` : ''
+                    const sub =
+                      parentTitle === undefined
+                        ? `${item.row.workspaceTitle}${archived}`
+                        : `${t('palette.branchOf')} ${parentTitle}${archived}`
                     return (
                       <button
                         key={item.key}
@@ -475,20 +599,66 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
                         data-palette-item="session"
                         data-palette-title={item.row.title}
                         data-palette-index={index}
-                        className={`${styles.item} ${selectedIndex === index ? styles.itemSelected : ''}`}
+                        data-palette-depth={tree?.depth ?? 0}
+                        data-palette-branch-from={parentTitle}
+                        className={`${styles.item} ${showTree ? styles.itemTree : ''} ${selectedIndex === index ? styles.itemSelected : ''}`}
+                        style={
+                          {
+                            '--tree-depth': depth,
+                          } as CSSProperties
+                        }
                         onMouseEnter={() => store.setPaletteIndex(index)}
                         onClick={() => run(item)}
                       >
-                        <span className={styles.itemIcon}>
-                          <IconChat />
+                        {showTree && tree !== undefined && (
+                          <span
+                            className={styles.treeRail}
+                            data-palette-tree-line={tree.depth}
+                            aria-hidden="true"
+                          >
+                            {tree.depth === 0 ? (
+                              <>
+                                <span className={styles.treeRootStem} data-palette-tree-root="" />
+                                <span
+                                  className={styles.treeRootArm}
+                                  data-palette-tree-root-arm=""
+                                />
+                              </>
+                            ) : (
+                              <>
+                                <span
+                                  className={`${styles.treeTrunk} ${tree.isLast ? styles.treeTrunkEnd : ''}`}
+                                  style={{ left: (tree.depth - 1) * 14 }}
+                                  data-palette-tree-trunk={tree.depth - 1}
+                                  data-palette-tree-trunk-end={tree.isLast ? '' : undefined}
+                                />
+                                <span
+                                  className={styles.treeArm}
+                                  style={{ left: (tree.depth - 1) * 14 }}
+                                  data-palette-tree-arm=""
+                                />
+                              </>
+                            )}
+                            {tree.hasChildren && tree.depth > 0 && (
+                              <span
+                                className={styles.treeStem}
+                                style={{ left: tree.depth * 14 }}
+                                data-palette-tree-stem=""
+                              />
+                            )}
+                          </span>
+                        )}
+                        <span
+                          className={`${styles.itemIcon} ${parentTitle === undefined ? '' : styles.itemIconBranch}`}
+                        >
+                          {parentTitle === undefined ? <IconChat /> : <IconBranch />}
                         </span>
                         <span className={styles.itemMain}>
                           <span className={styles.itemTitle}>
                             <Highlight text={item.row.title} query={snap.paletteQuery} />
                           </span>
-                          <span className={styles.itemSub}>
-                            {item.row.workspaceTitle}
-                            {item.row.archived ? ` · ${t('palette.archived')}` : ''}
+                          <span className={styles.itemSub} title={sub}>
+                            {sub}
                           </span>
                         </span>
                         <span className={styles.itemSide}>

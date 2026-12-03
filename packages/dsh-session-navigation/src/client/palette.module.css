@@ -126,6 +126,12 @@
   font-weight: 550;
 }
 
+/* 「分支」Tab 自带分组，开关在那一页只作状态指示：保持激活色但不可点。 */
+.scopeChipLocked,
+.scopeChipLocked:hover {
+  cursor: default;
+}
+
 .scopeDivider {
   width: 0.5px;
   height: 13px;
@@ -206,6 +212,68 @@
 .itemSelected .itemIcon {
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
   color: var(--dsw-alias-brand-primary);
+}
+
+/* fork 子会话：图标换成分支形，配合副标题「分支自 · 父会话」表达同源。 */
+.itemIconBranch {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 分支筛选下的小树线：每行只保留到直接父级的一条连接线，线轨铺满整行避免断口。 */
+.itemTree {
+  position: relative;
+  gap: 4px;
+  box-sizing: border-box;
+  padding-left: calc(26px + var(--tree-depth, 0) * 14px);
+}
+
+.treeRail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 8px;
+  width: calc(14px + var(--tree-depth, 0) * 14px);
+  pointer-events: none;
+}
+
+.treeRootStem,
+.treeStem,
+.treeTrunk {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--dsw-alias-border-l3);
+}
+
+.treeRootStem,
+.treeStem {
+  top: 50%;
+}
+
+.treeRootStem {
+  left: 0;
+}
+
+.treeTrunkEnd {
+  bottom: 50%;
+}
+
+.treeRootArm,
+.treeArm {
+  position: absolute;
+  top: 50%;
+  height: 1px;
+  background: var(--dsw-alias-border-l3);
+}
+
+.treeRootArm {
+  left: 0;
+  width: 14px;
+}
+
+.treeArm {
+  width: 28px;
 }
 
 .itemMain {

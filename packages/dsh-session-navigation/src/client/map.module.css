@@ -683,6 +683,7 @@
 }
 
 .familyHead {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -690,6 +691,21 @@
   padding: 7px 12px 7px 14px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   cursor: pointer;
+}
+
+/*
+ * 父卡向下接分支列表的主干：从标签色条底端起笔、与色条同心，视觉上像色条自然向下延伸。
+ * 不再画横穿色条的横臂（横臂会从色条腰部穿过去，看起来像色条被切了一刀）。
+ */
+.familyBranched .familyHead::after {
+  content: '';
+  position: absolute;
+  top: calc(50% + 12px);
+  bottom: -4px;
+  left: 15px;
+  width: 1px;
+  background: var(--dsw-alias-border-l3);
+  pointer-events: none;
 }
 
 .familyHead:hover {
@@ -772,8 +788,9 @@
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  margin-left: 26px;
-  padding: 4px 28px 4px calc(14px + var(--fork-indent, 0px));
+  /* 15px = 色条左缘 14px + 色条半宽，使分支竖线与色条、父卡主干同轴。 */
+  margin-left: 15px;
+  padding: 4px 28px 4px calc(25px + var(--fork-indent, 0px));
   cursor: pointer;
 }
 
@@ -783,8 +800,8 @@
   top: 0;
   bottom: 0;
   left: var(--fork-indent, 0px);
-  width: 0.5px;
-  background: var(--dsw-alias-border-l2);
+  width: 1px;
+  background: var(--dsw-alias-border-l3);
 }
 
 .branchRow::after {
@@ -792,13 +809,24 @@
   position: absolute;
   top: 50%;
   left: var(--fork-indent, 0px);
-  width: 9px;
-  height: 0.5px;
-  background: var(--dsw-alias-border-l2);
+  width: 25px;
+  height: 1px;
+  background: var(--dsw-alias-border-l3);
 }
 
-.branchRow:last-child::before {
+.branchRow:last-child::before,
+.branchRow:last-of-type::before {
   bottom: 50%;
+}
+
+/* 有子节点的分支行：从横臂末端向下接子行，避免深度 > 2 时子线悬空。 */
+.branchStem {
+  position: absolute;
+  top: 50%;
+  bottom: 0;
+  width: 1px;
+  background: var(--dsw-alias-border-l3);
+  pointer-events: none;
 }
 
 .branchRow:hover {
@@ -1515,6 +1543,12 @@
 
 .primaryButton:hover {
   opacity: 0.9;
+}
+
+.confirmTagButton {
+  flex: none;
+  width: 100%;
+  margin-top: 8px;
 }
 
 .ghostButton {

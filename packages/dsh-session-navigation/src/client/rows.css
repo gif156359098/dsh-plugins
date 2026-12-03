@@ -20,50 +20,13 @@
   z-index: 1;
 }
 
-/*
- * 官方行尾的时间/标签都在 rowResting 里，而官方在 hover 时隐藏 rowResting、显示 rowActions。
- * 标签只在 hover 时出现：默认藏起 badge；hover 时把承载 badge 的 rowResting 重新显示，
- * 并藏掉同一容器里的时间/置顶，避免和行尾操作抢空间。
- */
-[data-row-key^='session:'] [data-session-navigation='row-badges'] {
-  display: none;
-}
-
-[data-row-key^='session:']:hover [data-context-menu-trigger] {
-  display: none;
-}
-
-@media (hover: hover) {
-  [data-row-key^='session:']:hover [data-session-navigation='row-badges'] {
-    display: inline-flex;
-  }
-
-  [data-row-key^='session:']:hover span:has(> [data-slot] [data-session-navigation='row-badges']) {
-    display: inline-flex;
-  }
-
-  [data-row-key^='session:']:hover
-    span:has(> [data-slot] [data-session-navigation='row-badges'])
-    > :not([data-slot]) {
-    display: none;
-  }
-}
-
-html[data-input-modality='keyboard']
-  [data-row-key^='session:']:focus-within
-  [data-session-navigation='row-badges'] {
-  display: inline-flex;
-}
-
-html[data-input-modality='keyboard']
-  [data-row-key^='session:']:focus-within
-  span:has(> [data-slot] [data-session-navigation='row-badges']) {
-  display: inline-flex;
-}
-
 /* 工作集筛选只隐藏会话行，不删官方 DOM，切回「全部」立即恢复。 */
 [data-row-key^='session:'].dsn-row-filtered {
   display: none !important;
+}
+
+html[data-dsn-hide-row-menu='true'] [data-row-key^='session:'] [data-context-menu-trigger] {
+  display: none;
 }
 
 /*

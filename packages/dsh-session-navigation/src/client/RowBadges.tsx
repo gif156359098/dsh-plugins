@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { useNavigation, useSource } from './store.js'
 import type { NavigationStore } from './store.js'
-import { TagChip } from './TagChip.js'
 import styles from './badges.module.css'
 
 interface RawSession {
@@ -21,12 +20,14 @@ export interface RowBadgesInjected {
   readonly sessions: { getSnapshot(): SessionListLike; subscribe(listener: () => void): () => void }
   readonly showTags: boolean
   readonly config: ConfigForm<{ showTags?: boolean }>
+  readonly t: (key: string) => string
 }
 
 /**
- * 侧栏行尾的轻量徽标：只在 hover / 键盘聚焦时出现标签。
+ * 侧栏会话行的屏幕阅读器标签文案。
  *
- * 子会话计数与分支弹层已移除——行尾空间紧张，分支导航统一放在会话地图里。
+ * 视觉上的标签只由左侧色条和 tag-tooltip 承载；这里保留一条视觉隐藏文本，
+ * 让读屏和键盘用户仍能读到标签名与来源，不再占用行尾宽度。
  */
 export function RowBadges({
   sessionId,
@@ -34,6 +35,7 @@ export function RowBadges({
   sessions,
   showTags,
   config,
+  t,
 }: RowBadgesInjected & { sessionId: string }) {
   const list = useSource(sessions)
   const snap = useNavigation(store)
@@ -50,8 +52,8 @@ export function RowBadges({
     assignment === undefined ? undefined : snap.defs.find((tag) => tag.id === assignment.tagId)
   if (!tagsOn || def === undefined || assignment === undefined) return null
   return (
-    <span className={styles.rowBadges} data-session-navigation="row-badges">
-      <TagChip def={def} confidence={assignment.confidence} source={assignment.source} />
+    <span className={styles.srOnly} data-session-navigation="row-badges">
+      {def.label}，{assignment.source === 'auto' ? t('map.autoTag') : t('map.manualTag')}
     </span>
   )
 }

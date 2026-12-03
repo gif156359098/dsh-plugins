@@ -18,6 +18,7 @@ export const name = 'dsh-session-navigation'
 export const Config = z.object({
   autoClassify: markVolatile(z.boolean().default(true)),
   showTags: markVolatile(z.boolean().default(true)),
+  showRowMenu: markVolatile(z.boolean().default(true)),
   // 兼容旧配置：侧栏行尾分支计数已移除，保留字段只为接受已保存的 showBranchCount。
   showBranchCount: markVolatile(z.boolean().default(false)),
 })
@@ -25,6 +26,7 @@ export const Config = z.object({
 export interface SessionNavigationSettings {
   autoClassify: Volatile<boolean | undefined>
   showTags: Volatile<boolean | undefined>
+  showRowMenu?: Volatile<boolean | undefined>
   showBranchCount?: Volatile<boolean | undefined>
 }
 

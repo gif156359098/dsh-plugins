@@ -331,6 +331,7 @@ function SessionLine({
   active,
   root,
   depth = 1,
+  hasChildren = false,
   onSelect,
   onOpen,
   defs,
@@ -340,6 +341,7 @@ function SessionLine({
   active: boolean
   root?: boolean
   depth?: number
+  hasChildren?: boolean
   onSelect: () => void
   onOpen: () => void
   defs: ReturnType<typeof tagMapOf>
@@ -378,6 +380,14 @@ function SessionLine({
       <SubagentBadge row={row} t={t} />
       {def !== undefined && <TagChip def={def} className={styles.branchTag} />}
       <span className={styles.branchTime}>{formatRelative(row.updatedAt, t)}</span>
+      {hasChildren && (
+        <span
+          className={styles.branchStem}
+          style={{ left: depth * 14 }}
+          data-map-branch-stem=""
+          aria-hidden="true"
+        />
+      )}
     </div>
   )
 }
@@ -402,6 +412,7 @@ function FamilyCard({
   // family.all 含嵌套 fork；只去掉根自己，子智能体已在数据层排除。
   const forks = family.all.slice(1)
   const byId = new Map(family.all.map((row) => [row.id, row]))
+  const parentIds = new Set(forks.map((row) => row.parentId))
   const depthOf = (row: SessionRow): number => {
     let depth = 0
     let current: SessionRow | undefined = row
@@ -421,7 +432,7 @@ function FamilyCard({
     family.root.tag === undefined ? 0 : Math.round(family.root.tag.confidence * 100)
   return (
     <div
-      className={`${styles.family} ${activeId === family.root.id ? styles.familyActive : ''}`}
+      className={`${styles.family} ${forks.length > 0 ? styles.familyBranched : ''} ${activeId === family.root.id ? styles.familyActive : ''}`}
       data-family-id={family.root.id}
       data-family-title={family.root.title}
       data-family-children={forks.length}
@@ -507,6 +518,7 @@ function FamilyCard({
               t={t}
               active={activeId === child.id}
               depth={depthOf(child)}
+              hasChildren={parentIds.has(child.id)}
               onSelect={() => onSelect(child.id)}
               onOpen={() => onOpen(child.id)}
               defs={defs}
@@ -1228,6 +1240,7 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
             <button
               type="button"
               className={styles.archivedToggle}
+              data-map-archived-toggle=""
               onClick={() => store.setFilter({ showArchived: !snap.filters.showArchived })}
             >
               <IconArchive />
@@ -1478,6 +1491,27 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
                       {t('map.reason')}：{active.tag.reason}
                     </div>
                   )}
+                  {active.tag.source === 'auto' && (
+                    <>
+                      {active.tag.confidence < 0.8 && (
+                        <div className={styles.reason} data-auto-tag-hint="">
+                          {t('map.pendingHint')}
+                        </div>
+                      )}
+                      <button
+                        className={`${styles.primaryButton} ${styles.confirmTagButton}`}
+                        type="button"
+                        data-tag-confirm=""
+                        onClick={() => {
+                          if (active.tag !== undefined) {
+                            void store.setTag(active.id, active.tag.tagId)
+                          }
+                        }}
+                      >
+                        {t('map.confirmTag')}
+                      </button>
+                    </>
+                  )}
                 </>
               )}
               <div className={styles.tagRow} style={{ marginTop: 9 }}>
@@ -1677,23 +1711,6 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
                 }}
               >
                 {t('map.back')}
-              </button>
-            </div>
-            <div className={styles.inspectorSection}>
-              <div className={styles.inspectorLabel}>
-                <span>{t('map.autoTag')}</span>
-                <IconSpark />
-              </div>
-              <div className={styles.reason} style={{ marginTop: 0 }}>
-                {t('map.resetHint')}
-              </div>
-              <button
-                className={styles.ghostButton}
-                type="button"
-                style={{ marginTop: 8, width: '100%' }}
-                onClick={() => void store.resetAuto()}
-              >
-                {t('map.resetAuto')}
               </button>
             </div>
             {snap.offline && <div className={styles.reason}>{t('map.offline')}</div>}

@@ -1,0 +1,61 @@
+.tooltip {
+  position: fixed;
+  z-index: 1000;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 3px 7px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-tooltip-bg);
+  color: var(--dsw-alias-tooltip-label);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  pointer-events: none;
+  /* 浮在会话行框外，需要一点投影把它和下面的行拉开层次。 */
+  box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
+}
+
+.tooltip[data-visible='true'] {
+  display: inline-flex;
+  animation: tag-tooltip-in 120ms ease;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tag-color, var(--dsw-alias-label-tertiary));
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes tag-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip[data-visible='true'] {
+    animation: none;
+  }
+}

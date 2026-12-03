@@ -29,6 +29,8 @@ import { Palette } from './Palette.js'
 import { ConfigCard, type NavigationConfig } from './ConfigCard.js'
 import { RowBadges } from './RowBadges.js'
 import { installRowDecorator } from './row-decorator.js'
+import { installTagTooltip } from './tag-tooltip.js'
+import { installRowMenuVisibility } from './row-menu.js'
 import { installSidebarFilter } from './sidebar-filter.js'
 import { NS, en, zh } from './locales.js'
 import { NavigationStore } from './store.js'
@@ -123,6 +125,11 @@ export function apply(ctx: ClientContext): void {
     () => installRowDecorator(store, ctx.sessions.list),
     'dsh-session-navigation: row bars',
   )
+  ctx.effect(() => installTagTooltip(store, configScope, t), 'dsh-session-navigation: tag tooltip')
+  ctx.effect(
+    () => installRowMenuVisibility(configScope),
+    'dsh-session-navigation: row menu visibility',
+  )
   ctx.effect(
     () => installSidebarFilter(store, ctx.sessions.list, ctx.workspaces.list, t),
     'dsh-session-navigation: sidebar filter',
@@ -171,6 +178,7 @@ export function apply(ctx: ClientContext): void {
           sessions: ctx.sessions.list,
           showTags: true,
           config: configScope,
+          t,
         }),
       },
       RowBadges,
@@ -228,7 +236,7 @@ export function apply(ctx: ClientContext): void {
         name: 'plugins.bundle.config',
         key: '@gif156359098/dsh-session-navigation',
         locale: NS,
-        inject: () => ({ scope: configScope, store, t }),
+        inject: () => ({ scope: configScope, store, shortcuts: ctx.shortcuts, t }),
       },
       ConfigCard,
     ),

@@ -18,7 +18,9 @@ const PAIRS: readonly (readonly [string, string])[] = [
   ['Palette.tsx', 'palette.module.css'],
   ['RowBadges.tsx', 'badges.module.css'],
   ['TagChip.tsx', 'badges.module.css'],
+  ['tag-tooltip.ts', 'tag-tooltip.module.css'],
   ['ConfigCard.tsx', 'config.module.css'],
+  ['KeybindingField.tsx', 'config.module.css'],
   ['TagManager.tsx', 'config.module.css'],
 ]
 const cssFiles = [...new Set(PAIRS.map(([, css]) => css))]
