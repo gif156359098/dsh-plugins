@@ -59,6 +59,7 @@
   已删除，勿引用）；npm 上架计划在插件稳定且 DSH 官方出正式稳定版后启动。开发期跨电脑同步用
   `pnpm pack:local`（打包插件 → `dist-tgz/`，git-ignored）+ `pnpm install:local`（从 tarball
   安装、同版本强制重装）；正式分发用 git 直装（`scripts/publish-git.mjs` → `release/<pkg>` 分支）。
+- **打包内容由 package.json 的 `files` 决定，别漏 `docs`**：各插件 `README.md` 用 `./docs/images/*.png` 引用截图，`docs` 不在 `files` 里时 tarball 就没有图（README 显示破图）。现行 `files`＝`locale/*.json, lib, docs, src, cordis.patch.yml, icon.svg`（`README.md`/`package.json` 由 npm 自动收录）。改完可用 `npm pack --dry-run --json` 在包目录核对 `docs/images/*` 是否进包。
 - **废弃插件一律 `git mv` 归档到 `packages-archived/`**：归档目录不纳入 pnpm workspace（根
   install/build/typecheck/test 自动排除）；package.json 保留 `dsh.retired` 标记
   （`scripts/lib/package-discovery.mjs` 令打包/安装/发布脚本自动跳过，显式指定时警告后仍可执行）；

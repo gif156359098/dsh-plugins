@@ -13,6 +13,7 @@
   "files": [
     "locale/*.json",
     "lib",
+    "docs",
     "src",
     "cordis.patch.yml",
     "icon.svg"
