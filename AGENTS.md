@@ -3,7 +3,7 @@
 > 优先级：本文件 > 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
 > **规则分三层，别把取证过程塞进每轮上下文**：本文件＝现行规则（始终在上下文，与全局
 > `~/.dsh/AGENTS.md` 共享 65,536 B 预算，写爆会让全局那份被整份丢弃）；
-> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（80 条一行式结论，按需 grep）；
+> [`docs/lessons-index.md`](docs/lessons-index.md)＝**症状 → 规则速查**（82 条一行式结论，按需 grep）；
 > [`docs/lessons-history.md`](docs/lessons-history.md)＝完整现场（命令 / 日志 / 被推翻的旧结论）。
 > **新教训三步走**：① 改变了做法 → 改下面的规则小节；② 一行「症状 → 规则」→ 索引；③ 现场细节 → 归档。
 
@@ -28,6 +28,21 @@
   **装完刷新客户端页面**——2026-09-29 实测宿主会认 profile 变更自行重载插件树（`__DSH_BOOT__.entries` 74→75），
   但已打开的页面只在启动时读过一次 `__DSH_BOOT__`，不刷新拿不到新 client 半；仍未生效再重启客户端），或定点替换 `$DSH_HOME/profiles/<name>/node_modules/<pkg>/lib/`（**NTFS 硬链接，先删再拷**；
   `Copy-Item` 必须加 `-ErrorAction Stop` 并断言字节数，非终止错误会把失败演成成功）。
+- **全局快捷键的 `regions` 决定「要不要先点一下输入框」**：官方 keyboard 适配器只把焦点在
+  `input/textarea/select/[contenteditable]` 里判成 `editable`，焦点在对话正文/页面任意处一律 `page`、
+  在 `.xterm` 里是 `terminal`。只声明 `regions: ['editable']`（或在 resolve 里硬判 `region !== 'editable'`
+  就 pass）= 用户必须先点输入框才触发。做法：`regions: ['page','editable']`，只在 `terminal` 让路；
+  命令没有目标元素 ⇒ 目标会话要自己解析（当前主视图会话 `retainedBy.mainView` → 最近获得焦点的会话 →
+  首个会话）。样板 `packages/dsh-quick-phrases/src/client/{index.ts,target-session.ts}`。
+- **浮层（overlay/面板/对话框）抢走焦点后要把键盘还给 composer，必须「先恢复 DOM Range，再调官方
+  `SessionInput.focus()`」，且要在浮层已卸载之后**：官方 `focus()` 是
+  `rootElement.focus({preventScroll:true}); editor.focus()`，前一步会让浏览器把 DOM 光标落到可编辑区
+  **开头**，Lexical 的 `onSelectionChange` 把它采纳成 offset 0，后一步只能 clone 这 0（现象＝「Esc 关闭面板
+  后光标跳回开头」；只调 `editor.focus()` 反而保得住，但那不是官方契约）。可用顺序：浮层打开、焦点被抢走
+  **之前**记下 `window.getSelection().getRangeAt(0).cloneRange()` + 当时纯文本（`selectionchange` 里持续抓也
+  可以），关闭并卸载后 `removeAllRanges()/addRange(saved)` 再调官方 `focus()`；**草稿被浮层改过就不要恢复
+  旧 Range**（偏移已失效）。样板 `packages/dsh-quick-phrases/src/client/caret-memory.ts`，钉子
+  `scripts/probes/quick-phrases.mjs` ⑧⑨ 段（`caretBeforeShortcut` / `escCaret` 的正文 offset 必须相等且 >0）。
 - 改完必须 `pnpm build && pnpm typecheck`，提交前 `pnpm lint && pnpm format` 须通过；
   改动符号前先用 grep 确认测试没有依赖它。`pnpm test`（vitest）在 DSH 沙箱内因 fork/exec EPERM 跑不了，
   需在普通终端执行；根 `pnpm test` 并行偶发假失败（本机资源竞争），先串行复跑再判定。
@@ -146,6 +161,10 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
   启动 → 点「选择工作区」→ 选工作区 → 打开一个**有历史**的会话 → 之后复用该 `--profile`。
 - **新 profile 打开的是"空白新会话"**（`[data-conversation-scroll]` 在、`[data-chat-flow-key]` 为 0）：
   场景脚本必须显式判断并给出原因，否则会把"没会话"误判成"功能失效"。
+- **点「新建会话」不一定真的新建**：DSH 会**复用已存在的空会话**（点击前后 `~/.dsh/sessions/<workspace>/`
+  目录 mtime 全不变，只有 `~/.dsh/storages/session_projcache/sessions/<id>.json` 被写）⇒ 复用来的草稿带着
+  它当年的历史事件，拿它的状态当"新会话默认值"的证据会被骗。**要断言新会话的默认值，必须按会话 id 变化证明确实新建**；
+  做不到就退回产物级探针（直接 `import` 包的 `lib/index.js`）+ 单测。
 - **页面是异步渲染的**：CLI 默认先等外壳就绪；刚导航完就读 `document.body.innerText` 会撞 null。
 - **场景假设 UI 处于可达状态**：拿不到目标元素时场景**返回诊断**（如 `visibleTitles`）而不是干等超时。
 - **冻结/卡顿类复现必须用真实可见窗口**（`--headful`）：headless 复现不了 browser 进程自旋与真实拖拽卡顿，
@@ -382,7 +401,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
 
 ## 教训记录（结论速查已外置）
 
-**80 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
+**82 条教训在 [`docs/lessons-index.md`](docs/lessons-index.md)**（一行一条的「症状 → 规则」，
 **不进上下文**）。本节只保留入口与维护规则：
 
 - **什么时候去读**：出现"冻结 / 卡顿、滚动位置漂移、功能静默失效（无报错但全灭）、插件没注册 / 没生效、
