@@ -21,13 +21,17 @@
   （表现：`SlotMap` 全空、`does not satisfy the constraint 'never'`、`[BRAND]` 品牌类型缺失）。
   做法是按官方 0.2.3 的 d.ts 在本地补声明（样板 `packages/dsh-subagent-info/src/client/session-panel-slots.ts`），
   运行时由宿主提供真实实现、构建期官方包全 external。
-- client 改动 → `pnpm build` 自动热更；host 改动 → 重启 `dsh web`（路由注册在进程内存里）。
+- 开发期日常改代码用 `pnpm dev`（watch 重建 + 同步进 desktop profile 已装目录，见下方「快速调试：pnpm dev」）；client 半改完刷新页面/HMR，host 半需重组（插件页开关或 agent 调 `set_plugin`）。发布/验收仍走 `pnpm build` / `pnpm pack:local && pnpm install:local*`。
   运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`
   （官方桌面客户端跑 `desktop` profile，用 `pnpm install:local:desktop`——该 profile 被 Electron 应用独占，
   官方 CLI 硬编码拒绝、官方 GUI 又拒收 `file:` 规格，脚本自动走「直接模式」自写依赖/bundles 再 pnpm install；
   **装完刷新客户端页面**——2026-09-29 实测宿主会认 profile 变更自行重载插件树（`__DSH_BOOT__.entries` 74→75），
   但已打开的页面只在启动时读过一次 `__DSH_BOOT__`，不刷新拿不到新 client 半；仍未生效再重启客户端），或定点替换 `$DSH_HOME/profiles/<name>/node_modules/<pkg>/lib/`（**NTFS 硬链接，先删再拷**；
   `Copy-Item` 必须加 `-ErrorAction Stop` 并断言字节数，非终止错误会把失败演成成功）。
+- **快速调试：`pnpm dev`（开发期热同步）**：常驻监听 `packages/*/src`、`locale`、`icon.svg`，改动即用该包 `scripts/build.mjs` 秒级重建，并把 `lib/`+`locale`+`icon.svg` **先删再拷**同步进 `$DSH_HOME/profiles/desktop/node_modules/<pkg>/`（绕开 pnpm 硬链接），**不做** `pack`/`pnpm install`。
+  **为何不用目录链接安装**：实测 `install_bundle(本地目录)` 对"有依赖的构建插件"会踩 DSH 加载器依赖解析缺陷（`ENOENT .../node_modules/node_modules`，`application=failed`），无依赖插件才正常；故保留 tarball 拷贝结构改用拷贝同步。
+  **生效**：client 半刷新页面（Client HMR 可能已自动推）；**host 半文件变化 HMR 不会自动重组**，需插件页把该插件关→开，或让 agent 执行 `set_plugin`（entryId 形如 `include:<patchId>`，免重启）。
+  **范围**：只同步代码产物；改 `package.json`（依赖/exports/`dsh`）或新增包仍要 `pnpm pack:local && pnpm install:local:desktop`。`pnpm dev --once` 可只跑一次，`--filter <名>` 只处理匹配包。样板 `scripts/dev.mjs`。
 - **全局快捷键的 `regions` 决定「要不要先点一下输入框」**：官方 keyboard 适配器只把焦点在
   `input/textarea/select/[contenteditable]` 里判成 `editable`，焦点在对话正文/页面任意处一律 `page`、
   在 `.xterm` 里是 `terminal`。只声明 `regions: ['editable']`（或在 resolve 里硬判 `region !== 'editable'`
