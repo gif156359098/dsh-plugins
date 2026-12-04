@@ -7,6 +7,7 @@ import { DEFAULT_ORDER } from '../src/client/order.js'
 function fakeScope(
   options: {
     order?: unknown
+    defaultTeam?: unknown
     user?: Record<string, unknown>
     status?: string
     writable?: boolean
@@ -14,12 +15,18 @@ function fakeScope(
     acceptUnset?: boolean
   } = {},
 ) {
-  const state = {
+  const state: {
+    status: string
+    value: Record<string, unknown>
+    user: Record<string, unknown>
+    writable: boolean
+  } = {
     status: options.status ?? 'ready',
     value: { order: options.order ?? [...DEFAULT_ORDER] },
     user: options.user ?? {},
     writable: options.writable ?? true,
   }
+  if (options.defaultTeam !== undefined) state.value.defaultTeam = options.defaultTeam
   const listeners = new Set<() => void>()
   const calls: { field: string; value?: unknown }[] = []
   const scope: SeatSettingsScopeLike = {
@@ -45,7 +52,11 @@ function fakeScope(
         const nextUser = { ...state.user }
         delete nextUser[field]
         state.user = nextUser
-        state.value = { order: [...DEFAULT_ORDER] }
+        // 官方 unset 让该字段回到组合层默认：order 回默认排列，defaultTeam 直接消失。
+        const nextValue = { ...state.value }
+        if (field === 'order') nextValue.order = [...DEFAULT_ORDER]
+        else delete nextValue[field]
+        state.value = nextValue
         for (const listener of listeners) listener()
       }
       return accepted
@@ -181,6 +192,91 @@ describe('createSeatCardModel', () => {
     const model = createSeatCardModel(scope)
     expect(model.getSnapshot().ready).toBe(false)
     model.move(0, 1)
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+
+  it('团队默认值：未设置时按出厂默认（关）展示', () => {
+    const { scope } = fakeScope()
+    const snapshot = createSeatCardModel(scope).getSnapshot()
+    expect(snapshot.team).toBe(false)
+    expect(snapshot.committedTeam).toBe(false)
+    expect(snapshot.teamOverridden).toBe(false)
+    expect(snapshot.teamDirty).toBe(false)
+  })
+
+  it('团队默认值：设置里为 true 时展示为开，且不算脏', () => {
+    const { scope } = fakeScope({
+      defaultTeam: true,
+      user: { defaultTeam: true },
+    })
+    const snapshot = createSeatCardModel(scope).getSnapshot()
+    expect(snapshot.team).toBe(true)
+    expect(snapshot.teamOverridden).toBe(true)
+    expect(snapshot.dirty).toBe(false)
+  })
+
+  it('setTeam 只改暂存态并置 teamDirty（顺序字段不受影响）', () => {
+    const { scope } = fakeScope()
+    const model = createSeatCardModel(scope)
+    model.setTeam(true)
+    const snapshot = model.getSnapshot()
+    expect(snapshot.team).toBe(true)
+    expect(snapshot.committedTeam).toBe(false)
+    expect(snapshot.teamDirty).toBe(true)
+    expect(snapshot.orderDirty).toBe(false)
+    expect(snapshot.dirty).toBe(true)
+  })
+
+  it('setTeam 改回原值后不再算脏', () => {
+    const { scope } = fakeScope()
+    const model = createSeatCardModel(scope)
+    model.setTeam(true)
+    model.setTeam(false)
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+
+  it('两个字段同时改动时，保存只写各自真正改过的字段', async () => {
+    const { scope, calls } = fakeScope()
+    const model = createSeatCardModel(scope)
+    model.move(0, 1)
+    model.setTeam(true)
+    await model.save()
+    expect(calls).toEqual([
+      { field: 'order', value: ['effort', 'model', 'team'] },
+      { field: 'defaultTeam', value: true },
+    ])
+    const snapshot = model.getSnapshot()
+    expect(snapshot.status).toBe('saved')
+    expect(snapshot.dirty).toBe(false)
+    expect(snapshot.team).toBe(true)
+  })
+
+  it('只改团队默认值时，保存不重复写 order', async () => {
+    const { scope, calls } = fakeScope()
+    const model = createSeatCardModel(scope)
+    model.setTeam(true)
+    await model.save()
+    expect(calls).toEqual([{ field: 'defaultTeam', value: true }])
+  })
+
+  it('恢复团队默认调 unset 并回到出厂值', async () => {
+    const { scope, calls } = fakeScope({
+      defaultTeam: true,
+      user: { defaultTeam: true },
+    })
+    const model = createSeatCardModel(scope)
+    expect(model.getSnapshot().teamOverridden).toBe(true)
+    await model.resetTeam()
+    expect(calls).toEqual([{ field: 'defaultTeam' }])
+    expect(model.getSnapshot().team).toBe(false)
+    expect(model.getSnapshot().teamOverridden).toBe(false)
+  })
+
+  it('不可写时 setTeam 无效', () => {
+    const { scope } = fakeScope({ writable: false })
+    const model = createSeatCardModel(scope)
+    model.setTeam(true)
+    expect(model.getSnapshot().team).toBe(false)
     expect(model.getSnapshot().dirty).toBe(false)
   })
 

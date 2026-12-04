@@ -91,6 +91,33 @@
   line-height: 1.5;
 }
 
+/* 布尔字段行（官方同构）：整行是可点击的 label，复选框 + 字段名。
+   几何与 token 照 dsh-turn-status 配置卡片里的同一个类。 */
+.checkRow {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.checkRow input {
+  margin: 0;
+  accent-color: var(--dsw-alias-button-info-fill);
+  cursor: pointer;
+}
+
+.checkRow input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* 行列表：一行一个控件，行间 hairline 分隔（官方字段行的同一套几何）。 */
 .rows {
   display: flex;

@@ -1,5 +1,5 @@
 /**
- * 配置卡片：控件顺序（形态 B —— 按住六点手柄拖拽排序）。
+ * 配置卡片：控件顺序（形态 B —— 按住六点手柄拖拽排序）+ 新会话默认启用团队协作。
  *
  * 官方配置表单同构（照 dsh-turn-status 的 StatusCard 范式）：无卡片外壳、
  * 字段行之间 0.5px hairline、页脚只有 [失败提示][保存]；没有「放弃修改」——
@@ -142,6 +142,10 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
         dirty: state.dirty,
         status: state.status,
         committed: state.committed,
+        team: state.team,
+        committedTeam: state.committedTeam,
+        teamOverridden: state.teamOverridden,
+        teamDirty: state.teamDirty,
       })}
     >
       {!state.writable && (
@@ -220,6 +224,36 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
             )
           })}
         </div>
+      </div>
+      <div className={css.field} data-seat-team-card="">
+        <div className={css.head}>
+          <label className={css.checkRow} htmlFor="dms-default-team">
+            <input
+              id="dms-default-team"
+              type="checkbox"
+              data-seat-team-enabled={state.team ? 'true' : 'false'}
+              checked={state.team}
+              disabled={!editable}
+              onChange={(event) => model.setTeam(event.target.checked)}
+            />
+            {t('card.defaultTeam')}
+          </label>
+          {state.teamOverridden && (
+            <span className={css.badges}>
+              <span className={css.badge}>{t('card.overridden')}</span>
+              <button
+                type="button"
+                className={css.reset}
+                data-seat-team-reset=""
+                disabled={!editable}
+                onClick={() => void model.resetTeam()}
+              >
+                {t('card.reset')}
+              </button>
+            </span>
+          )}
+        </div>
+        <p className={css.hint}>{t('card.defaultTeamHint')}</p>
       </div>
       <div className={css.footer}>
         {state.status === 'error' && (

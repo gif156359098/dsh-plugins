@@ -20,3 +20,18 @@ export function markVolatile<T>(schema: T): T {
   const mark = (schema as { volatile?: unknown }).volatile
   return typeof mark === 'function' ? (mark as (this: T) => T).call(schema) : schema
 }
+
+/**
+ * 读 volatile 布尔字段（兼容降级成裸值的形态）。
+ *
+ * 带 volatile 标记时字段是 `Volatile<T>`（要 `.get()`）；宿主 schemastery 太旧时
+ * 降级成裸值（见 {@link markVolatile}）。两种形态都要读得懂。
+ * @param value - schema 解析出的字段值
+ * @param fallback - 既不是 Volatile 也不是布尔时的兜底
+ * @returns 布尔值，或兜底值
+ */
+export function readBooleanField(value: unknown, fallback: boolean): boolean {
+  const getter = (value as { get?: unknown } | undefined)?.get
+  const raw = typeof getter === 'function' ? (getter as () => unknown).call(value) : value
+  return typeof raw === 'boolean' ? raw : fallback
+}

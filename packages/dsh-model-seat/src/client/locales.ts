@@ -56,6 +56,8 @@ export const zh = {
   'card.item.model': '模型',
   'card.item.effort': '推理等级',
   'card.item.team': '团队协作',
+  'card.defaultTeam': '新会话默认启用团队协作',
+  'card.defaultTeamHint': '只影响此后新建的会话；已有会话保留各自的选择。',
   'card.overridden': '已覆盖',
   'card.reset': '恢复默认',
   'card.save': '保存',
@@ -133,6 +135,9 @@ export const en = {
   'card.item.model': 'Model',
   'card.item.effort': 'Reasoning effort',
   'card.item.team': 'Team mode',
+  'card.defaultTeam': 'Enable Team mode in new sessions',
+  'card.defaultTeamHint':
+    'Applies to sessions created from now on; existing sessions keep their own choice.',
   'card.overridden': 'Overridden',
   'card.reset': 'Reset to default',
   'card.save': 'Save',
