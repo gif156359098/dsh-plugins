@@ -79,8 +79,7 @@
 - **host 侧注册"进程级资源"（webServer 路由…）一律挂到 fiber 的 effect scope**：官方
   `webServer.register()` **返回注销函数**，裸调用丢掉返回值时，fiber 卸载（profile 产物一替换就热重载）
   **不会**撤销注册 ⇒ 新 fiber 注册同一路径撞 `webserver: duplicate exact route "…"`，该 entry 激活失败，
-  旧路由却留在进程里成僵尸（现场特征：`GET /usage-stats/config` 仍 200、`POST …/summary` 回
-  `usage-stats service unavailable`、`session/event` 记账静默停摆）。写法同官方
+  旧路由却留在进程里成僵尸（现场特征：旧路由仍返回 200、服务端回 unavailable、记账静默停摆）。写法同官方
   （dsh-client-hmr / dsh-host-open-in-app）：`ctx.effect(() => ctx.webServer.register({…}), '<label>')`。
   **两条配套事实**：① **从旧代码热重载到新代码那一次必然撞车**（旧 fiber 的路由清不掉）⇒ 修好也要
   **重启宿主**才干净生效；② `connection.fetch.register`（input-history 用）不受影响——官方内部已经
@@ -196,9 +195,8 @@ node scripts/browser-probe.mjs --script scripts/probes/conversation-window.mjs  
   （docs/ 下历史计划文档除外）。
 - **样式一律 CSS Modules（`.module.css`）+ 构建期 lightningcss 编译**（官方 dsh-css 同构：
   `[hash]_[local]` 哈希类名 + `data-plugin-css` 去重注入 + 类名映射）；禁止手写 CSS 字符串常量 +
-  `ensureCardStyles()` 式手动注入。注入到**任意 Document root** 的全局样式（如 fold-bar）走非 module
-  `.css` + `cssModules: false` 分支（类名不哈希、仅全局注入），见
-  `packages-archived/dsh-turn-fold/src/client/fold-bar.css`。
+  `ensureCardStyles()` 式手动注入。注入到**任意 Document root** 的全局样式走非 module
+  `.css` + `cssModules: false` 分支（类名不哈希、仅全局注入）。
 - **CSS Modules 的 hash 必须以包为命名空间**：`packages/<包>/scripts/css-modules.mjs` 的 `filename` 用 `pkgId + '/' + fileId`（不是 basename）；否则不同包同名 `.module.css`（如 quick-phrases 与 turn-status 的 `dialog.module.css`）编译出同一 `[hash]_[local]`，后加载包会静默覆盖前一个包的类样式（2026-11-07 实锤：官方 Modal 被 turn-status 旧式 shell 的 padding:20px / border:1px / gap:12px 污染）。
 - 删类/删变量后必须 grep 残留引用：CSS Modules 类名引用 typecheck 抓不到（残留 `styles.input` 渲染成
   `className="undefined"`、删 `open` 后静默解析成全局 `window.open`）——"没报错"≠"没用到"。
@@ -248,14 +246,8 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    （静默、无异常、typecheck 不报）；读值一律 `.get()` 并兜底 schema 默认。
 2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
    - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css` +
-     `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` +
-     `settings-card.tsx`）、`packages-archived/dsh-usage-stats`（`usage-card.module.css` + `usage-card.tsx`）
-   - 弹窗类：`packages-archived/dsh-mcp-manager`（已归档）的 `McpDialog.tsx` + `mcp-dialog.module.css`（官方 Modal 的
-     可滚动消费者范式，见下条 11）、`McpTestDialog.tsx`、`TestResultView.tsx` + `test-result.module.css`；
-     `dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`；
-     `packages-archived/dsh-usage-stats`（已归档）按组件拆 `usage-card/trigger/dashboard/charts.module.css`
-     （recharts 第三方类用 `:global(...)` 包裹）
-   - 全局样式参考：`packages-archived/dsh-turn-fold/src/client/fold-bar.css`（非 module，类名不哈希）
+     `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` + `settings-card.tsx`）。
+   - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`（官方 Modal 的可滚动消费者范式，见下条 11）。
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
    - 表单容器：`.form { flex-direction: column; display: flex }`（**无边框、无底色、无圆角**）
    - 字段行：`.field { gap: 6px; padding: 12px 0; display: flex }`；`.field + .field` 用
@@ -292,10 +284,7 @@ var(--dsw-alias-button-info-fill)`
    自己的 `.module.css` 只写布局 + 必要的几何对齐。**动效要挂到官方自有 DOM 节点上时组件用不上**
    （它只能渲染自己的 span）——此时逐字镜像它的 CSS，自己写 `data-text-shimmer` 与
    `--dsh-text-shimmer-spread`（口径见 `docs/lessons-index.md` 2026-09-22 扫光动效条）。
-   **0.1.7-alpha.1 图标改名**：旧 `IconXxxOutline14/16`（数字 = **画布网格**，14 网格一族已整体删除）
-   → 新 `IconXxxOutlineRegular`（16 网格 / 1px 描边）与 `IconXxxOutlineMedium`（16 网格 / 1.3px 描边），
-   **尺寸改走 `size` prop**（默认 16）。迁移口径：`…Outline16` → `Regular`（画布与描边都对得上），
-   `…Outline14` → `Medium`。五个坑：
+   **图标**：用 `IconXxxOutlineRegular`（1px 描边）/ `IconXxxOutlineMedium`（1.3px 描边），**尺寸走 `size` prop**（默认 16）。五个坑：
    1. **`Input` 的 `className` 落在最外层 wrapper `<span>` 上**（原生 input 在里面）——flex 比例等
       布局写在 wrapper 上；测试里查询也要改成 `.<wrapper> input`。**行内动作按钮的稳定性不要靠类名**：
       用 `data-mcp-*` 之类自有 data 属性做测试/探针钩子（见「浏览器端自动验证」的稳定 DOM 契约）。
@@ -307,7 +296,6 @@ var(--dsw-alias-button-info-fill)`
    3. **官方 `Modal` 没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）：保留自己的焦点包装——
       打开聚焦对话框、关闭还原焦点、Tab 陷阱用 `boxRef.current.closest('[role="dialog"]')` 拿到官方对话框
       （官方自绘的关闭按钮也在陷阱内）、busy 时把 `onClose` 换成 no-op（一处同时禁用 Esc 与遮罩）。
-      样板：`packages-archived/dsh-mcp-manager/src/client/McpDialog.tsx`（尺寸/滚动契约见下条 11）。
    4. **vitest 必须 inline 官方 client-ui 包**：它们自带 `.module.css`，externalize 后交给 Node 原生 ESM
       会报 `Unknown file extension ".css"`；inline 收窄到实际用到的包名（见「UI 代码风格统一」末条）。
    5. **`StateDot`/`Tag`/`Switch` 不接受任意透传属性**（签名很窄）：别指望 `data-*` 穿透，
@@ -364,7 +352,7 @@ var(--dsw-alias-button-info-fill)`
     其中的控件加 `no-drag`；macOS（`html[data-platform='darwin']`）给红绿灯让出 100.667px。**
     两条配套事实：① **`immersive: true` 官方不认**（0.1.7-rc.1 的前端 bundle 与 slot 注册器里
     全无该字样），别指望它隐藏窗口控件；② 这类 overlay 要自带**稳定 data 契约**（类名是
-    CSS Modules 哈希），否则探针无从定位。钉子 `scripts/probes/usage-dashboard-titlebar.mjs`（已随 dsh-usage-stats 归档删除）。
+    CSS Modules 哈希），否则探针无从定位。
     **别把同一套避让套到 `main` 槽的主面板上**：Windows 主面板本身已从标题栏下方开始，再无条件加
     `--dsh-frame-top-clearance` 会重复让出一次（2026-12-02 会话地图顶部整条空白）；主面板只在
     `[data-platform='darwin']` 下补 48px 红绿灯带。
@@ -380,18 +368,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
     `@supports (height: 100dvh) { max-height: calc(100dvh - 48px) }`**：它漏掉桌面壳顶部 40px
     窗口 chrome，而 `max-height: 100%` 相对 `.root` 内边距盒解析、已经把 clearance 算进去了。
     ③ 官方 `Modal` **没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）⇒ 自己补 open 聚焦 /
-    关闭还原 / Tab 陷阱 / busy 时 onClose 换 no-op。钉子 `scripts/probes/mcp-manager-dialog.mjs`
-    （几何/滚动 17 条 + 列表行排版 4 条，共 21 条断言；该探针已随 dsh-mcp-manager 归档删除）。
-
-### 显式豁免：dsh-usage-stats 的统计页（2026-09-29 用户批准；该插件已归档，恢复维护时沿用）
-
-「所有插件 UI 必须与官方一致」对 `packages-archived/dsh-usage-stats` 的**全屏统计页**（`shell.overlay` 里那四个 tab）
-**不适用** —— 用户要求照 TokenTracker 的视觉语言重做：自有色板 `--tt-*`（emerald 品牌色，定义在
-`src/client/theme.css`，非 module 全局注入）、自有字号阶梯、明暗跟随 `body[data-ds-dark-theme]`。
-**边界**：① 该插件的**配置表单**（`usage-card.module.css`）仍必须守上面的官方 token 规则 —— 它渲染在侧栏
-「插件」页里，属于宿主页面的一部分；② 全屏 overlay 仍必须让出 Desktop 窗口 chrome（见上条 10）；
-③ 统计页样式不得出现散落硬编码色（只允许在 `theme.css` 定义 token），守卫在
-`test/card-styles.test.ts` 的「统计页样式只用 --tt-* 自定义 token」。**别照旧规则把它改回官方风格。**
+    关闭还原 / Tab 陷阱 / busy 时 onClose 换 no-op。自建 probe 断言几何/滚动与列表行排版。
 
 ### 禁止（旧风格，已废弃）
 
