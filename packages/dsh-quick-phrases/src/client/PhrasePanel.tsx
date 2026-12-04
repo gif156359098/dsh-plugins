@@ -48,6 +48,16 @@ export interface PhrasePanelProps {
   useInput: <T>(selector: (state: InputState) => T) => T
   inputActions: InputActions
   settings: ConfigForm<unknown>
+  /**
+   * 面板打开、焦点即将被搜索框抢走时记下 composer 的 caret。
+   * 由 index.ts 注入（caret-memory.ts），面板不自己碰会话作用域。
+   */
+  rememberCaret: () => void
+  /**
+   * 关闭面板后把键盘交还给 composer，并保留它上次持有的 caret。
+   * 由 index.ts 注入（内部先恢复 Range、再走官方 SessionInput.focus()）。
+   */
+  focusComposer: () => void
 }
 
 interface Row {
@@ -85,13 +95,6 @@ function loadConfig(): Promise<ApiResult<QuickPhrasesPayload>> {
   return pendingLoad
 }
 
-function focusComposer(): void {
-  const el = document.querySelector<HTMLElement>(
-    '[data-composer-seat] [contenteditable="true"], [data-composer-seat] textarea',
-  )
-  el?.focus()
-}
-
 export function PhrasePanel({
   bus,
   sessionId,
@@ -99,6 +102,8 @@ export function PhrasePanel({
   useInput,
   inputActions,
   settings,
+  rememberCaret,
+  focusComposer,
 }: PhrasePanelProps) {
   const state = useSyncExternalStore(
     (listener) => bus.subscribe(listener),
@@ -173,10 +178,13 @@ export function PhrasePanel({
       return
     }
     capturedSpan.current = inputActions.captureInsertion()
+    // 必须赶在下面那个 setTimeout 把焦点搬到搜索框之前抓：一旦焦点走了，
+    // DOM 选区就落到面板上，composer 的 Range 再也读不回来。
+    rememberCaret()
     void load()
     const timer = setTimeout(() => inputRef.current?.focus(), 0)
     return () => clearTimeout(timer)
-  }, [open, inputActions, load])
+  }, [open, inputActions, load, rememberCaret])
 
   // 点击面板与工具行按钮之外关闭。
   // 管理对话框由官方 Modal portal 到 body，DOM 上不在 panelRef 里；点击它会冒泡到
@@ -233,8 +241,10 @@ export function PhrasePanel({
   const close = useCallback(() => {
     setNotice('')
     bus.set(sessionId, false)
+    // 等面板卸载后再交还键盘：此时搜索框已经不再持有焦点，才谈得上把 caret 放回
+    // composer（focusComposer 内部会先恢复打开前的 Range，再走官方 focus()）。
     setTimeout(focusComposer, 0)
-  }, [bus, sessionId])
+  }, [bus, sessionId, focusComposer])
 
   const run = useCallback(
     (row: Row, mode: 'insert' | 'send') => {
