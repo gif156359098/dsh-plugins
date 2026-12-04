@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Quick Phrases",
-    "description": "Insert or send your most-used replies with one click, and optionally mine candidates from recent inputs."
+    "description": "Insert or send your most-used replies with one click, and optionally mine candidates from recent inputs.",
+    "detail": "docs/DETAIL.md"
   }
 }

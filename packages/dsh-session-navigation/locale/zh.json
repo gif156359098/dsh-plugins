@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "会话导航",
-    "description": "在官方会话行上叠加标签与分支徽标，并提供会话地图与命令面板。"
+    "description": "在官方会话行上叠加标签与分支徽标，并提供会话地图与命令面板。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

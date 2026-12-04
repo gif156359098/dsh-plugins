@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Session Navigation",
-    "description": "Tags and branch badges on official session rows, a full session map, and a command palette."
+    "description": "Tags and branch badges on official session rows, a full session map, and a command palette.",
+    "detail": "docs/DETAIL.md"
   }
 }

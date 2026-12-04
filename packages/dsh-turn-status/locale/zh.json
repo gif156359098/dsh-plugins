@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "状态短语",
-    "description": "把 AI 工作状态文案换成随机趣味短语，可在设置卡片自定义。"
+    "description": "把 AI 工作状态文案换成随机趣味短语，可在设置卡片自定义。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

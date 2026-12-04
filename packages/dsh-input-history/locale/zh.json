@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "输入历史",
-    "description": "用上下方向键回忆并切换历史输入。"
+    "description": "用上下方向键回忆并切换历史输入。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

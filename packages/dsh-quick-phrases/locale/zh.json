@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "快捷短语",
-    "description": "一键插入或发送常用回复，也可从最近输入里提炼候选短语。"
+    "description": "一键插入或发送常用回复，也可从最近输入里提炼候选短语。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

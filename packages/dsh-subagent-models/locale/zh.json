@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "子代理模型",
-    "description": "让旧会话的子代理模型列表跟上最新配置：输入框底部条件图标 + /subagent-models 命令，并支持把全局列表与模型目录对齐。"
+    "description": "让旧会话的子代理模型列表跟上最新配置：输入框底部条件图标 + /subagent-models 命令，并支持把全局列表与模型目录对齐。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Turn Status Phrases",
-    "description": "Replace the AI working status with playful random phrases, customizable in settings."
+    "description": "Replace the AI working status with playful random phrases, customizable in settings.",
+    "detail": "docs/DETAIL.md"
   }
 }

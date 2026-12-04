@@ -28,7 +28,7 @@
   **装完刷新客户端页面**——2026-09-29 实测宿主会认 profile 变更自行重载插件树（`__DSH_BOOT__.entries` 74→75），
   但已打开的页面只在启动时读过一次 `__DSH_BOOT__`，不刷新拿不到新 client 半；仍未生效再重启客户端），或定点替换 `$DSH_HOME/profiles/<name>/node_modules/<pkg>/lib/`（**NTFS 硬链接，先删再拷**；
   `Copy-Item` 必须加 `-ErrorAction Stop` 并断言字节数，非终止错误会把失败演成成功）。
-- **快速调试：`pnpm dev`（开发期热同步）**：常驻监听 `packages/*/src`、`locale`、`icon.svg`，改动即用该包 `scripts/build.mjs` 秒级重建，并把 `lib/`+`locale`+`icon.svg` **先删再拷**同步进 `$DSH_HOME/profiles/desktop/node_modules/<pkg>/`（绕开 pnpm 硬链接），**不做** `pack`/`pnpm install`。
+- **快速调试：`pnpm dev`（开发期热同步）**：常驻监听 `packages/*/src`、`locale`、`icon.svg`、`docs`，改动即用该包 `scripts/build.mjs` 秒级重建，并把 `lib/`+`locale`+`icon.svg`+`docs` **先删再拷**同步进 `$DSH_HOME/profiles/desktop/node_modules/<pkg>/`（绕开 pnpm 硬链接），**不做** `pack`/`pnpm install`。
   **为何不用目录链接安装**：实测 `install_bundle(本地目录)` 对"有依赖的构建插件"会踩 DSH 加载器依赖解析缺陷（`ENOENT .../node_modules/node_modules`，`application=failed`），无依赖插件才正常；故保留 tarball 拷贝结构改用拷贝同步。
   **生效**：client 半刷新页面（Client HMR 可能已自动推）；**host 半文件变化 HMR 不会自动重组**，需插件页把该插件关→开，或让 agent 执行 `set_plugin`（entryId 形如 `include:<patchId>`，免重启）。
   **范围**：只同步代码产物；改 `package.json`（依赖/exports/`dsh`）或新增包仍要 `pnpm pack:local && pnpm install:local:desktop`。`pnpm dev --once` 可只跑一次，`--filter <名>` 只处理匹配包。样板 `scripts/dev.mjs`。

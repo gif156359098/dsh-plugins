@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Model toolbar",
-    "description": "Keeps model, reasoning effort, and team mode inline in the composer tool row, with provider-first model menus, pinned frequent models, a global search row, and a customizable control order."
+    "description": "Keeps model, reasoning effort, and team mode inline in the composer tool row, with provider-first model menus, pinned frequent models, a global search row, and a customizable control order.",
+    "detail": "docs/DETAIL.md"
   }
 }

@@ -22,7 +22,7 @@
  *   pnpm dev --profile web   # 指定 profile
  *   pnpm dev --once          # 只做一次全量 build+sync 后退出（不常驻）
  *
- * 同步范围：lib/ + locale/*.json + icon.svg
+ * 同步范围：lib/ + locale/*.json + icon.svg + docs/（docs 供插件详情页 meta.detail 的图片）
  * 结构变更（改 package.json 依赖 / exports / dsh 字段）仍需
  *   pnpm pack:local && pnpm install:local:desktop
  */
@@ -103,7 +103,7 @@ function syncPackage(pkg) {
   }
   fs.rmSync(tgtLib, { recursive: true, force: true })
   fs.cpSync(srcLib, tgtLib, { recursive: true })
-  for (const extra of ['locale', 'icon.svg']) {
+  for (const extra of ['locale', 'docs', 'icon.svg']) {
     const src = path.join(pkg.dir, extra)
     if (!fs.existsSync(src)) continue
     const dst = path.join(target, extra)
@@ -185,6 +185,8 @@ for (const pkg of packages) {
   if (fs.existsSync(localeDir)) watchPaths.push(localeDir)
   const iconFile = path.join(pkg.dir, 'icon.svg')
   if (fs.existsSync(iconFile)) watchPaths.push(iconFile)
+  const docsDir = path.join(pkg.dir, 'docs')
+  if (fs.existsSync(docsDir)) watchPaths.push(docsDir)
   for (const wp of watchPaths) {
     try {
       fs.watch(wp, { recursive: true }, (_evt, filename) => {
