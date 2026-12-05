@@ -55,15 +55,11 @@
   `typecheck` / `test` / `lint` / `format`。**禁止子目录独立 install、禁止提交
   package-lock.json 或子目录 pnpm-lock.yaml、禁止手改 pnpm 管理的 lockfile**（改过 `packageExtensions` 后
   `CI=true` 撞 `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`，用 `--no-frozen-lockfile`）。
-- **发布状态：npm 发布已接线（`pnpm publish:npm` → `scripts/publish-npm.mjs`），scope 统一为
-  `@sb156359098/*`**（`@xxx/yyy` 的 xxx 只能是 npm 用户名或组织名，与 GitHub 名 `gif156359098` 无关）。
-  脚本按包内依赖拓扑序发布、跳过 `private`/已退役/registry 上已存在的版本，并断言 registry 是官方源、
-  `lib/` 已构建且不比 `src/` 旧；选项 `--dry-run` / `--no-build` / `--otp` / `--tag` / `--registry`。
+- **npm scope 统一为 `@sb156359098/*`**（scope 的 xxx 只能是 npm 用户名或组织名，与 GitHub 名
+  `gif156359098` 无关），发布走 `pnpm publish:npm`（`scripts/publish-npm.mjs`）。
   **改名时必须同步四处**：`package.json.name`、`cordis.patch.yml` 的 `insert[].name`、
-  `src/client/index.ts` 的 `plugins.bundle.config` 槽位 `key`、跨包依赖。开发期跨电脑同步仍用
-  `pnpm pack:local`（打包插件 → `dist-tgz/`，git-ignored）+ `pnpm install:local`（从 tarball
-  安装、同版本强制重装）；git 直装的备用通道保留在 `scripts/publish-git.mjs`（按需生成 `release/<pkg>` 分支，
-  平时不推这些分支）。
+  `src/client/index.ts` 的 `plugins.bundle.config` 槽位 `key`、跨包依赖。git 直装的备用通道是
+  `scripts/publish-git.mjs`（按需生成 `release/<pkg>` 分支，平时不推）。
 - **打包内容由 package.json 的 `files` 决定，别漏 `docs`**：各插件 `README.md` 用 `./docs/images/*.png` 引用截图，`docs` 不在 `files` 里时 tarball 就没有图（README 显示破图）。现行 `files`＝`locale/*.json, lib, !lib/.css-src, docs, src, cordis.patch.yml, icon.svg`（`!lib/.css-src` 用 npm 的负模式排除构建中间产物，否则 tarball 里会多一份 `.css-src` 源码副本，turn-status 这类包白胖 100 KB+）（`README.md`/`package.json` 由 npm 自动收录）。改完可用 `npm pack --dry-run --json` 在包目录核对 `docs/images/*` 是否进包。
 - **废弃插件一律移出 `packages/` 归档**（本地保留一份归档副本，不进公开仓库）：归档包不参与 pnpm
   workspace（根 install/build/typecheck/test 自动排除）；package.json 保留 `dsh.retired` 标记
