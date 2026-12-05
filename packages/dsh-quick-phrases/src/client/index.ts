@@ -140,7 +140,7 @@ export function apply(ctx: ClientContext): void {
     ctx.slots.register(
       {
         name: 'plugins.bundle.config',
-        key: '@gif156359098/dsh-quick-phrases',
+        key: '@sb156359098/dsh-quick-phrases',
         locale: NS,
         inject: (): {
           scope: ConfigForm<unknown>

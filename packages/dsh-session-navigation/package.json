@@ -1,7 +1,6 @@
 {
-  "name": "@gif156359098/dsh-session-navigation",
+  "name": "@sb156359098/dsh-session-navigation",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -13,6 +12,7 @@
   "files": [
     "locale/*.json",
     "lib",
+    "!lib/.css-src",
     "docs",
     "src",
     "cordis.patch.yml",
@@ -62,7 +62,23 @@
   "description": "Session navigation for DSH: inline tags on official rows, a full session map, and a command palette.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gif156359098/dsh-plugins.git"
+    "url": "git+https://github.com/gif156359098/dsh-plugins.git",
+    "directory": "packages/dsh-session-navigation"
   },
-  "icon": "./icon.svg"
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "author": "sb156359098",
+  "homepage": "https://github.com/gif156359098/dsh-plugins/tree/main/packages/dsh-session-navigation#readme",
+  "bugs": {
+    "url": "https://github.com/gif156359098/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

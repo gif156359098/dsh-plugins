@@ -15,7 +15,9 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --check .",
-    "format:write": "prettier --write ."
+    "format:write": "prettier --write .",
+    "publish:npm": "node ./scripts/publish-npm.mjs",
+    "publish:git": "node ./scripts/publish-git.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -317,7 +317,7 @@ export async function scenarioPluginCard(session, bundle, options = {}) {
   await new Promise((resolve) => setTimeout(resolve, 800))
   await session.eval(EXPR_OPEN_PLUGINS_PAGE)
   // 页面显示的是**缩短后的**组合包名（去掉 scope 与 `dsh-` 前缀，例：
-  // `@gif156359098/dsh-turn-fold` → `turn-fold`），因此按"后缀匹配"定位标题按钮。
+  // `@sb156359098/dsh-turn-fold` → `turn-fold`），因此按"后缀匹配"定位标题按钮。
   // 先等列表渲染出可点击标题（拿不到时**返回诊断**而不是干等超时，便于排查页面形态变化）。
   const shortName = (bundle.split('/').pop() ?? bundle).replace(/^dsh-/, '')
   // 侧栏也有若干按钮，单看「按钮数 >= 3」会在插件页渲染前就提前返回；先等插件页标志按钮出现。

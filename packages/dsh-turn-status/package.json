@@ -1,5 +1,5 @@
 {
-  "name": "@gif156359098/dsh-turn-status",
+  "name": "@sb156359098/dsh-turn-status",
   "version": "0.1.0",
   "type": "module",
   "main": "./lib/index.js",
@@ -12,6 +12,7 @@
   "files": [
     "locale/*.json",
     "lib",
+    "!lib/.css-src",
     "docs",
     "src",
     "cordis.patch.yml",
@@ -61,7 +62,23 @@
   "description": "Replace the AI working status with playful random phrases, customizable in settings.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gif156359098/dsh-plugins.git"
+    "url": "git+https://github.com/gif156359098/dsh-plugins.git",
+    "directory": "packages/dsh-turn-status"
   },
-  "icon": "./icon.svg"
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "author": "sb156359098",
+  "homepage": "https://github.com/gif156359098/dsh-plugins/tree/main/packages/dsh-turn-status#readme",
+  "bugs": {
+    "url": "https://github.com/gif156359098/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

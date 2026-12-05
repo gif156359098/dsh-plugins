@@ -47,7 +47,7 @@
 # 本地开发（替换为你的仓库路径）
 dsh plugin --profile web add link:/path/to/dsh-quick-phrases
 # 发布后
-dsh plugin --profile web add @gif156359098/dsh-quick-phrases
+dsh plugin --profile web add @sb156359098/dsh-quick-phrases
 ```
 
 ## 兼容性

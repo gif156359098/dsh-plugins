@@ -1,5 +1,5 @@
 {
-  "name": "@gif156359098/dsh-model-seat",
+  "name": "@sb156359098/dsh-model-seat",
   "version": "0.1.0",
   "type": "module",
   "main": "./lib/index.js",
@@ -12,6 +12,7 @@
   "files": [
     "locale/*.json",
     "lib",
+    "!lib/.css-src",
     "docs",
     "src",
     "cordis.patch.yml",
@@ -34,7 +35,8 @@
   "description": "Flat composer controls for model, reasoning effort, and team mode.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gif156359098/dsh-plugins.git"
+    "url": "git+https://github.com/gif156359098/dsh-plugins.git",
+    "directory": "packages/dsh-model-seat"
   },
   "icon": "./icon.svg",
   "devDependencies": {
@@ -62,5 +64,20 @@
     "react-dom": "^18.3.1",
     "typescript": "^5.6.0",
     "vitest": "^4.1.12"
+  },
+  "license": "MIT",
+  "author": "sb156359098",
+  "homepage": "https://github.com/gif156359098/dsh-plugins/tree/main/packages/dsh-model-seat#readme",
+  "bugs": {
+    "url": "https://github.com/gif156359098/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

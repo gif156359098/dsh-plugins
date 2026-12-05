@@ -46,7 +46,7 @@ This plugin is a DSH profile bundle. Add the package to your profile and restart
 # local development (replace with your package path)
 dsh plugin --profile web add link:/path/to/dsh-subagent-models
 # after release
-dsh plugin --profile web add @gif156359098/dsh-subagent-models
+dsh plugin --profile web add @sb156359098/dsh-subagent-models
 ```
 
 The sync mode and the two auto switches are configurable under Settings → Plugins → Subagent models.

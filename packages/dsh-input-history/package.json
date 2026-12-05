@@ -1,5 +1,5 @@
 {
-  "name": "@gif156359098/dsh-input-history",
+  "name": "@sb156359098/dsh-input-history",
   "version": "0.1.0",
   "type": "module",
   "main": "./lib/index.js",
@@ -12,6 +12,7 @@
   "files": [
     "locale/*.json",
     "lib",
+    "!lib/.css-src",
     "docs",
     "src",
     "cordis.patch.yml",
@@ -59,7 +60,23 @@
   "description": "Recall and switch previous composer inputs with the arrow keys.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gif156359098/dsh-plugins.git"
+    "url": "git+https://github.com/gif156359098/dsh-plugins.git",
+    "directory": "packages/dsh-input-history"
   },
-  "icon": "./icon.svg"
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "author": "sb156359098",
+  "homepage": "https://github.com/gif156359098/dsh-plugins/tree/main/packages/dsh-input-history#readme",
+  "bugs": {
+    "url": "https://github.com/gif156359098/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

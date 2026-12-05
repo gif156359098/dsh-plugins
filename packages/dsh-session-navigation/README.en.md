@@ -50,7 +50,7 @@ This plugin is a DSH profile bundle. Add the package to your profile and restart
 # local development (replace with your repo path)
 dsh plugin --profile web add link:/path/to/dsh-session-navigation
 # after release
-dsh plugin --profile web add @gif156359098/dsh-session-navigation
+dsh plugin --profile web add @sb156359098/dsh-session-navigation
 ```
 
 After installing, open Settings → Plugins to turn automatic tags and other options on or off.

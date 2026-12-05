@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { compileCssModule } from '../scripts/css-modules.mjs'
 
-const PKG = '@gif156359098/dsh-turn-status'
+const PKG = '@sb156359098/dsh-turn-status'
 const SRC = `.dts-card {
   list-style: none;
   border: 1px solid var(--dsw-alias-border-l2);

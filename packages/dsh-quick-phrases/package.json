@@ -1,5 +1,5 @@
 {
-  "name": "@gif156359098/dsh-quick-phrases",
+  "name": "@sb156359098/dsh-quick-phrases",
   "version": "0.1.0",
   "type": "module",
   "main": "./lib/index.js",
@@ -12,6 +12,7 @@
   "files": [
     "locale/*.json",
     "lib",
+    "!lib/.css-src",
     "docs",
     "src",
     "cordis.patch.yml",
@@ -61,7 +62,23 @@
   "description": "Quick phrases: one-click insert or send your most-used replies, with optional mining from your recent inputs.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gif156359098/dsh-plugins.git"
+    "url": "git+https://github.com/gif156359098/dsh-plugins.git",
+    "directory": "packages/dsh-quick-phrases"
   },
-  "icon": "./icon.svg"
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "author": "sb156359098",
+  "homepage": "https://github.com/gif156359098/dsh-plugins/tree/main/packages/dsh-quick-phrases#readme",
+  "bugs": {
+    "url": "https://github.com/gif156359098/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

@@ -47,7 +47,7 @@ try {
   }
   const pkg = (name, extra = {}) =>
     JSON.stringify({
-      name: '@gif156359098/' + name,
+      name: '@sb156359098/' + name,
       version: '0.1.0',
       dsh: { bundle: { patch: './cordis.patch.yml' }, ...extra },
     })

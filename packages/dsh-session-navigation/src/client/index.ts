@@ -234,7 +234,7 @@ export function apply(ctx: ClientContext): void {
     slots.register(
       {
         name: 'plugins.bundle.config',
-        key: '@gif156359098/dsh-session-navigation',
+        key: '@sb156359098/dsh-session-navigation',
         locale: NS,
         inject: () => ({ scope: configScope, store, shortcuts: ctx.shortcuts, t }),
       },

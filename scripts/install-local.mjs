@@ -391,9 +391,9 @@ export function writeStagedDeps(profileDir, stageDir, entries, dryRun) {
 // ---- 自愈：摘除 profile 里指向「已删除 tarball」的残留引用 -------------------
 // 现场（2026-09-27，退役包归档后暴露）：dsh-desktop 已 git mv 到 packages-archived/、
 // dist-tgz/ 里的 tarball 也已清掉，但 profile 的 package.json 仍写着
-//   "@gif156359098/dsh-desktop": "file:F:/…/dist-tgz/gif156359098-dsh-desktop-0.1.0.tgz"
+//   "@sb156359098/dsh-desktop": "file:F:/…/dist-tgz/sb156359098-dsh-desktop-0.1.0.tgz"
 // ⇒ `dsh plugin add <另一个 tarball>` 在 pnpm 解析阶段整棵树失败：
-//   Failed to resolve dependency: Could not install from "…\gif156359098-dsh-desktop-0.1.0.tgz"
+//   Failed to resolve dependency: Could not install from "…\sb156359098-dsh-desktop-0.1.0.tgz"
 //   as it does not exist.
 // 于是 profile 里**任何**插件都装不动，而错误信息指向一个本轮根本没打算装的包（误导性极强）。
 // 隔离复现（/tmp/pnpm-probe-b）：只要 file: 依赖指向缺失文件，pnpm install 必失败；

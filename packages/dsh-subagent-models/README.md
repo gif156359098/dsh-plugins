@@ -46,7 +46,7 @@ DSH 在会话创建时就把「子代理可选模型」列表固定下来，之�
 # 本地开发（替换为你的包路径）
 dsh plugin --profile web add link:/path/to/dsh-subagent-models
 # 发布后
-dsh plugin --profile web add @gif156359098/dsh-subagent-models
+dsh plugin --profile web add @sb156359098/dsh-subagent-models
 ```
 
 在 设置 → 插件 → 子代理模型 中可调整同步模式与两个自动开关。

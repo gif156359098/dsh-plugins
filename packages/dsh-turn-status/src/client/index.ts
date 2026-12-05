@@ -124,7 +124,7 @@ export function apply(ctx: ClientContext): void {
         // 渲染在该组合包页面的描述与行之间；设置里的「插件」分区只保留只读清单
         // （官方 ui-settings-plugin-inventory）。旧的 keyed settings.plugin.item 与
         // 上一版误用的 settings.plugins.tab 都不再承载插件配置。
-        key: '@gif156359098/dsh-turn-status',
+        key: '@sb156359098/dsh-turn-status',
         locale: NS,
         // 显式返回注解：无上下文字面量类型时三元会拓宽成 string，导致注册表把
         // 组件 props 推断为 locale: string，与 StatusCardProps 的 'zh' | 'en' 冲突。

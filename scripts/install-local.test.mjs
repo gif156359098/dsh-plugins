@@ -103,7 +103,7 @@ try {
   writeFileSync(
     join(mk('packages/dsh-usage-stats'), 'package.json'),
     JSON.stringify({
-      name: '@gif156359098/dsh-usage-stats',
+      name: '@sb156359098/dsh-usage-stats',
       version: '0.1.0',
       dsh: { bundle: { patch: './cordis.patch.yml' } },
     }),
@@ -117,15 +117,15 @@ try {
   const pkgByName = collectPackages(repo)
   check(
     'collectPackages: scoped 包映射',
-    pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.scope === '@gif156359098' &&
-      pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.name === 'dsh-usage-stats',
+    pkgByName.get('sb156359098-dsh-usage-stats-0.1.0.tgz')?.scope === '@sb156359098' &&
+      pkgByName.get('sb156359098-dsh-usage-stats-0.1.0.tgz')?.name === 'dsh-usage-stats',
     '',
   )
   check(
     'collectPackages: 带 fullName 与 isBundle（写 profile 依赖 / bundles 用）',
-    pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.fullName ===
-      '@gif156359098/dsh-usage-stats' &&
-      pkgByName.get('gif156359098-dsh-usage-stats-0.1.0.tgz')?.isBundle === true &&
+    pkgByName.get('sb156359098-dsh-usage-stats-0.1.0.tgz')?.fullName ===
+      '@sb156359098/dsh-usage-stats' &&
+      pkgByName.get('sb156359098-dsh-usage-stats-0.1.0.tgz')?.isBundle === true &&
       pkgByName.get('bar-1.2.3.tgz')?.fullName === 'bar' &&
       pkgByName.get('bar-1.2.3.tgz')?.isBundle === false,
     JSON.stringify(pkgByName.get('bar-1.2.3.tgz')),
@@ -144,8 +144,8 @@ try {
   const profileDir = join(dir, 'profile2')
   check(
     'profilePackageDir: scoped',
-    profilePackageDir(profileDir, 'gif156359098-dsh-usage-stats-0.1.0.tgz', pkgByName) ===
-      join(profileDir, 'node_modules', '@gif156359098', 'dsh-usage-stats'),
+    profilePackageDir(profileDir, 'sb156359098-dsh-usage-stats-0.1.0.tgz', pkgByName) ===
+      join(profileDir, 'node_modules', '@sb156359098', 'dsh-usage-stats'),
     '',
   )
   check(
@@ -162,21 +162,21 @@ try {
 
   // ---- filterTargets（退役 tarball 过滤） ----------------------------------
   const retiredPrefixes = [
-    'gif156359098-dsh-at-file-',
-    'gif156359098-dsh-turn-fold-',
-    'gif156359098-dsh-desktop-',
+    'sb156359098-dsh-at-file-',
+    'sb156359098-dsh-turn-fold-',
+    'sb156359098-dsh-desktop-',
   ]
   const tarballs = [
-    'gif156359098-dsh-at-file-0.1.0.tgz',
-    'gif156359098-dsh-turn-fold-0.1.1.tgz',
-    'gif156359098-dsh-turn-status-0.1.0.tgz',
-    'gif156359098-dsh-desktop-0.1.0.tgz',
+    'sb156359098-dsh-at-file-0.1.0.tgz',
+    'sb156359098-dsh-turn-fold-0.1.1.tgz',
+    'sb156359098-dsh-turn-status-0.1.0.tgz',
+    'sb156359098-dsh-desktop-0.1.0.tgz',
   ]
 
   const def = filterTargets(tarballs, [], { retiredPrefixes })
   check(
     'filterTargets: 默认排除退役包',
-    def.targets.join(',') === 'gif156359098-dsh-turn-status-0.1.0.tgz' && def.warnings.length === 3,
+    def.targets.join(',') === 'sb156359098-dsh-turn-status-0.1.0.tgz' && def.warnings.length === 3,
     JSON.stringify(def),
   )
   check(
@@ -188,7 +188,7 @@ try {
   const exp = filterTargets(tarballs, ['at-file'], { retiredPrefixes })
   check(
     'filterTargets: 显式指定退役包仍安装并警告',
-    exp.targets.join(',') === 'gif156359098-dsh-at-file-0.1.0.tgz' &&
+    exp.targets.join(',') === 'sb156359098-dsh-at-file-0.1.0.tgz' &&
       exp.warnings.some((w) => w.includes('已退役')),
     JSON.stringify(exp),
   )
@@ -196,13 +196,13 @@ try {
   const norm = filterTargets(tarballs, ['turn-status'], { retiredPrefixes })
   check(
     'filterTargets: 显式指定普通包无警告',
-    norm.targets.join(',') === 'gif156359098-dsh-turn-status-0.1.0.tgz' &&
+    norm.targets.join(',') === 'sb156359098-dsh-turn-status-0.1.0.tgz' &&
       norm.warnings.length === 0,
     JSON.stringify(norm),
   )
 
   // 退役包版本变化（旧 tarball 残留）仍按前缀命中
-  const old = filterTargets(['gif156359098-dsh-at-file-0.0.9.tgz', 'x.tgz'], [], {
+  const old = filterTargets(['sb156359098-dsh-at-file-0.0.9.tgz', 'x.tgz'], [], {
     retiredPrefixes,
   })
   check(
@@ -222,7 +222,7 @@ try {
   const stage = join(dir, 'stage')
   mkdirSync(stage, { recursive: true })
   const stageSlash = stage.replace(/\\/g, '/')
-  const stageTarball = 'gif156359098-dsh-usage-stats-0.1.1.tgz'
+  const stageTarball = 'sb156359098-dsh-usage-stats-0.1.1.tgz'
   writeFileSync(join(stage, stageTarball), 'fake-stage-tarball-bytes')
   const stagePath = 'file:' + stageSlash + '/' + stageTarball
   const otherPath = 'file:E:/elsewhere/dsh-other-0.1.0.tgz'
@@ -241,7 +241,7 @@ try {
       "      '@deepseek-ai/dsh-web-search-exa':",
       '        specifier: 0.1.5-alpha.1',
       '        version: 0.1.5-alpha.1',
-      "      '@gif156359098/dsh-usage-stats':",
+      "      '@sb156359098/dsh-usage-stats':",
       '        specifier: ' + stagePath,
       '        version: ' + stagePath,
       "      '@someone-else/local-plugin':",
@@ -253,7 +253,7 @@ try {
       "  '@deepseek-ai/cosmokit@1.8.3':",
       '    resolution: {integrity: sha512-COSMOKIT}',
       '',
-      "  '@gif156359098/dsh-usage-stats@" + stagePath + "':",
+      "  '@sb156359098/dsh-usage-stats@" + stagePath + "':",
       '    resolution: {integrity: sha512-OLDSTAGESHA, tarball: ' + stagePath + '}',
       '    version: 0.1.1',
       '',
@@ -264,7 +264,7 @@ try {
       '',
       "  '@deepseek-ai/cosmokit@1.8.3': {}",
       '',
-      "  '@gif156359098/dsh-usage-stats@" + stagePath + "':",
+      "  '@sb156359098/dsh-usage-stats@" + stagePath + "':",
       '    optional: true',
       '',
       "  '@someone-else/local-plugin@" + otherPath + "': {}",
@@ -348,11 +348,11 @@ try {
   writeFileSync(wdPath, wdBaseText)
   const wdEntries = [
     {
-      name: '@gif156359098/dsh-turn-status',
-      tarball: 'gif156359098-dsh-turn-status-0.1.0.tgz',
+      name: '@sb156359098/dsh-turn-status',
+      tarball: 'sb156359098-dsh-turn-status-0.1.0.tgz',
       isBundle: true,
     },
-    { name: '@gif156359098/dsh-lib', tarball: 'gif156359098-dsh-lib-0.1.0.tgz', isBundle: false },
+    { name: '@sb156359098/dsh-lib', tarball: 'sb156359098-dsh-lib-0.1.0.tgz', isBundle: false },
   ]
   const wrote = writeStagedDeps(wdDir, stage, wdEntries, false)
   const wdPkg = JSON.parse(readFileSync(wdPath, 'utf8'))
@@ -361,15 +361,15 @@ try {
     wrote.added.length === 2 &&
       wrote.updated.length === 0 &&
       wrote.bundles.length === 1 &&
-      wrote.bundles[0] === '@gif156359098/dsh-turn-status',
+      wrote.bundles[0] === '@sb156359098/dsh-turn-status',
     JSON.stringify(wrote),
   )
   check(
     'writeStagedDeps: specifier 为 file:<stageDir>/<tarball>，dependencies 按名重排',
-    wdPkg.dependencies['@gif156359098/dsh-turn-status'] ===
-      'file:' + stageSlash + '/gif156359098-dsh-turn-status-0.1.0.tgz' &&
+    wdPkg.dependencies['@sb156359098/dsh-turn-status'] ===
+      'file:' + stageSlash + '/sb156359098-dsh-turn-status-0.1.0.tgz' &&
       Object.keys(wdPkg.dependencies).join(',') ===
-        '@deepseek-ai/dsh-web-search-exa,@gif156359098/dsh-lib,@gif156359098/dsh-turn-status',
+        '@deepseek-ai/dsh-web-search-exa,@sb156359098/dsh-lib,@sb156359098/dsh-turn-status',
     JSON.stringify(wdPkg.dependencies),
   )
   check(
@@ -377,7 +377,7 @@ try {
     wdPkg.name === 'dsh-profile-desktop' &&
       wdPkg.private === true &&
       wdPkg.dsh.profile.bundles.join(',') ===
-        '@deepseek-ai/dsh-base,@deepseek-ai/dsh-web-app,@gif156359098/dsh-turn-status' &&
+        '@deepseek-ai/dsh-base,@deepseek-ai/dsh-web-app,@sb156359098/dsh-turn-status' &&
       readFileSync(wdPath, 'utf8').endsWith('}\n'),
     JSON.stringify(wdPkg.dsh),
   )
@@ -426,25 +426,25 @@ try {
   const pdDir = join(dir, 'prof-deps')
   mkdirSync(pdDir, { recursive: true })
   const pdPath = join(pdDir, 'package.json')
-  const goneDesktop = 'file:' + stageSlash + '/gif156359098-dsh-desktop-0.1.0.tgz'
+  const goneDesktop = 'file:' + stageSlash + '/sb156359098-dsh-desktop-0.1.0.tgz'
   const goneUpper = 'file:' + stageSlash.toUpperCase() + '/gone-upper.tgz' // Windows 大小写不敏感
   const basePkg = {
     name: 'dsh-profile-web',
     private: true,
     dependencies: {
       '@deepseek-ai/dsh-web-search-exa': '0.1.7-rc.2', // registry：保留
-      '@gif156359098/dsh-usage-stats': stagePath, // tarball 在磁盘上：保留
-      '@gif156359098/dsh-desktop': goneDesktop, // 已删除：摘除
-      '@gif156359098/dsh-gone-upper': goneUpper, // 已删除（路径大小写不同）：摘除
+      '@sb156359098/dsh-usage-stats': stagePath, // tarball 在磁盘上：保留
+      '@sb156359098/dsh-desktop': goneDesktop, // 已删除：摘除
+      '@sb156359098/dsh-gone-upper': goneUpper, // 已删除（路径大小写不同）：摘除
       '@someone-else/local-plugin': otherPath, // 别处的 file:：保留
     },
     dsh: {
       profile: {
         bundles: [
           '@deepseek-ai/dsh-base',
-          '@gif156359098/dsh-desktop',
-          '@gif156359098/dsh-gone-upper',
-          '@gif156359098/dsh-usage-stats',
+          '@sb156359098/dsh-desktop',
+          '@sb156359098/dsh-gone-upper',
+          '@sb156359098/dsh-usage-stats',
           '@someone-else/local-plugin',
         ],
       },
@@ -462,8 +462,8 @@ try {
   )
   check(
     'pruneMissingStagedDeps: 依赖与 bundles 里都不再出现',
-    prunedPkg.dependencies['@gif156359098/dsh-desktop'] === undefined &&
-      prunedPkg.dependencies['@gif156359098/dsh-gone-upper'] === undefined &&
+    prunedPkg.dependencies['@sb156359098/dsh-desktop'] === undefined &&
+      prunedPkg.dependencies['@sb156359098/dsh-gone-upper'] === undefined &&
       !prunedPkg.dsh.profile.bundles.some((b) => b.includes('desktop') || b.includes('gone-upper')),
     JSON.stringify(prunedPkg),
   )
@@ -471,8 +471,8 @@ try {
     'pruneMissingStagedDeps: registry / 别处 file: / 仍在磁盘的 tarball 原样保留',
     prunedPkg.dependencies['@deepseek-ai/dsh-web-search-exa'] === '0.1.7-rc.2' &&
       prunedPkg.dependencies['@someone-else/local-plugin'] === otherPath &&
-      prunedPkg.dependencies['@gif156359098/dsh-usage-stats'] === stagePath &&
-      prunedPkg.dsh.profile.bundles.includes('@gif156359098/dsh-usage-stats') &&
+      prunedPkg.dependencies['@sb156359098/dsh-usage-stats'] === stagePath &&
+      prunedPkg.dsh.profile.bundles.includes('@sb156359098/dsh-usage-stats') &&
       readFileSync(pdPath, 'utf8').endsWith('}\n'),
     JSON.stringify(prunedPkg.dependencies),
   )
@@ -510,10 +510,10 @@ try {
       '',
       'ignoreWorkspaceRootCheck: true',
       'overrides:',
-      '  "@gif156359098/dsh-desktop-shell-win32-x64": file:' +
+      '  "@sb156359098/dsh-desktop-shell-win32-x64": file:' +
         stageSlash +
-        '/gif156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz',
-      '  "@gif156359098/dsh-usage-stats": ' + stagePath, // tarball 在：保留
+        '/sb156359098-dsh-desktop-shell-win32-x64-0.1.0.tgz',
+      '  "@sb156359098/dsh-usage-stats": ' + stagePath, // tarball 在：保留
       '  "@someone-else/kept": file:E:/elsewhere/kept-1.0.0.tgz', // 别处：保留
       'storeDir: C:/store',
       '',
@@ -530,7 +530,7 @@ try {
     'pruneMissingStagedOverrides: 段头与其余键值行原样保留',
     wsPrunedText.includes('overrides:\n') &&
       wsPrunedText.includes('"@someone-else/kept"') &&
-      wsPrunedText.includes('"@gif156359098/dsh-usage-stats": ' + stagePath) &&
+      wsPrunedText.includes('"@sb156359098/dsh-usage-stats": ' + stagePath) &&
       wsPrunedText.includes('storeDir: C:/store') &&
       wsPrunedText.includes('ignoreWorkspaceRootCheck: true'),
     wsPrunedText,

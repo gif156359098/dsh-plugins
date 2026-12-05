@@ -65,7 +65,7 @@ DSH 把模型、推理等级、团队协作都收进输入框旁的层层菜单�
 # 本地开发（替换为你的仓库路径）
 dsh plugin --profile web add link:/path/to/dsh-model-seat
 # 发布后
-dsh plugin --profile web add @gif156359098/dsh-model-seat
+dsh plugin --profile web add @sb156359098/dsh-model-seat
 ```
 
 控件顺序可在 设置 → 插件 中配置。

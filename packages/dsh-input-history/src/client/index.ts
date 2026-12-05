@@ -169,7 +169,7 @@ export function apply(ctx: ClientContext): void {
         // 即包名），渲染在该组合包页面的描述与行之间；设置里的「插件」分区只保留只读
         // 清单（官方 ui-settings-plugin-inventory）。旧 keyed settings.plugin.item 与
         // 上一版误用的 settings.plugins.tab 都不再承载插件配置。
-        key: '@gif156359098/dsh-input-history',
+        key: '@sb156359098/dsh-input-history',
         locale: NS,
         inject: (): { scope: ConfigForm<unknown>; t: (key: string) => string } => ({
           scope: settings,

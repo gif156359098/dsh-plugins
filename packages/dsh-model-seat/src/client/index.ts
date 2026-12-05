@@ -228,7 +228,7 @@ export function apply(ctx: ClientContext): void {
     ctx.slots.register(
       {
         name: 'plugins.bundle.config',
-        key: '@gif156359098/dsh-model-seat',
+        key: '@sb156359098/dsh-model-seat',
         locale: NS,
         // 显式返回注解：无上下文字面量类型时对象字面量会被拓宽成 string，
         // 注册表就推断不出 SeatCard 的 props（turn-status 踩过同一个坑）。

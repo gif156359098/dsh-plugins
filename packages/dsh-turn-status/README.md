@@ -67,7 +67,7 @@ AI 开始干活的那一刻，输入区上方原本的「处理中」就换成�
 # 本地开发（替换为你的仓库路径）
 dsh plugin --profile web add link:/path/to/dsh-turn-status
 # 发布后
-dsh plugin --profile web add @gif156359098/dsh-turn-status
+dsh plugin --profile web add @sb156359098/dsh-turn-status
 ```
 
 ## 兼容性

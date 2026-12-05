@@ -1,4 +1,4 @@
 # dsh-model-seat 组合包：宿主半只有一行（client 半由 package.json 的 dsh.client 声明装载）
 - insert:
     - id: dsh-model-seat
-      name: '@gif156359098/dsh-model-seat'
+      name: '@sb156359098/dsh-model-seat'

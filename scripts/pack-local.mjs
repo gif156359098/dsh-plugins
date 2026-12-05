@@ -12,6 +12,7 @@ import { readFileSync, existsSync, openSync, closeSync, unlinkSync, mkdirSync } 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discoverPackages, logRetiredSkip } from './lib/package-discovery.mjs'
+import { pruneStaleTarballs, tarballName } from './lib/tarball-stage.mjs'
 
 const USAGE = `用法:
   node scripts/pack-local.mjs [--dry-run] [pkg...]
@@ -105,6 +106,18 @@ if (packages.length === 0) {
 const stageDir = join(ROOT, 'dist-tgz')
 if (!flags.dryRun) mkdirSync(stageDir, { recursive: true })
 
+// 先清陈旧产物（改 scope / 升降版本后，旧 tarball 会与当前包并列留在 dist-tgz/）
+const stale = pruneStaleTarballs(stageDir, discovered, flags.dryRun)
+if (stale.length > 0) {
+  console.log(
+    (flags.dryRun ? 'pack-local: [dry-run] 将清理' : 'pack-local: 已清理') +
+      ' ' +
+      stale.length +
+      ' 个陈旧 tarball（与当前包名/版本不符）：' +
+      stale.join(', '),
+  )
+}
+
 const packed = []
 for (const pkg of packages) {
   const dir = join(ROOT, 'packages', pkg)
@@ -124,7 +137,7 @@ for (const pkg of packages) {
   let filename = null
   if (flags.dryRun) {
     // dry-run 不执行 pack，按 npm 命名约定合成（@scope/name -> scope-name-version.tgz）
-    filename = `${pkgJson.name.replace(/^@/, '').replace('/', '-')}-${pkgJson.version}.tgz`
+    filename = tarballName(pkgJson.name, pkgJson.version)
   } else {
     // build.mjs 的 "built lib/index.js + lib/client.js" 会混入 stdout，从首个 '[' 处解析 JSON
     try {

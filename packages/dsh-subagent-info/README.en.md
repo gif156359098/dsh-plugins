@@ -38,7 +38,7 @@ This plugin is a DSH profile bundle. Add the package to your profile and restart
 # Local development (use your own path)
 dsh plugin --profile web add link:/path/to/dsh-subagent-info
 # After publishing
-dsh plugin --profile web add @gif156359098/dsh-subagent-info
+dsh plugin --profile web add @sb156359098/dsh-subagent-info
 ```
 
 ## Compatibility

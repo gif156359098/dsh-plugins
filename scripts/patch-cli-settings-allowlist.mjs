@@ -2,7 +2,7 @@
 // The dsh-host-apiproxy package hard-codes which settings namespaces the Web
 // client may read/write (settings.describe/mutate); namespaces absent from the
 // list answer settings-not-exposed even though the owning plugin registered
-// them. This script adds @gif156359098 namespaces to that list. It is
+// them. This script adds @sb156359098 namespaces to that list. It is
 // idempotent: run again after any dsh CLI update/repair.
 //
 // Safety: the canonical rebuild rewrites the whole array, so it must never run
@@ -16,6 +16,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const ADD = ['at-file', 'turn-status']
@@ -94,8 +95,19 @@ export function patchAllowlistFile(file, add) {
 
 // Fall back to the known global-install location when the packages are not
 // resolvable from this repo (e.g. npm global install with no local node_modules).
-const FALLBACK_HOST =
-  'C:/Users/tester\\AppData\\Roaming\\npm\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh-host-apiproxy\\lib\\index.js'
+// 用 USERPROFILE/APPDATA 现算，别把本机用户名写死（仓库要公开）。
+const FALLBACK_HOST = join(
+  process.env.APPDATA ?? join(process.env.USERPROFILE ?? '', 'AppData', 'Roaming'),
+  'npm',
+  'node_modules',
+  '@deepseek-ai',
+  'dsh',
+  'node_modules',
+  '@deepseek-ai',
+  'dsh-host-apiproxy',
+  'lib',
+  'index.js',
+)
 
 function resolveHostFile() {
   let file

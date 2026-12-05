@@ -157,7 +157,7 @@ export function apply(ctx: ClientContext): void {
     ctx.slots.register(
       {
         name: 'plugins.bundle.config',
-        key: '@gif156359098/dsh-subagent-models',
+        key: '@sb156359098/dsh-subagent-models',
         locale: NS,
         inject: () => ({
           scope: ctx.configForms.get('dsh-subagent-models'),
