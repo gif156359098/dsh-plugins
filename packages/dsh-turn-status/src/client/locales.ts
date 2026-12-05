@@ -18,6 +18,9 @@ export const zh = {
   'card.generate': 'AI 生成',
   'dialog.title': 'AI 生成提示语',
   'dialog.loading': '正在检索 DeepSeek 热梗…',
+  'dialog.deepLoading': '后台 Agent 正在检索素材并生成提示语，可能需要更长时间…',
+  'dialog.deepSearch': '深度搜索',
+  'dialog.unsourced': 'AI 创作：本批未提供可核对的网页来源。',
   'dialog.sources': '参考来源 {count} 个',
   'dialog.replaceHint': '将替换现有 {count} 条提示语',
   'dialog.use': '使用',
@@ -27,7 +30,9 @@ export const zh = {
   'dialog.error.transport': '无法连接生成服务，请确认宿主已加载插件',
   'dialog.error.web-unavailable': '宿主未启用联网检索',
   'dialog.error.search-failed': '联网检索失败：{message}',
-  'dialog.error.agent-failed': 'AI 自动检索失败：{message}',
+  'dialog.error.deep-search-available':
+    '快速搜索没有找到可用素材。你可以重试，或启动后台 Agent 深度搜索；后者可能耗时更长、使用更多模型调用。',
+  'dialog.error.agent-failed': '深度搜索失败：{message}',
   'dialog.error.llm-unavailable': '宿主未配置可用模型',
   'dialog.error.generation-failed': 'AI 生成失败：{message}',
   'dialog.error.parse-failed': '生成结果无法解析，请重试',
@@ -57,6 +62,11 @@ export const en = {
   'card.generate': 'Generate with AI',
   'dialog.title': 'Generate phrases with AI',
   'dialog.loading': 'Searching DeepSeek memes…',
+  'dialog.deepLoading':
+    'The background agent is searching for material and generating phrases. This may take longer…',
+  'dialog.deepSearch': 'Deep search',
+  'dialog.unsourced':
+    'AI-generated phrases: no verifiable web sources were provided for this batch.',
   'dialog.sources': '{count} sources',
   'dialog.replaceHint': 'This will replace your current {count} custom phrases',
   'dialog.use': 'Use',
@@ -67,7 +77,9 @@ export const en = {
     'Cannot reach the generate service. Make sure the host has loaded this plugin',
   'dialog.error.web-unavailable': 'Web search is not enabled on the host',
   'dialog.error.search-failed': 'Web search failed: {message}',
-  'dialog.error.agent-failed': 'Automatic agent search failed: {message}',
+  'dialog.error.deep-search-available':
+    'Quick search found no usable material. Retry, or start a deep search with a background agent. Deep search may take longer and make additional model calls.',
+  'dialog.error.agent-failed': 'Deep search failed: {message}',
   'dialog.error.llm-unavailable': 'No usable model is configured on the host',
   'dialog.error.generation-failed': 'AI generation failed: {message}',
   'dialog.error.parse-failed': 'Could not parse the generated result. Please try again',

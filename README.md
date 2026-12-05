@@ -15,7 +15,6 @@ DSH 私有插件 monorepo。一个功能一个插件包，均为**双面包**结
 | `dsh-session-navigation` | 会话导航：会话行标签与分支徽标 + 会话地图 + 命令面板             | [文档](packages/dsh-session-navigation/README.md) |
 | `dsh-subagent-info`      | 子智能体信息：在环境面板 / 顶部浮窗 / 只读底栏显示模型与推理等级 | [文档](packages/dsh-subagent-info/README.md)      |
 | `dsh-subagent-models`    | 子代理模型：让旧会话的子代理模型列表跟上最新配置                 | [文档](packages/dsh-subagent-models/README.md)    |
-| `dsh-search-lib`         | 插件共享搜索库（非插件）：MCP 直连 + 算法预选                    | —                                                 |
 
 ## 目录结构
 

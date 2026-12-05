@@ -33,7 +33,7 @@ The moment the AI starts working, the "working" text above the composer turns in
 
 ## Customize it in settings
 
-Open this plugin's config under Settings → Plugins to make the whole thing your own. The enable switch, multi-line phrase box, AI generate button, timed refresh interval, and save button all sit together in one card; save and it takes effect.
+Open **Plugins → Turn Status Phrases** in the sidebar. The enable switch, multi-line phrase box, AI generation button, timed refresh interval, and save button are all in the same card. Save to apply your changes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/settings-dark.png">
@@ -48,6 +48,17 @@ Open this plugin's config under Settings → Plugins to make the whole thing you
 - Changing too fast or too slow: adjust the "timed refresh interval (seconds)"; 0 means once per turn.
 - Back to the official text: turn the enable switch off.
 
+### Where do AI-generated phrases come from?
+
+Open **Plugins → Turn Status Phrases** in the sidebar and click **Generate with AI**. The plugin looks for DeepSeek material using remote web-search MCP tools configured in the current profile. If a candidate fails or returns no usable material, it tries other candidates and then the host’s web search. MCP material is cached briefly: **Regenerate** asks the model for fresh phrases, but may reuse the search results.
+
+- **Optional recommendation:** Configure Exa as a remote **Streamable HTTP** MCP server in the current profile, for example `https://mcp.exa.ai/mcp?tools=web_search_exa`. Set any credentials required by the provider there; this plugin has no separate API-key field.
+- **Already using Tavily?** A remote MCP exposing a compatible `tavily_search` or `tavily-search` tool is also supported. The plugin does not call the Tavily REST API directly or start local stdio MCP processes. A stdio configuration alone is not a direct search endpoint.
+- **No quick-search results?** If the host offers a background agent, the dialog shows **Deep search**. Only clicking it starts the agent with its available tools. This may take longer and make additional model calls.
+- **Check the sources:** Preview links are source material for the batch, not citations for each individual phrase. If there is no page link to check, the preview labels the phrases as AI-generated without verifiable sources. **Use** fills the editor; **Save** applies the change.
+
+This describes protocol compatibility, not an end-to-end test with a real Exa or Tavily account. The built-in phrases and manual editing need no search service.
+
 ## Install
 
 This plugin is a DSH profile bundle. Add the package to your profile and restart:
@@ -58,7 +69,6 @@ dsh plugin --profile web add link:/path/to/dsh-turn-status
 # after release
 dsh plugin --profile web add @gif156359098/dsh-turn-status
 ```
-
 
 ## Compatibility
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import styles from './card.module.css'
 import dialogStyles from './dialog.module.css'
 import { generatePhrasesApi, type GenerateLocale, type GenerateResult } from './generate-api.js'
@@ -22,6 +23,7 @@ function errorKey(code: string): string {
     'transport',
     'web-unavailable',
     'search-failed',
+    'deep-search-available',
     'agent-failed',
     'llm-unavailable',
     'generation-failed',
@@ -37,13 +39,15 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
   const [result, setResult] = useState<GenerateResult | null>(null)
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [deep, setDeep] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
 
-  const generate = async (): Promise<void> => {
+  const generate = async (mode?: 'deep'): Promise<void> => {
+    setDeep(mode === 'deep')
     setPhase('loading')
     setError(null)
     setBusy(true)
-    const outcome = await generatePhrasesApi({ locale, count: COUNT })
+    const outcome = await generatePhrasesApi({ locale, count: COUNT, mode })
     setBusy(false)
     if (outcome.ok) {
       setResult(outcome.value)
@@ -73,11 +77,6 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
 
   const replaceHint =
     existingCount > 0 ? t('dialog.replaceHint').replace('{count}', String(existingCount)) : null
-  // agent 兜底路径没有可引用的来源：0 条时不显示「参考来源 0 个」
-  const sourcesText =
-    result !== null && result.sources.length > 0
-      ? t('dialog.sources').replace('{count}', String(result.sources.length))
-      : null
   const errorText = error !== null ? interpolate(errorKey(error.code)) : null
 
   return (
@@ -98,7 +97,9 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
       >
         <div className={dialogStyles.dialogTitle}>{t('dialog.title')}</div>
         {phase === 'loading' && (
-          <div className={dialogStyles.dialogLoading}>{t('dialog.loading')}</div>
+          <div role="status" className={dialogStyles.dialogLoading}>
+            {t(deep ? 'dialog.deepLoading' : 'dialog.loading')}
+          </div>
         )}
         {phase === 'preview' && result !== null && (
           <>
@@ -110,9 +111,26 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
                 </li>
               ))}
             </ol>
-            {sourcesText !== null && (
-              <div className={dialogStyles.dialogSources}>{sourcesText}</div>
-            )}
+            <div className={dialogStyles.dialogSources}>
+              {result.sources.length > 0 ? (
+                <details>
+                  <summary>
+                    {t('dialog.sources').replace('{count}', String(result.sources.length))}
+                  </summary>
+                  <ul>
+                    {result.sources.map(({ url, title }) => (
+                      <li key={url}>
+                        <a href={url} target="_blank" rel="noopener noreferrer">
+                          {title || url}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                t('dialog.unsourced')
+              )}
+            </div>
             <div className={dialogStyles.dialogActions}>
               <button
                 type="button"
@@ -144,8 +162,21 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
         )}
         {phase === 'error' && error !== null && (
           <>
-            <div className={dialogStyles.dialogError}>{errorText}</div>
+            <div role="status" className={dialogStyles.dialogError}>
+              {errorText}
+            </div>
             <div className={dialogStyles.dialogActions}>
+              {error.code === 'deep-search-available' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-dts-deep-search
+                  disabled={busy}
+                  onClick={() => void generate('deep')}
+                >
+                  {t('dialog.deepSearch')}
+                </Button>
+              )}
               <button
                 type="button"
                 className={styles.discard + ' dts-dialogCancel'}

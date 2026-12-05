@@ -10,6 +10,30 @@ export interface GenerateResult {
   sources: GenerateSource[]
 }
 
+/** 旧宿主可能返回占位域名；只把可打开的网页 URL 交给预览。 */
+function pageSources(value: unknown): GenerateSource[] {
+  if (!Array.isArray(value)) return []
+  const pages = new Map<string, GenerateSource>()
+  for (const source of value) {
+    if (typeof source?.url !== 'string') continue
+    try {
+      const url = new URL(source.url)
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.hostname.replace(/\.$/, '') === 'mcp-search.local'
+      )
+        continue
+      const title = typeof source.title === 'string' ? source.title.trim() : ''
+      if (!pages.has(url.href)) pages.set(url.href, { url: url.href, ...(title && { title }) })
+    } catch {
+      // 无 URL 的素材不能作为来源链接。
+    }
+  }
+  return [...pages.values()]
+}
+
 export type GenerateApiResult =
   { ok: true; value: GenerateResult } | { ok: false; error: { code: string; message: string } }
 
@@ -19,6 +43,7 @@ export type GenerateApiResult =
 export function generatePhrasesApi(payload: {
   locale: GenerateLocale
   count?: number
+  mode?: 'deep'
 }): Promise<GenerateApiResult> {
   return fetch('/turn-status/generate', {
     method: 'POST',
@@ -58,7 +83,10 @@ export function generatePhrasesApi(payload: {
             error: { code: 'transport', message: 'unexpected /turn-status/generate response' },
           }
         }
-        return { ok: true, value: b.value }
+        return {
+          ok: true,
+          value: { phrases: b.value.phrases, sources: pageSources(b.value.sources) },
+        }
       }
       return {
         ok: false,

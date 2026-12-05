@@ -2,7 +2,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createGenerateRoutes, readPatchTexts } from '../src/wiring.js'
 
 const sources = [{ url: 'https://example.com/a', title: '热梗合集', snippet: '推理到一半饿了' }]
@@ -29,17 +29,21 @@ function routesNoMcp(get: (name: string) => unknown) {
 }
 
 describe('readPatchTexts', () => {
-  it('machine 层 + 各 profile 层的 patch 全部读出来（缺失文件 = null）', () => {
+  it('只读当前 profile、home、显式 overlay，不枚举同级目录', () => {
     const home = mkdtempSync(join(tmpdir(), 'dts-patch-'))
-    writeFileSync(join(home, 'cordis.patch.yml'), '# machine\n')
-    mkdirSync(join(home, 'profiles', 'desktop'), { recursive: true })
-    writeFileSync(join(home, 'profiles', 'desktop', 'cordis.patch.yml'), '- insert: []\n')
-    mkdirSync(join(home, 'profiles', 'empty'), { recursive: true })
-    const texts = readPatchTexts(home)
-    // 第一个永远是 machine 层；profile 层按目录顺序追加（顺序不参与断言）
-    expect(texts[0]).toBe('# machine\n')
-    expect(texts).toContain('- insert: []\n')
-    expect(texts.filter((t) => t === null)).toHaveLength(1)
+    const patchPath = join(home, 'custom.yml')
+    const overlay = join(home, 'overlay.yml')
+    writeFileSync(join(home, 'cordis.patch.yml'), 'machine')
+    writeFileSync(patchPath, 'profile')
+    writeFileSync(overlay, 'overlay')
+    mkdirSync(join(home, 'profiles', 'other'), { recursive: true })
+    writeFileSync(join(home, 'profiles', 'other', 'cordis.patch.yml'), 'other secret')
+    expect(readPatchTexts(home, { patchPath, overlayPaths: [overlay] })).toEqual([
+      'profile',
+      'machine',
+      'overlay',
+    ])
+    expect(readPatchTexts(home)).toEqual(['machine'])
   })
   it('没有 profiles 目录（旧布局）→ 只读 machine 层', () => {
     const home = mkdtempSync(join(tmpdir(), 'dts-patch-flat-'))
@@ -49,6 +53,93 @@ describe('readPatchTexts', () => {
 })
 
 describe('createGenerateRoutes', () => {
+  it('缺省可选服务即使抛错也仍可走宿主 web', async () => {
+    const routes = routesNoMcp((name) => {
+      if (name === 'web') return fakeWeb()
+      if (name === 'llm') return fakeLlm([{ type: 'text-delta', index: 0, text: '["row"]' }])
+      throw new Error('Service not registered')
+    })
+    expect(await routes.generate({ locale: 'en' })).toMatchObject({ ok: true })
+  })
+  it('依次试第二个 MCP，复用素材但重新生成，更换凭据和素材过期都重新取数', async () => {
+    let llmCalls = 0
+    let searchCalls = 0
+    const source = { ...deadMcpSource(), url: 'https://search.example/search' }
+    const bad = { ...source, url: 'https://failed.example/search' }
+    const web = { search: vi.fn() }
+    const llm = {
+      stream: () =>
+        fakeLlm([
+          { type: 'text-delta', index: 0, text: JSON.stringify(['phrase ' + ++llmCalls]) },
+        ]).stream(),
+    }
+    const request = vi.fn(async (input: string, init: RequestInit) => {
+      if (input === bad.url) return new Response('upstream failure', { status: 503 })
+      searchCalls++
+      const { id } = JSON.parse(String(init.body))
+      return Response.json({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: 'Title: Sample\nURL: https://example.org/demo\nText: Meme examples',
+            },
+          ],
+        },
+      })
+    })
+    vi.stubGlobal('fetch', request)
+    vi.useFakeTimers()
+    try {
+      const routes = createGenerateRoutes(ctxWith({ web, llm }).get, {
+        searchSourceOverride: [bad, source],
+      })
+      for (let i = 1; i <= 2; i++) {
+        expect(await routes.generate({ locale: 'en' })).toMatchObject({
+          ok: true,
+          value: { phrases: ['phrase ' + i], sources: [{ url: 'https://example.org/demo' }] },
+        })
+      }
+      expect(searchCalls).toBe(1)
+      expect(request).toHaveBeenCalledTimes(2)
+      source.headers['x-api-key'] = 'rotated'
+      await routes.generate({ locale: 'en' })
+      expect(searchCalls).toBe(2)
+      vi.advanceTimersByTime(5 * 60_000)
+      await routes.generate({ locale: 'en' })
+      expect(searchCalls).toBe(3)
+      expect(web.search).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+  it('宿主 web 不响应时中止请求，仍可显式选深搜', async () => {
+    vi.useFakeTimers()
+    let observed: AbortSignal | undefined
+    try {
+      const routes = routesNoMcp(
+        ctxWith({
+          llm: fakeLlm([]),
+          agents: fakeAgents('[]'),
+          web: {
+            search: (_req: unknown, signal: AbortSignal) => {
+              observed = signal
+              return new Promise(() => {})
+            },
+          },
+        }).get,
+      )
+      const outcome = routes.generate({ locale: 'en' })
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(await outcome).toMatchObject({ ok: false, error: { code: 'deep-search-available' } })
+      expect(observed?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('web 缺失 → web-unavailable', async () => {
     const routes = routesNoMcp(ctxWith({ llm: fakeLlm([]) }).get)
     const outcome = await routes.generate({ locale: 'zh' })
@@ -173,7 +264,31 @@ describe('createGenerateRoutes', () => {
     expect(webCalled).toBe(true)
     expect(outcome.ok).toBe(true)
   })
-  it('MCP + web 都失败 → 后台 agent 兜底（方案 B）', async () => {
+  it('深搜创建超时后释放迟到的会话且不发送任务', async () => {
+    vi.useFakeTimers()
+    const dispose = vi.fn(async () => {})
+    const followup = vi.fn()
+    let finish!: (handle: unknown) => void
+    const agents = {
+      create: () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    }
+    try {
+      const routes = routesNoMcp(ctxWith({ agents, llm: fakeLlm([]) }).get)
+      const result = routes.generate({ locale: 'en', mode: 'deep' })
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(await result).toMatchObject({ ok: false, error: { code: 'agent-failed' } })
+      finish({ agent: { followup }, dispose })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(followup).not.toHaveBeenCalled()
+      expect(dispose).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('快搜失败时返回深搜选项，只在显式请求后启动后台 agent', async () => {
     const llm = {
       stream: async () => {
         throw new Error('llm not expected')
@@ -191,7 +306,10 @@ describe('createGenerateRoutes', () => {
     const routes = createGenerateRoutes(ctxWith({ web, llm, agents }).get, {
       searchSourceOverride: deadMcpSource(),
     })
-    const outcome = await routes.generate({ locale: 'zh', count: 12 })
+    const fast = await routes.generate({ locale: 'zh', count: 12 })
+    expect(fast).toMatchObject({ ok: false, error: { code: 'deep-search-available' } })
+    expect(created).toBe(false)
+    const outcome = await routes.generate({ locale: 'zh', count: 12, mode: 'deep' })
     expect(created).toBe(true)
     expect(outcome.ok).toBe(true)
     if (!outcome.ok) return

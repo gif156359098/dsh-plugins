@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { GenerateDialog } from '../src/client/generate-dialog.js'
 import dialogStyles from '../src/client/dialog.module.css'
+import { zh } from '../src/client/locales.js'
 
 // 字典式 t：覆盖所有含 {count}/{message} 插值的 key，其余 key 原样返回
 const copy: Record<string, string> = {
@@ -17,7 +18,7 @@ const copy: Record<string, string> = {
   'dialog.error.transport': '无法连接：{message}',
   'dialog.error.search-failed': '检索失败：{message}',
 }
-const t = (k: string) => copy[k] ?? k
+const t = (k: string) => copy[k] ?? zh[k as keyof typeof zh] ?? k
 const okValue = {
   phrases: Array.from({ length: 12 }, (_, i) => `短语${i + 1}`),
   sources: [{ url: 'https://example.com/a', title: 't' }],
@@ -76,6 +77,60 @@ describe('GenerateDialog', () => {
       expect(host.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)
     })
     expect(host.querySelector('.' + dialogStyles.dialogSources)!.textContent).toContain('1')
+    expect(host.querySelector('a')?.getAttribute('href')).toBe('https://example.com/a')
+    expect(host.querySelector('a')?.textContent).toBe('t')
+    root.unmount()
+    host.remove()
+  })
+  it('无可核对链接时标记为 AI 创作，不渲染伪来源或危险链接', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          ok: true,
+          value: {
+            ...okValue,
+            sources: [
+              { url: '' },
+              { url: 'https://mcp-search.local' },
+              { url: 'javascript:void(0)' },
+              { url: 'https://name@example.org/path' },
+            ],
+          },
+        }),
+      })),
+    )
+    const { host, root } = render()
+    await vi.waitFor(() => expect(host.textContent).toContain(zh['dialog.unsourced']))
+    expect(host.querySelector('a')).toBeNull()
+    root.unmount()
+    host.remove()
+  })
+  it('只有主动点深度搜索才发出 deep 请求；无来源结果仍可使用', async () => {
+    const requests: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url, init) => {
+        requests.push(JSON.parse(init.body))
+        return {
+          ok: true,
+          json: async () =>
+            requests.length === 1
+              ? { ok: false, error: { code: 'deep-search-available', message: 'No results' } }
+              : { ok: true, value: { ...okValue, sources: [] } },
+        }
+      }),
+    )
+    const { host, root } = render()
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain(zh['dialog.error.deep-search-available']),
+    )
+    expect(requests).toEqual([{ locale: 'zh', count: 12 }])
+    host.querySelector<HTMLButtonElement>('[data-dts-deep-search]')!.click()
+    await vi.waitFor(() => expect(host.textContent).toContain(zh['dialog.unsourced']))
+    expect(host.querySelector('.dts-dialogUse')).toBeTruthy()
+    expect(requests[1]).toEqual({ locale: 'zh', count: 12, mode: 'deep' })
     root.unmount()
     host.remove()
   })
@@ -130,6 +185,7 @@ describe('GenerateDialog', () => {
       expect(host.querySelector('.' + dialogStyles.dialogError)).toBeTruthy()
     })
     fail = false
+    expect(host.querySelector('[data-dts-deep-search]')).toBeNull()
     ;(host.querySelector('.dts-dialogRetry') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       expect(host.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)

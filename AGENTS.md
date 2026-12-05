@@ -12,7 +12,7 @@
 - 本仓库是 DSH 私有插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
 - 依赖对齐运行环境：`@deepseek-ai/*` **0.2.2-rc.5**、cordis 4.1.0、schemastery 3.19.0。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
-  品牌类型不兼容），流程：7 个带官方依赖的 `package.json`（`dsh-search-lib` 只有 js-yaml）+ `pnpm-workspace.yaml` 的 `packageExtensions`
+  品牌类型不兼容），流程：7 个带官方依赖的 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
   官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.2-rc.5 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**（扫法见 `docs/lessons-index.md`）。
@@ -333,7 +333,7 @@ var(--dsw-alias-button-info-fill)`
    主形 `#67C7FE → #3F77D8` 蓝色线性渐变，点缀 `#45D9E7` 青 / `#F2AF63` 橙（板来自官方实验包的
    `icon.svg` 实拍，非臆造）。**彩色图标一律纯填充、无描边**，形制抄那两个官方样例：单渐变整体填充
    （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 7 个插件（`dsh-input-history` / `dsh-model-seat` / `dsh-session-navigation` / `dsh-subagent-info` / `dsh-quick-phrases` /
-   `dsh-subagent-models` / `dsh-turn-status`）已按此补齐（`packages/*/icon.svg`；`dsh-search-lib` 是纯库）。
+   `dsh-subagent-models` / `dsh-turn-status`）已按此补齐（`packages/*/icon.svg`）。
 9. **插件标题与描述的本地化走包内 `locale/<语言>.json`（官方 `readPluginMeta`），不是 README**：形状
    `{ "meta": { "title": "…", "description": "…" } }`，放 `locale/en.json` + `locale/zh.json`。
    宿主以 `<包名>/locale/en.json` 为**锚点**、扫**同目录**下所有 `<语言>.json`（文件名须匹配
@@ -343,8 +343,8 @@ var(--dsw-alias-button-info-fill)`
    `ERR_PACKAGE_PATH_NOT_EXPORTED`，而该错误被**当作"没有元数据"静默回退**到 `package.json` 的
    `description`（现象：图标、开关、插件本身都正常，只有文案还是中英混排）；② `files` 必须有
    `locale/*.json`。`package.json.description` 只写英文（回退 + npm 展示那一条）。缺 `locale/` 时
-   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 7 个插件（清单见上条 8）已按此补齐（`dsh-search-lib`
-   是纯库，无 locale），钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
+   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 7 个插件（清单见上条 8）已按此补齐，
+   钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
    `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
    与插件页显示的文案无关——别照着那个做。
    **插件「详情」页同样由 `locale/<lang>.json` 的 `meta.detail` 指向包内 Markdown**（如 `docs/DETAIL.md` / `docs/DETAIL.zh.md`）：渲染完整 GFM，**可多张相对图片 + 分节说明**（官方"零或一张图"只是建议、非硬限制）；相对图片按「文档所在目录」解析（png/jpg/jpeg/gif/webp/avif/svg），而**原始 HTML（`<picture>`/`<img>`）一律被丢弃** ⇒ 详情文档只写纯 Markdown，别用 `<picture>` 做双主题。`files` 必须含 `docs`。

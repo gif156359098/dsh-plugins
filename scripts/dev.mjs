@@ -74,7 +74,7 @@ function loadPackages() {
     } catch {
       continue
     }
-    if (!pkg.dsh || !pkg.dsh.bundle) continue // 纯库（如 dsh-search-lib）无 dsh.bundle
+    if (!pkg.dsh || !pkg.dsh.bundle) continue // 仅同步声明了 dsh.bundle 的插件
     if (pkg.dsh.retired) continue
     if (!pkg.name) continue
     list.push({ name: pkg.name, dir })

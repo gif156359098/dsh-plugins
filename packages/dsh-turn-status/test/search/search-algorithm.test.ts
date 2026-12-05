@@ -6,12 +6,13 @@ import {
   parseMcpEntries,
   pickSearchTool,
   preselectSearchSource,
+  preselectSearchSources,
   routerPair,
   searchScore,
   SourceCache,
   type McpPatchEntry,
   type McpToolInfo,
-} from '../src/search-algorithm'
+} from '../../src/search/search-algorithm'
 
 const patchText = `# Machine-level user patch layer
 - insert:
@@ -155,39 +156,18 @@ describe('preselectSearchSource', () => {
   })
   it('缓存命中跳过探测', async () => {
     let probes = 0
-    const cache = new SourceCache()
-    cache.set('https://a', {
-      at: cache.now(),
-      sources: [
-        {
-          kind: 'mcp-direct',
-          serverName: 'a',
-          url: 'https://a',
-          headers: {},
-          toolName: 'web_search',
-          score: 40,
-        },
-      ],
-    })
-    const source = await preselectSearchSource({
-      patchText: () =>
-        `- insert:
-    - id: mcp-a
-      name: "${MCP_CLIENT_NAME}"
-      config:
-        serverName: a
-        transport: streamable-http
-        url: "https://a"
-`,
+    const deps = {
+      patchText: () => patchFor('a', 'https://a'),
+      cache: new SourceCache(),
       probe: async () => {
         probes++
         return [{ name: 'web_search' }]
       },
-      cache,
-    })
-    if (source?.kind !== 'mcp-direct') throw new Error('expected mcp-direct source')
-    expect(source.toolName).toBe('web_search')
-    expect(probes).toBe(0)
+    }
+    const first = await preselectSearchSource(deps)
+    expect(first?.kind === 'mcp-direct' && first.toolName).toBe('web_search')
+    expect(await preselectSearchSource(deps)).toEqual(first)
+    expect(probes).toBe(1)
   })
   it('全失败 → undefined', async () => {
     const source = await preselectSearchSource({
@@ -361,4 +341,90 @@ describe('preselectSearchSource 多层 patch', () => {
     })
     expect(source).toBeUndefined()
   })
+})
+
+it('同一端点保留 Exa、Tavily 和网页工具；非联网工具及不兼容 schema 不入选', async () => {
+  const tools = [
+    'memory_search',
+    'code_search',
+    'web_search',
+    'tavily-search',
+    'web_search_exa',
+  ].map((name) => ({
+    name,
+    description: 'Search the web',
+    inputSchema: { properties: { q: { type: 'string' }, max_results: { type: 'integer' } } },
+  }))
+  const sources = await preselectSearchSources({
+    patchText: () => patchFor('mixed', 'https://mixed'),
+    probe: async () => [
+      ...tools,
+      {
+        name: 'web_search_advanced',
+        inputSchema: { properties: { query: { type: 'string' } }, required: ['query', 'apiKey'] },
+      },
+    ],
+    cache: new SourceCache(),
+  })
+  expect(sources.map((s) => s.kind === 'mcp-direct' && s.toolName)).toEqual([
+    'web_search_exa',
+    'tavily-search',
+    'web_search',
+  ])
+  expect(sources[0].args).toEqual({
+    queryKey: 'q',
+    objectiveRequired: false,
+    numResultsKey: 'max_results',
+  })
+})
+
+it('上层 disabled/remove 覆盖已插入的条目，不探测禁用端点', async () => {
+  let count = 0
+  for (const override of ['disabled: true', 'remove: true']) {
+    expect(
+      await preselectSearchSources({
+        patchTexts: () => [patchFor('test', 'https://test'), '- id: mcp-test\n  ' + override],
+        probe: async () => {
+          count++
+          return [{ name: 'web_search' }]
+        },
+        cache: new SourceCache(),
+      }),
+    ).toEqual([])
+  }
+  expect(count).toBe(0)
+})
+
+it('负缓存限时重试；凭据变化立即重探测', async () => {
+  let now = 0
+  let key = 'one'
+  let count = 0
+  const deps = {
+    cache: new SourceCache(undefined, () => now),
+    patchText: () => patchFor('test', 'https://test') + '        headers: { x-key: ' + key + ' }\n',
+    probe: async () => {
+      count++
+      return count === 1 ? null : [{ name: 'web_search' }]
+    },
+  }
+  expect(await preselectSearchSources(deps)).toEqual([])
+  expect(await preselectSearchSources(deps)).toEqual([])
+  expect(count).toBe(1)
+  now += 60_001
+  expect(await preselectSearchSources(deps)).toHaveLength(1)
+  key = 'two'
+  expect((await preselectSearchSources(deps))[0].headers).toEqual({ 'x-key': 'two' })
+  expect(count).toBe(3)
+})
+
+it('通用工具只接受网页查询动作，排除保存、删除或历史记录工具', () => {
+  for (const name of [
+    'delete_web_search',
+    'web_search_history',
+    'store_web_search',
+    'web_search_and_publish',
+    'local__web_search',
+  ])
+    expect(searchScore({ name, description: 'Search the web' })).toBe(0)
+  expect(searchScore({ name: 'brave_web_search' })).toBe(40)
 })

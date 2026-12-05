@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
 import {
   callSearchTool,
@@ -13,8 +14,8 @@ import {
   searchTextToSources,
   type McpFetchDeps,
   type McpRawResponse,
-} from '../src/mcp-search'
-import type { RouterCallArgs } from '../src/search-algorithm'
+} from '../../src/search/mcp-search'
+import type { RouterCallArgs } from '../../src/search/search-algorithm'
 
 /** 构造 SSE 响应（单事件 data 行 JSON）。 */
 function sseResponse(payload: unknown): McpRawResponse {
@@ -272,7 +273,7 @@ describe('probeRouterSearchSource', () => {
       objectiveRequired: true,
       numResultsKey: 'numResults',
     })
-    expect(route?.score).toBe(40)
+    expect(route?.score).toBe(50)
   })
   it('路由后面没有搜索工具 → null（上层不用这个端点）', async () => {
     const f = vi.fn(async () =>
@@ -372,9 +373,9 @@ describe('searchTextToSources', () => {
     expect(sources[0].url).toBe('https://api-docs.deepseek.com/pricing')
     expect(sources[0].title).toBe('DeepSeek Pricing')
   })
-  it('无 URL 时占位', () => {
+  it('无 URL 时保留素材、不伪造出处', () => {
     const sources = searchTextToSources(['plain text no url'])
-    expect(sources[0].url).toBe('https://mcp-search.local')
+    expect(sources[0].url).toBe('')
   })
   // exa 的 web_search_exa 一次 tools/call 返回「一段文本含多条结果」，
   // 每条以 Title:/URL:/Highlights: 起头（真实报文形态，见 2026-09 实测）。
@@ -421,4 +422,127 @@ describe('searchTextToSources', () => {
     expect(sources).toHaveLength(1)
     expect(sources[0].snippet).toContain('Highlights')
   })
+})
+
+it('第一个完整的同 id SSE 响应立即返回；支持拆开的 UTF-8 与多行 data', async () => {
+  const text =
+    'data: {"id":9,"result":{}}\r\n\r\ndata: {"id":1,\r\ndata: "result":{"tools":[{"name":"中文"}]}}\r\n\r\n'
+  const bytes = new TextEncoder().encode(text)
+  const body = (async function* () {
+    for (const byte of bytes) yield Uint8Array.of(byte)
+    throw new Error('不该等下一块')
+  })()
+  expect((await probeMcpTools(deps(body), 'https://test', {}))?.[0].name).toBe('中文')
+})
+
+it('字节上限按 UTF-8 字节计；不得返回截断后的成功结果', async () => {
+  const d = deps(sseResponse({ id: 2, result: { content: [{ text: '鱼'.repeat(100) }] } }).body!)
+  await expect(
+    callToolTexts({ ...d, maxBytes: 220 }, 'https://test', {}, 'search', {}),
+  ).rejects.toThrow(/limit|size|large/i)
+})
+
+it('MCP isError 不当作网页正文', () => {
+  expect(() =>
+    parseCallTexts(
+      JSON.stringify({ id: 2, result: { isError: true, content: [{ text: 'bad' }] } }),
+    ),
+  ).toThrow()
+})
+
+it('直连使用 schema 参数，优先返回 Tavily 结构化结果', async () => {
+  let seen: unknown
+  const result = {
+    content: [{ text: 'duplicate' }],
+    structuredContent: { results: [{ url: 'https://web.test', title: '鱼', content: '摘要' }] },
+  }
+  const rows = await mcpSearch(
+    {
+      fetch: async (_, init) => {
+        seen = JSON.parse(init.body).params.arguments
+        return sseResponse({ id: 2, result })
+      },
+    },
+    {
+      kind: 'mcp-direct',
+      serverName: 'tavily',
+      url: 'https://tavily',
+      headers: {},
+      toolName: 'tavily-search',
+      score: 45,
+      args: { queryKey: 'q', objectiveRequired: false, numResultsKey: 'max_results' },
+    },
+    '词',
+    { maxResults: 4 },
+  )
+  expect(seen).toEqual({ q: '词', max_results: 4 })
+  expect(rows).toEqual([{ url: 'https://web.test', title: '鱼', snippet: '摘要' }])
+})
+
+it('JSON 文本的 results 解析为多个真实来源；无结果是空数组', () => {
+  expect(searchTextToSources(['{"results":[]}'])).toEqual([])
+  expect(
+    searchTextToSources([
+      '{"results":[{"url":"javascript:bad","content":"无链接"},{"url":"https://ok/","content":"有出处"}]}',
+    ]).map((s) => s.url),
+  ).toEqual(['', 'https://ok/'])
+})
+
+it('解析 Markdown 结果链接与无结果提示', () => {
+  expect(searchTextToSources(['[示例](https://web.test/example)\n摘要'])[0].url).toBe(
+    'https://web.test/example',
+  )
+  expect(searchTextToSources(['No search results found.'])).toEqual([])
+})
+
+it('JSON 响应校验请求 id', async () => {
+  const asJson = (id: number): McpFetchDeps => ({
+    fetch: async () => ({
+      status: 200,
+      headers: { get: () => 'application/json' },
+      body: (async function* () {
+        yield new TextEncoder().encode(
+          JSON.stringify({
+            id,
+            result: {
+              tools: [
+                { name: 'web_search', inputSchema: { properties: { q: { type: 'string' } } } },
+              ],
+            },
+          }),
+        )
+      })(),
+    }),
+  })
+  expect((await probeMcpTools(asJson(1), 'https://test', {}))?.[0].inputSchema).toEqual({
+    properties: { q: { type: 'string' } },
+  })
+  await expect(probeMcpTools(asJson(2), 'https://test', {})).rejects.toThrow(/matching/)
+})
+
+it('原生 fetch 遇到仍打开的 SSE 连接，读到本次结果即可返回', async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.write(
+      'data: ' +
+        JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'web_search_exa' }] } }) +
+        '\n\n',
+    )
+  })
+  await new Promise<void>((resolve, reject) =>
+    server.once('error', reject).listen(0, '127.0.0.1', resolve),
+  )
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing loopback address')
+    const tools = await probeMcpTools(
+      { fetch: globalThis.fetch as McpFetchDeps['fetch'], timeoutMs: 1000 },
+      'http://127.0.0.1:' + address.port,
+      {},
+    )
+    expect(tools?.map((tool) => tool.name)).toEqual(['web_search_exa'])
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
 })

@@ -34,7 +34,9 @@ const deps = (over: Partial<GenerateDeps> = {}): GenerateDeps => ({
 })
 
 describe('queryForLocale', () => {
-  it('zh/en 各返回固定查询词', () => {
+  it('中英文按当前年份检索 DeepSeek 梗的具体例句和出处', () => {
+    expect(queryForLocale('en', 2030)).toContain('2030')
+    expect(queryForLocale('zh', 2031)).toContain('2031')
     expect(queryForLocale('zh')).toContain('DeepSeek')
     expect(queryForLocale('en')).toContain('DeepSeek')
   })
@@ -78,6 +80,33 @@ describe('parsePhraseJson', () => {
 })
 
 describe('generatePhrases', () => {
+  it('URL 本身不是素材；无 URL 的片段可用但不可引用，不返回伪链接', async () => {
+    const justUrls = await generatePhrases(
+      deps({
+        search: async () => ({
+          sources: [
+            { url: 'https://example.com' },
+            { url: '', snippet: 'URL: https://example.com/a\nURL: https://example.com/b' },
+            { url: 'https://example.com', title: 'https://example.com' },
+          ],
+        }),
+      }),
+      { locale: 'en' },
+    )
+    expect(justUrls).toMatchObject({ ok: false, error: { code: 'search-failed' } })
+    const text = await generatePhrases(
+      deps({
+        search: async () => ({
+          sources: [
+            { url: '', snippet: 'Memes about DeepSeek' },
+            { url: 'javascript:void(0)', title: 'unsafe' },
+          ],
+        }),
+      }),
+      { locale: 'en' },
+    )
+    expect(text).toMatchObject({ ok: true, value: { sources: [] } })
+  })
   it('正常路径：检索→生成→12 条（clamp 12）、来源透传', async () => {
     const outcome = await generatePhrases(deps(), { locale: 'zh' })
     expect(outcome.ok).toBe(true)

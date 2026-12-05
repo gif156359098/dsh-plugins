@@ -1,21 +1,24 @@
 import { createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { randomUUID } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   mcpSearch,
-  preselectSearchSource,
+  preselectSearchSources,
   probeMcpTools,
-  probeRouterSearchSource,
+  probeRouterSearchSources,
   SourceCache,
   type McpFetchDeps,
   type SearchSource as McpSearchSource,
-} from '@gif156359098/dsh-search-lib'
+} from './search/index.js'
 import {
   collectText,
   completePhrases,
   queryForLocale,
+  usableMaterials,
+  validateRequest,
+  type SearchMaterial,
   SEARCH_MAX_RESULTS,
   type GenerateError,
   type GenerateErrorCode,
@@ -25,10 +28,14 @@ import {
 import { AGENT_FALLBACK_TIMEOUT_MS, generateViaAgent, lastAssistantText } from './agent-fallback.js'
 
 interface WebLike {
-  search(req: {
-    query: string
-    maxResults?: number
-  }): Promise<{ sources: readonly { url: string; title?: string; snippet?: string }[] }>
+  search(
+    req: {
+      query: string
+      maxResults?: number
+      llmProvider?: string
+    },
+    signal?: AbortSignal,
+  ): Promise<{ sources: readonly SearchMaterial[] }>
 }
 
 interface LlmLike {
@@ -85,7 +92,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, onTimeout?: () => void)
       } catch {
         // 取消失败不影响超时结论
       }
-      reject(new Error('agent fallback timed out after ' + ms + 'ms'))
+      reject(new Error('operation timed out after ' + ms + 'ms'))
     }, ms)
     promise.then(
       (value) => {
@@ -109,29 +116,43 @@ async function runBackgroundAgent(
   prompt: string,
   agentOptions: Record<string, unknown>,
 ): Promise<string> {
-  const handle = await agents.create({
-    sessionId: randomUUID(),
-    meta: { cwd: process.cwd() },
-    agentOptions,
-  })
-  try {
-    handle.agent.followup(
-      createUserMessage({
-        content: [{ type: 'text', text: prompt }],
-        source: { kind: 'user' },
-      }),
-    )
-    await withTimeout(handle.agent.whenIdle(), AGENT_FALLBACK_TIMEOUT_MS, () => {
-      handle.agent.cancel?.()
+  let handle: AgentHandleLike | undefined
+  let timedOut = false
+  const session = async () => {
+    handle = await agents.create({
+      sessionId: randomUUID(),
+      meta: { cwd: process.cwd() },
+      agentOptions,
     })
-    return lastAssistantText(handle.agent.session.snapshotEvents())
-  } finally {
-    await handle.dispose().catch(() => {})
+    try {
+      if (timedOut) return ''
+      handle.agent.followup(
+        createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }),
+      )
+      await handle.agent.whenIdle()
+      return lastAssistantText(handle.agent.session.snapshotEvents())
+    } finally {
+      await dispose()
+    }
   }
+  // create 或 dispose 本身也可能挂起。迟到的 handle 只释放，不发起轮次。
+  const dispose = () => {
+    const owned = handle
+    handle = undefined
+    return owned?.dispose().catch(() => {})
+  }
+  return withTimeout(session(), AGENT_FALLBACK_TIMEOUT_MS, () => {
+    timedOut = true
+    try {
+      handle?.agent.cancel?.()
+    } finally {
+      void dispose()
+    }
+  })
 }
 
 /** MCP fetch 依赖（全局 fetch；超时/上限默认，测试可注入）。 */
-function mcpDeps(): McpFetchDeps {
+function mcpDeps(timeoutMs: number): McpFetchDeps {
   return {
     fetch: async (url, init) => {
       const response = await fetch(url, init)
@@ -141,35 +162,37 @@ function mcpDeps(): McpFetchDeps {
         body: response.body as AsyncIterable<Uint8Array> | null,
       }
     },
-    timeoutMs: 15_000,
+    timeoutMs,
     maxBytes: 2 * 1024 * 1024,
   }
 }
 
-/**
- * 读取所有可能承载 MCP 配置的 patch 层：
- *  - `$DSH_HOME/cordis.patch.yml`（machine 层）
- *  - `$DSH_HOME/profiles/<name>/cordis.patch.yml`（**实际生效的那一层**：桌面/CLI
- *    安装的 MCP 服务器（magpie 等）都写在各 profile 的 patch 里）
- *
- * 只读 machine 层是历史实现，会因为「MCP 都在 profile 层」而永远探测不到，
- * 静默回退到官方 ctx.web（2026-11-30：用户环境 DEEPSEEK_API_KEY 失效 ⇒
- * AI 生成固定 401）。profiles 目录不存在（旧布局）时只读 machine 层。
- */
-export function readPatchTexts(home: string = resolveDshHome()): Array<string | null> {
-  const paths: string[] = [join(home, 'cordis.patch.yml')]
-  try {
-    for (const entry of readdirSync(join(home, 'profiles'), { withFileTypes: true })) {
-      if (entry.isDirectory()) paths.push(join(home, 'profiles', entry.name, 'cordis.patch.yml'))
-    }
-  } catch {
-    // 没有 profiles 目录 → 只用 machine 层
-  }
+interface ProfilePaths {
+  home?: string
+  patchPath: string
+  overlayPaths?: readonly string[]
+}
+
+/** 按 app-boot 的优先级读取当前启动上下文，不猜测其他 profile。 */
+export function readPatchTexts(
+  home: string = resolveDshHome(),
+  profile?: ProfilePaths,
+): Array<string | null> {
+  const paths = [
+    ...(profile?.patchPath ? [profile.patchPath] : []),
+    join(home, 'cordis.patch.yml'),
+    ...(profile?.overlayPaths ?? []),
+  ]
   return paths.map((path) => {
     try {
       return readFileSync(path, 'utf8')
-    } catch {
-      return null
+    } catch (err) {
+      if (
+        (err as NodeJS.ErrnoException).code === 'ENOENT' &&
+        !profile?.overlayPaths?.includes(path)
+      )
+        return null
+      throw err
     }
   })
 }
@@ -193,7 +216,12 @@ async function pickReasoningEffort(
     return 'off' as GenerateOptions['reasoningEffort']
   }
   try {
-    const info = await llm.resolveModelInfo(provider, model)
+    const controller = new AbortController()
+    const info = await withTimeout(
+      llm.resolveModelInfo(provider, model, controller.signal),
+      2000,
+      () => controller.abort(),
+    )
     const efforts = info.reasoning?.efforts ?? []
     const off = efforts.find((effort) => String(effort.id) === 'off')
     if (off !== undefined) return off.id as GenerateOptions['reasoningEffort']
@@ -205,40 +233,52 @@ async function pickReasoningEffort(
   }
 }
 
-/** 数据源预选：解析各层 patch → 探测各 MCP → 选最优搜索源。 */
-async function detectSource(cache: SourceCache): Promise<McpSearchSource | undefined> {
-  return preselectSearchSource({
-    patchTexts: () => readPatchTexts(),
-    probe: (url, headers) => probeMcpTools(mcpDeps(), url, headers),
-    // 聚合 MCP（magpie）的搜索工具藏在 find_tools / call_tool 后面
-    probeRouter: (url, headers) => probeRouterSearchSource(mcpDeps(), url, headers),
+/** 探测超时和候选调用共享预算，给宿主 web 留独立的回退机会。 */
+const DISCOVERY_RPC_MS = 2500
+const MCP_SEARCH_BUDGET_MS = 8500
+const WEB_SEARCH_MS = 6000
+const MATERIAL_TTL_MS = 5 * 60_000
+
+function materialKey(profile: ProfilePaths | undefined, source: McpSearchSource, query: string) {
+  return createHash('sha256')
+    .update(JSON.stringify([profile?.patchPath, profile?.home, query, source]))
+    .digest('hex')
+}
+
+async function detectSources(
+  cache: SourceCache,
+  profile?: ProfilePaths,
+): Promise<McpSearchSource[]> {
+  const fetchDeps = mcpDeps(DISCOVERY_RPC_MS)
+  return preselectSearchSources({
+    patchTexts: () => readPatchTexts(profile?.home, profile),
+    probe: (url, headers) => probeMcpTools(fetchDeps, url, headers),
+    probeRouter: (url, headers, finder) =>
+      probeRouterSearchSources(fetchDeps, url, headers, finder),
     cache,
   })
 }
-
-/**
- * Wire the pure pipeline to host services. `get` is the cordis `ctx.get`
- * resolver; services are resolved per request so plugin load order does not
- * matter. Missing services surface as typed errors, never a crash.
- *
- * 搜索端：数据源预选（MCP 直连 exa/通用搜索类 → ctx.web.search 兜底），
- * MCP 命中不再触发官方 web search（用户内网代理不支持 Anthropic Messages
- * API 搜索端点，返回 HTML 报错）。
- * 生成端模型：优先 DSH 默认模型（agent-default-model 服务），缺失回退官方
- * route。reasoningEffort 强制 off（per-request，不改全局）：热梗/状态语是
- * 「检索+格式化」任务，用户默认 max（thinking）实测把生成拖到数十秒；
- * off 只快不慢且质量足够。
- */
 export function createGenerateRoutes(
-  get: (name: string) => unknown,
+  resolveService: (name: string) => unknown,
   opts?: {
-    searchSourceOverride?: McpSearchSource | null
+    searchSourceOverride?: McpSearchSource | McpSearchSource[] | null
     cacheOverride?: SourceCache
   },
 ): GenerateRoutes {
+  const get = (name: string): unknown => {
+    try {
+      return resolveService(name)
+    } catch {
+      return undefined
+    }
+  }
   const cache = opts?.cacheOverride ?? new SourceCache()
+  const materials = new Map<string, { expires: number; sources: SearchMaterial[] }>()
   return {
     generate: async (req): Promise<GenerateOutcome> => {
+      const invalid = validateRequest(req)
+      if (invalid) return { ok: false, error: invalid }
+      const agents = get('agents') as AgentsLike | undefined
       const llm = get('llm') as LlmLike | undefined
       if (llm === undefined || typeof llm.stream !== 'function') {
         return { ok: false, error: serviceError('llm-unavailable', 'llm service unavailable') }
@@ -255,46 +295,91 @@ export function createGenerateRoutes(
           ? await pickReasoningEffort(llm, llmConfig.provider, llmConfig.model)
           : undefined
 
-      // 方案 B：搜索按「MCP 直连 → ctx.web → 后台 agent 自己搜」候选链推进。
-      // 单层失败不再让按钮直接报废，只有全部失败才把错误交给用户。
-      const overridden = 'searchSourceOverride' in (opts ?? {})
-      const source = overridden ? opts?.searchSourceOverride : await detectSource(cache)
-      const query = queryForLocale(req.locale)
+      if (req.mode === 'deep') {
+        if (!agents?.create)
+          return { ok: false, error: serviceError('agent-failed', 'agent service unavailable') }
+        const agentOptions = {
+          ...llmConfig,
+          maxTokens: 2000,
+          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        }
+        return generateViaAgent(
+          { run: (prompt) => runBackgroundAgent(agents, prompt, agentOptions) },
+          req,
+        )
+      }
 
-      const candidates: Array<{
-        run: () => Promise<readonly { url: string; title?: string; snippet?: string }[]>
-      }> = []
-      if (source != null) {
-        candidates.push({
-          run: () => mcpSearch(mcpDeps(), source, query, { maxResults: SEARCH_MAX_RESULTS }),
-        })
+      const profile = get('profileContext') as ProfilePaths | undefined
+      const query = queryForLocale(req.locale)
+      const deadline = Date.now() + MCP_SEARCH_BUDGET_MS
+      const configured = opts?.searchSourceOverride
+      const candidates =
+        configured === undefined
+          ? await detectSources(cache, profile).catch(() => [])
+          : Array.isArray(configured)
+            ? configured
+            : configured === null
+              ? []
+              : [configured]
+      let sources: SearchMaterial[] = []
+      // 在本次仍启用的候选中找缓存，避免每次生成都先等同一个失效端点。
+      for (const source of candidates) {
+        const hit = materials.get(materialKey(profile, source, query))
+        if (hit && hit.expires > Date.now()) {
+          sources = hit.sources
+          break
+        }
+      }
+      for (const source of candidates) {
+        if (sources.length) break
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) break
+        const key = materialKey(profile, source, query)
+        try {
+          const found = await mcpSearch(mcpDeps(Math.min(3500, remaining)), source, query, {
+            maxResults: SEARCH_MAX_RESULTS,
+          })
+          sources = usableMaterials(found)
+          if (!sources.length) continue
+          if (materials.size >= 32) materials.delete(materials.keys().next().value!)
+          materials.set(key, { expires: Date.now() + MATERIAL_TTL_MS, sources })
+          break
+        } catch {
+          /* 继续下一个候选；错误文本可能含有认证信息。 */
+        }
       }
       const web = get('web') as WebLike | undefined
-      if (web !== undefined && typeof web.search === 'function') {
-        candidates.push({
-          run: async () => (await web.search({ query, maxResults: SEARCH_MAX_RESULTS })).sources,
-        })
-      }
-
-      let sources: readonly { url: string; title?: string; snippet?: string }[] | undefined
-      let firstError: GenerateError | undefined
-      for (const candidate of candidates) {
+      if (!sources.length && web?.search) {
+        const controller = new AbortController()
         try {
-          const found = await candidate.run()
-          if (found.length > 0) {
-            sources = found
-            break
+          const result = await withTimeout(
+            web.search(
+              { query, maxResults: SEARCH_MAX_RESULTS, llmProvider: llmConfig.provider },
+              controller.signal,
+            ),
+            WEB_SEARCH_MS,
+            () => controller.abort(),
+          )
+          sources = usableMaterials(result.sources)
+        } catch {
+          /* 返回稳定错误码，不把供应商诊断下发浏览器。 */
+        }
+      }
+      if (!sources.length) {
+        if (agents?.create)
+          return {
+            ok: false,
+            error: serviceError(
+              'deep-search-available',
+              'no usable fast search results; deep search available',
+            ),
           }
-          if (firstError === undefined) {
-            firstError = serviceError('search-failed', 'no search results')
-          }
-        } catch (err) {
-          if (firstError === undefined) {
-            firstError = serviceError(
-              'search-failed',
-              err instanceof Error ? err.message : String(err),
-            )
-          }
+        return {
+          ok: false,
+          error:
+            candidates.length || web?.search
+              ? serviceError('search-failed', 'no usable search results')
+              : serviceError('web-unavailable', 'web search service unavailable'),
         }
       }
 
@@ -326,29 +411,7 @@ export function createGenerateRoutes(
         }
       }
 
-      if (sources !== undefined) {
-        return completePhrases({ complete }, req, sources)
-      }
-
-      // 兜底：起一个后台 agent 会话，让它用当前环境真正可用的工具自己检索。
-      const agents = get('agents') as AgentsLike | undefined
-      if (agents !== undefined && typeof agents.create === 'function') {
-        const agentOptions: Record<string, unknown> = {
-          provider: llmConfig.provider,
-          model: llmConfig.model,
-          maxTokens: 2000,
-          ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
-        }
-        return generateViaAgent(
-          { run: (prompt) => runBackgroundAgent(agents, prompt, agentOptions) },
-          req,
-        )
-      }
-      if (firstError !== undefined) return { ok: false, error: firstError }
-      return {
-        ok: false,
-        error: serviceError('web-unavailable', 'web search service unavailable'),
-      }
+      return completePhrases({ complete }, req, sources)
     },
   }
 }
