@@ -19,4 +19,3 @@ Providers come first; hover a provider to expand its models.
 ### Shortlist
 
 ![Shortlisted models for quick switching](images/menu-shortlist-light.png)
-

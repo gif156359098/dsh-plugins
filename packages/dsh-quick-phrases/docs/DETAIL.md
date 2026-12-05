@@ -13,4 +13,3 @@ Search, your phrases, a send-now badge and the shortcut hint.
 Set the default action, toggle extraction, and edit the phrase list with add, delete and candidates.
 
 ![Manage page: default action, extract toggle, phrase list with delete/add and candidates](images/manage-light.png)
-

@@ -77,7 +77,7 @@ export const RUNNING_SELECTOR = '[data-chat-running]'
  * 属性 + CSS `.text[data-shimmer-text]::after { content: attr(…) }`；**用户实际看到的
  * 真实层是普通文本节点**（2026-09-29 用官方 `TextShimmer` 实渲染 dump 核实）。
  * 相邻那次事故就栽在这里：只按属性选元素 ⇒ 只改扫光层，主文案一字未变、界面看起来
- * 完全没生效（取证见 docs/lessons-history.md 同日「修正」小节）。
+ * 完全没生效（取证记录在维护者本地笔记，不随仓库公开）。
  */
 export const SHIMMER_TEXT_ATTRIBUTE = 'data-shimmer-text'
 

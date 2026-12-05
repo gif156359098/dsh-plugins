@@ -19,7 +19,7 @@ describe('客户端接线：当前会话解析与历史拉取', () => {
   beforeEach(() => {
     listeners = {}
     // 只桩掉 apply 用到的两个 DOM 入口（测试不覆盖按键手势本身，
-    // 按键端到端行为由 scripts/probes 的真实页面断言覆盖）。
+    // 按键端到端行为由真实页面探针覆盖）。
     vi.stubGlobal('document', {
       addEventListener: (type: string, fn: (event: unknown) => void) => {
         ;(listeners[type] ??= []).push(fn)

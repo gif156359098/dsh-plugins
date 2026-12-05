@@ -11,4 +11,3 @@
 ### 亮色与暗色主题
 
 ![暗色主题下的历史回溯](images/recall-dark.png)
-

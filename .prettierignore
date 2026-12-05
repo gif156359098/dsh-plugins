@@ -2,16 +2,9 @@ node_modules/
 lib/
 dist-tgz/
 .pnpm-store/
-docs/
-designs/
-.superpowers/
 .memsearch/
-# 废弃插件归档（不再维护，移出后不参与格式检查）
-packages-archived/
 pnpm-lock.yaml
 # openspec CLI 拉取的技能文件（外部生成，不在格式范围）
 .dsh/
 # codegraph MCP 的索引目录（二进制 SQLite；服务在跑时文件被占用，会让 format 报 EBUSY）
 .codegraph/
-# AOCI 认知层：机器写入的治理/指纹 JSON（与 .codegraph 同理，非手写源码）
-.aoci/

@@ -7,7 +7,7 @@
  * Chromium 返回的是**空 client rect**（`getBoundingClientRect()` 全 0、
  * `getClientRects()` 为空数组）。`lineFromBlocks` 把「没有几何」当成单行
  * （`only`）→ ↑ 被当成「光标在首行」而劫持，把整段草稿换成历史条目。
- * 现场与竞品对照见 docs/research/2026-11-30-input-history-arrow-history-trigger-research.md。
+ * 现场与竞品对照见维护者本地笔记（不随仓库公开）。
  *
  * 但「光标前面有没有换行」这件事在 DOM 里是**确定可数**的：
  * - `<br>` 元素：官方 Lexical 的硬换行；其中 `data-lexical-managed-linebreak`

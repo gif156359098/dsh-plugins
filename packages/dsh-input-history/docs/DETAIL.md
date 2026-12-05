@@ -11,4 +11,3 @@ With the composer empty, press Up to step through this session's earlier prompts
 ### Light and dark
 
 ![History recall in the dark theme](images/recall-dark.png)
-

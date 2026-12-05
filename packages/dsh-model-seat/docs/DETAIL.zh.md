@@ -19,4 +19,3 @@
 ### 快捷清单
 
 ![收藏的模型清单，便于快速切换](images/menu-shortlist-light.png)
-

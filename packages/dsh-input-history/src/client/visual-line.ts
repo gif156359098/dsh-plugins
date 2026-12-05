@@ -14,7 +14,7 @@
  * 两级都判不出来时返回 'unknown'：**unknown 不拦截**——拦截会覆盖用户草稿，
  * 是破坏性动作，默认必须「不动作」；唯一例外由 arrowAllowed 判（空草稿）。
  *
- * 事故现场与竞品对照：docs/research/2026-11-30-input-history-arrow-history-trigger-research.md
+ * 事故现场与竞品对照（维护者本地笔记，不随仓库公开）。
  */
 import { structuralBreaks } from './hard-line.js'
 

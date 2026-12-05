@@ -1,6 +1,6 @@
 # pnpm workspace：根目录统一安装/构建/类型检查
 # 所有活跃插件目录纳入统一管理
-# 废弃插件移入 packages-archived/（不纳入 workspace：根 install/build/typecheck 自动排除）
+# 废弃插件移出本目录归档（不纳入 workspace：根 install/build/typecheck 自动排除）
 packages:
   - 'packages/*'
 allowBuilds:

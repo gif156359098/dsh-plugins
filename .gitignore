@@ -1,6 +1,5 @@
 # pnpm 本地 store（沙箱期间自动降级产生，不入库）
 .pnpm-store/
-.superpowers/
 # git worktree 隔离目录
 .worktrees/
 dist-tgz/
@@ -11,5 +10,5 @@ package-lock.json
 .memsearch/
 # apidiff 工作流临时快照目录（官方仓库拷贝，不入库）
 .tmp-apidiff/
-# AOCI 主机 MCP 集成配置（机器绑定的绝对路径，不入库；认知资产 aoci*.txt / AGENTS.md 不在此列）
+# MCP 主机集成配置（含机器绑定的绝对路径，不入库）
 .mcp.json

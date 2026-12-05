@@ -11,4 +11,3 @@
 ### 暗色主题
 
 ![暗色主题下的同一设置页](images/settings-dark.png)
-

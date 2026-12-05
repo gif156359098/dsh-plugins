@@ -13,4 +13,3 @@ Workspaces and tag filters on the left, branch-family cards in the middle, sessi
 Each session shows a colored branch bar and its tags.
 
 ![Session list: a colored branch bar and tags on each session](images/sidebar-light.png)
-

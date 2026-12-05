@@ -11,4 +11,3 @@ Pick a global sync mode (append or overwrite), toggle the automatic switches and
 ### Dark theme
 
 ![The same settings in the dark theme](images/settings-dark.png)
-

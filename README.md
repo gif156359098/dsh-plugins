@@ -47,7 +47,6 @@ pnpm test                     # vitest（需在普通终端运行，DSH 沙箱�
 
 ```text
 packages/          活跃插件
-docs/              设计文档、教训索引、专项调研
 scripts/           打包、安装、发布、浏览器探针脚本
 ```
 
@@ -70,14 +69,6 @@ pnpm publish:npm                              # 按依赖拓扑顺序发布
 
 选项：`--dry-run`、`--no-build`、`--otp <码>`（账号开了发布 2FA 时）、`--tag <dist-tag>`、`--filter <包目录名>`。
 
-### 发布 git 直装分支
-
-```bash
-pnpm publish:git                 # 生成 release/<pkg> 分支并推送
-```
-
-安装端：`dsh plugin --profile web add github:gif156359098/dsh-plugins#release/<pkg>`。
-
 ### 本地开发期同步
 
 ```bash
@@ -90,7 +81,7 @@ pnpm install:local:desktop                       # 桌面客户端 profile
 ## 文档维护
 
 - 本 README 只做「仓库地图 + 上手路径」；开发规则、UI 一致性、探针铁律一律以 [`AGENTS.md`](./AGENTS.md) 为准。
-- 教训速查（症状 → 规则）在 [`docs/lessons-index.md`](./docs/lessons-index.md)，完整现场在 [`docs/lessons-history.md`](./docs/lessons-history.md)。
+- 开发期踩过的坑只把结论留在 [`AGENTS.md`](./AGENTS.md) 的规则小节，取证过程不随本仓库发布。
 - 新增 / 退役插件、依赖大版本、安装方式变化时，同步更新本文件与 `AGENTS.md`。
 
 ## License

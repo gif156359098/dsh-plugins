@@ -2,7 +2,7 @@
   "name": "dsh-plugins",
   "version": "0.0.0",
   "private": true,
-  "description": "DSH 私有插件 monorepo（pnpm workspace，根目录统一安装/构建）",
+  "description": "DSH plugin monorepo (pnpm workspace; install/build from the root)",
   "scripts": {
     "install:pnpm": "pnpm install",
     "build": "pnpm -r build",
