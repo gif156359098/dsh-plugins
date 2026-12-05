@@ -47,29 +47,12 @@ pnpm test                     # vitest（需在普通终端运行，DSH 沙箱�
 
 ```text
 packages/          活跃插件
-scripts/           打包、安装、发布、浏览器探针脚本
+scripts/           打包、安装、联调脚本
 ```
 
 开发规则、UI 一致性要求、浏览器探针工装一律以 [`AGENTS.md`](./AGENTS.md) 为准。
 
-## 发布
-
-### 发布到 npm
-
-```bash
-npm login --registry=https://registry.npmjs.org
-npm whoami                                    # 必须是 sb156359098（scope 同名）
-
-pnpm publish:npm -- --dry-run                  # 预览：会发哪些包、tarball 装了什么
-pnpm publish:npm                              # 按依赖拓扑顺序发布
-```
-
-脚本 `scripts/publish-npm.mjs` 负责：按拓扑顺序发布、跳过 `private` / 已退役包、跳过 registry 上已存在的版本、
-断言 registry 是官方源、断言 `lib/` 已构建且不比 `src/` 旧。
-
-选项：`--dry-run`、`--no-build`、`--otp <码>`（账号开了发布 2FA 时）、`--tag <dist-tag>`、`--filter <包目录名>`。
-
-### 本地开发期同步
+## 本地联调
 
 ```bash
 pnpm pack:local && pnpm install:local            # tarball 装进 web profile
