@@ -347,6 +347,7 @@ var(--dsw-alias-button-info-fill)`
    是纯库，无 locale），钉子 `scripts/probes/turn-status.mjs` 同款手法可断言。**注意**：官方 `README.i18n.yaml` +
    `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
    与插件页显示的文案无关——别照着那个做。
+   **插件「详情」页同样由 `locale/<lang>.json` 的 `meta.detail` 指向包内 Markdown**（如 `docs/DETAIL.md` / `docs/DETAIL.zh.md`）：渲染完整 GFM，**可多张相对图片 + 分节说明**（官方"零或一张图"只是建议、非硬限制）；相对图片按「文档所在目录」解析（png/jpg/jpeg/gif/webp/avif/svg），而**原始 HTML（`<picture>`/`<img>`）一律被丢弃** ⇒ 详情文档只写纯 Markdown，别用 `<picture>` 做双主题。`files` 必须含 `docs`。
 10. **全屏 overlay（`shell.overlay` 槽）必须让出官方 Desktop 的窗口 chrome**：Windows 桌面壳走
     `titleBarOverlay`（高 40px），preload 在 `<html>` 上打 `data-windows-titlebar` 并把
     `--dsh-windows-titlebar-height` 设成 40px；这 40px 里浮着 preload 注入的 Desktop 菜单条
