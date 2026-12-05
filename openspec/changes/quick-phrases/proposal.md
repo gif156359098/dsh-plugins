@@ -42,4 +42,4 @@
 - **官方 API 使用**：`ctx.slots`（`conversation.input.left`、`conversation.input.overlay`、`plugins.bundle.config`）、`ctx.shortcuts.register`、`ctx.webServer.register`（包 `ctx.effect`）、`ctx.settings`、`@deepseek-ai/dsh-client-ui-primitives`（`Button`/`Input`/`Modal`/`SettingsForm`/图标）。
 - **存储**：`$DSH_HOME/plugins/dsh-quick-phrases/config.json`（短语、历史计数、元数据）；设置值落当前 profile 的 `cordis.patch.yml`。
 - **宿主进程**：新增 HTTP 路由与（可选）`session/event` 计数订阅；需在 `ctx.effect` 中注册并在卸载时撤销（避免 duplicate route）。
-- **测试**：`test/` 单测 + `scripts/probes/quick-phrases.mjs` 浏览器探针（工具栏按钮存在、面板开合、键盘、插入/发送、设置卡片）。
+- **测试**：`test/` 单测 + 浏览器探针脚本（维护者本地，不入库；断言工具栏按钮存在、面板开合、键盘、插入/发送、设置卡片）。

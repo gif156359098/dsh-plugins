@@ -69,7 +69,7 @@ try {
       {
         hoistPattern: ['*'],
         virtualStoreDir: join(prof, 'node_modules', '.pnpm').replace(/\\/g, '/'),
-        storeDir: 'C:/Users/tester\\AppData\\Local\\pnpm\\store\\v10',
+        storeDir: 'C:\\Users\\tester\\AppData\\Local\\pnpm\\store\\v10',
       },
       null,
       2,
@@ -930,7 +930,7 @@ try {
   // ---- resolveDshHome（$DSH_HOME 对齐官方语义）------------------------------
   // 回归（2026-09-15 实测）：脚本原来硬编码 <homedir>/.dsh/profiles/<name>，而 dsh 用
   // $DSH_HOME 决定 home（实测 `DSH_HOME=/tmp/probe dsh plugin --profile web ls`
-  // → initialized profile at /tmp/probe\profiles\web）。两者不一致时脚本会把
+  // → initialized profile at /tmp/probe/profiles/web）。两者不一致时脚本会把
   // overrides / lockfile 操作写到旧 profile，而 dsh 装进真 profile——**不报错的静默失效**
   // （不清 lockfile 又掉回 pnpm 写回错位的坑，壳 overrides 写错地方则壳包装不上）。
   check(

@@ -51,7 +51,7 @@
 //      并支持 `npm prefix -g` 探测到的自定义 npm prefix（volta 等非「根 +
 //      node_modules」布局仍用 DSH_BIN）。
 //   6. profile 里指向「已删除 tarball」的残留引用（2026-09-27：退役包归档后暴露）：
-//      包退役（git mv 到 packages-archived/）时只清了 dist-tgz/ 里的 tarball，profile 的
+//      包退役（移出 packages/ 归档，不进公开仓库）时只清了 dist-tgz/ 里的 tarball，profile 的
 //      package.json 仍留着 file:<dist-tgz>/<旧包>.tgz 依赖 ⇒ pnpm 解析整棵依赖树直接失败
 //      （Failed to resolve dependency: Could not install from "…\<旧包>.tgz" as it does not
 //      exist），**任何**插件的 add / remove 都装不动，且报的是别的不存在的包（误导性极强）。
@@ -178,7 +178,7 @@ export function profilePackageDir(profileDir, tarball, pkgByName) {
  * 默认模式：排除退役包 tarball（dsh.retired 标记，按包名前缀匹配——退役包任意
  * 版本都不再安装）。显式 wanted 时按文件名包含匹配，命中退役包仅警告仍安装
  * （用户意图优先）。
- * 注：归档到 packages-archived/ 的包不在 discoverPackages 的扫描范围内，其残留在
+ * 注：退役归档（移出 packages/）的包不在 discoverPackages 的扫描范围内，其残留在
  * dist-tgz 里的旧 tarball 不会被自动跳过——退役时请一并清理（见下方 retiredPrefixes）。
  * @param {string[]} tarballs - dist-tgz 下全部 .tgz 文件名。
  * @param {string[]} wanted - 显式指定的包名片段（可为空）。
@@ -389,7 +389,7 @@ export function writeStagedDeps(profileDir, stageDir, entries, dryRun) {
 }
 
 // ---- 自愈：摘除 profile 里指向「已删除 tarball」的残留引用 -------------------
-// 现场（2026-09-27，退役包归档后暴露）：dsh-desktop 已 git mv 到 packages-archived/、
+// 现场（2026-09-27，退役包归档后暴露）：dsh-desktop 已移出 packages/ 归档、
 // dist-tgz/ 里的 tarball 也已清掉，但 profile 的 package.json 仍写着
 //   "@sb156359098/dsh-desktop": "file:F:/…/dist-tgz/sb156359098-dsh-desktop-0.1.0.tgz"
 // ⇒ `dsh plugin add <另一个 tarball>` 在 pnpm 解析阶段整棵树失败：
@@ -888,7 +888,7 @@ const DSH_HOME_DIR_NAME = '.dsh'
  * 回 pnpm 写回错位的坑；overrides 写错地方则壳包装不上），全程没有任何报错。
  * 实测（2026-09-15）：
  *   DSH_HOME=/tmp/dshhome-probe dsh plugin --profile web ls
- *   → dsh: initialized profile web at /tmp/dshhome-probe\profiles\web
+ *   → dsh: initialized profile web at /tmp/dshhome-probe/profiles/web
  * @param {Record<string, string | undefined>} [env] - 环境变量（默认 process.env）。
  * @param {string} [home] - OS home（默认 homedir()）。
  * @returns {string} 规范化后的绝对路径。

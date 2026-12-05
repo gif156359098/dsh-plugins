@@ -12,7 +12,7 @@
 - [x] 2.1 创建 `packages/dsh-quick-phrases`：`package.json`（name `@gif156359098/dsh-quick-phrases`、`dsh.bundle.patch`、`dsh.client.platform: web`、`icon`、`files` 含 `locale/*.json`/`lib`/`src`/`cordis.patch.yml`/`icon.svg`、devDeps 对齐）、`cordis.patch.yml`（id `dsh-quick-phrases`）；验证：`pnpm install` 后 `pnpm --filter @gif156359098/dsh-quick-phrases build` 成功。
 - [x] 2.2 添加 `icon.svg`（36×36 官方品牌渐变、纯填充无描边）与 `locale/en.json`+`locale/zh.json`（`meta.title/description`），`package.json` `exports` 含 `"./locale/*.json"`；验证：构建产物含 locale 资源，插件页显示本地化标题（探针或手动核对）。
 - [x] 2.3 host `src/index.ts` 导出 schemastery `Config`（defaultAction/miningEnabled/maxPhraseLength/minOccurrences/miningLimit，全部 `markVolatile`）并声明 settings namespace；验证：`pnpm --filter … typecheck` 通过，且设置页显示五项字段（`plugins-card` 探针）。
-- [x] 2.4 client 注册 `conversation.input.left` 入口（id `dsh-quick-phrases`，order 约 20）与 `plugins.bundle.config` 配置卡；验证：`scripts/probes/quick-phrases.mjs` 断言两个槽位各有一个挂载点。
+- [x] 2.4 client 注册 `conversation.input.left` 入口（id `dsh-quick-phrases`，order 约 20）与 `plugins.bundle.config` 配置卡；验证：本地浏览器探针断言两个槽位各有一个挂载点。
 - [x] 2.5 在 profile 的 `dsh.profile.bundles` 加入新包并 `pnpm pack:local && pnpm install:local`（桌面 profile 用 `install:local:desktop`），刷新客户端；验证：插件页出现卡片且无 `failed to import`。
 
 ## 3. Host 存储与路由
@@ -55,7 +55,7 @@
 
 ## 8. 验证、文档与打包
 
-- [x] 8.1 `scripts/probes/quick-phrases.mjs` 覆盖：入口、面板开合、键盘、插入/发送、设置卡、管理对话框、提炼分组；验证：`node scripts/browser-probe.mjs --script scripts/probes/quick-phrases.mjs` 全绿。
+- [x] 8.1 本地浏览器探针覆盖：入口、面板开合、键盘、插入/发送、设置卡、管理对话框、提炼分组；验证：`node scripts/browser-probe.mjs --script <本地场景脚本>` 全绿。
 - [x] 8.2 全仓库 `pnpm lint && pnpm format && pnpm typecheck && pnpm build`；验证：四条命令退出码 0（test 在普通终端串行跑）。
 - [x] 8.3 更新插件 README（安装、设置项、快捷键、数据位置与隐私说明）；验证：README 中每条配置项与代码默认值一致（交叉核对）。
 - [x] 8.4 `pnpm pack:local && pnpm install:local` 后在真实客户端回归（含重启恢复、损坏 config.json 恢复）；验证：按迁移计划的验收清单逐项勾选并记录截图。
@@ -72,7 +72,7 @@
 - 入口按钮外观与官方 composer 工具行 + 按钮对齐：28×28、`border-radius: 999px`、`--dsw-alias-bg-layer-3` 背景、16px 图标；探针新增 `triggerMatchesOfficial` 几何断言（宽高/圆角/背景与官方 + 按钮一致）。
 - 工具行入口顺序修复：`dsh-input-history` 的历史导航徽标即使隐藏也用 visibility 保留 60px 占位（防 CLS）；入口 `order` 20→5 排到它前面，使「访问模式」与星芒按钮之间恢复官方 12px gap（探针新增 `triggerSpacing` 断言 8–16px，实测 12px）。
 - 面板按官方 @ 面板同款重做：`PhrasePanel` 改用官方 `MenuSurface + MenuGroup + MenuItemButton`（不再手绘行）；卡面补 `box-shadow: var(--dsw-elevation-prominent)` + `--dsw-elevation-stroke-color: var(--dsw-alias-border-l1)`，宽度与 composer 卡面完全一致（向上开、留 4px），搜索行无边框（Input wrapper `border-top: 0px`、透明底）、行高 35px、选中行 `--dsw-alias-state-business-primary` 14% 底 + 55% 细边、send 行尾「即发」胶囊、候选行尾纯文本 `×N`、footer 单行键位提示；齿轮移到搜索行右侧打开管理 Modal。探针新增 `panelShape`/`rowStructure` 断言（宽=composer 宽、圆角 ≥12、`box-shadow` 非 none、搜索无框、`role=menuitem` 数 = 行数、footer 含 Esc、分组含「高频前」），截图与官方 @ 面板对齐。
-- 真机探针：`node scripts/browser-probe.mjs --script scripts/probes/quick-phrases.mjs --origin http://127.0.0.1:3099 --json` 全绿（插件加载、入口、面板开合、搜索、插入、管理对话框、候选徽标、立即重新提炼、设置卡、草稿清空、页面异常 []）。最终复跑核心几何：`panelShape.width=867=composerWidth`、`radius=16px`、`shadow` 非 none、`searchBorderTop=0px`、`menuitems=7=rows=7`；`settingsCard.opened=true`。
+- 真机探针：`node scripts/browser-probe.mjs --script <本地场景脚本> --origin http://127.0.0.1:3099 --json` 全绿（插件加载、入口、面板开合、搜索、插入、管理对话框、候选徽标、立即重新提炼、设置卡、草稿清空、页面异常 []）。最终复跑核心几何：`panelShape.width=867=composerWidth`、`radius=16px`、`shadow` 非 none、`searchBorderTop=0px`、`menuitems=7=rows=7`；`settingsCard.opened=true`。
 - 管理 Modal 点击回归修复（2026-11-07）：官方 Modal portal 到 body，原外部 `pointerdown` 把 Modal 内点击误判为“面板外点击”，导致面板与 Modal 一起消失；`PhrasePanel` 改为在 target 位于 `[role=dialog]` 或 DOM 中仍存在 `[data-quick-phrases-manage-dialog]` 时忽略外部关闭（不依赖 `manageOpen` 的 effect 时序）。另把面板 `.layer` 的 `z-index` 从 1100 降到 900（官方 Modal 为 1000），否则面板会盖住 Modal 底部动作区。探针新增 `dialogClickKeepsPanel` 断言：面板与 Modal 均存活、`modalOnTop`、Modal 底部动作区 `footerHit`。
 - 设置 Modal UI 修复（2026-11-07）：根因是同名 `dialog.module.css` 的 CSS Modules 哈希撞车——`packages/dsh-quick-phrases` 与 `packages/dsh-turn-status` 都编译出 `_3yhptW_dialog`，后加载的 turn-status 旧式 shell（padding:20px / border:1px / gap:12px / overflow:auto）覆盖官方 Modal，导致内容整体内缩、区块贴太紧。三份 `scripts/css-modules.mjs` 的 `filename` 统一改为 `pkgId + '/' + fileId`（tagId 不变）；`dialog.module.css` 只保留 `className` 限宽 + `contentClassName` 滚动区，区块间距交给内层 `.sections`（gap 18px）。探针新增 `dialogShape`（padding 0/0/24、border 0、gap 20、overflow hidden、sectionsGap 18）与 `cssModuleCollisions`（第一方插件样式类名 0 重名）断言；同时修正 `scenarioPluginCard` 的就绪条件（等目标组合包标题出现，不再以侧栏按钮数 ≥3 提前返回），消除 `settingsCard` 偶发假失败。最终探针 `ok:true`，client.js 61119 bytes。
 - 最终 client 产物 `lib/client.js` 60000 bytes（本次桌面安装实例 SHA256 `4F26B920F3A4845E27A085B23AABAA9DA50CDCF32CB5B98CD9A8BCE6807642DB`；构建产物的 CSS Module 映射键序随扫描顺序变化，SHA256 每次 build 会变，功能等价）已同步到 web 与 desktop 两个 profile，并用该安装实例复跑探针全绿。

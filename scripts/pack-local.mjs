@@ -75,7 +75,7 @@ const ROOT = rootProbe.stdout
 
 // 发现插件包（公共逻辑）：packages/ 子目录中 package.json 声明了 dsh.bundle.patch 的目录。
 // 退役包默认跳过（dsh.retired 标记）；显式指定包名时警告后仍打包（用户意图优先）。
-// 注：归档到 packages-archived/ 的包不在扫描范围内，天然不参与打包。
+// 注：退役归档（移出 packages/）的包不在扫描范围内，天然不参与打包。
 const discovered = discoverPackages(ROOT)
 const candidates = discovered.map((p) => p.name)
 const retiredNames = new Set(discovered.filter((p) => p.retired).map((p) => p.name))
