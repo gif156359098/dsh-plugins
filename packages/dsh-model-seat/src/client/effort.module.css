@@ -225,6 +225,8 @@
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
+  /* 档位锚点切换时横向滑过去，避免相邻 dot 之间瞬移。 */
+  transition: left 90ms cubic-bezier(0.2, 0, 0, 1);
   animation: effort-popover-in 120ms ease;
 }
 

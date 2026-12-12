@@ -11,6 +11,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -93,6 +94,7 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
   const [listOpen, setListOpen] = useState(false)
   const trackRef = useRef<HTMLDivElement | null>(null)
+  const popoverRef = useRef<HTMLSpanElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const compactRef = useRef<HTMLButtonElement | null>(null)
   const commitTimer = useRef<number | null>(null)
@@ -355,11 +357,29 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
   // 浮层：状态文案优先；悬停时显示指针所在档位名（拖动/聚焦/提交中退回当前等级名）。
   const hoveredName = dragging || hoverIndex === null ? undefined : efforts[hoverIndex]?.name
   const popoverOpen = !listOpen && (message !== null || dragging || hoverOpen || focusOpen || busy)
+  // 浮层跟着所在档位走（悬停的 dot / 当前 thumb），按实测宽度夹在轨道内；
+  // 状态文案（成功 / 失败）不指向某一档，仍居中显示在控件上方。
+  const [popoverLeft, setPopoverLeft] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const node = popoverRef.current
+    const track = trackRef.current
+    if (!popoverOpen || message !== null || node === null || track === null) {
+      setPopoverLeft(null)
+      return
+    }
+    const width = track.getBoundingClientRect().width
+    if (width <= INSET * 2) return
+    const anchor = INSET + ((width - INSET * 2) * (hoverIndex ?? activeIndex)) / lastIndex
+    const half = node.getBoundingClientRect().width / 2
+    setPopoverLeft(half * 2 >= width ? width / 2 : Math.min(width - half, Math.max(half, anchor)))
+  }, [popoverOpen, message, hoverIndex, activeIndex, lastIndex])
   const popover = popoverOpen ? (
     <span
+      ref={popoverRef}
       className={popoverClass}
       data-seat-effort-popover=""
       role={message === null ? undefined : 'status'}
+      style={popoverLeft === null ? undefined : { left: popoverLeft }}
     >
       {message ?? (hoveredName === undefined || hoveredName === '' ? activeName : hoveredName)}
     </span>
