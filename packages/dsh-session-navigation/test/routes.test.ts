@@ -23,10 +23,11 @@ function makeRes(): ServerResponse & Captured {
   }) as unknown as ServerResponse & Captured
 }
 
-function makeReq(method: string, body?: unknown): IncomingMessage {
+function makeReq(method: string, body?: unknown, url?: string): IncomingMessage {
   const text = body === undefined ? '' : JSON.stringify(body)
   const req = Readable.from(text === '' ? [] : [Buffer.from(text)]) as unknown as IncomingMessage
   req.method = method
+  if (url !== undefined) req.url = url
   return req
 }
 
@@ -52,9 +53,10 @@ async function invoke(
   handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
   method: string,
   body?: unknown,
+  url?: string,
 ): Promise<Captured> {
   const res = makeRes()
-  await handler(makeReq(method, body), res)
+  await handler(makeReq(method, body, url), res)
   return { status: res.status, body: res.body }
 }
 
@@ -145,6 +147,18 @@ describe('谱系路由', () => {
 
     const post = await invoke(routeLineage(routes), 'POST')
     expect(post.status).toBe(405)
+  })
+
+  it('force=1 时要求 host 绕过缓存重扫', async () => {
+    const routes = makeRoutes()
+    const calls: (boolean | undefined)[] = []
+    routes.lineage = async (force) => {
+      calls.push(force)
+      return { links: {}, scannedAt: 0 }
+    }
+    await invoke(routeLineage(routes), 'GET', undefined, '/session-navigation/lineage?force=1')
+    await invoke(routeLineage(routes), 'GET', undefined, '/session-navigation/lineage')
+    expect(calls).toEqual([true, false])
   })
 })
 

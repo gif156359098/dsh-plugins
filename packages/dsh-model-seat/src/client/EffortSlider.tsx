@@ -89,6 +89,8 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
   const [dragging, setDragging] = useState(false)
   const [hoverOpen, setHoverOpen] = useState(false)
   const [focusOpen, setFocusOpen] = useState(false)
+  // 指针悬停的档位：各模型的等级名不同，只有悬停对应 dot 才能看出这一档叫什么。
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null)
   const [listOpen, setListOpen] = useState(false)
   const trackRef = useRef<HTMLDivElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -216,6 +218,7 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
     if (locked || busy) return
     clearTimer(commitTimer)
     queued.current = null
+    setHoverIndex(null)
     event.currentTarget.setPointerCapture(event.pointerId)
     setDragging(true)
     setListOpen(false)
@@ -223,14 +226,20 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragging) return
-    setPreview(indexAt(event.clientX))
+    const index = indexAt(event.clientX)
+    if (!dragging) {
+      // 只是悬停：不改选中值，只把指针所在档位报给浮层。
+      if (!locked && !busy) setHoverIndex(index)
+      return
+    }
+    setPreview(index)
   }
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragging) return
     setDragging(false)
     const index = indexAt(event.clientX)
+    setHoverIndex(locked ? null : index)
     if (index === committedIndex) {
       setPreview(null)
       return
@@ -242,6 +251,7 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
     if (!dragging) return
     setDragging(false)
     setPreview(null)
+    setHoverIndex(null)
   }
 
   /** 键盘：←/→（↑/↓）移一级停手 250ms 提交、Home/End 立即提交、Enter 立即提交、Esc 取消预览。 */
@@ -337,11 +347,13 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
   const onLeave = () => {
     clearTimer(hoverTimer)
     setHoverOpen(false)
+    setHoverIndex(null)
   }
 
   const rootClass = dragging ? `${css.effort} ${css.dragging}` : css.effort
   const popoverClass = stage === 'failed' ? `${css.popover} ${css.popoverFailed}` : css.popover
-  // 浮层：状态文案优先，其次（hover / 聚焦 / 拖动 / 提交中）显示当前等级名。
+  // 浮层：状态文案优先；悬停时显示指针所在档位名（拖动/聚焦/提交中退回当前等级名）。
+  const hoveredName = dragging || hoverIndex === null ? undefined : efforts[hoverIndex]?.name
   const popoverOpen = !listOpen && (message !== null || dragging || hoverOpen || focusOpen || busy)
   const popover = popoverOpen ? (
     <span
@@ -349,7 +361,7 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
       data-seat-effort-popover=""
       role={message === null ? undefined : 'status'}
     >
-      {message ?? activeName}
+      {message ?? (hoveredName === undefined || hoveredName === '' ? activeName : hoveredName)}
     </span>
   ) : null
   const stateText = t('effort.count', { index: activeIndex + 1, total: efforts.length })

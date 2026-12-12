@@ -79,7 +79,8 @@ export async function apply(
     current: () => state,
     update,
     autoEnabled: () => settingsOf(config).autoClassify,
-    lineage: () => lineage.load(),
+    // 客户端新建分支后会带 force 重拉，绕过 host 侧 30s 缓存。
+    lineage: (force) => lineage.load(force === true),
   }
 
   const registerRoutes = (): boolean => {

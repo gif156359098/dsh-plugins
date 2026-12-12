@@ -179,3 +179,43 @@ describe('旧分类理由清洗', () => {
     expect(displayTag({ ...base, reason: '命中：设计、交互' })?.reason).toBe('设计、交互')
   })
 })
+
+describe('fork 谱系重拉', () => {
+  function lineageResponse(links: Record<string, unknown>, scannedAt: number) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, value: { links, scannedAt } }),
+    }
+  }
+
+  it('启动拉过一次之后仍可强制重扫，新分支立刻进入快照', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(lineageResponse({}, 1))
+      .mockResolvedValueOnce(
+        lineageResponse({ child: { parentId: 'root', confidence: 'high' } }, 2),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    const store = new NavigationStore()
+    await store.loadLineage()
+    expect(store.getSnapshot().lineage).toEqual({})
+    await store.loadLineage(true)
+    expect(store.getSnapshot().lineage.child?.parentId).toBe('root')
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('/session-navigation/lineage?force=1')
+  })
+
+  it('host 路由缺失时静默保持空表', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const store = new NavigationStore()
+    await store.loadLineage()
+    await store.loadLineage(true)
+    expect(store.getSnapshot().lineage).toEqual({})
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})

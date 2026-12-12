@@ -83,8 +83,8 @@ export interface NavigationRoutes {
   update(next: NavigationState): Promise<NavigationState>
   /** 自动分类开关；关闭时 classify 端点只回当前状态，不写入。 */
   autoEnabled(): boolean
-  /** 普通 fork 的同源推断；失败时调用方应降级为空结果。 */
-  lineage(): Promise<LineagePayload>
+  /** 普通 fork 的同源推断；force 绕过 host 缓存重扫（新建分支后调用）。失败时调用方应降级为空结果。 */
+  lineage(force?: boolean): Promise<LineagePayload>
 }
 
 function payloadOf(state: NavigationState): unknown {
@@ -334,8 +334,10 @@ export function routeLineage(routes: NavigationRoutes) {
       sendError(res, 'method-not-allowed', 'method not allowed', 405)
       return
     }
+    // 新建分支后客户端会带 ?force=1 重拉：host 侧缓存 TTL 只有 30s，不绕过去就还是旧树。
+    const force = new URL(req.url ?? '/', 'http://localhost').searchParams.get('force') === '1'
     try {
-      sendJson(res, { ok: true, value: await routes.lineage() })
+      sendJson(res, { ok: true, value: await routes.lineage(force) })
     } catch (error) {
       sendError(
         res,

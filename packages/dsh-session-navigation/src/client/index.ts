@@ -65,6 +65,9 @@ interface SessionListLike {
 
 const MAP_SLOT = 'session-map' as MainPanelId
 
+/** 新会话出现后多久重算谱系：等 host 把 fork 子会话的日志落盘，同时合并连续新增。 */
+const LINEAGE_REFRESH_MS = 400
+
 /** 键位冲突时退回未绑定，用户仍可在设置里自行录制。 */
 function registerShortcut(ctx: ClientContext, command: ShortcutCommand): () => void {
   try {
@@ -93,6 +96,32 @@ export function apply(ctx: ClientContext): void {
     ctx.configForms.get<NavigationConfig>('dsh-session-navigation')
   let disposed = false
 
+  /**
+   * 官方 fork 不记录父级（只复制事件前缀），树线只能靠 host 重扫日志推断；
+   * 列表里一冒出新会话就（去抖后）强制重扫一次，新建分支即出树线，不必等重启。
+   */
+  let seenIds: Set<string> | undefined
+  let lineageTimer: number | undefined
+  const refreshLineageOnGrowth = (ids: readonly string[]): void => {
+    if (seenIds === undefined) {
+      seenIds = new Set(ids)
+      return
+    }
+    let grew = false
+    for (const id of ids) {
+      if (seenIds.has(id)) continue
+      seenIds.add(id)
+      grew = true
+    }
+    if (!grew) return
+    if (lineageTimer !== undefined) window.clearTimeout(lineageTimer)
+    lineageTimer = window.setTimeout(() => {
+      lineageTimer = undefined
+      if (disposed) return
+      void store.loadLineage(true)
+    }, LINEAGE_REFRESH_MS)
+  }
+
   const syncSessions = (): void => {
     if (disposed) return
     const list = ctx.sessions.list.getSnapshot() as unknown as SessionListLike
@@ -107,6 +136,7 @@ export function apply(ctx: ClientContext): void {
         ...(session.cwd === undefined ? {} : { cwd: session.cwd }),
       }))
     store.syncSessions(inputs)
+    refreshLineageOnGrowth(list.ids)
   }
 
   ctx.effect(() => {
@@ -118,6 +148,10 @@ export function apply(ctx: ClientContext): void {
     return () => {
       disposed = true
       stop()
+      if (lineageTimer !== undefined) {
+        window.clearTimeout(lineageTimer)
+        lineageTimer = undefined
+      }
     }
   }, 'dsh-session-navigation: session tags')
 

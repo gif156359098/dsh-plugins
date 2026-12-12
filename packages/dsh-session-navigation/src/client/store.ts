@@ -195,25 +195,38 @@ export class NavigationStore {
     return this.loading
   }
 
-  /** 读取 host 扫描出的普通 fork 谱系；旧 host 没有该路由时静默保持空表。 */
-  async loadLineage(): Promise<void> {
-    if (this.lineageLoading !== undefined) return this.lineageLoading
-    this.lineageLoading = (async () => {
-      try {
-        const payload = await api<LineagePayload>('/lineage')
-        if (
-          typeof payload === 'object' &&
-          payload !== null &&
-          typeof payload.links === 'object' &&
-          payload.links !== null
-        ) {
-          this.emit({ lineage: payload.links })
-        }
-      } catch {
-        // 旧 host 或路由尚未热加载：普通 fork 仍按独立根显示。
+  /**
+   * 读取 host 扫描出的普通 fork 谱系；旧 host 没有该路由时静默保持空表。
+   * force 让 host 绕过缓存重扫（会话列表一出现新分支就由入口调用）；
+   * 单飞标记在请求结束后清掉，否则谱系永远停在启动那一次。
+   */
+  async loadLineage(force = false): Promise<void> {
+    if (force && this.lineageLoading !== undefined) await this.lineageLoading
+    const inflight = this.lineageLoading
+    if (inflight !== undefined) return inflight
+    const loading = this.fetchLineage(force)
+    this.lineageLoading = loading
+    try {
+      await loading
+    } finally {
+      if (this.lineageLoading === loading) this.lineageLoading = undefined
+    }
+  }
+
+  private async fetchLineage(force: boolean): Promise<void> {
+    try {
+      const payload = await api<LineagePayload>(force ? '/lineage?force=1' : '/lineage')
+      if (
+        typeof payload === 'object' &&
+        payload !== null &&
+        typeof payload.links === 'object' &&
+        payload.links !== null
+      ) {
+        this.emit({ lineage: payload.links })
       }
-    })()
-    return this.lineageLoading
+    } catch {
+      // 旧 host 或路由尚未热加载：普通 fork 仍按独立根显示。
+    }
   }
 
   private async loadOnce(): Promise<void> {
