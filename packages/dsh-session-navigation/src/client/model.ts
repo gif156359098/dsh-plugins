@@ -65,7 +65,8 @@ export interface SessionLike {
   readonly displayTitle: string
   readonly parentId?: string
   readonly cwd?: string
-  readonly origin?: 'subagent'
+  /** 官方 0.3.0 追加了 rewind 来源；这里只关心是否 subagent，其余一律当普通会话。 */
+  readonly origin?: string
   readonly running: boolean
   readonly blank: boolean
   readonly updatedAt: number

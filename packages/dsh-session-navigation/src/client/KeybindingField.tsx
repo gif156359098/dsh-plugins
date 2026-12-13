@@ -6,7 +6,7 @@ import type {
 } from '@deepseek-ai/dsh-client-shortcuts/client'
 
 type ShortcutModifier = ShortcutBinding['modifiers'][number]
-import { ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import styles from './config.module.css'
 
 /** 命令面板命令 id；与 client/index.ts 的 registerShortcut 保持一致。 */

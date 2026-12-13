@@ -27,8 +27,8 @@ import {
   IconDataOutlineRegular,
   IconSlidersTwoOutlineRegular,
   IconUsersOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComponentType } from 'react'
 import { currentModelOf, effortFor, findOption, optionKey } from './types.js'

@@ -10,7 +10,9 @@
 import { type Context, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+// 0.3.0 起 `/surface` 子路径入口被移除，surface 谓词改由 `/types` 导出（不用包根：
+// 包根会带入宿主侧 Context.sessions 声明，与 client 半的 ISessions 冲突）。
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { ConfigStore } from './config-store.js'
 import {

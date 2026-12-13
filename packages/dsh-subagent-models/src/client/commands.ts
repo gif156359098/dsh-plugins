@@ -11,8 +11,8 @@
  * 每行 detail 写明当前差异，选完立刻执行。
  */
 import type { ComponentType } from 'react'
-import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { describeSession, syncNow } from './config-api.js'
 import { buildOptions, targetOf, type SelectOptionLike } from './options.js'
 import { notifySynced } from './sync-bus.js'

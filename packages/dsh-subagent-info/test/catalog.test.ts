@@ -147,6 +147,7 @@ describe('目录派生', () => {
     c2: {
       id: 'c2',
       title: '孩子二',
+      running: true,
       updatedAt: 10,
       projectionValues: {
         subagentTiming: { settledMs: 1_000, active: { since: 1_000, through: 2_000 } },
@@ -169,7 +170,6 @@ describe('目录派生', () => {
         },
       } as never,
       summaries as never,
-      new Map([['c2', { running: true }]]) as never,
     ) as unknown as Record<string, CatalogShape>
     expect(catalogs.p.state).toBe('ready')
     expect(catalogs.p.entries.map((entry) => entry.activity)).toEqual(['inactive', 'running'])
@@ -179,7 +179,6 @@ describe('目录派生', () => {
     const catalogs = deriveCatalogs(
       { p: { state: 'idle', error: null, values: {} } } as never,
       {} as never,
-      new Map() as never,
     ) as unknown as Record<string, CatalogShape>
     expect(catalogs.p.state).toBe('idle')
     expect(catalogs.p.entries).toEqual([])

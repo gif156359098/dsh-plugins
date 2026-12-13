@@ -23,6 +23,7 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from './sidebar-slot.js'
+import { rowOf, type SessionListLike, type SessionRowLike } from './session-source.js'
 import { MapPage } from './MapPage.js'
 import { MapPanelIcon } from './MapPanelIcon.js'
 import { Palette } from './Palette.js'
@@ -47,21 +48,6 @@ export const inject = [
   'shortcuts',
   'configForms',
 ]
-
-interface SessionSummaryLike {
-  readonly id: string
-  readonly title?: string
-  readonly displayTitle?: string
-  readonly cwd?: string
-  readonly blank?: boolean
-  readonly origin?: 'subagent'
-}
-
-interface SessionListLike {
-  readonly phase?: 'pending' | 'ready'
-  readonly ids: readonly string[]
-  readonly byId: Readonly<Record<string, SessionSummaryLike>>
-}
 
 const MAP_SLOT = 'session-map' as MainPanelId
 
@@ -127,8 +113,8 @@ export function apply(ctx: ClientContext): void {
     const list = ctx.sessions.list.getSnapshot() as unknown as SessionListLike
     if (list.phase === 'pending') return
     const inputs = list.ids
-      .map((id) => list.byId[id])
-      .filter((session): session is SessionSummaryLike => session !== undefined)
+      .map((id) => rowOf(list.byId, id))
+      .filter((session): session is SessionRowLike => session !== undefined)
       .filter((session) => session.blank !== true && session.origin !== 'subagent')
       .map((session) => ({
         id: session.id,

@@ -20,8 +20,8 @@ import {
 import {
   IconCheckOutlineRegular,
   IconSlidersTwoOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { effortIndex, type SeatT, type SeatTier, type SelectOutcome } from './types.js'
 import css from './effort.module.css'
 

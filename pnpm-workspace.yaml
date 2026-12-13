@@ -9,116 +9,117 @@ allowBuilds:
 # rc.8 发布不足 24h 时放行供应链策略（官方 @deepseek-ai 包）
 minimumReleaseAge: 0
 
-# 官方 0.1.5-rc.2 起，客户端 UI 包发布时 dependencies 被整体剥掉（0.2.2-rc.5 实测仍未修复：
-# primitives / input-trigger / client-store / renderer / settings-plugins / slots / home-paths
-# 的 deps 全是 {}；conversation 只剩 schemastery），导致 vitest/Vite 无法解析
-# 这些包 lib/ 里的裸导入（首个报错：Failed to resolve import "anser" from
-# .../dsh-client-ui-primitives/lib/index.js）。以下 packageExtensions 复原官方 devDependencies
-# 里那份依赖声明，仅为本地开发/测试可解析。**权威复原表 = 官方包的 devDependencies**
-# （官方发布时保留了完整清单，实测与 lib 裸导入 1:1 对应，比 grep 裸导入更省事）。
+# 官方 0.1.5-rc.2 起，客户端 UI 包发布时 dependencies 被整体剥掉（0.3.0-rc.1 实测仍未修复：
+# primitives / input-trigger / client-store / renderer / slots / home-paths 的 deps 全是 {}；
+# conversation 只剩 schemastery），导致 vitest/Vite 无法解析这些包 lib/ 里的裸导入。
+# 以下 packageExtensions 复原官方 devDependencies 里那份依赖声明，仅为本地开发/测试可解析。
+# **权威复原表 = 官方包的 devDependencies**（官方发布时保留了完整清单，实测与 lib 裸导入 1:1 对应）。
 # 注意：**每次升级官方版本都要把下方键的版本号同步改**，并重扫新增的裸导入与 @deepseek-ai 依赖；
 # 官方修复发布后删除本段（见 AGENTS.md 教训记录 2026-09-11 / 2026-09-15 / 2026-09-17）。
-# 2026-09-30 升 0.2.2-rc.5：重扫 primitives / client-store / input-trigger / conversation 的裸导入
-# 与各自 devDependencies —— **零新增**，故本次升级只需把版本键换成 0.2.2-rc.5。
+# 2026-12-13 升 0.3.0-rc.1：重扫 primitives / client-store / input-trigger / conversation 的裸导入
+# 与各自 devDependencies —— conversation 新增 client-config / session-store / session-data-persisted /
+# client-ui-responsive / client-ui-session-status，primitives 的 mdast-util-from-markdown 升到 ^2.1.0
+# 并新增 @types/mdast；react 全表升 ^19.3.1（官方客户端已跑 React 19）。
 packageExtensions:
-  # 2026-11-29 升 0.2.2-rc.5：官方客户端包的 dependencies 仍被整包剥空（实测 rc.5 tarball
-  # 里 dependencies 字段整个缺失），而 registry 的 devDependencies 保留完整清单。
-  # 本段按 **官方 devDependencies** 逐条复原（剔除测试/构建专用条目），每次升级照抄一遍即可。
-  '@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.5':
+  '@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.1':
     dependencies:
       clsx: '^2.0.0'
       diff: '^9.0.0'
       anser: '^2.3.5'
       katex: '^0.18.7'
-      react: '^18.2.0'
+      react: '^19.3.1'
       shiki: '^4.4.3'
-      react-dom: '^18.2.0'
+      react-dom: '^19.3.1'
       simple-icons: '16.31.0'
       '@shikijs/langs': '^4.4.3'
       mdast-util-gfm: '^3.1.0'
-      mdast-util-math: '^3.0.0'
-      '@deepseek-ai/cordis': '~4.1.0'
+      '@types/mdast': '^4.0.4'
+      '@deepseek-ai/cordis': '~4.2.0'
       micromark-util-types: '^2.0.2'
       micromark-util-symbol: '^2.0.1'
       micromark-extension-gfm: '^3.0.0'
       micromark-factory-space: '^2.0.1'
-      mdast-util-from-markdown: '^2.0.3'
-      micromark-extension-math: '^3.1.0'
+      mdast-util-from-markdown: '^2.1.0'
       micromark-util-character: '^2.1.1'
       micromark-core-commonmark: '^2.0.3'
       micromark-util-sanitize-uri: '^2.0.1'
       micromark-util-decode-string: '^2.0.1'
-      '@deepseek-ai/dsh-client-store': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-util-file-drag': '0.2.2-rc.5'
+      '@deepseek-ai/dsh-client-store': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-util-file-drag': '0.3.0-rc.1'
       micromark-util-classify-character: '^2.0.1'
-      '@deepseek-ai/dsh-util-code-language': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-util-workspace-path': '0.2.2-rc.5'
-  '@deepseek-ai/dsh-client-store@0.2.2-rc.5':
+      '@deepseek-ai/dsh-util-code-language': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-util-workspace-path': '0.3.0-rc.1'
+  '@deepseek-ai/dsh-client-store@0.3.0-rc.1':
     dependencies:
       immer: '^10.1.1'
       zustand: '~4.5.7'
-      '@deepseek-ai/cordis': '~4.1.0'
-  '@deepseek-ai/dsh-client-ui-input-trigger@0.2.2-rc.5':
+      '@deepseek-ai/cordis': '~4.2.0'
+  '@deepseek-ai/dsh-client-ui-input-trigger@0.3.0-rc.1':
     dependencies:
       clsx: '^2.0.0'
-      react: '^18.2.0'
-      '@deepseek-ai/cordis': '~4.1.0'
-      '@deepseek-ai/dsh-session': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-util-values': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-store': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-locale': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-file-reference': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-slots': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-session': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-renderer': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-primitives': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-api-session-controller': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-conversation': '0.2.2-rc.5'
-  '@deepseek-ai/dsh-client-ui-conversation@0.2.2-rc.5':
+      react: '^19.3.1'
+      '@deepseek-ai/cordis': '~4.2.0'
+      '@deepseek-ai/dsh-session': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-util-values': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-store': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-locale': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-file-reference': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-slots': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-session': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-renderer': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-primitives': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-api-session-controller': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-conversation': '0.3.0-rc.1'
+  '@deepseek-ai/dsh-client-ui-conversation@0.3.0-rc.1':
     dependencies:
       zod: '4.6.6'
       clsx: '^2.0.0'
-      react: '^18.2.0'
+      react: '^19.3.1'
       lexical: '^0.49.0'
-      react-dom: '^18.2.0'
+      react-dom: '^19.3.1'
       '@lexical/text': '^0.49.0'
       '@lexical/utils': '^0.49.0'
       '@lexical/history': '^0.49.0'
       '@lexical/headless': '^0.49.0'
-      '@deepseek-ai/cordis': '~4.1.0'
+      '@deepseek-ai/cordis': '~4.2.0'
       '@lexical/plain-text': '^0.49.0'
-      '@deepseek-ai/dsh-llm': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-goal': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-agent': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-brand': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-session': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-commands': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-settings': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-llm-retry': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-plan-mode': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-tool-todo': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-workspace': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-attachment': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-api-remotes': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-token-meter': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-util-crypto': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-util-values': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-store': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-locale': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-file-reference': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-message-quotes': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-slots': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-shortcuts': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-layout': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-session': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-file-upload': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-renderer': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-settings': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-session-projection': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-workspace': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-util-workspace-path': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-primitives': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-api-session-controller': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-ui-context-menu': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-api-workspace-controller': '0.2.2-rc.5'
-      '@deepseek-ai/dsh-client-product-analytics': '0.2.2-rc.5'
+      '@deepseek-ai/dsh-llm': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-goal': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-agent': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-brand': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-session': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-commands': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-settings': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-llm-retry': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-plan-mode': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-tool-todo': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-workspace': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-attachment': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-api-remotes': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-token-meter': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-util-crypto': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-util-values': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-store': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-config': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-locale': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-session-store': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-file-reference': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-message-quotes': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-slots': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-shortcuts': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-layout': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-session': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-file-upload': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-renderer': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-settings': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-session-projection': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-workspace': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-util-workspace-path': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-primitives': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-responsive': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-api-session-controller': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-context-menu': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-session-data-persisted': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-api-workspace-controller': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-product-analytics': '0.3.0-rc.1'
+      '@deepseek-ai/dsh-client-ui-session-status': '0.3.0-rc.1'

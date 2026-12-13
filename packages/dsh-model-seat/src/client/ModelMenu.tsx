@@ -23,11 +23,9 @@ import {
   IconDataOutlineRegular,
   IconPinFillRegular,
   IconSearchOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type {
-  ModelProviderGroup,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { OptionRow, SeatT, SeatTier, SelectOutcome } from './types.js'
 import { effortFor, findOption, matches, optionKey } from './types.js'

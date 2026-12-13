@@ -13,6 +13,7 @@
  * 这些动作都只是对同一批 ctx 服务的调用，逻辑照抄官方注册代码。
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -22,7 +23,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-token-meter/client'
-import type {} from './session-panel-slots.js'
+import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { en, NS, zh, type SubagentInfoKey } from './locales.js'
 import { createModelLabelStore } from './model-label.js'
 import { createSubagentsSectionStore } from './subagents-store.js'
@@ -38,8 +39,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 /**
- * 依赖的客户端服务。uiSession.sessionStatus 提供树与切换器渲染用的 useSessionStatus，
- * remote.session 提供模型目录（友好模型名与推理等级名）。
+ * 依赖的客户端服务。标准 props 里的 useSessions 提供树与切换器渲染用的会话列表，
+ * remote.models 提供模型目录（友好模型名与推理等级名）。
  */
 export const inject = [
   'sessions',
@@ -47,9 +48,8 @@ export const inject = [
   'slots',
   'locale',
   'sidebarRight',
-  'uiSession.sessionStatus',
   'remote',
-  'remote.session',
+  'remote.models',
 ]
 
 /** 右侧边栏里子智能体会话标签页的资源地址前缀（官方 SUBAGENT_CHAT_ADDRESS）。 */
@@ -91,7 +91,7 @@ export function apply(ctx: ClientContext): void {
 
   // Host 模型目录只在首次渲染时读一次；读到之前模型行退回原始 id，读到后自动升级为友好名。
   const modelLabels = createModelLabelStore(async () => {
-    const response = await ctx.remote.session.modelCatalog()
+    const response = await ctx.remote.models.catalog()
     if (!response.ok) throw new Error(response.error.code + ': ' + response.error.message)
     return response.value
   })

@@ -5,7 +5,7 @@
  * 运行中（phase !== 'plain'）禁用，避免与官方提交竞争。
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PhrasePanelBus } from './panel-bus.js'
 import styles from './phrase-button.module.css'

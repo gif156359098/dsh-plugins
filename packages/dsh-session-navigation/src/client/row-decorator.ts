@@ -1,19 +1,7 @@
 import type { NavigationStore } from './store.js'
 import { layoutSidebarTree } from './sidebar-tree.js'
 import type { LineageLink } from '../lineage-contract.js'
-
-interface SessionMeta {
-  readonly running?: boolean
-  readonly updatedAt?: number
-  readonly parentId?: string
-  readonly origin?: 'subagent' | 'side'
-  readonly blank?: boolean
-}
-
-interface SessionSource {
-  getSnapshot(): { readonly byId: Readonly<Record<string, SessionMeta>> }
-  subscribe?(listener: () => void): () => void
-}
+import { rowOf, type SessionRowsLike, type SessionSource } from './session-source.js'
 
 const TREE_CLASSES = [
   'dsn-has-tree',
@@ -54,7 +42,7 @@ function clearTreeContainer(container: HTMLElement): void {
 export function installRowDecorator(store: NavigationStore, sessions?: SessionSource): () => void {
   let frame = 0
   const paintTree = (
-    metaById: Readonly<Record<string, SessionMeta>>,
+    metaById: SessionRowsLike,
     lineage: Readonly<Record<string, LineageLink>>,
   ): void => {
     const area = document.querySelector<HTMLElement>('[data-sidebar-list-area]')
@@ -86,7 +74,7 @@ export function installRowDecorator(store: NavigationStore, sessions?: SessionSo
       if (visible.length === 0) continue
       const layout = layoutSidebarTree(
         visible.map((entry) => {
-          const parentId = metaById[entry.id]?.parentId ?? lineage[entry.id]?.parentId
+          const parentId = rowOf(metaById, entry.id)?.parentId ?? lineage[entry.id]?.parentId
           return {
             id: entry.id,
             ...(parentId === undefined ? {} : { parentId }),
@@ -151,7 +139,7 @@ export function installRowDecorator(store: NavigationStore, sessions?: SessionSo
       const id = key.slice('session:'.length)
       const assignment = snapshot.state.tags[id]
       const def = assignment === undefined ? undefined : defs.get(assignment.tagId)
-      const meta = metaById[id]
+      const meta = rowOf(metaById, id)
       const hidden =
         snapshot.sidebarScope === 'running'
           ? meta?.running !== true

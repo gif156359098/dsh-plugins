@@ -13,10 +13,8 @@ import {
   IconRefreshOutlineRegular,
   StateDot,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PanelDetailsProps } from './session-panel-slots.js'
-import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store'
-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import {
@@ -36,9 +34,6 @@ import {
 } from './catalog.js'
 import { modelLineOf, type ModelLabelIndex } from './model-label.js'
 import css from './catalog.module.css'
-
-/** 会话状态选择器（`uiSession.sessionStatus` 提供的标准 hook）。 */
-export type UseSessionStatus = SnapshotSelectorHook<SessionStatusSnapshot>
 
 /** 目录树一行的详情渲染器（`conversation.session.panel.details` 工厂的调用入口）。 */
 export type PanelDetailsRenderer = (details: PanelDetailsProps) => ReactNode

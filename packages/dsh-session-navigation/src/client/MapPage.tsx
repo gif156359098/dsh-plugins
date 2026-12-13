@@ -21,26 +21,10 @@ import {
 } from './model.js'
 import { tagErrorText } from './tag-error.js'
 import { TagChip } from './TagChip.js'
+import { rowOf, type SessionRowLike, type SessionSource } from './session-source.js'
 import styles from './map.module.css'
 
 type QuickFilter = 'all' | 'today' | 'pending' | 'branches'
-
-interface RawSession {
-  readonly id: string
-  readonly title?: string
-  readonly displayTitle: string
-  readonly parentId?: string
-  readonly cwd?: string
-  readonly origin?: 'subagent'
-  readonly running: boolean
-  readonly blank: boolean
-  readonly updatedAt: number
-}
-
-interface SessionListLike {
-  readonly ids: readonly string[]
-  readonly byId: Readonly<Record<string, RawSession>>
-}
 
 interface WorkspaceSnapshotLike {
   readonly items: readonly WorkspaceLike[]
@@ -49,7 +33,7 @@ interface WorkspaceSnapshotLike {
 
 export interface MapPageInjected {
   readonly store: NavigationStore
-  readonly sessions: { getSnapshot(): SessionListLike; subscribe(listener: () => void): () => void }
+  readonly sessions: SessionSource
   readonly workspaces: {
     getSnapshot(): WorkspaceSnapshotLike
     subscribe(listener: () => void): () => void
@@ -70,8 +54,8 @@ const PAGE_MARGIN = '600px 0px'
 
 function useProgressiveList(
   total: number,
-  scrollRoot: RefObject<HTMLDivElement>,
-): { visibleCount: number; sentinelRef: RefObject<HTMLDivElement> } {
+  scrollRoot: RefObject<HTMLDivElement | null>,
+): { visibleCount: number; sentinelRef: RefObject<HTMLDivElement | null> } {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
@@ -550,7 +534,7 @@ function ForestView({
   onSelect: (id: string) => void
   onOpen: (id: string) => void
   defs: ReturnType<typeof tagMapOf>
-  scrollRoot: RefObject<HTMLDivElement>
+  scrollRoot: RefObject<HTMLDivElement | null>
 }) {
   const forest = useProgressiveList(families.length, scrollRoot)
   const visibleFamilies = families.slice(0, forest.visibleCount)
@@ -600,7 +584,7 @@ function BoardView({
   onSelect: (id: string) => void
   onOpen: (id: string) => void
   defs: ReturnType<typeof tagMapOf>
-  scrollRoot: RefObject<HTMLDivElement>
+  scrollRoot: RefObject<HTMLDivElement | null>
 }) {
   const columns = boardColumns(rows).filter(
     (column) => column.key !== 'archived' || column.rows.length > 0,
@@ -678,7 +662,7 @@ function TimelineView({
   onSelect: (id: string) => void
   onOpen: (id: string) => void
   defs: ReturnType<typeof tagMapOf>
-  scrollRoot: RefObject<HTMLDivElement>
+  scrollRoot: RefObject<HTMLDivElement | null>
 }) {
   const timeline = useProgressiveList(families.length, scrollRoot)
   const groups = timelineFamilyGroups(families.slice(0, timeline.visibleCount))
@@ -755,13 +739,13 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
   const snap = useNavigation(store)
   const list = useSource(injected.sessions)
   const workspaceSnapshot = useSource(injected.workspaces)
-  const sessions = useMemo<SessionListLike>(() => list, [list])
+  const sessions = list
   const rows = useMemo(
     () =>
       buildRows(
         sessions.ids
-          .map((id) => sessions.byId[id])
-          .filter((row): row is RawSession => row !== undefined),
+          .map((id) => rowOf(sessions.byId, id))
+          .filter((row): row is SessionRowLike => row !== undefined),
         workspaceSnapshot.items,
         workspaceSnapshot.archivedSessionIds,
         snap.state,

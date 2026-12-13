@@ -1,20 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useNavigation, useSource, type NavigationStore, type SidebarScope } from './store.js'
+import { rowOf, type SessionSource } from './session-source.js'
 import styles from './sidebar-filter.module.css'
-
-interface RawSession {
-  readonly id?: string
-  readonly running?: boolean
-  readonly updatedAt?: number
-  readonly blank?: boolean
-  readonly archived?: boolean
-  readonly origin?: 'subagent'
-}
-
-interface SessionListLike {
-  readonly ids: readonly string[]
-  readonly byId: Readonly<Record<string, RawSession>>
-}
 
 interface WorkspaceViewLike {
   readonly workspaceId: string
@@ -28,7 +15,7 @@ interface WorkspaceSnapshotLike {
 
 export interface SidebarFilterInjected {
   readonly store: NavigationStore
-  readonly sessions: { getSnapshot(): SessionListLike; subscribe(listener: () => void): () => void }
+  readonly sessions: SessionSource
   readonly workspaces: {
     getSnapshot(): WorkspaceSnapshotLike
     subscribe(listener: () => void): () => void
@@ -53,7 +40,7 @@ export function SidebarFilter({ injected }: { injected: SidebarFilterInjected })
     let running = 0
     let todayCount = 0
     for (const id of list.ids) {
-      const row = list.byId[id]
+      const row = rowOf(list.byId, id)
       if (
         row === undefined ||
         row.blank === true ||
@@ -117,7 +104,7 @@ export function SidebarFilter({ injected }: { injected: SidebarFilterInjected })
     if (snap.sidebarScope !== 'all') {
       for (const workspace of workspaceSnapshot.items ?? []) {
         const hasMatch = workspace.sessionIds.some((id) => {
-          const row = list.byId[id]
+          const row = rowOf(list.byId, id)
           if (row === undefined || row.blank === true || row.archived === true) return false
           if (row.origin === 'subagent' || archived.has(id)) return false
           return snap.sidebarScope === 'running'

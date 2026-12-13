@@ -10,7 +10,7 @@
 ## 通用
 
 - 本仓库是 DSH 插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖对齐运行环境：`@deepseek-ai/*` **0.2.2-rc.5**、cordis 4.1.0、schemastery 3.19.0。
+- 依赖对齐运行环境：`@deepseek-ai/*` **0.3.0-rc.1**、cordis ~4.2.0、schemastery ~3.20.0、react/react-dom ^19.3。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
   品牌类型不兼容），流程：7 个带官方依赖的 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
@@ -20,8 +20,9 @@
   **需要 0.2.3 才引入的槽位时不要只升那一个包**：pnpm 的 hoist 区放的是整仓库最常见的版本，
   官方 0.2.3 包的 d.ts 会解析到 hoist 区那份 0.2.2 的 slots，你的 `declare module` 增强就指向另一个实例
   （表现：`SlotMap` 全空、`does not satisfy the constraint 'never'`、`[BRAND]` 品牌类型缺失）。
-  做法是按官方 0.2.3 的 d.ts 在本地补声明（样板 `packages/dsh-subagent-info/src/client/session-panel-slots.ts`），
-  运行时由宿主提供真实实现、构建期官方包全 external。
+  做法是按目标官方版的 d.ts 在本地补声明（0.2.3 时代样板 `session-panel-slots.ts`），运行时由宿主提供真实实现、
+  构建期官方包全 external；**0.3.0 起官方 `ui-session-panel` 已发布 `conversation.session.panel.*` 类型，本仓库删除
+  该样板、改用 `@deepseek-ai/dsh-client-ui-session-panel/client` 的声明。**
 - 开发期日常改代码用 `pnpm dev`（watch 重建 + 同步进 desktop profile 已装目录，见下方「快速调试：pnpm dev」）；client 半改完刷新页面/HMR，host 半需重组（插件页开关或 agent 调 `set_plugin`）。发布/验收仍走 `pnpm build` / `pnpm pack:local && pnpm install:local*`。
   运行中的 DSH 装的是 `dist-tgz/*.tgz` 快照而非仓库源码：改完要 `pnpm pack:local && pnpm install:local`
   （官方桌面客户端跑 `desktop` profile，用 `pnpm install:local:desktop`——该 profile 被 Electron 应用独占，
@@ -98,6 +99,19 @@
   占位）+ 文本换行符 + 块边界），几何只做 soft-wrap 细化；按键守卫必须挡 `e.repeat` 与非折叠选区。
   「`getBoundingClientRect()` 返回全 0」在空行/元素边界上是**正常现象**，不是「未渲染光标」。
   （2026-11-30 空行误触事故的现场与竞品对照见维护者本地笔记）
+
+- **0.3.0 起官方客户端 UI 包（primitives / slots 等）的包根只剩 Host 的 `apply`，组件与运行时全在 `/client`**：
+  插件源码的**值**导入一律写 `@deepseek-ai/dsh-client-ui-primitives/client`（类型同路径，与包根同一份 d.ts）。
+  vitest 里 `/client` 是浏览器 loader bundle（首行即要 `window.__ModuleLoader__`）⇒ 测试配置 alias 到官方随包
+  `src/client/index.ts`（工具 `scripts/lib/vitest-primitives.mjs`）并开 `esbuild.jsx = 'automatic'`；只 inline 收窄到该包。
+- **0.3.0 的会话面板槽位类型用官方包，不再本地补声明**：`conversation.session.panel.*` 由
+  `@deepseek-ai/dsh-client-ui-session-panel/client` 发布（`PanelDetailsProps.status.state` 可选、
+  `SessionPanelSectionOwnerProps.presentation` 必填），按需加 devDependency 后 `import type {} from …/client` 拉入声明。
+- **0.3.0 的模型目录与远程入口**：类型从 `@deepseek-ai/dsh-api-settings-controller/types` 取（`dsh-api-remotes/client`
+  不再导出），调用改 `ctx.remote.models.catalog()` / `initializeDefaultModel`；`dsh-session` 移除 `/surface`、`/fork`
+  入口，`isAppendSurfaceEvent` 等从 `/types`（或包根）导入，`foldSurface`/`SessionStore` 值改从 `dsh-session-store`。
+- **0.3.0 标准 props 变化**：`useSessionStatus` 已移除（`GlobalStandardProps` = `useSessions` / `useSessionRetainInfo` /
+  `useSessionAccess`）；会话列表的键是品牌化 `SessionId`，行对象用 `SessionSummary & { archived?: boolean }` 表达。
 
 ## 开发环境工具（根目录统一）
 
@@ -229,15 +243,15 @@ node scripts/browser-probe.mjs --script <自建场景脚本>.mjs          # 复�
    本身就是一个组合包（package.json 的 `dsh.bundle.patch` + profile 的 `dsh.profile.bundles` 里逐个列着），
    按**组合包名**注册即可，配置渲染在该组合包页面的「描述与行之间」；官方另提供 `plugins.row.config`
    （键 `<包名>#<行 id>`，用于组合包内**某一行**）与 `plugins.item`（list，**官方插件专用**，
-   已被 ui-settings-plugins 的四个宿主平面配置页占用）。**设置里的「插件」分区只保留只读清单**
+   已被官方 ui-plugin-manager 的四个宿主平面配置页占用）。**设置里的「插件」分区只保留只读清单**
    （官方 ui-settings-plugin-inventory）——插件配置不放那里。注册样板：
    `ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config',
 key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    `@deepseek-ai/dsh-client-ui-plugin-manager/client` 做 **type-only import** 拉入
    `SlotMap['plugins.bundle.config']` 声明（不加则注册处编译失败）。**核查手法：读
    `~/.dsh/profiles/<name>/package.json` 的 `dsh.profile.bundles`——自己的包在不在里面，决定能用哪些 slot。**
-1. 官方样式来源：`@deepseek-ai/dsh-client-ui-settings-plugins` 的 `lib/client.js` 编译产物
-   （`fields.module.css` + `PluginConfigForm.module.css`）；该包运行时只导出类型、组件不可 import，
+1. 官方样式来源（**0.3.0-rc.1 起 `ui-settings-plugins` 已随设置页重构下架**，表单与 `fields` 样式搬进
+   `@deepseek-ai/dsh-client-ui-plugin-manager` 的 `lib/client.js` 编译产物）；官方组件运行时只导出类型、不可 import，
    做法是**逐字镜像其 CSS**（结构与 token 一致），以 `.module.css` + 构建期哈希 scoping 承载。
    现行形态（0.1.6-alpha.2 起）：**无卡片外壳**、页脚只有 `[失败提示][保存]`（**无「放弃修改」**）；
    字段分隔线与输入框边框 `0.5px`（`--dsw-alias-border-l2` / `-l4`）、错误色

@@ -12,7 +12,12 @@
  */
 
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+// 0.3.0 起 `@deepseek-ai/dsh-session/surface` 入口被移除（dsh-session 拆成库 +
+// dsh-session-store 插件），surface 谓词改由 `/types` 与其他类型一并导出（见升级指南
+// v0.2.3-alpha.3/session-store-package）。**不能从包根导入**：包根会顺带把宿主侧
+// `Context.sessions: SessionStore` 声明连进同一 tsc 程序，覆盖 client 半的 ISessions
+// （现象：client 代码里 ctx.sessions.list 变成 `() => Session[]`、scope 不存在）。
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 
 /** 一条用户直接发送的输入（完整文本）。 */
 export interface InputEntry {

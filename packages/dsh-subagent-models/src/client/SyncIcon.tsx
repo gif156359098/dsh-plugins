@@ -15,7 +15,7 @@
  * 子节点增删，因此不会出现「角标出现/消失时图标横跳」的观感（2026-11-30 真机反馈）。
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { describeSession, type SyncState } from './config-api.js'

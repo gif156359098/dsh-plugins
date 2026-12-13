@@ -25,7 +25,7 @@ import {
   IconDragHandleOutlineRegular,
   IconSlidersTwoOutlineRegular,
   IconUsersOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSeatCardModel } from './card-model.js'
 import type { SeatItem } from './order.js'
 import css from './seat-card.module.css'

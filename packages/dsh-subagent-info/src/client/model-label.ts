@@ -9,8 +9,8 @@
 import type {
   ModelCatalog,
   ModelProviderGroup,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-remotes/client'
+} from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 
 /** 共享模型目录的生命周期。 */
 export type ModelLabelStatus = 'idle' | 'loading' | 'ready' | 'error'

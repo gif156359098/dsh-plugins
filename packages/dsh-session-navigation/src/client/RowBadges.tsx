@@ -2,22 +2,12 @@ import { useSyncExternalStore } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { useNavigation, useSource } from './store.js'
 import type { NavigationStore } from './store.js'
+import { rowOf, type SessionSource } from './session-source.js'
 import styles from './badges.module.css'
-
-interface RawSession {
-  readonly id: string
-  readonly origin?: 'subagent'
-  readonly blank: boolean
-}
-
-interface SessionListLike {
-  readonly ids: readonly string[]
-  readonly byId: Readonly<Record<string, RawSession>>
-}
 
 export interface RowBadgesInjected {
   readonly store: NavigationStore
-  readonly sessions: { getSnapshot(): SessionListLike; subscribe(listener: () => void): () => void }
+  readonly sessions: SessionSource
   readonly showTags: boolean
   readonly config: ConfigForm<{ showTags?: boolean }>
   readonly t: (key: string) => string
@@ -45,7 +35,7 @@ export function RowBadges({
   )
   const configValue = configSnap.status === 'ready' ? configSnap.value : undefined
   const tagsOn = showTags && configValue?.showTags !== false
-  const session = list.byId[sessionId]
+  const session = rowOf(list.byId, sessionId)
   if (session === undefined || session.blank || session.origin === 'subagent') return null
   const assignment = snap.state.tags[sessionId]
   const def =

@@ -30,7 +30,7 @@ import {
   MenuGroup,
   MenuItemButton,
   MenuSurface,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PhraseAction } from '../data.js'

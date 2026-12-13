@@ -12,7 +12,7 @@ import {
   Modal,
   Switch,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TEAM_UNAVAILABLE, type SeatT, type SeatTier } from './types.js'
 import css from './team.module.css'
 

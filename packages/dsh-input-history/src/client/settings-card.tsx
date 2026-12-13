@@ -21,7 +21,7 @@ import {
   SettingsValueField,
   settingsNumberField,
   type SettingsFormScope,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 /** 本表单编辑的字段名（host Config 的键）。 */
 const FIELD = 'maxEntries'
 

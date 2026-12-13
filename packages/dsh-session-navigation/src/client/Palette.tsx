@@ -18,24 +18,8 @@ import {
   type WorkspaceLike,
 } from './model.js'
 import { TagChip } from './TagChip.js'
+import { rowOf, type SessionRowLike, type SessionSource } from './session-source.js'
 import styles from './palette.module.css'
-
-interface RawSession {
-  readonly id: string
-  readonly title?: string
-  readonly displayTitle: string
-  readonly parentId?: string
-  readonly cwd?: string
-  readonly origin?: 'subagent'
-  readonly running: boolean
-  readonly blank: boolean
-  readonly updatedAt: number
-}
-
-interface SessionListLike {
-  readonly ids: readonly string[]
-  readonly byId: Readonly<Record<string, RawSession>>
-}
 
 interface WorkspaceSnapshotLike {
   readonly items: readonly WorkspaceLike[]
@@ -44,7 +28,7 @@ interface WorkspaceSnapshotLike {
 
 export interface PaletteInjected {
   readonly store: NavigationStore
-  readonly sessions: { getSnapshot(): SessionListLike; subscribe(listener: () => void): () => void }
+  readonly sessions: SessionSource
   readonly workspaces: {
     getSnapshot(): WorkspaceSnapshotLike
     subscribe(listener: () => void): () => void
@@ -199,7 +183,9 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
   const rows = useMemo(
     () =>
       buildRows(
-        list.ids.map((id) => list.byId[id]).filter((row): row is RawSession => row !== undefined),
+        list.ids
+          .map((id) => rowOf(list.byId, id))
+          .filter((row): row is SessionRowLike => row !== undefined),
         workspaceSnapshot.items,
         workspaceSnapshot.archivedSessionIds,
         snap.state,

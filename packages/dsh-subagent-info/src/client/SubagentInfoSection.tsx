@@ -6,7 +6,7 @@
  * 槽位按 priority 升序取第一个存活项渲染，于是这里顶替官方 section 而不需要改动官方插件。
  */
 import { useCallback, useMemo } from 'react'
-import { HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives'
+import { HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   InjectFace,
   PropsLocale,
@@ -14,14 +14,14 @@ import type {
   PropsRuntime,
   PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
-import type { PanelDetailsProps } from './session-panel-slots.js'
+import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { NS } from './locales.js'
 import { deriveCatalogs, levelPreparer, sectionOrder, FOLD_LIMIT } from './catalog.js'
 import type { ModelLabelStore } from './model-label.js'
 import type { createSubagentsSectionStore } from './subagents-store.js'
 import { CatalogTree } from './SubagentTree.js'
-import type { SubagentCatalogActions, UseSessionStatus } from './SubagentTreeRows.js'
+import type { SubagentCatalogActions } from './SubagentTreeRows.js'
 import css from './catalog.module.css'
 
 /** 本 section 注入的业务面：官方目录动作 + 共享模型目录。 */
@@ -42,20 +42,10 @@ export type SubagentInfoSectionProps = PropsRuntime<'conversation.session.panel.
  * @param props - 会话列表与状态 hook。
  * @returns 按父会话索引的目录，以及会话列表行。
  */
-function useCatalogs({
-  useSessions,
-  useSessionStatus,
-}: {
-  readonly useSessions: UseSessions
-  readonly useSessionStatus: UseSessionStatus
-}) {
+function useCatalogs({ useSessions }: { readonly useSessions: UseSessions }) {
   const projections = useSessions((state) => state.projectionsBySession)
   const summaries = useSessions((state) => state.byId)
-  const statuses = useSessionStatus((value) => value)
-  const catalogs = useMemo(
-    () => deriveCatalogs(projections, summaries, statuses),
-    [projections, summaries, statuses],
-  )
+  const catalogs = useMemo(() => deriveCatalogs(projections, summaries), [projections, summaries])
   return { catalogs, summaries }
 }
 
@@ -69,7 +59,6 @@ export function SubagentInfoSection({
   sessionId,
   dismissOverlay,
   useSessions,
-  useSessionStatus,
   useStore,
   actions,
   modelLabels,
@@ -79,7 +68,7 @@ export function SubagentInfoSection({
   renderFactorySlot,
   t,
 }: SubagentInfoSectionProps) {
-  const { catalogs, summaries } = useCatalogs({ useSessions, useSessionStatus })
+  const { catalogs, summaries } = useCatalogs({ useSessions })
   const catalog = catalogs[sessionId]
   const unfolded = useStore((state) => state.unfolded)
   const prepareLevel = useMemo(() => levelPreparer(prepareCatalog), [prepareCatalog])

@@ -5,8 +5,8 @@
 import type {
   ModelCatalogModel,
   ModelProviderGroup,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -105,9 +105,10 @@ export function matches(
 export function effortFor(option: OptionRow, state: ModelDirectoryState): string | undefined {
   const efforts = option.model.reasoning?.efforts ?? []
   if (efforts.length === 0) return undefined
-  const sameModel =
-    state.current?.provider === option.provider.id && state.current.model === option.model.id
-  const retained = sameModel ? state.current?.reasoningEffort : undefined
+  // 两处可选链之间不保留收窄，先绑定当前选择再比较 provider/model。
+  const current = state.current
+  const sameModel = current?.provider === option.provider.id && current.model === option.model.id
+  const retained = sameModel ? current?.reasoningEffort : undefined
   if (retained !== undefined && efforts.some((effort) => effort.id === retained)) return retained
   const fallback = option.model.reasoning?.defaultEffort
   if (fallback !== undefined && efforts.some((effort) => effort.id === fallback)) return fallback

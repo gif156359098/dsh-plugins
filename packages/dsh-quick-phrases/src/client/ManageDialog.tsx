@@ -15,7 +15,7 @@ import {
   SegmentedControl,
   Switch,
   Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { MineCandidate, MiningData, Phrase, PhraseAction } from '../data.js'
 import { getConfig, mine, putConfig, type QuickPhrasesPayload } from './config-api.js'

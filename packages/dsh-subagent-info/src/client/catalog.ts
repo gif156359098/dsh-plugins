@@ -12,7 +12,6 @@ import type {
   SessionProjectionSnapshot,
   SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Translate } from './locales.js'
 
@@ -213,13 +212,11 @@ export function canExpandCatalog(
  * 由每个已持有会话的投影与实时状态建出全部目录。
  * @param projections - 按会话索引的投影快照。
  * @param summaries - 按 id 索引的会话列表行。
- * @param statuses - 实时会话状态。
  * @returns 按父会话索引的目录。
  */
 export function deriveCatalogs(
   projections: SessionListState['projectionsBySession'],
   summaries: SessionListState['byId'],
-  statuses: SessionStatusSnapshot,
 ): Catalogs {
   return Object.fromEntries(
     Object.entries(projections).map(([id, snapshot]) => {
@@ -239,10 +236,9 @@ export function deriveCatalogs(
           error: snapshot.error,
           entries: (projected ?? []).map((entry) => ({
             ...entry,
+            // 0.3.0 移除了官方 useSessionStatus 标准 prop；列表行的 running 由同一份会话状态推导。
             activity:
-              (statuses.get(entry.id)?.running ?? summaries[entry.id]?.running) === true
-                ? ('running' as const)
-                : ('inactive' as const),
+              summaries[entry.id]?.running === true ? ('running' as const) : ('inactive' as const),
           })),
         } satisfies SubagentCatalogSnapshot,
       ]

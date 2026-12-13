@@ -1,10 +1,19 @@
 import { defineConfig } from 'vitest/config'
+import { primitivesClientAlias } from '../../scripts/lib/vitest-primitives.mjs'
 
-// 官方 primitives 自带 .module.css，externalize 后 Node 原生 ESM 会报
-// Unknown file extension ".css"；inline 收窄到实际用到的官方 UI 包。
+const primitives = primitivesClientAlias()
+
+// 官方 primitives 自带 .module.css，CSS Modules 需在测试中产出类名映射并注入 jsdom。
+// 本包的卡片/菜单/图标都 import 官方 primitives。
+//
+// 0.3.0 起 primitives 只有 `/client` 有组件，且那是浏览器 loader bundle（首行就要
+// window.__ModuleLoader__）；测试期 alias 到官方源码，并把该包 inline 进 Vite 管线。
+// .tsx 必须在 automatic JSX 下转译（官方源码不写 React 导入）。
 export default defineConfig({
+  resolve: { alias: primitives.alias },
+  esbuild: { jsx: 'automatic' },
   test: {
     css: { include: [/\.(module\.)?css$/] },
-    server: { deps: { inline: ['@deepseek-ai/dsh-client-ui-primitives'] } },
+    server: { deps: { inline: primitives.inline } },
   },
 })

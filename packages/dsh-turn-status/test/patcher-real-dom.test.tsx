@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
-import { TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { RUNNING_SELECTOR, SHIMMER_TEXT_ATTRIBUTE, StatusPatcher } from '../src/client/patcher.js'
 
 // React 18 的 act() 需要这个全局开关；@types/react 未声明它，显式断言一次。

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   InjectFace,
   PropsLocale,
@@ -26,7 +26,6 @@ import {
 } from './catalog.js'
 import { CatalogTree } from './SubagentTree.js'
 import type { SubagentInfoInjected } from './SubagentInfoSection.js'
-import type { UseSessionStatus } from './SubagentTreeRows.js'
 import css from './catalog.module.css'
 
 /** 面包屑切换器的完整 props。 */
@@ -57,7 +56,6 @@ interface SwitcherProps extends Omit<SubagentInfoInjected, 'refreshProjection'> 
   readonly displayTitle: string
   readonly openTitle?: (() => void) | undefined
   readonly useSessions: SubagentInfoLineageProps['useSessions']
-  readonly useSessionStatus: UseSessionStatus
   readonly t: TranslateNS<typeof NS>
 }
 
@@ -88,7 +86,6 @@ function Switcher({
   displayTitle,
   openTitle,
   useSessions,
-  useSessionStatus,
   openChild,
   openChildAside,
   prepareCatalog,
@@ -97,11 +94,7 @@ function Switcher({
 }: SwitcherProps) {
   const projections = useSessions((state) => state.projectionsBySession)
   const summaries = useSessions((state) => state.byId)
-  const statuses = useSessionStatus((value) => value)
-  const catalogs = useMemo(
-    () => deriveCatalogs(projections, summaries, statuses),
-    [projections, summaries, statuses],
-  )
+  const catalogs = useMemo(() => deriveCatalogs(projections, summaries), [projections, summaries])
   const catalog: SubagentCatalogSnapshot = catalogs[rootSessionId] ?? {
     entries: [],
     state: 'idle',
@@ -284,7 +277,6 @@ export function SubagentInfoLineage({
   openTitle,
   useSessions,
   useSession,
-  useSessionStatus,
   openChild,
   openChildAside,
   prepareCatalog,
@@ -314,7 +306,6 @@ export function SubagentInfoLineage({
       displayTitle={displayTitle}
       {...(openTitle === undefined ? {} : { openTitle })}
       useSessions={useSessions}
-      useSessionStatus={useSessionStatus}
       openChild={openChild}
       openChildAside={openChildAside}
       prepareCatalog={prepareCatalog}

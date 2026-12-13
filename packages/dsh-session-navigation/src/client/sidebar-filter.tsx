@@ -1,27 +1,7 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { SidebarFilter } from './SidebarFilter.js'
 import type { NavigationStore } from './store.js'
-
-interface SessionListLike {
-  readonly ids: readonly string[]
-  readonly byId: Readonly<
-    Record<
-      string,
-      {
-        readonly running?: boolean
-        readonly updatedAt?: number
-        readonly blank?: boolean
-        readonly archived?: boolean
-        readonly origin?: 'subagent'
-      }
-    >
-  >
-}
-
-interface SessionSource {
-  getSnapshot(): SessionListLike
-  subscribe(listener: () => void): () => void
-}
+import type { SessionSource } from './session-source.js'
 
 interface WorkspaceSource {
   getSnapshot(): { readonly archivedSessionIds: readonly string[] }
