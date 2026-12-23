@@ -7,6 +7,13 @@
 > 笔记目录中；本文件只写"下次还要照着做"的结论。
 > **新教训**：改变了做法 → 改下面的规则小节；现场细节留在本地笔记，不进本文件。
 
+## 项目 skill：dsh-plugin-guide（官方规范细化）
+
+官方仓库（`deepseek-ai/deepseek-harness` @ `9e7a0955`，2026-12-17）的 UI / 工程 / 流程规范已蒸馏为项目 skill：
+`.dsh/skills/dsh-plugin-guide/`（入口 `SKILL.md`，细则 `references/*.md`）。
+改 UI / 弹窗 / 图标 / 圆角 / 响应式、改 host/client 结构、写错误与文案、或从零写新插件时**先读对应 reference**
+（本文件仍是最高优先级；重叠处 reference 已标注「本项目 AGENTS.md 已有」）。新增规则属官方规范细化 → 放该 skill；属本仓库约定 → 写本文件。
+
 ## 通用
 
 - 本仓库是 DSH 插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
