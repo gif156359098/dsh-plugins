@@ -15,6 +15,7 @@ import {
   SegmentedControl,
   Switch,
   Tag,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { MineCandidate, MiningData, Phrase, PhraseAction } from '../data.js'
@@ -288,9 +289,9 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
               {phrases.map((phrase) => (
                 <div className={styles.row} key={phrase.id} data-quick-phrases-phrase="">
                   <div className={styles.rowMain}>
-                    <span className={styles.rowText} title={phrase.text}>
-                      {phrase.text}
-                    </span>
+                    <Tooltip label={phrase.text} onlyWhenClipped portal>
+                      <span className={styles.rowText}>{phrase.text}</span>
+                    </Tooltip>
                     {phrase.action === 'send' && (
                       <span className={styles.rowMeta}>{t('panel.badge.send')}</span>
                     )}
@@ -301,14 +302,15 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
                       label={t('dialog.mine.send')}
                       onChange={(next) => toggleSend(phrase.id, next)}
                     />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<IconTrashOutlineRegular size={16} />}
-                      aria-label={t('dialog.mine.delete')}
-                      title={t('dialog.mine.delete')}
-                      onClick={() => removePhrase(phrase.id)}
-                    />
+                    <Tooltip label={t('dialog.mine.delete')} side="top" portal>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<IconTrashOutlineRegular size={16} />}
+                        aria-label={t('dialog.mine.delete')}
+                        onClick={() => removePhrase(phrase.id)}
+                      />
+                    </Tooltip>
                   </div>
                 </div>
               ))}
@@ -360,9 +362,9 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
               {candidates.map((candidate) => (
                 <div className={styles.row} key={candidate.text} data-quick-phrases-candidate="">
                   <div className={styles.rowMain}>
-                    <span className={styles.rowText} title={candidate.text}>
-                      {candidate.text}
-                    </span>
+                    <Tooltip label={candidate.text} onlyWhenClipped portal>
+                      <span className={styles.rowText}>{candidate.text}</span>
+                    </Tooltip>
                     <span className={styles.rowMeta}>
                       {t('dialog.count').replace('{n}', String(candidate.count))}
                     </span>

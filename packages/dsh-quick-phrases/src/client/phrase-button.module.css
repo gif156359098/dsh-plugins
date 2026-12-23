@@ -4,12 +4,15 @@
   height: 28px;
   padding: 0;
   border-radius: 999px;
+  corner-shape: round;
   flex: 0 0 auto;
   background: var(--dsw-alias-bg-layer-3);
 }
 
-.trigger.trigger:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-layer-3);
+@media (hover: hover) {
+  .trigger.trigger:hover:not(:disabled) {
+    background: var(--dsw-alias-bg-layer-3);
+  }
 }
 
 .trigger.trigger:disabled {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useSource, useNavigation, type NavigationStore } from './store.js'
 import {
   MAX_CUSTOM_TAGS,
@@ -286,26 +287,31 @@ function StatusPill({ row, t }: { row: SessionRow; t: (key: string) => string })
 function ForkBadge({ row, t }: { row: SessionRow; t: (key: string) => string }) {
   if (row.parentId === undefined) return null
   return (
-    <span
-      className={styles.forkTag}
-      data-map-fork={row.parentInferred === true ? 'inferred' : 'official'}
-      title={row.parentInferred === true ? t('map.forkInferredHint') : t('map.forkHint')}
+    <Tooltip
+      label={row.parentInferred === true ? t('map.forkInferredHint') : t('map.forkHint')}
+      side="top"
+      delayMs={300}
+      maxWidth={280}
+      portal
     >
-      {t('map.fork')}
-    </span>
+      <span
+        className={styles.forkTag}
+        data-map-fork={row.parentInferred === true ? 'inferred' : 'official'}
+      >
+        {t('map.fork')}
+      </span>
+    </Tooltip>
   )
 }
 
 function SubagentBadge({ row, t }: { row: SessionRow; t: (key: string) => string }) {
   if (row.subagentCount === undefined || row.subagentCount === 0) return null
   return (
-    <span
-      className={styles.subagentTag}
-      data-map-subagents={row.subagentCount}
-      title={t('map.subagentHint')}
-    >
-      {row.subagentCount} {t('map.subagents')}
-    </span>
+    <Tooltip label={t('map.subagentHint')} side="top" delayMs={300} maxWidth={280} portal>
+      <span className={styles.subagentTag} data-map-subagents={row.subagentCount}>
+        {row.subagentCount} {t('map.subagents')}
+      </span>
+    </Tooltip>
   )
 }
 
@@ -332,47 +338,48 @@ function SessionLine({
 }) {
   const def = row.tag === undefined ? undefined : defs.get(row.tag.tagId)
   return (
-    <div
-      className={`${styles.branchRow} ${root ? styles.rootRow : ''} ${active ? styles.branchRowActive : ''}`}
-      role="button"
-      data-map-row={row.id}
-      data-parent-inferred={row.parentInferred === true ? 'true' : undefined}
-      data-fork-depth={depth}
-      style={
-        {
-          '--fork-depth': depth,
-          '--fork-indent': `${Math.max(0, depth - 1) * 14}px`,
-        } as CSSProperties
-      }
-      tabIndex={0}
-      title={t('map.open')}
-      onClick={onSelect}
-      onDoubleClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') onOpen()
-        if (event.key === ' ') {
-          event.preventDefault()
-          onSelect()
+    <Tooltip label={t('map.open')} side="right" delayMs={300} portal>
+      <div
+        className={`${styles.branchRow} ${root ? styles.rootRow : ''} ${active ? styles.branchRowActive : ''}`}
+        role="button"
+        data-map-row={row.id}
+        data-parent-inferred={row.parentInferred === true ? 'true' : undefined}
+        data-fork-depth={depth}
+        style={
+          {
+            '--fork-depth': depth,
+            '--fork-indent': `${Math.max(0, depth - 1) * 14}px`,
+          } as CSSProperties
         }
-      }}
-    >
-      <Dot running={row.running} />
-      <span className={styles.branchTitle} data-map-row-title="">
-        {row.title}
-      </span>
-      <ForkBadge row={row} t={t} />
-      <SubagentBadge row={row} t={t} />
-      {def !== undefined && <TagChip def={def} className={styles.branchTag} />}
-      <span className={styles.branchTime}>{formatRelative(row.updatedAt, t)}</span>
-      {hasChildren && (
-        <span
-          className={styles.branchStem}
-          style={{ left: depth * 14 }}
-          data-map-branch-stem=""
-          aria-hidden="true"
-        />
-      )}
-    </div>
+        tabIndex={0}
+        onClick={onSelect}
+        onDoubleClick={onOpen}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') onOpen()
+          if (event.key === ' ') {
+            event.preventDefault()
+            onSelect()
+          }
+        }}
+      >
+        <Dot running={row.running} />
+        <span className={styles.branchTitle} data-map-row-title="">
+          {row.title}
+        </span>
+        <ForkBadge row={row} t={t} />
+        <SubagentBadge row={row} t={t} />
+        {def !== undefined && <TagChip def={def} className={styles.branchTag} />}
+        <span className={styles.branchTime}>{formatRelative(row.updatedAt, t)}</span>
+        {hasChildren && (
+          <span
+            className={styles.branchStem}
+            style={{ left: depth * 14 }}
+            data-map-branch-stem=""
+            aria-hidden="true"
+          />
+        )}
+      </div>
+    </Tooltip>
   )
 }
 
@@ -452,9 +459,17 @@ function FamilyCard({
             {family.root.subagentCount !== undefined && family.root.subagentCount > 0 && (
               <>
                 <span>·</span>
-                <span data-map-subagents={family.root.subagentCount} title={t('map.subagentHint')}>
-                  {family.root.subagentCount} {t('map.subagents')}
-                </span>
+                <Tooltip
+                  label={t('map.subagentHint')}
+                  side="top"
+                  delayMs={300}
+                  maxWidth={280}
+                  portal
+                >
+                  <span data-map-subagents={family.root.subagentCount}>
+                    {family.root.subagentCount} {t('map.subagents')}
+                  </span>
+                </Tooltip>
               </>
             )}
           </span>
@@ -463,9 +478,9 @@ function FamilyCard({
           )}
         </span>
         {family.root.tag?.source === 'auto' && (
-          <span className={styles.familyAi} title={t('map.confidence')}>
-            {confidence}%
-          </span>
+          <Tooltip label={t('map.confidence')} side="top" delayMs={300} maxWidth={280} portal>
+            <span className={styles.familyAi}>{confidence}%</span>
+          </Tooltip>
         )}
         {family.root.tag !== undefined && rootTag !== undefined && (
           <TagChip
@@ -476,22 +491,26 @@ function FamilyCard({
         )}
         <ForkBadge row={family.root} t={t} />
         {forks.length > 0 && (
-          <span className={styles.familyCount} title={t('map.forkCountHint')}>
-            <IconBranch />
-            {forks.length}
-          </span>
+          <Tooltip label={t('map.forkCountHint')} side="top" delayMs={300} maxWidth={280} portal>
+            <span className={styles.familyCount}>
+              <IconBranch />
+              {forks.length}
+            </span>
+          </Tooltip>
         )}
-        <button
-          className={styles.iconButton}
-          type="button"
-          title={t('map.open')}
-          onClick={(event) => {
-            event.stopPropagation()
-            onOpen(family.root.id)
-          }}
-        >
-          <IconArrow />
-        </button>
+        <Tooltip label={t('map.open')} side="top" delayMs={300} portal>
+          <button
+            className={styles.iconButton}
+            type="button"
+            aria-label={t('map.open')}
+            onClick={(event) => {
+              event.stopPropagation()
+              onOpen(family.root.id)
+            }}
+          >
+            <IconArrow />
+          </button>
+        </Tooltip>
       </div>
       {forks.length > 0 && (
         <div className={styles.branchList}>
@@ -698,10 +717,18 @@ function TimelineView({
                     </span>
                   </span>
                   {branchCount > 0 && (
-                    <span className={styles.familyCount} title={t('map.forkCountHint')}>
-                      <IconBranch />
-                      {branchCount}
-                    </span>
+                    <Tooltip
+                      label={t('map.forkCountHint')}
+                      side="top"
+                      delayMs={300}
+                      maxWidth={280}
+                      portal
+                    >
+                      <span className={styles.familyCount}>
+                        <IconBranch />
+                        {branchCount}
+                      </span>
+                    </Tooltip>
                   )}
                   <SubagentBadge row={root} t={t} />
                   {def !== undefined && <TagChip def={def} />}
@@ -941,16 +968,18 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
             <div className={styles.brandTitle}>{t('map.title')}</div>
             <div className={styles.brandSub}>session navigation</div>
           </span>
-          <button
-            className={styles.iconButton}
-            type="button"
-            data-map-close=""
-            title={t('map.back')}
-            style={{ marginLeft: 'auto' }}
-            onClick={close}
-          >
-            <IconClose />
-          </button>
+          <Tooltip label={t('map.back')} side="top" delayMs={300} portal>
+            <button
+              className={styles.iconButton}
+              type="button"
+              data-map-close=""
+              aria-label={t('map.back')}
+              style={{ marginLeft: 'auto' }}
+              onClick={close}
+            >
+              <IconClose />
+            </button>
+          </Tooltip>
         </div>
         <div className={styles.railScroll}>
           <div className={styles.section} style={{ marginTop: 0 }}>
@@ -1003,30 +1032,33 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
             </div>
             {snap.state.views.map((view) => (
               <div className={styles.viewRow} key={view.id}>
-                <button
-                  type="button"
-                  className={styles.viewApply}
-                  data-map-view-saved={view.id}
-                  title={t('views.apply')}
-                  onClick={() => {
-                    setQuick('all')
-                    store.setFilter(view.filters)
-                  }}
-                >
-                  <span className={styles.viewDot} />
-                  <span className={styles.viewName}>{view.name}</span>
-                  <span className={styles.facetCount}>
-                    {filterRows(rows, view.filters, snap.defs).length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.viewDelete}
-                  title={t('views.delete')}
-                  onClick={() => void store.deleteView(view.id)}
-                >
-                  <IconClose />
-                </button>
+                <Tooltip label={t('views.apply')} side="top" delayMs={300} portal>
+                  <button
+                    type="button"
+                    className={styles.viewApply}
+                    data-map-view-saved={view.id}
+                    onClick={() => {
+                      setQuick('all')
+                      store.setFilter(view.filters)
+                    }}
+                  >
+                    <span className={styles.viewDot} />
+                    <span className={styles.viewName}>{view.name}</span>
+                    <span className={styles.facetCount}>
+                      {filterRows(rows, view.filters, snap.defs).length}
+                    </span>
+                  </button>
+                </Tooltip>
+                <Tooltip label={t('views.delete')} side="top" delayMs={300} portal>
+                  <button
+                    type="button"
+                    className={styles.viewDelete}
+                    aria-label={t('views.delete')}
+                    onClick={() => void store.deleteView(view.id)}
+                  >
+                    <IconClose />
+                  </button>
+                </Tooltip>
               </div>
             ))}
             {viewFormOpen ? (
@@ -1057,19 +1089,20 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
                   placeholder={t('views.namePlaceholder')}
                   onChange={(event) => setViewName(event.target.value)}
                 />
-                <button
-                  className={styles.viewCancel}
-                  type="button"
-                  data-view-cancel=""
-                  disabled={viewSaving}
-                  title={t('views.cancelHint')}
-                  onClick={() => {
-                    setViewName('')
-                    setViewFormOpen(false)
-                  }}
-                >
-                  {t('views.cancel')}
-                </button>
+                <Tooltip label={t('views.cancelHint')} side="top" delayMs={300} portal>
+                  <button
+                    className={styles.viewCancel}
+                    type="button"
+                    data-view-cancel=""
+                    disabled={viewSaving}
+                    onClick={() => {
+                      setViewName('')
+                      setViewFormOpen(false)
+                    }}
+                  >
+                    {t('views.cancel')}
+                  </button>
+                </Tooltip>
                 <button
                   className={styles.viewSave}
                   type="submit"
@@ -1296,16 +1329,17 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
           >
             <IconPlus /> {t('views.new')}
           </button>
-          <button
-            type="button"
-            className={styles.topbarClose}
-            data-map-close-top=""
-            title={t('common.close')}
-            aria-label={t('common.close')}
-            onClick={close}
-          >
-            <IconClose />
-          </button>
+          <Tooltip label={t('common.close')} side="top" delayMs={300} portal>
+            <button
+              type="button"
+              className={styles.topbarClose}
+              data-map-close-top=""
+              aria-label={t('common.close')}
+              onClick={close}
+            >
+              <IconClose />
+            </button>
+          </Tooltip>
         </div>
         <div className={styles.coverage} data-map-ai="">
           <span className={styles.coverageIcon}>
@@ -1393,17 +1427,19 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
       >
         <div className={styles.inspectorHead}>
           <span>{t('map.inspector')}</span>
-          <button
-            className={styles.iconButton}
-            type="button"
-            title={t('common.close')}
-            onClick={() => {
-              setInspectorDismissed(true)
-              store.selectInspector(null)
-            }}
-          >
-            <IconClose />
-          </button>
+          <Tooltip label={t('common.close')} side="top" delayMs={300} portal>
+            <button
+              className={styles.iconButton}
+              type="button"
+              aria-label={t('common.close')}
+              onClick={() => {
+                setInspectorDismissed(true)
+                store.selectInspector(null)
+              }}
+            >
+              <IconClose />
+            </button>
+          </Tooltip>
         </div>
         {active === undefined ? (
           <div className={styles.inspectorEmpty}>{t('map.selected')}</div>
@@ -1515,22 +1551,29 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
                     {def.label}
                   </button>
                 ))}
-                <button
-                  className={styles.manualChip}
-                  type="button"
-                  data-tag-create=""
-                  disabled={snap.offline || snap.state.customTags.length >= MAX_CUSTOM_TAGS}
-                  title={
+                <Tooltip
+                  label={
                     snap.offline
                       ? t('tag.offline')
                       : snap.state.customTags.length >= MAX_CUSTOM_TAGS
                         ? t('tag.limit')
                         : t('tag.new')
                   }
-                  onClick={openTagForm}
+                  side="top"
+                  delayMs={300}
+                  maxWidth={280}
+                  portal
                 >
-                  <IconPlus /> {t('tag.new')}
-                </button>
+                  <button
+                    className={styles.manualChip}
+                    type="button"
+                    data-tag-create=""
+                    disabled={snap.offline || snap.state.customTags.length >= MAX_CUSTOM_TAGS}
+                    onClick={openTagForm}
+                  >
+                    <IconPlus /> {t('tag.new')}
+                  </button>
+                </Tooltip>
                 {active.tag !== undefined && (
                   <button
                     className={styles.manualChip}
@@ -1639,9 +1682,9 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
                 {active.cwd !== undefined && (
                   <div className={styles.metaRow}>
                     <span className={styles.metaKey}>{t('map.cwd')}</span>
-                    <span className={styles.metaValue} title={active.cwd}>
-                      {active.cwd}
-                    </span>
+                    <Tooltip label={active.cwd} onlyWhenClipped portal>
+                      <span className={styles.metaValue}>{active.cwd}</span>
+                    </Tooltip>
                   </div>
                 )}
                 <div className={styles.metaRow}>
@@ -1649,12 +1692,20 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
                   <span className={styles.metaValue}>{formatRelative(active.updatedAt, t)}</span>
                 </div>
                 {active.subagentCount !== undefined && active.subagentCount > 0 && (
-                  <div className={styles.metaRow} title={t('map.subagentHint')}>
-                    <span className={styles.metaKey}>{t('map.subagents')}</span>
-                    <span className={styles.metaValue}>
-                      {active.subagentCount} · {t('map.subagentMeta')}
-                    </span>
-                  </div>
+                  <Tooltip
+                    label={t('map.subagentHint')}
+                    side="top"
+                    delayMs={300}
+                    maxWidth={280}
+                    portal
+                  >
+                    <div className={styles.metaRow}>
+                      <span className={styles.metaKey}>{t('map.subagents')}</span>
+                      <span className={styles.metaValue}>
+                        {active.subagentCount} · {t('map.subagentMeta')}
+                      </span>
+                    </div>
+                  </Tooltip>
                 )}
               </div>
             </div>

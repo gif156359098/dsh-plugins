@@ -51,6 +51,7 @@
 .badge {
   padding: 1px 8px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-module-platform);
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
@@ -70,8 +71,10 @@
   cursor: pointer;
 }
 
-.reset:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .reset:hover:not(:disabled) {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .reset:disabled {
@@ -179,9 +182,11 @@
   touch-action: none;
 }
 
-.handle:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .handle:hover:not(:disabled) {
+    background: var(--dsw-alias-bg-module-platform);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .handle:active:not(:disabled) {
@@ -211,7 +216,7 @@
   left: 0;
   right: 0;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-brand-primary);
 }
 
@@ -234,7 +239,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -246,7 +251,7 @@
   background: var(--dsw-alias-label-primary);
   color: var(--dsw-alias-bg-layer-3);
   border: 0.5px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   padding: 5px 14px;
   font-size: 13px;
   line-height: 1.5;

@@ -30,6 +30,7 @@ import {
   MenuGroup,
   MenuItemButton,
   MenuSurface,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -367,16 +368,17 @@ export function PhrasePanel({
             }}
             onKeyDown={onSearchKeyDown}
           />
-          <Button
-            size="sm"
-            variant="ghost"
-            className={styles.gear}
-            icon={<IconSlidersTwoOutlineRegular size={16} />}
-            aria-label={t('panel.settings')}
-            title={t('panel.settings')}
-            data-quick-phrases-manage=""
-            onClick={() => setManageOpen(true)}
-          />
+          <Tooltip label={t('panel.settings')} side="bottom" portal>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={styles.gear}
+              icon={<IconSlidersTwoOutlineRegular size={16} />}
+              aria-label={t('panel.settings')}
+              data-quick-phrases-manage=""
+              onClick={() => setManageOpen(true)}
+            />
+          </Tooltip>
         </div>
         <div
           className={styles.viewport}

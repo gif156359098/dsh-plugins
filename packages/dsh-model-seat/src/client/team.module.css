@@ -67,7 +67,7 @@
 }
 
 .error {
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
   animation: teamFeedbackIn 120ms ease-out;
 }
 
@@ -139,7 +139,7 @@
 
 .confirmError {
   margin: 0;
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
   font-size: 12.5px;
   line-height: 18px;
 }

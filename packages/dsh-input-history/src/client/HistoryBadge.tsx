@@ -1,5 +1,6 @@
 // src/client/HistoryBadge.tsx
 import { useEffect, useState } from 'react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { NavStore } from './navStore.js'
 import css from './badge.module.css'
 
@@ -28,15 +29,18 @@ export function HistoryBadge({ nav, t }: HistoryBadgeProps) {
   // 从最近往回数：cursor=len-1 → 1；sentinel（cursor===len，越过最新）→ 0
   const back = active ? total - (state.cursor as number) : 0
   const label = `${t('badge.history')} ${back}/${total}`
+  const restoreHint = back === 0 ? t('badge.hint.restore') : undefined
   return (
-    <span
-      className={css.badge}
-      role="status"
-      aria-atomic="true"
-      data-plugin="dsh-input-history"
-      title={active && back === 0 ? t('badge.hint.restore') : undefined}
+    <Tooltip
+      label={restoreHint ?? ''}
+      disabled={restoreHint === undefined}
+      side="top"
+      delayMs={300}
+      portal
     >
-      {label}
-    </span>
+      <span className={css.badge} role="status" aria-atomic="true" data-plugin="dsh-input-history">
+        {label}
+      </span>
+    </Tooltip>
   )
 }

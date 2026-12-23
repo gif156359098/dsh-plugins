@@ -23,6 +23,8 @@ import {
   IconDataOutlineRegular,
   IconPinFillRegular,
   IconSearchOutlineRegular,
+  MenuSurface,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
@@ -623,38 +625,39 @@ export function ModelMenu(props: ModelMenuProps) {
         : label
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={css.trigger}
-        disabled={locked}
-        title={triggerTitle}
-        aria-label={t('model.select')}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-dsh-model-seat-trigger=""
-        data-seat-tier={tier}
-        data-locked={locked ? '' : undefined}
-        data-pending={pending ? '' : undefined}
-        onClick={() => {
-          if (open) close()
-          else show('idle')
-        }}
-      >
-        <IconDataOutlineRegular size={16} className={css.triggerIcon} />
-        <span className={css.triggerName} data-seat-trigger-name="">
-          {label === '' ? '…' : label}
-        </span>
-        {pending ? (
-          <span className={css.spinner} />
-        ) : (
-          <IconChevronDownOutlineRegular size={12} className={css.triggerChevron} />
-        )}
-      </button>
+      <Tooltip label={triggerTitle} side="bottom" delayMs={300} maxWidth={280} portal>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={css.trigger}
+          disabled={locked}
+          aria-label={t('model.select')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          data-dsh-model-seat-trigger=""
+          data-seat-tier={tier}
+          data-locked={locked ? '' : undefined}
+          data-pending={pending ? '' : undefined}
+          onClick={() => {
+            if (open) close()
+            else show('idle')
+          }}
+        >
+          <IconDataOutlineRegular size={16} className={css.triggerIcon} />
+          <span className={css.triggerName} data-seat-trigger-name="">
+            {label === '' ? '…' : label}
+          </span>
+          {pending ? (
+            <span className={css.spinner} />
+          ) : (
+            <IconChevronDownOutlineRegular size={12} className={css.triggerChevron} />
+          )}
+        </button>
+      </Tooltip>
       {open &&
         placement !== null &&
         createPortal(
-          <div
+          <MenuSurface
             ref={menuRef}
             className={css.menu}
             style={{
@@ -801,14 +804,14 @@ export function ModelMenu(props: ModelMenuProps) {
                 )}
               </div>
             )}
-          </div>,
+          </MenuSurface>,
           document.body,
         )}
       {open &&
         flyout !== null &&
         flyoutProvider !== undefined &&
         createPortal(
-          <div
+          <MenuSurface
             ref={flyoutRef}
             className={css.flyout}
             style={{
@@ -841,7 +844,7 @@ export function ModelMenu(props: ModelMenuProps) {
                 />
               )
             })}
-          </div>,
+          </MenuSurface>,
           document.body,
         )}
     </>
@@ -860,28 +863,29 @@ function ModelRowButton(props: {
 }) {
   const { option, kind, active, selected, hint } = props
   return (
-    <button
-      type="button"
-      role="menuitemradio"
-      aria-checked={selected}
-      aria-description={hint}
-      tabIndex={-1}
-      className={active ? `${css.row} ${css.rowActive}` : css.row}
-      title={hint ?? option.model.name}
-      data-seat-option={optionKey(option.provider.id, option.model.id)}
-      data-seat-kind={kind}
-      onMouseEnter={props.onHover}
-      onClick={props.onChoose}
-    >
-      {kind === 'pinned' && <IconPinFillRegular size={12} className={css.rowIcon} />}
-      {kind === 'recent' && <IconClockOutlineRegular size={12} className={css.rowIcon} />}
-      <span className={css.rowName}>{option.model.name}</span>
-      {kind === 'search' && (
-        <span className={css.rowProvider} data-seat-provider-label="">
-          {option.provider.name}
-        </span>
-      )}
-      {selected && <IconCheckOutlineRegular size={14} className={css.rowCheck} />}
-    </button>
+    <Tooltip label={hint ?? option.model.name} side="right" delayMs={400} maxWidth={280} portal>
+      <button
+        type="button"
+        role="menuitemradio"
+        aria-checked={selected}
+        aria-description={hint}
+        tabIndex={-1}
+        className={active ? `${css.row} ${css.rowActive}` : css.row}
+        data-seat-option={optionKey(option.provider.id, option.model.id)}
+        data-seat-kind={kind}
+        onMouseEnter={props.onHover}
+        onClick={props.onChoose}
+      >
+        {kind === 'pinned' && <IconPinFillRegular size={12} className={css.rowIcon} />}
+        {kind === 'recent' && <IconClockOutlineRegular size={12} className={css.rowIcon} />}
+        <span className={css.rowName}>{option.model.name}</span>
+        {kind === 'search' && (
+          <span className={css.rowProvider} data-seat-provider-label="">
+            {option.provider.name}
+          </span>
+        )}
+        {selected && <IconCheckOutlineRegular size={14} className={css.rowCheck} />}
+      </button>
+    </Tooltip>
   )
 }

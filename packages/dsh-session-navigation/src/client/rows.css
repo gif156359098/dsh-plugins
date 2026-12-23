@@ -9,6 +9,7 @@
   inset: 4px auto 4px 4px;
   width: 3px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsn-tag);
   pointer-events: none;
   z-index: 0;

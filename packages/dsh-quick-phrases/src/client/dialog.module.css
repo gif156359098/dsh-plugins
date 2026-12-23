@@ -116,5 +116,5 @@
 .failed {
   font-size: 12px;
   line-height: 17px;
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
 }

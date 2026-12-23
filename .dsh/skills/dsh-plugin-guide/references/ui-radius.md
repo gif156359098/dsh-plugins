@@ -1,6 +1,6 @@
 # UI 圆角规范
 
-> 来源：deepseek-ai/deepseek-harness @ 9e7a0955（2026-12-17）：`docs/ui-radius.zh.md`。本项目 `AGENTS.md` 已有：16px/10px 这类"大圆角"与自造圆角属旧风格，禁止；样式守卫检查数值与 token。
+> 来源：deepseek-ai/deepseek-harness @ 9e7a0955（2026-12-17）：`docs/ui-radius.zh.md`。本项目 `AGENTS.md` 已有：禁止自造圆角档位、样式守卫检查数值与 token；圆角尺度与 16px/10px 等档位的取舍以本文为准。
 
 ## 1. 选圆角：先定用途，再定尺寸变体
 

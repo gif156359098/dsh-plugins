@@ -18,7 +18,7 @@
 
 .frame strong {
   color: var(--dsw-alias-label-primary);
-  font-weight: 510;
+  font-weight: 500;
 }
 
 /* 子智能体的模型与推理等级独占第二行，居中随官方容器。 */

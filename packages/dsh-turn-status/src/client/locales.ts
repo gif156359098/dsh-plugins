@@ -17,6 +17,7 @@ export const zh = {
   'card.saving': '保存中…',
   'card.generate': 'AI 生成',
   'dialog.title': 'AI 生成提示语',
+  'dialog.close': '关闭',
   'dialog.loading': '正在检索 DeepSeek 热梗…',
   'dialog.deepLoading': '后台 Agent 正在检索素材并生成提示语，可能需要更长时间…',
   'dialog.deepSearch': '深度搜索',
@@ -61,6 +62,7 @@ export const en = {
   'card.saving': 'Saving…',
   'card.generate': 'Generate with AI',
   'dialog.title': 'Generate phrases with AI',
+  'dialog.close': 'Close',
   'dialog.loading': 'Searching DeepSeek memes…',
   'dialog.deepLoading':
     'The background agent is searching for material and generating phrases. This may take longer…',

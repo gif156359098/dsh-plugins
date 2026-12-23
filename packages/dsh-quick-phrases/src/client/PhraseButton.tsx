@@ -5,7 +5,7 @@
  * 运行中（phase !== 'plain'）禁用，避免与官方提交竞争。
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconSparkleRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PhrasePanelBus } from './panel-bus.js'
 import styles from './phrase-button.module.css'
@@ -36,21 +36,22 @@ export function PhraseButton({ bus, sessionId, t, useInput }: PhraseButtonProps)
   }, [bus, sessionId])
 
   return (
-    <Button
-      ref={ref}
-      variant="toolbar"
-      className={styles.trigger}
-      aria-label={t('button.label')}
-      title={t('button.title')}
-      aria-expanded={state.open}
-      disabled={phase !== 'plain'}
-      data-quick-phrases-trigger=""
-      onClick={(event) => {
-        bus.setActive(sessionId)
-        bus.toggle(sessionId, event.currentTarget.getBoundingClientRect())
-      }}
-    >
-      <IconSparkleRegular size={16} />
-    </Button>
+    <Tooltip label={t('button.title')} side="top" delayMs={300} portal>
+      <Button
+        ref={ref}
+        variant="toolbar"
+        className={styles.trigger}
+        aria-label={t('button.label')}
+        aria-expanded={state.open}
+        disabled={phase !== 'plain'}
+        data-quick-phrases-trigger=""
+        onClick={(event) => {
+          bus.setActive(sessionId)
+          bus.toggle(sessionId, event.currentTarget.getBoundingClientRect())
+        }}
+      >
+        <IconSparkleRegular size={16} />
+      </Button>
+    </Tooltip>
   )
 }

@@ -71,14 +71,16 @@ describe('GenerateDialog', () => {
     await vi.waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })
-    expect(host.querySelector('.' + dialogStyles.dialogLoading)).toBeTruthy()
+    expect(document.body.querySelector('.' + dialogStyles.dialogLoading)).toBeTruthy()
     resolveFetch!(okResponse())
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)
+      expect(document.body.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)
     })
-    expect(host.querySelector('.' + dialogStyles.dialogSources)!.textContent).toContain('1')
-    expect(host.querySelector('a')?.getAttribute('href')).toBe('https://example.com/a')
-    expect(host.querySelector('a')?.textContent).toBe('t')
+    expect(document.body.querySelector('.' + dialogStyles.dialogSources)!.textContent).toContain(
+      '1',
+    )
+    expect(document.body.querySelector('a')?.getAttribute('href')).toBe('https://example.com/a')
+    expect(document.body.querySelector('a')?.textContent).toBe('t')
     root.unmount()
     host.remove()
   })
@@ -102,8 +104,8 @@ describe('GenerateDialog', () => {
       })),
     )
     const { host, root } = render()
-    await vi.waitFor(() => expect(host.textContent).toContain(zh['dialog.unsourced']))
-    expect(host.querySelector('a')).toBeNull()
+    await vi.waitFor(() => expect(document.body.textContent).toContain(zh['dialog.unsourced']))
+    expect(document.body.querySelector('a')).toBeNull()
     root.unmount()
     host.remove()
   })
@@ -124,12 +126,12 @@ describe('GenerateDialog', () => {
     )
     const { host, root } = render()
     await vi.waitFor(() =>
-      expect(host.textContent).toContain(zh['dialog.error.deep-search-available']),
+      expect(document.body.textContent).toContain(zh['dialog.error.deep-search-available']),
     )
     expect(requests).toEqual([{ locale: 'zh', count: 12 }])
-    host.querySelector<HTMLButtonElement>('[data-dts-deep-search]')!.click()
-    await vi.waitFor(() => expect(host.textContent).toContain(zh['dialog.unsourced']))
-    expect(host.querySelector('.dts-dialogUse')).toBeTruthy()
+    document.body.querySelector<HTMLButtonElement>('[data-dts-deep-search]')!.click()
+    await vi.waitFor(() => expect(document.body.textContent).toContain(zh['dialog.unsourced']))
+    expect(document.body.querySelector('.dts-dialogUse')).toBeTruthy()
     expect(requests[1]).toEqual({ locale: 'zh', count: 12, mode: 'deep' })
     root.unmount()
     host.remove()
@@ -141,9 +143,9 @@ describe('GenerateDialog', () => {
     )
     const { host, root, used, closed } = render()
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogUse')).toBeTruthy()
+      expect(document.body.querySelector('.dts-dialogUse')).toBeTruthy()
     })
-    ;(host.querySelector('.dts-dialogUse') as HTMLButtonElement).click()
+    ;(document.body.querySelector('.dts-dialogUse') as HTMLButtonElement).click()
     expect(used).toEqual([okValue.phrases])
     expect(closed).toEqual([true])
     root.unmount()
@@ -161,9 +163,9 @@ describe('GenerateDialog', () => {
       expect(fetches).toHaveLength(1)
     })
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogRegenerate')).toBeTruthy()
+      expect(document.body.querySelector('.dts-dialogRegenerate')).toBeTruthy()
     })
-    ;(host.querySelector('.dts-dialogRegenerate') as HTMLButtonElement).click()
+    ;(document.body.querySelector('.dts-dialogRegenerate') as HTMLButtonElement).click()
     // 换一批：再次请求发出（含二次 commit 完成）
     await vi.waitFor(() => {
       expect(fetches).toHaveLength(2)
@@ -182,13 +184,13 @@ describe('GenerateDialog', () => {
     )
     const { host, root } = render()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + dialogStyles.dialogError)).toBeTruthy()
+      expect(document.body.querySelector('.' + dialogStyles.dialogError)).toBeTruthy()
     })
     fail = false
-    expect(host.querySelector('[data-dts-deep-search]')).toBeNull()
-    ;(host.querySelector('.dts-dialogRetry') as HTMLButtonElement).click()
+    expect(document.body.querySelector('[data-dts-deep-search]')).toBeNull()
+    ;(document.body.querySelector('.dts-dialogRetry') as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)
+      expect(document.body.querySelectorAll('.' + dialogStyles.dialogItem).length).toBe(12)
     })
     root.unmount()
     host.remove()
@@ -201,9 +203,9 @@ describe('GenerateDialog', () => {
     const { host, root, closed } = render()
     // preview 渲染完成 ⇒ keydown 监听（同一次 passive effect flush）已注册
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogCancel')).toBeTruthy()
+      expect(document.body.querySelector('.dts-dialogCancel')).toBeTruthy()
     })
-    ;(host.querySelector('.dts-dialogCancel') as HTMLButtonElement).click()
+    ;(document.body.querySelector('.dts-dialogCancel') as HTMLButtonElement).click()
     expect(closed).toEqual([true])
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(closed).toEqual([true, true])
@@ -217,7 +219,7 @@ describe('GenerateDialog', () => {
     )
     const { host, root } = render({ existingCount: 5 })
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + dialogStyles.dialogHint)!.textContent).toContain('5')
+      expect(document.body.querySelector('.' + dialogStyles.dialogHint)!.textContent).toContain('5')
     })
     root.unmount()
     host.remove()
@@ -236,9 +238,13 @@ describe('GenerateDialog', () => {
     )
     const { host, root } = render()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + dialogStyles.dialogError)!.textContent).toContain('检索失败')
+      expect(document.body.querySelector('.' + dialogStyles.dialogError)!.textContent).toContain(
+        '检索失败',
+      )
     })
-    expect(host.querySelector('.' + dialogStyles.dialogError)!.textContent!).toContain('boom')
+    expect(document.body.querySelector('.' + dialogStyles.dialogError)!.textContent!).toContain(
+      'boom',
+    )
     root.unmount()
     host.remove()
   })

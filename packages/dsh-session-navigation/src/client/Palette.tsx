@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useNavigation, useSource, type NavigationStore } from './store.js'
 import {
   branchPath,
@@ -510,17 +511,18 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
             >
               {t('palette.quickBranch')}
             </button>
-            <button
-              type="button"
-              className={`${styles.scopeChip} ${grouped ? styles.scopeChipActive : ''} ${scope === 'branches' ? styles.scopeChipLocked : ''}`}
-              data-palette-group={grouped ? 'on' : 'off'}
-              title={t('palette.groupHint')}
-              aria-pressed={grouped}
-              disabled={scope === 'branches'}
-              onClick={() => setGroupByFamily((value) => !value)}
-            >
-              {t('palette.groupFamilies')}
-            </button>
+            <Tooltip label={t('palette.groupHint')} side="top" portal maxWidth={280}>
+              <button
+                type="button"
+                className={`${styles.scopeChip} ${grouped ? styles.scopeChipActive : ''} ${scope === 'branches' ? styles.scopeChipLocked : ''}`}
+                data-palette-group={grouped ? 'on' : 'off'}
+                aria-pressed={grouped}
+                disabled={scope === 'branches'}
+                onClick={() => setGroupByFamily((value) => !value)}
+              >
+                {t('palette.groupFamilies')}
+              </button>
+            </Tooltip>
             <span className={styles.scopeDivider} />
             <span className={styles.scopeLabel}>{t('map.workspaces')}</span>
             <button
@@ -532,20 +534,20 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
               {t('common.all')}
             </button>
             {workspaceOptions.map((workspace) => (
-              <button
-                key={workspace.workspaceId}
-                type="button"
-                className={`${styles.scopeChip} ${workspaceScope === workspace.workspaceId ? styles.scopeChipActive : ''}`}
-                data-palette-workspace={workspace.workspaceId}
-                title={workspace.title}
-                onClick={() =>
-                  setWorkspaceScope(
-                    workspaceScope === workspace.workspaceId ? null : workspace.workspaceId,
-                  )
-                }
-              >
-                {workspace.title}
-              </button>
+              <Tooltip key={workspace.workspaceId} label={workspace.title} onlyWhenClipped portal>
+                <button
+                  type="button"
+                  className={`${styles.scopeChip} ${workspaceScope === workspace.workspaceId ? styles.scopeChipActive : ''}`}
+                  data-palette-workspace={workspace.workspaceId}
+                  onClick={() =>
+                    setWorkspaceScope(
+                      workspaceScope === workspace.workspaceId ? null : workspace.workspaceId,
+                    )
+                  }
+                >
+                  {workspace.title}
+                </button>
+              </Tooltip>
             ))}
           </div>
         </div>
@@ -643,9 +645,9 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
                           <span className={styles.itemTitle}>
                             <Highlight text={item.row.title} query={snap.paletteQuery} />
                           </span>
-                          <span className={styles.itemSub} title={sub}>
-                            {sub}
-                          </span>
+                          <Tooltip label={sub} onlyWhenClipped portal>
+                            <span className={styles.itemSub}>{sub}</span>
+                          </Tooltip>
                         </span>
                         <span className={styles.itemSide}>
                           {def !== undefined && <TagChip def={def} />}

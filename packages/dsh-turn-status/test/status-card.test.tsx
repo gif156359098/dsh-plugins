@@ -102,19 +102,19 @@ describe('StatusCard AI generate integration', () => {
     })
     ;(host.querySelector('.' + styles.gen) as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + dialogStyles.dialog)).toBeTruthy()
+      expect(document.body.querySelector('.' + dialogStyles.dialog)).toBeTruthy()
     })
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogUse')).toBeTruthy()
+      expect(document.body.querySelector('.dts-dialogUse')).toBeTruthy()
     })
-    ;(host.querySelector('.dts-dialogUse') as HTMLButtonElement).click()
+    ;(document.body.querySelector('.dts-dialogUse') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       const textarea = host.querySelector('#dts-turn-status-phrases') as HTMLTextAreaElement
       expect(textarea.value).toBe(okValue.phrases.join('\n'))
       // 表单的 dirty 是内部 model 的状态，外部拿不到该实例；其 DOM 表现是
       // 保存按钮解除禁用（官方 blocked = !dirty || invalid || saving）——语义不变。
       expect((host.querySelector('.' + styles.save) as HTMLButtonElement).disabled).toBe(false)
-      expect(host.querySelector('.' + dialogStyles.dialog)).toBeNull()
+      expect(document.body.querySelector('.' + dialogStyles.dialog)).toBeNull()
       expect((host.querySelector('.' + styles.hint) as HTMLElement).textContent).toBe(
         'card.phrasesHint',
       )
