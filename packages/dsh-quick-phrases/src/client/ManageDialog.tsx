@@ -44,6 +44,7 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
   const [failed, setFailed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<Phrase | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
 
@@ -60,6 +61,7 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
   const miningEnabled = values.miningEnabled === false ? false : DEFAULT_SETTINGS.miningEnabled
 
   useEffect(() => {
+    setPendingDelete(null)
     if (!open) return
     returnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -78,7 +80,7 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
     })
   }, [open])
 
-  // 官方 Modal 没有焦点管理：打开聚焦初始控件、Tab 留在对话框内、关闭还原焦点。
+  // 管理弹窗自己的初始聚焦与 Tab 循环（嵌套确认框由官方 useModalLayer 交给顶层 Modal）。
   useEffect(() => {
     if (!open) return
     const root = rootRef.current?.closest('[role="dialog"]') as HTMLElement | null
@@ -148,9 +150,14 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
     )
   }
 
-  const removePhrase = (id: string): void => {
-    if (!window.confirm(t('dialog.mine.deleteConfirm'))) return
-    setPhrases((current) => current.filter((phrase) => phrase.id !== id))
+  const cancelDelete = (): void => {
+    setPendingDelete(null)
+  }
+
+  const confirmDelete = (): void => {
+    if (pendingDelete === null) return
+    setPhrases((current) => current.filter((phrase) => phrase.id !== pendingDelete.id))
+    setPendingDelete(null)
   }
 
   const promote = (candidate: MineCandidate): void => {
@@ -212,177 +219,216 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
   }
 
   return (
-    <Modal
-      open={open}
-      onClose={saving ? () => undefined : onClose}
-      title={t('dialog.title')}
-      closeLabel={t('dialog.close')}
-      className={styles.dialog}
-      contentClassName={styles.content}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={saving}>
-            {t('dialog.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={save}
-            disabled={saving || status !== 'ready'}
-            data-quick-phrases-save=""
-          >
-            {saving ? t('dialog.saving') : t('dialog.save')}
-          </Button>
-        </>
-      }
-    >
-      <div
-        ref={rootRef}
-        tabIndex={-1}
-        className={styles.sections}
-        data-quick-phrases-manage-dialog=""
+    <>
+      <Modal
+        open={open}
+        onClose={saving ? () => undefined : onClose}
+        title={t('dialog.title')}
+        closeLabel={t('dialog.close')}
+        className={styles.dialog}
+        contentClassName={styles.content}
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose} disabled={saving}>
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={save}
+              disabled={saving || status !== 'ready'}
+              data-quick-phrases-save=""
+            >
+              {saving ? t('dialog.saving') : t('dialog.save')}
+            </Button>
+          </>
+        }
       >
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <span className={styles.sectionTitle}>{t('dialog.defaultAction')}</span>
-          </div>
-          <SegmentedControl
-            id="dsh-quick-phrases-default-action"
-            value={defaultAction}
-            options={[
-              { value: 'insert', label: t('dialog.defaultAction.insert') },
-              { value: 'send', label: t('dialog.defaultAction.send') },
-            ]}
-            label={t('dialog.defaultAction')}
-            onChange={(next) => {
-              void setSetting('defaultAction', next)
-            }}
-          />
-        </section>
-
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <span className={styles.sectionTitle}>{t('dialog.mining')}</span>
-            <Switch
-              checked={miningEnabled}
-              label={t('dialog.mining')}
+        <div
+          ref={rootRef}
+          tabIndex={-1}
+          className={styles.sections}
+          data-quick-phrases-manage-dialog=""
+        >
+          <section className={styles.section}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>{t('dialog.defaultAction')}</span>
+            </div>
+            <SegmentedControl
+              id="dsh-quick-phrases-default-action"
+              value={defaultAction}
+              options={[
+                { value: 'insert', label: t('dialog.defaultAction.insert') },
+                { value: 'send', label: t('dialog.defaultAction.send') },
+              ]}
+              label={t('dialog.defaultAction')}
               onChange={(next) => {
-                void setSetting('miningEnabled', next)
+                void setSetting('defaultAction', next)
               }}
             />
-          </div>
-          <span className={styles.sectionHint}>{t('dialog.mining.hint')}</span>
-        </section>
+          </section>
 
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <span className={styles.sectionTitle}>{t('dialog.mine.title')}</span>
-            <Tag tone="neutral">{phrases.length}</Tag>
-          </div>
-          {status === 'loading' && <div className={styles.empty}>{t('panel.loading')}</div>}
-          {status === 'error' && <div className={styles.failed}>{t('dialog.loadFailed')}</div>}
-          {status === 'ready' && phrases.length === 0 && (
-            <div className={styles.empty}>{t('dialog.mine.empty')}</div>
-          )}
-          {status === 'ready' && phrases.length > 0 && (
-            <div className={styles.list}>
-              {phrases.map((phrase) => (
-                <div className={styles.row} key={phrase.id} data-quick-phrases-phrase="">
-                  <div className={styles.rowMain}>
-                    <span className={styles.rowText} title={phrase.text}>
-                      {phrase.text}
-                    </span>
-                    {phrase.action === 'send' && (
-                      <span className={styles.rowMeta}>{t('panel.badge.send')}</span>
-                    )}
-                  </div>
-                  <div className={styles.rowActions}>
-                    <Switch
-                      checked={phrase.action === 'send'}
-                      label={t('dialog.mine.send')}
-                      onChange={(next) => toggleSend(phrase.id, next)}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<IconTrashOutlineRegular size={16} />}
-                      aria-label={t('dialog.mine.delete')}
-                      title={t('dialog.mine.delete')}
-                      onClick={() => removePhrase(phrase.id)}
-                    />
-                  </div>
-                </div>
-              ))}
+          <section className={styles.section}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>{t('dialog.mining')}</span>
+              <Switch
+                checked={miningEnabled}
+                label={t('dialog.mining')}
+                onChange={(next) => {
+                  void setSetting('miningEnabled', next)
+                }}
+              />
             </div>
-          )}
-          <div className={styles.addRow}>
-            <Input
-              className={styles.addInput}
-              value={draftText}
-              placeholder={t('dialog.mine.placeholder')}
-              aria-label={t('dialog.mine.placeholder')}
-              onChange={(event) => setDraftText(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                  event.preventDefault()
-                  addPhrase(draftText)
-                }
-              }}
-            />
+            <span className={styles.sectionHint}>{t('dialog.mining.hint')}</span>
+          </section>
+
+          <section className={styles.section}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>{t('dialog.mine.title')}</span>
+              <Tag tone="neutral">{phrases.length}</Tag>
+            </div>
+            {status === 'loading' && <div className={styles.empty}>{t('panel.loading')}</div>}
+            {status === 'error' && <div className={styles.failed}>{t('dialog.loadFailed')}</div>}
+            {status === 'ready' && phrases.length === 0 && (
+              <div className={styles.empty}>{t('dialog.mine.empty')}</div>
+            )}
+            {status === 'ready' && phrases.length > 0 && (
+              <div className={styles.list}>
+                {phrases.map((phrase) => (
+                  <div className={styles.row} key={phrase.id} data-quick-phrases-phrase="">
+                    <div className={styles.rowMain}>
+                      <span className={styles.rowText} title={phrase.text}>
+                        {phrase.text}
+                      </span>
+                      {phrase.action === 'send' && (
+                        <span className={styles.rowMeta}>{t('panel.badge.send')}</span>
+                      )}
+                    </div>
+                    <div className={styles.rowActions}>
+                      <Switch
+                        checked={phrase.action === 'send'}
+                        label={t('dialog.mine.send')}
+                        onChange={(next) => toggleSend(phrase.id, next)}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<IconTrashOutlineRegular size={16} />}
+                        aria-label={t('dialog.mine.delete')}
+                        title={t('dialog.mine.delete')}
+                        disabled={saving}
+                        onClick={() => setPendingDelete(phrase)}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className={styles.addRow}>
+              <Input
+                className={styles.addInput}
+                value={draftText}
+                placeholder={t('dialog.mine.placeholder')}
+                aria-label={t('dialog.mine.placeholder')}
+                onChange={(event) => setDraftText(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    addPhrase(draftText)
+                  }
+                }}
+              />
+              <Button
+                variant="ghost"
+                icon={<IconPlusOutlineRegular size={16} />}
+                onClick={() => addPhrase(draftText)}
+                disabled={draftText.trim() === ''}
+              >
+                {t('dialog.mine.add')}
+              </Button>
+            </div>
+          </section>
+
+          <section className={styles.section}>
+            <div className={styles.sectionHead}>
+              <span className={styles.sectionTitle}>{t('dialog.mined.title')}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={refreshing || status !== 'ready'}
+                onClick={refreshCandidates}
+              >
+                {refreshing ? t('dialog.mined.refreshing') : t('dialog.mined.refresh')}
+              </Button>
+              <Tag tone="neutral">{candidates.length}</Tag>
+            </div>
+            {status === 'ready' && candidates.length === 0 && (
+              <div className={styles.empty}>{t('dialog.mined.empty')}</div>
+            )}
+            {status === 'ready' && candidates.length > 0 && (
+              <div className={styles.list}>
+                {candidates.map((candidate) => (
+                  <div className={styles.row} key={candidate.text} data-quick-phrases-candidate="">
+                    <div className={styles.rowMain}>
+                      <span className={styles.rowText} title={candidate.text}>
+                        {candidate.text}
+                      </span>
+                      <span className={styles.rowMeta}>
+                        {t('dialog.count').replace('{n}', String(candidate.count))}
+                      </span>
+                    </div>
+                    <div className={styles.rowActions}>
+                      <Button size="sm" variant="ghost" onClick={() => promote(candidate)}>
+                        {t('dialog.mined.promote')}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => ignore(candidate)}>
+                        {t('dialog.mined.ignore')}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {refreshFailed && (
+              <div className={styles.failed}>{t('dialog.mined.refreshFailed')}</div>
+            )}
+            {failed && <div className={styles.failed}>{t('dialog.saveFailed')}</div>}
+          </section>
+        </div>
+      </Modal>
+
+      <Modal
+        open={open && pendingDelete !== null}
+        onClose={cancelDelete}
+        title={t('dialog.mine.deleteConfirm')}
+        closeLabel={t('dialog.close')}
+        tone="warning"
+        footer={
+          <>
             <Button
               variant="ghost"
-              icon={<IconPlusOutlineRegular size={16} />}
-              onClick={() => addPhrase(draftText)}
-              disabled={draftText.trim() === ''}
+              onClick={cancelDelete}
+              data-modal-autofocus=""
+              data-quick-phrases-delete-cancel=""
             >
-              {t('dialog.mine.add')}
+              {t('dialog.cancel')}
             </Button>
-          </div>
-        </section>
-
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <span className={styles.sectionTitle}>{t('dialog.mined.title')}</span>
             <Button
-              size="sm"
-              variant="ghost"
-              disabled={refreshing || status !== 'ready'}
-              onClick={refreshCandidates}
+              variant="primary"
+              className={styles.dangerButton}
+              onClick={confirmDelete}
+              data-quick-phrases-delete-confirm=""
             >
-              {refreshing ? t('dialog.mined.refreshing') : t('dialog.mined.refresh')}
+              {t('dialog.mine.delete')}
             </Button>
-            <Tag tone="neutral">{candidates.length}</Tag>
-          </div>
-          {status === 'ready' && candidates.length === 0 && (
-            <div className={styles.empty}>{t('dialog.mined.empty')}</div>
-          )}
-          {status === 'ready' && candidates.length > 0 && (
-            <div className={styles.list}>
-              {candidates.map((candidate) => (
-                <div className={styles.row} key={candidate.text} data-quick-phrases-candidate="">
-                  <div className={styles.rowMain}>
-                    <span className={styles.rowText} title={candidate.text}>
-                      {candidate.text}
-                    </span>
-                    <span className={styles.rowMeta}>
-                      {t('dialog.count').replace('{n}', String(candidate.count))}
-                    </span>
-                  </div>
-                  <div className={styles.rowActions}>
-                    <Button size="sm" variant="ghost" onClick={() => promote(candidate)}>
-                      {t('dialog.mined.promote')}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => ignore(candidate)}>
-                      {t('dialog.mined.ignore')}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {refreshFailed && <div className={styles.failed}>{t('dialog.mined.refreshFailed')}</div>}
-          {failed && <div className={styles.failed}>{t('dialog.saveFailed')}</div>}
-        </section>
-      </div>
-    </Modal>
+          </>
+        }
+      >
+        {pendingDelete !== null && (
+          <p className={styles.confirmText}>
+            {t('dialog.mine.deleteHint').replace('{text}', () => pendingDelete.text)}
+          </p>
+        )}
+      </Modal>
+    </>
   )
 }

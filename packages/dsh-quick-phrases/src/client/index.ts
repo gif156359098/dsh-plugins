@@ -103,9 +103,7 @@ export function apply(ctx: ClientContext): void {
       {
         name: 'conversation.input.left',
         id: 'dsh-quick-phrases',
-        // 排在 dsh-input-history（order 10）之前：它的历史导航徽标即使隐藏也用
-        // visibility 保留了 60px 占位（防 CLS），排在其后会与「访问模式」之间
-        // 多出一段 60px + 两个 12px gap 的空白，看起来像间距失控。
+        // 固定 order 5：保持在工具行靠左的既有顺序，不改动相邻控件布局。
         order: 5,
         locale: NS,
         inject: (sessionId) => ({ bus, sessionId: String(sessionId), t }),

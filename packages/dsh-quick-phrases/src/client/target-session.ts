@@ -16,8 +16,6 @@
  * ```ts
  * Object.values(state.byId).find((s) => (s.retainedBy.mainView ?? 0) > 0)?.id
  * ```
- *
- * 同款判据在本仓库的落地样板：`packages/dsh-input-history/src/client/session-current.ts`。
  */
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'

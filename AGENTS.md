@@ -12,7 +12,7 @@
 - 本仓库是 DSH 插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
 - 依赖对齐运行环境：`@deepseek-ai/*` **0.3.0-rc.1**、cordis ~4.2.0、schemastery ~3.20.0、react/react-dom ^19.3。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
-  品牌类型不兼容），流程：7 个带官方依赖的 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
+  品牌类型不兼容），流程：6 个带官方依赖的 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
   官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.2-rc.5 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**
@@ -81,7 +81,7 @@
 - **官方 API 的"可选扩展"一律降级调用**：宿主少一个方法不能让整个插件缺席——例如 schemastery 的
   `.volatile()` 只有 ≥3.18.3 有（profile 顶层那份由 pnpm hoisting 决定），裸调用会在**模块顶层**
   抛 `TypeError` ⇒ 插件整个 `failed to import`（审计只写这一句，真错误在崩溃日志
-  `startup.messages`）。本仓库做法：包装成 `markVolatile()`（`packages/dsh-input-history/src/volatile-field.ts` / `packages/dsh-turn-status/src/volatile-field.ts`）。
+  `startup.messages`）。本仓库做法：包装成 `markVolatile()`（如 `packages/dsh-turn-status/src/volatile-field.ts`）。
 
 - **host 侧注册"进程级资源"（webServer 路由…）一律挂到 fiber 的 effect scope**：官方
   `webServer.register()` **返回注销函数**，裸调用丢掉返回值时，fiber 卸载（profile 产物一替换就热重载）
@@ -265,7 +265,7 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    （静默、无异常、typecheck 不报）；读值一律 `.get()` 并兜底 schema 默认。
 2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
    - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css` +
-     `StatusCard.tsx`；同款还有 `dsh-input-history`（`settings-card.module.css` + `settings-card.tsx`）。
+     `StatusCard.tsx`。
    - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`（官方 Modal 的可滚动消费者范式，见下条 11）。
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
    - 表单容器：`.form { flex-direction: column; display: flex }`（**无边框、无底色、无圆角**）
@@ -312,9 +312,9 @@ var(--dsw-alias-button-info-fill)`
       `.inputInvalid.inputInvalid.inputInvalid` 压过官方 `.wrap:focus-within`（错误优先于聚焦）。
       **primitives 的 Input 是工具条形态**（32px / `bg-layer-1` / 14px），**表单字段要按同屏官方配置表单
       `fields.module.css` 基准**（34px / `bg-layer-3` / 13px）覆盖几何与底色。
-   3. **官方 `Modal` 没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）：保留自己的焦点包装——
-      打开聚焦对话框、关闭还原焦点、Tab 陷阱用 `boxRef.current.closest('[role="dialog"]')` 拿到官方对话框
-      （官方自绘的关闭按钮也在陷阱内）、busy 时把 `onClose` 换成 no-op（一处同时禁用 Esc 与遮罩）。
+   3. **官方 `Modal` 自 0.3.0-rc.1 起已有 `useModalLayer` 焦点管理**（顶层独占 Esc/Tab、按
+      `[data-modal-autofocus]` 初始聚焦、关闭还原触发元素、触发元素已卸载则退回下层弹窗）。**不要**再重写一套
+      焦点陷阱与顶层官方层抢焦点；`busy` 时仍要把 `onClose` 换成 no-op（一处同时禁用 Esc 与遮罩）。
    4. **vitest 必须 inline 官方 client-ui 包**：它们自带 `.module.css`，externalize 后交给 Node 原生 ESM
       会报 `Unknown file extension ".css"`；inline 收窄到实际用到的包名（见「UI 代码风格统一」末条）。
    5. **`StateDot`/`Tag`/`Switch` 不接受任意透传属性**（签名很窄）：别指望 `data-*` 穿透，
@@ -346,7 +346,7 @@ var(--dsw-alias-button-info-fill)`
    （DSH 主题不是 `prefers-color-scheme` 驱动）⇒ 颜色必须在 SVG 里定死，用**官方品牌色板**：
    主形 `#67C7FE → #3F77D8` 蓝色线性渐变，点缀 `#45D9E7` 青 / `#F2AF63` 橙（板来自官方实验包的
    `icon.svg` 实拍，非臆造）。**彩色图标一律纯填充、无描边**，形制抄那两个官方样例：单渐变整体填充
-   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 7 个插件（`dsh-input-history` / `dsh-model-seat` / `dsh-session-navigation` / `dsh-subagent-info` / `dsh-quick-phrases` /
+   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 6 个插件（`dsh-model-seat` / `dsh-session-navigation` / `dsh-subagent-info` / `dsh-quick-phrases` /
    `dsh-subagent-models` / `dsh-turn-status`）已按此补齐（`packages/*/icon.svg`）。
 9. **插件标题与描述的本地化走包内 `locale/<语言>.json`（官方 `readPluginMeta`），不是 README**：形状
    `{ "meta": { "title": "…", "description": "…" } }`，放 `locale/en.json` + `locale/zh.json`。
@@ -357,7 +357,7 @@ var(--dsw-alias-button-info-fill)`
    `ERR_PACKAGE_PATH_NOT_EXPORTED`，而该错误被**当作"没有元数据"静默回退**到 `package.json` 的
    `description`（现象：图标、开关、插件本身都正常，只有文案还是中英混排）；② `files` 必须有
    `locale/*.json`。`package.json.description` 只写英文（回退 + npm 展示那一条）。缺 `locale/` 时
-   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 7 个插件（清单见上条 8）已按此补齐，
+   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 6 个插件（清单见上条 8）已按此补齐，
    **注意**：官方 `README.i18n.yaml` +
    `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
    与插件页显示的文案无关——别照着那个做。
@@ -381,14 +381,17 @@ var(--dsw-alias-button-info-fill)`
     点名的做法（参考实现 = `RiskConfirmation.module.css`）是
     `className`（限宽 + `max-height: 100%`）+ `contentClassName`（`min-height: 0; overflow-y: auto;
 overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条常驻卡片底部，不随内容滚走）。
+    第三方插件用 `className` 覆盖宽度时必须**叠双类名提权**（如 `.dialog.dialog { width: min(560px, 100%) }`）：
+    官方 `.dialog` 与消费者类同为单类选择器时，插件 CSS 注入顺序不保证稳定，会退回官方的 380px。
     三条硬约束：① **`className` 里必须显式 `box-sizing: border-box`** —— 官方 `.dialog` 自带
     `padding: 0 0 24px` 且 DSH 没有全局 reset（官方 `Input` 的 wrapper 也是 content-box），
     content-box 下 `max-height: 100%` 只压内容盒、24px 下内边距加在外面 ⇒ 卡片比 `.root` 内边距盒
     高 24px（1584×905 视口实测 881 vs 857），上下各被切 12px，等于没修。② **别抄官方那条
     `@supports (height: 100dvh) { max-height: calc(100dvh - 48px) }`**：它漏掉桌面壳顶部 40px
     窗口 chrome，而 `max-height: 100%` 相对 `.root` 内边距盒解析、已经把 clearance 算进去了。
-    ③ 官方 `Modal` **没有焦点管理**（只有 portal + 遮罩 + Esc + `aria-modal`）⇒ 自己补 open 聚焦 /
-    关闭还原 / Tab 陷阱 / busy 时 onClose 换 no-op。自建 probe 断言几何/滚动与列表行排版。
+    ③ 官方 `Modal` 的 `useModalLayer` 负责顶层焦点（Esc/Tab、`[data-modal-autofocus]` 初始焦点、关闭还原
+    触发元素，已卸载则退回下层弹窗）⇒ 嵌套确认框可直接用第二个官方 `Modal`；busy 时仍要自己把 `onClose`
+    换成 no-op。自建 probe 断言几何/滚动、嵌套焦点与列表行排版。
 
 ### 禁止（旧风格，已废弃）
 

@@ -136,8 +136,7 @@ export function apply(ctx: ClientContext): void {
       {
         name: 'conversation.input.left',
         id: 'dsh-subagent-models',
-        // order 6：排在 dsh-quick-phrases 星芒（5）之后、dsh-input-history（10）之前，
-        // 紧邻「访问模式 / 星芒」右侧；排到 input-history 之后会被它预留的徽标占位挤开。
+        // order 6：排在 dsh-quick-phrases 星芒（5）之后，紧邻「访问模式 / 星芒」右侧。
         order: 6,
         locale: NS,
         inject: (sessionId: string) => ({

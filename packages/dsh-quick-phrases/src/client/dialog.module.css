@@ -2,7 +2,10 @@
    className 限宽 + max-height:100% + border-box；contentClassName 是唯一滚动区。
    注意：contentClassName 会落到官方 .content 外壳（header + body 都在里面），
    因此这里只负责滚动，不再加 gap；区块间距交给内层 .sections。 */
-.dialog {
+
+/* 官方 .dialog 默认 width:min(380px,100%)；同为单类选择器时第三方插件
+   CSS 的注入顺序不可靠，叠双类名提高特异性才能稳定覆盖。 */
+.dialog.dialog {
   box-sizing: border-box;
   width: min(560px, 100%);
   max-height: 100%;
@@ -117,4 +120,19 @@
   font-size: 12px;
   line-height: 17px;
   color: var(--dsw-alias-label-error);
+}
+
+/* 确认删除 Modal 的正文：与官方确认框同构，长短语可断行。 */
+.confirmText {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+/* 官方危险主按钮口径：只把主按钮的填充/悬停色切到错误色 token。 */
+.dangerButton {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }

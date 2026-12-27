@@ -1,5 +1,5 @@
 /**
- * schemastery 的 `.volatile()` 兼容层（与 dsh-input-history / dsh-turn-status 的同名模块同源）。
+ * schemastery 的 `.volatile()` 兼容层（与 dsh-turn-status 的同名模块同源）。
  *
  * `.volatile()` 是 DeepSeek fork 的 `@deepseek-ai/schemastery` **≥ 3.18.3** 才有的方法；
  * profile 顶层落哪个版本由 pnpm hoisting 决定，不由本插件决定。裸调用会在**模块顶层**抛

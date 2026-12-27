@@ -3,7 +3,6 @@
 DeepSeek Harness（DSH）插件集合。一个功能一个包，全部发布在同一个 npm scope 下：
 
 ```text
-@sb156359098/dsh-input-history
 @sb156359098/dsh-turn-status
 ...
 ```
@@ -24,7 +23,6 @@ dsh plugin --profile desktop add @sb156359098/dsh-turn-status
 
 | 包                                                                                                         | 说明                                                             | 文档                                                |
 | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------- |
-| [`@sb156359098/dsh-input-history`](https://www.npmjs.com/package/@sb156359098/dsh-input-history)           | 输入历史：↑/↓ 回忆并复用历史输入（「历史 n/m」徽标）             | [文档](./packages/dsh-input-history/README.md)      |
 | [`@sb156359098/dsh-turn-status`](https://www.npmjs.com/package/@sb156359098/dsh-turn-status)               | 状态短语：把 AI 工作状态文案换成随机趣味短语，可自定义           | [文档](./packages/dsh-turn-status/README.md)        |
 | [`@sb156359098/dsh-model-seat`](https://www.npmjs.com/package/@sb156359098/dsh-model-seat)                 | 模型工具行：模型 / 推理等级 / 团队协作三控件常驻输入框           | [文档](./packages/dsh-model-seat/README.md)         |
 | [`@sb156359098/dsh-quick-phrases`](https://www.npmjs.com/package/@sb156359098/dsh-quick-phrases)           | 快捷短语：一键插入或发送常用回复，可从最近输入提炼               | [文档](./packages/dsh-quick-phrases/README.md)      |
