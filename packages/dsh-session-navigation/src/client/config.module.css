@@ -1,6 +1,7 @@
 /* dsh-session-navigation 设置表单
    外壳与页脚由官方 SettingsForm 承担；字段行几何照官方 fields：标签 13px/500/1.5、
-   提示 12px/1.5、输入框 34px/R12、字段间 0.5px 发丝线。行内动作使用官方 Button。 */
+   提示 12px/1.5、输入框外高 36px（34px + 0.5px 边框）/R12、字段间 0.5px 发丝线。
+   行内动作使用官方 Button。 */
 .form {
   display: flex;
   flex-direction: column;
@@ -22,6 +23,28 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 与官方 fields 的 .reset 同构：12px 文本链接，不作为 28px 的 sm Button。 */
+.reset {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .reset:hover:not(:disabled) {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.reset:disabled {
+  cursor: default;
 }
 
 .label {
@@ -55,6 +78,34 @@
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* 快捷键偏好与标签 store 不随上方「保存」提交，单独成区并写明立即生效。 */
+.immediate {
+  display: flex;
+  flex-direction: column;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.immediateHead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.immediateTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.immediate > .field + .field {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .tagCount {
@@ -223,7 +274,8 @@
 .keyField {
   display: inline-flex;
   width: 100%;
-  height: 34px;
+  height: 36px;
+  box-sizing: border-box;
   align-items: center;
   gap: 6px;
   padding: 0 12px;

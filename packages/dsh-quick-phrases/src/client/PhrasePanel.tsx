@@ -465,7 +465,6 @@ export function PhrasePanel({
             void load()
           }}
           t={t}
-          settings={settings}
         />
       )}
     </div>,

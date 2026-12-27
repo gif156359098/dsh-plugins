@@ -95,6 +95,16 @@ describe('design token 与几何', () => {
     }
     expect(allCss.match(/#[0-9a-fA-F]{3,8}\b/g)).toBeNull()
   })
+
+  it('快捷键框与官方输入同高 36px，恢复默认是 12px 文本链接', () => {
+    const css = read('config.module.css')
+    const keyField = css.match(/\.keyField\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(keyField).toContain('height: 36px')
+    expect(keyField).toContain('box-sizing: border-box')
+    const reset = css.match(/\.reset\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(reset).toContain('font-size: 12px')
+    expect(reset).toContain('line-height: 1.5')
+  })
 })
 
 describe('locales', () => {

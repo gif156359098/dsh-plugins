@@ -6,23 +6,32 @@ function fakeScope(initial: {
   value?: unknown
   writable?: boolean
   mutateResult?: boolean
-}): SettingsScopeLike & { publish(value: unknown, status?: string): void; calls: unknown[] } {
-  let snap: { status: string; value: unknown; writable: boolean } = {
+  revision?: number
+}): SettingsScopeLike & {
+  publish(value: unknown, status?: string): void
+  calls: unknown[]
+  revisions: (number | undefined)[]
+} {
+  let snap: { status: string; value: unknown; writable: boolean; revision: number } = {
     status: initial.status ?? 'ready',
     value: initial.value ?? {},
     writable: initial.writable ?? true,
+    revision: initial.revision ?? 1,
   }
   const listeners = new Set<() => void>()
   const calls: unknown[] = []
+  const revisions: (number | undefined)[] = []
   return {
     calls,
+    revisions,
     getSnapshot: () => snap,
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    async mutate(ops) {
+    async mutate(ops, expectedRevision) {
       calls.push(ops)
+      revisions.push(expectedRevision)
       return initial.mutateResult ?? true
     },
     publish(value, status) {
@@ -61,7 +70,7 @@ describe('createSettingsModel', () => {
     expect(model.getSnapshot().mode).toBe('add')
   })
 
-  it('保存成功：一次 mutate 三个字段，dirty 归零', async () => {
+  it('保存成功：只写改过的字段，一次 mutate，dirty 归零', async () => {
     const scope = fakeScope({ value: {} })
     const model = createSettingsModel(scope)
     model.setMode('full')
@@ -69,14 +78,29 @@ describe('createSettingsModel', () => {
     await model.save()
     expect(scope.calls).toHaveLength(1)
     const ops = scope.calls[0] as { path: string[]; value: unknown }[]
-    expect(ops.map((o) => o.path[0])).toEqual([
-      'globalSyncMode',
-      'autoSyncGlobal',
-      'autoAlignOnLoad',
-    ])
+    expect(ops.map((o) => o.path[0])).toEqual(['globalSyncMode', 'autoSyncGlobal'])
     expect(ops[0]!.value).toBe('full')
     expect(model.getSnapshot().dirty).toBe(false)
     expect(model.getSnapshot().status).toBe('saved')
+  })
+
+  it('改回已提交值后 dirty=false，保存不发请求', async () => {
+    const scope = fakeScope({ value: { globalSyncMode: 'add' } })
+    const model = createSettingsModel(scope)
+    model.setMode('full')
+    expect(model.getSnapshot().dirty).toBe(true)
+    model.setMode('add')
+    expect(model.getSnapshot().dirty).toBe(false)
+    await model.save()
+    expect(scope.calls).toEqual([])
+  })
+
+  it('保存携带首次暂存编辑时的 revision', async () => {
+    const scope = fakeScope({ value: {}, revision: 7 })
+    const model = createSettingsModel(scope)
+    model.setMode('full')
+    await model.save()
+    expect(scope.revisions).toEqual([7])
   })
 
   it('保存被拒：status=error 且保留暂存', async () => {
@@ -98,6 +122,17 @@ describe('createSettingsModel', () => {
     model.setMode('full')
     await model.save()
     expect(model.getSnapshot().status).toBe('error')
+  })
+
+  it('保存失败后再次编辑会清除 error', async () => {
+    const scope = fakeScope({ value: {}, mutateResult: false })
+    const model = createSettingsModel(scope)
+    model.setAutoAlignOnLoad(true)
+    await model.save()
+    expect(model.getSnapshot().status).toBe('error')
+    model.setAutoAlignOnLoad(false)
+    expect(model.getSnapshot().status).toBe('')
+    expect(model.getSnapshot().dirty).toBe(false)
   })
 
   it('未就绪 -> 就绪：自动 seed', () => {

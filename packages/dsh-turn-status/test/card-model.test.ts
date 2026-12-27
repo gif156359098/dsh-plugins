@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { createCardModel, type SettingsJsonValue } from '../src/client/card-model.js'
+import {
+  createCardModel,
+  DEFAULT_REFRESH_INTERVAL,
+  type SettingsPathOp,
+} from '../src/client/card-model.js'
 import { DEFAULT_PHRASES_EN, DEFAULT_PHRASES_ZH } from '../src/client/phrases.js'
 
 interface FakeScopeOptions {
   status?: string
   value?: unknown
   user?: unknown
+  base?: unknown
+  revision?: number
   writable?: boolean
   /** mutate 拒绝（host 拒收，resolve false）而非传输失败。 */
   refuse?: boolean
@@ -18,9 +24,13 @@ function fakeScope(options: FakeScopeOptions = {}) {
     writable: options.writable ?? true,
     value: options.value ?? {},
     user: options.user ?? {},
+    base: options.base,
+    revision: options.revision ?? 1,
   }
   const listeners = new Set<() => void>()
   const calls: Array<[string, unknown]> = []
+  const batches: SettingsPathOp[][] = []
+  const revisions: Array<number | undefined> = []
   const scope = {
     getSnapshot: () => ({ ...state }),
     subscribe: (listener: () => void) => {
@@ -31,17 +41,37 @@ function fakeScope(options: FakeScopeOptions = {}) {
     },
     // 0.1.7-alpha.1：写入面从逐字段 set(field, value) 换成 ConfigForm.mutate(ops)
     // （一次 revision 栅栏的原子提交；host 拒绝 resolve false，传输失败才 reject）。
-    // 逐 op 记进 calls，保持既有断言的形状 [field, value]。
-    mutate: async (ops: readonly { op: 'set'; path: string[]; value: SettingsJsonValue }[]) => {
+    // 接受后像宿主一样更新 value/user，使保存后的 dirty 能按真实基线回落。
+    mutate: async (ops: readonly SettingsPathOp[], expectedRevision?: number) => {
+      batches.push([...ops])
+      revisions.push(expectedRevision)
       if (options.reject === true) throw new Error('rejected')
       if (options.refuse === true) return false
-      for (const op of ops) calls.push([op.path[0]!, op.value])
+      const value = { ...(state.value as Record<string, unknown>) }
+      const user = { ...(state.user as Record<string, unknown>) }
+      for (const op of ops) {
+        const field = op.path[0]!
+        if (op.op === 'set') {
+          calls.push([field, op.value])
+          value[field] = op.value
+          user[field] = op.value
+        } else {
+          calls.push([field, undefined])
+          delete value[field]
+          delete user[field]
+        }
+      }
+      state.value = value
+      state.user = user
+      for (const l of listeners) l()
       return true
     },
   }
   return {
     state,
     calls,
+    batches,
+    revisions,
     scope,
     publish: () => {
       for (const l of listeners) l()
@@ -91,12 +121,37 @@ describe('createCardModel', () => {
     expect(f.calls).toEqual([
       ['enabled', false],
       ['phrases', ['摸鱼中', '划水中']],
-      ['refreshInterval', 30],
     ])
     const snap = model.getSnapshot()
     expect(snap.status).toBe('saved')
     expect(snap.phrasesText).toBe('摸鱼中\n划水中')
     expect(snap.dirty).toBe(false)
+  })
+
+  it('保存携带首次暂存时的 revision，且所有字段一次提交', async () => {
+    const f = fakeScope({ revision: 7 })
+    const model = createCardModel(f.scope)
+    model.setEnabled(false)
+    model.setPhrasesText('摸鱼中')
+    await model.save()
+    expect(f.revisions).toEqual([7])
+    expect(f.batches).toEqual([
+      [
+        { op: 'set', path: ['enabled'], value: false },
+        { op: 'set', path: ['phrases'], value: ['摸鱼中'] },
+      ],
+    ])
+  })
+
+  it('编辑后改回原值 → dirty=false，save 不发请求', async () => {
+    const f = fakeScope({ value: { enabled: false, phrases: ['a'] } })
+    const model = createCardModel(f.scope)
+    model.setEnabled(true)
+    model.setEnabled(false)
+    expect(model.getSnapshot().dirty).toBe(false)
+    await model.save()
+    expect(f.calls).toEqual([])
+    expect(f.batches).toEqual([])
   })
 
   it('save 失败 → status error，dirty 保持，staged 保留', async () => {
@@ -109,19 +164,33 @@ describe('createCardModel', () => {
     expect(model.getSnapshot().dirty).toBe(true)
   })
 
-  it('reset 恢复默认 staged（enabled=true, phrasesText=内置文本）', () => {
-    const f = fakeScope({ value: { enabled: false, phrases: ['a'] } })
+  it('reset 暂存恢复默认，保存时 unset 覆盖字段', async () => {
+    const f = fakeScope({
+      value: { enabled: false, phrases: ['a'] },
+      user: { enabled: false, phrases: ['a'] },
+    })
     const model = createCardModel(f.scope)
     model.reset()
     const snap = model.getSnapshot()
     expect(snap.enabled).toBe(true)
     expect(snap.phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
     expect(snap.usingBuiltinPhrases).toBe(true)
-    expect(snap.dirty).toBe(true) // baseline 非空 → 仍视为有改动
+    expect(snap.dirty).toBe(true)
+    expect(snap.enabledOverridden).toBe(false)
+    expect(snap.phrasesOverridden).toBe(false)
+    await model.save()
+    expect(f.calls).toEqual([
+      ['enabled', undefined],
+      ['phrases', undefined],
+    ])
+    expect(model.getSnapshot().dirty).toBe(false)
   })
 
   it('resetEnabled / resetPhrases 只重置对应字段', () => {
-    const f = fakeScope({ value: { enabled: false, phrases: ['a'] } })
+    const f = fakeScope({
+      value: { enabled: false, phrases: ['a'] },
+      user: { enabled: false, phrases: ['a'] },
+    })
     const model = createCardModel(f.scope)
     model.resetEnabled()
     expect(model.getSnapshot().enabled).toBe(true)
@@ -131,6 +200,7 @@ describe('createCardModel', () => {
     model.resetPhrases()
     expect(model.getSnapshot().enabled).toBe(false)
     expect(model.getSnapshot().phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
+    expect(model.getSnapshot().dirty).toBe(true)
   })
 
   it('scope 挂载即 ready 时，后续 publish 不覆盖 staged 草稿（回归）', () => {
@@ -195,11 +265,7 @@ describe('refreshInterval 字段', () => {
     model.setRefreshIntervalText(' 60 ')
     expect(model.getSnapshot().refreshIntervalInvalid).toBe(false)
     await model.save()
-    expect(f.calls).toEqual([
-      ['enabled', true],
-      ['phrases', []],
-      ['refreshInterval', 60],
-    ])
+    expect(f.calls).toEqual([['refreshInterval', 60]])
     expect(model.getSnapshot().refreshIntervalText).toBe('60')
     expect(model.getSnapshot().dirty).toBe(false)
   })
@@ -224,10 +290,10 @@ describe('refreshInterval 字段', () => {
     expect(model.getSnapshot().intervalOverridden).toBe(true)
     model.setRefreshIntervalText('15')
     model.resetInterval()
-    expect(model.getSnapshot().refreshIntervalText).toBe('30')
+    expect(model.getSnapshot().refreshIntervalText).toBe(String(DEFAULT_REFRESH_INTERVAL))
     model.setRefreshIntervalText('15')
     model.reset()
-    expect(model.getSnapshot().refreshIntervalText).toBe('30')
+    expect(model.getSnapshot().refreshIntervalText).toBe(String(DEFAULT_REFRESH_INTERVAL))
   })
 })
 describe('空配置预填内置短语（Task 1 展示层）', () => {
@@ -264,15 +330,13 @@ describe('空配置预填内置短语（Task 1 展示层）', () => {
   })
 })
 describe('空配置预填内置短语（Task 2 dirty 与保存归一化）', () => {
-  it('未改动直接 save → phrases 写 []，显示值仍为内置文本，dirty=false', async () => {
+  it('未改动直接 save → 不写请求，显示值仍为内置文本', async () => {
     const f = fakeScope({ value: { enabled: true, phrases: [] } })
     const model = createCardModel(f.scope)
     await model.save()
-    expect(f.calls).toEqual([
-      ['enabled', true],
-      ['phrases', []],
-      ['refreshInterval', 30],
-    ])
+    expect(f.calls).toEqual([])
+    expect(f.batches).toEqual([])
+    expect(model.getSnapshot().status).toBe('')
     const snap = model.getSnapshot()
     expect(snap.phrasesText).toBe(DEFAULT_PHRASES_ZH.join('\n'))
     expect(snap.usingBuiltinPhrases).toBe(true)
@@ -285,7 +349,7 @@ describe('空配置预填内置短语（Task 2 dirty 与保存归一化）', () 
     const edited = DEFAULT_PHRASES_ZH.filter((_, i) => i !== 0)
     model.setPhrasesText(edited.join('\n'))
     await model.save()
-    expect(f.calls[1]).toEqual(['phrases', edited])
+    expect(f.calls).toEqual([['phrases', edited]])
     expect(model.getSnapshot().dirty).toBe(false)
   })
 
@@ -295,7 +359,7 @@ describe('空配置预填内置短语（Task 2 dirty 与保存归一化）', () 
     const edited = [...DEFAULT_PHRASES_ZH, '自定义一条']
     model.setPhrasesText(edited.join('\n'))
     await model.save()
-    expect(f.calls[1]).toEqual(['phrases', edited])
+    expect(f.calls).toEqual([['phrases', edited]])
   })
 
   it('自定义配置后清空输入框 save → 写 []（回到内置）', async () => {
@@ -303,7 +367,7 @@ describe('空配置预填内置短语（Task 2 dirty 与保存归一化）', () 
     const model = createCardModel(f.scope)
     model.setPhrasesText('')
     await model.save()
-    expect(f.calls[1]).toEqual(['phrases', []])
+    expect(f.calls).toEqual([['phrases', []]])
     expect(model.getSnapshot().usingBuiltinPhrases).toBe(true)
   })
 

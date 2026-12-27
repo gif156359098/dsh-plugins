@@ -1,40 +1,37 @@
 /**
  * 短语管理对话框（官方 Modal 的可滚动消费者）。
  *
- * 职责：短语 CRUD、单条"即发"覆盖、候选转正/忽略、默认动作与提炼开关。
- * 参数类设置（长度上限/阈值/数量上限）仍在侧栏「插件」页的官方 SettingsForm。
+ * 职责：短语 CRUD、单条"即发"覆盖、候选转正/忽略。
+ * 默认动作、提炼开关与参数类设置都在侧栏「插件」页的官方 SettingsForm；
+ * 本弹窗不写 settings，避免同一字段出现两个保存语义。
  * 保存一次性 PUT /quick-phrases/config；关闭后由面板重新拉取。
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Button,
   IconPlusOutlineRegular,
   IconTrashOutlineRegular,
   Input,
   Modal,
-  SegmentedControl,
   Switch,
   Tag,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { MineCandidate, MiningData, Phrase, PhraseAction } from '../data.js'
+import type { MineCandidate, MiningData, Phrase } from '../data.js'
 import { getConfig, mine, putConfig, type QuickPhrasesPayload } from './config-api.js'
-import { DEFAULT_SETTINGS } from './settings.js'
 import styles from './dialog.module.css'
 
 export interface ManageDialogProps {
   open: boolean
   onClose: () => void
   t: (key: string) => string
-  settings: ConfigForm<unknown>
 }
 
 function now(): number {
   return Date.now()
 }
 
-export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) {
+export function ManageDialog({ open, onClose, t }: ManageDialogProps) {
   const [payload, setPayload] = useState<QuickPhrasesPayload | null>(null)
   const [phrases, setPhrases] = useState<Phrase[]>([])
   const [ignored, setIgnored] = useState<string[]>([])
@@ -46,18 +43,6 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
   const [refreshing, setRefreshing] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<Phrase | null>(null)
-
-  const subscribe = useMemo(() => settings.subscribe.bind(settings), [settings])
-  const readSettings = useMemo(() => settings.getSnapshot.bind(settings), [settings])
-  const setSetting = useMemo(() => settings.set.bind(settings), [settings])
-  const settingsState = useSyncExternalStore(subscribe, readSettings)
-  const values = (settingsState.value ?? {}) as {
-    defaultAction?: unknown
-    miningEnabled?: unknown
-  }
-  const defaultAction: PhraseAction =
-    values.defaultAction === 'send' ? 'send' : DEFAULT_SETTINGS.defaultAction
-  const miningEnabled = values.miningEnabled === false ? false : DEFAULT_SETTINGS.miningEnabled
 
   useEffect(() => {
     setPendingDelete(null)
@@ -208,38 +193,6 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
         }
       >
         <div className={styles.sections} data-quick-phrases-manage-dialog="">
-          <section className={styles.section}>
-            <div className={styles.sectionHead}>
-              <span className={styles.sectionTitle}>{t('dialog.defaultAction')}</span>
-            </div>
-            <SegmentedControl
-              id="dsh-quick-phrases-default-action"
-              value={defaultAction}
-              options={[
-                { value: 'insert', label: t('dialog.defaultAction.insert') },
-                { value: 'send', label: t('dialog.defaultAction.send') },
-              ]}
-              label={t('dialog.defaultAction')}
-              onChange={(next) => {
-                void setSetting('defaultAction', next)
-              }}
-            />
-          </section>
-
-          <section className={styles.section}>
-            <div className={styles.sectionHead}>
-              <span className={styles.sectionTitle}>{t('dialog.mining')}</span>
-              <Switch
-                checked={miningEnabled}
-                label={t('dialog.mining')}
-                onChange={(next) => {
-                  void setSetting('miningEnabled', next)
-                }}
-              />
-            </div>
-            <span className={styles.sectionHint}>{t('dialog.mining.hint')}</span>
-          </section>
-
           <section className={styles.section}>
             <div className={styles.sectionHead}>
               <span className={styles.sectionTitle}>{t('dialog.mine.title')}</span>

@@ -34,6 +34,7 @@ import {
   type WorkspaceLike,
 } from './model.js'
 import { tagErrorText } from './tag-error.js'
+import { tagColorLabel } from './tag-color-label.js'
 import { TagChip } from './TagChip.js'
 import { rowOf, type SessionRowLike, type SessionSource } from './session-source.js'
 import styles from './map.module.css'
@@ -1443,7 +1444,7 @@ export function MapPage({ injected }: { injected: MapPageInjected }) {
                         type="button"
                         style={{ '--tag-color': color } as CSSProperties}
                         data-tag-color={color}
-                        aria-label={color}
+                        aria-label={tagColorLabel(color, t)}
                         aria-pressed={tagColor === color}
                         disabled={tagSaving}
                         onClick={() => setTagColor(color)}

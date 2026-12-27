@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type FormEvent } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { MAX_CUSTOM_TAGS, TAG_COLORS, TAG_LABEL_MAX, type TagDef } from './model.js'
 import { tagErrorText } from './tag-error.js'
+import { tagColorLabel } from './tag-color-label.js'
 import { useNavigation, type NavigationStore } from './store.js'
 import styles from './config.module.css'
 
@@ -89,6 +90,7 @@ export function TagManager({ store, t }: TagManagerProps) {
                     <span
                       className={styles.tagDot}
                       style={{ '--tag-color': color } as CSSProperties}
+                      aria-hidden="true"
                     />
                     <input
                       className={styles.tagInput}
@@ -108,7 +110,7 @@ export function TagManager({ store, t }: TagManagerProps) {
                         className={`${styles.swatch} ${item === color ? styles.swatchActive : ''}`}
                         style={{ '--tag-color': item } as CSSProperties}
                         data-tag-color={item}
-                        aria-label={item}
+                        aria-label={tagColorLabel(item, t)}
                         aria-pressed={item === color}
                         disabled={disabled}
                         onClick={() => setColor(item)}
@@ -141,6 +143,7 @@ export function TagManager({ store, t }: TagManagerProps) {
                   <span
                     className={styles.tagDot}
                     style={{ '--tag-color': def.color } as CSSProperties}
+                    aria-hidden="true"
                   />
                   <span className={styles.tagName}>{def.label}</span>
                   <div className={styles.tagActions}>

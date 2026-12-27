@@ -100,6 +100,11 @@ describe('design token 与几何', () => {
     expect(hand).toEqual(['effort.module.css'])
   })
 
+  it('顺序列表用分组内容档位 R16', () => {
+    const rows = read('seat-card.module.css').match(/\.rows\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(rows).toContain('border-radius: var(--dsw-radius-lg)')
+  })
+
   it('浮层（toast / 失败提示）显式取内容宽度，不被开关的窄包含块压扁', () => {
     // 绝对定位盒的包含块是开关自身（~58px）；只设 right 时宽度按「可用宽度」收缩，
     // 文案会被压成每行 2~3 字（2026-11-30 真机现场：4 行 / 58×86）。

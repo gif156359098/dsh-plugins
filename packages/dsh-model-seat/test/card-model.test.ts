@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { createSeatCardModel, type SeatSettingsScopeLike } from '../src/client/card-model.js'
+import {
+  createSeatCardModel,
+  type SeatSettingsOp,
+  type SeatSettingsScopeLike,
+} from '../src/client/card-model.js'
 import { DEFAULT_ORDER } from '../src/client/order.js'
 
 /** 手写设置替身：模拟官方 ConfigForm 的快照 / 写入 / 拒绝。 */
@@ -11,8 +15,8 @@ function fakeScope(
     user?: Record<string, unknown>
     status?: string
     writable?: boolean
-    acceptSet?: boolean
-    acceptUnset?: boolean
+    revision?: number
+    acceptMutate?: boolean
   } = {},
 ) {
   const state: {
@@ -20,49 +24,63 @@ function fakeScope(
     value: Record<string, unknown>
     user: Record<string, unknown>
     writable: boolean
+    revision: number
   } = {
     status: options.status ?? 'ready',
     value: { order: options.order ?? [...DEFAULT_ORDER] },
     user: options.user ?? {},
     writable: options.writable ?? true,
+    revision: options.revision ?? 1,
   }
   if (options.defaultTeam !== undefined) state.value.defaultTeam = options.defaultTeam
   const listeners = new Set<() => void>()
   const calls: { field: string; value?: unknown }[] = []
+  const batches: SeatSettingsOp[][] = []
+  const revisions: (number | undefined)[] = []
   const scope: SeatSettingsScopeLike = {
     getSnapshot: () => ({ ...state }),
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    set: async (field, value) => {
-      calls.push({ field, value })
-      const accepted = options.acceptSet ?? true
-      if (accepted) {
-        state.value = { ...state.value, [field]: value }
-        state.user = { ...state.user, [field]: value }
-        for (const listener of listeners) listener()
+    mutate: async (ops, expectedRevision) => {
+      batches.push(ops.map((op) => ({ ...op, path: [...op.path] })))
+      revisions.push(expectedRevision)
+      for (const op of ops) {
+        const field = op.path[0]!
+        calls.push(op.op === 'set' ? { field, value: op.value } : { field })
       }
-      return accepted
-    },
-    unset: async (field) => {
-      calls.push({ field })
-      const accepted = options.acceptUnset ?? true
+      const accepted = options.acceptMutate ?? true
       if (accepted) {
-        const nextUser = { ...state.user }
-        delete nextUser[field]
-        state.user = nextUser
-        // 官方 unset 让该字段回到组合层默认：order 回默认排列，defaultTeam 直接消失。
-        const nextValue = { ...state.value }
-        if (field === 'order') nextValue.order = [...DEFAULT_ORDER]
-        else delete nextValue[field]
-        state.value = nextValue
+        for (const op of ops) {
+          const field = op.path[0]!
+          if (op.op === 'set') {
+            state.value = { ...state.value, [field]: op.value }
+            state.user = { ...state.user, [field]: op.value }
+          } else {
+            const nextUser = { ...state.user }
+            delete nextUser[field]
+            state.user = nextUser
+            // 官方 unset 让该字段回到组合层默认：order 回默认排列，defaultTeam 直接消失。
+            const nextValue = { ...state.value }
+            if (field === 'order') nextValue.order = [...DEFAULT_ORDER]
+            else delete nextValue[field]
+            state.value = nextValue
+          }
+        }
         for (const listener of listeners) listener()
       }
       return accepted
     },
   }
-  return { scope, calls, state, notify: () => listeners.forEach((listener) => listener()) }
+  return {
+    scope,
+    calls,
+    batches,
+    revisions,
+    state,
+    notify: () => listeners.forEach((listener) => listener()),
+  }
 }
 
 describe('createSeatCardModel', () => {
@@ -137,10 +155,11 @@ describe('createSeatCardModel', () => {
   })
 
   it('保存成功后写回、回到干净态', async () => {
-    const { scope, calls } = fakeScope()
+    const { scope, calls, batches } = fakeScope()
     const model = createSeatCardModel(scope)
     model.move(0, 1)
     await model.save()
+    expect(batches).toHaveLength(1)
     expect(calls).toEqual([{ field: 'order', value: ['effort', 'model', 'team'] }])
     expect(model.getSnapshot().dirty).toBe(false)
     expect(model.getSnapshot().status).toBe('saved')
@@ -148,7 +167,7 @@ describe('createSeatCardModel', () => {
   })
 
   it('保存被拒绝时保留暂存值并标 error', async () => {
-    const { scope } = fakeScope({ acceptSet: false })
+    const { scope } = fakeScope({ acceptMutate: false })
     const model = createSeatCardModel(scope)
     model.move(0, 1)
     await model.save()
@@ -165,17 +184,51 @@ describe('createSeatCardModel', () => {
     expect(calls).toEqual([])
   })
 
-  it('恢复默认调 unset 并回到默认排列', async () => {
+  it('mutate 抛错按失败处理，保留暂存待重试', async () => {
+    const { scope } = fakeScope()
+    scope.mutate = async () => {
+      throw new Error('boom')
+    }
+    const model = createSeatCardModel(scope)
+    model.move(0, 1)
+    await model.save()
+    expect(model.getSnapshot().status).toBe('error')
+    expect(model.getSnapshot().order).toEqual(['effort', 'model', 'team'])
+    expect(model.getSnapshot().dirty).toBe(true)
+  })
+
+  it('恢复默认只暂存，保存时才 unset', async () => {
     const { scope, calls } = fakeScope({
       order: ['team', 'model', 'effort'],
       user: { order: ['team', 'model', 'effort'] },
     })
     const model = createSeatCardModel(scope)
     expect(model.getSnapshot().overridden).toBe(true)
-    await model.resetToDefault()
+    model.resetToDefault()
+    expect(calls).toEqual([])
+    expect(model.getSnapshot().order).toEqual(DEFAULT_ORDER)
+    expect(model.getSnapshot().orderReset).toBe(true)
+    expect(model.getSnapshot().dirty).toBe(true)
+    await model.save()
     expect(calls).toEqual([{ field: 'order' }])
     expect(model.getSnapshot().order).toEqual(DEFAULT_ORDER)
     expect(model.getSnapshot().overridden).toBe(false)
+    expect(model.getSnapshot().orderReset).toBe(false)
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+
+  it('恢复默认可被 discard 撤销', () => {
+    const { scope, calls } = fakeScope({
+      order: ['team', 'model', 'effort'],
+      user: { order: ['team', 'model', 'effort'] },
+    })
+    const model = createSeatCardModel(scope)
+    model.resetToDefault()
+    model.discard()
+    expect(calls).toEqual([])
+    expect(model.getSnapshot().order).toEqual(['team', 'model', 'effort'])
+    expect(model.getSnapshot().orderReset).toBe(false)
+    expect(model.getSnapshot().dirty).toBe(false)
   })
 
   it('discard 丢弃暂存编辑', () => {
@@ -235,12 +288,14 @@ describe('createSeatCardModel', () => {
     expect(model.getSnapshot().dirty).toBe(false)
   })
 
-  it('两个字段同时改动时，保存只写各自真正改过的字段', async () => {
-    const { scope, calls } = fakeScope()
+  it('两个字段同时改动时，单次 mutate 只写真正改过的字段并携带 revision', async () => {
+    const { scope, calls, batches, revisions } = fakeScope({ revision: 12 })
     const model = createSeatCardModel(scope)
     model.move(0, 1)
     model.setTeam(true)
     await model.save()
+    expect(batches).toHaveLength(1)
+    expect(revisions).toEqual([12])
     expect(calls).toEqual([
       { field: 'order', value: ['effort', 'model', 'team'] },
       { field: 'defaultTeam', value: true },
@@ -259,17 +314,24 @@ describe('createSeatCardModel', () => {
     expect(calls).toEqual([{ field: 'defaultTeam', value: true }])
   })
 
-  it('恢复团队默认调 unset 并回到出厂值', async () => {
+  it('恢复团队默认只暂存，保存时才 unset', async () => {
     const { scope, calls } = fakeScope({
       defaultTeam: true,
       user: { defaultTeam: true },
     })
     const model = createSeatCardModel(scope)
     expect(model.getSnapshot().teamOverridden).toBe(true)
-    await model.resetTeam()
+    model.resetTeam()
+    expect(calls).toEqual([])
+    expect(model.getSnapshot().team).toBe(false)
+    expect(model.getSnapshot().teamReset).toBe(true)
+    expect(model.getSnapshot().dirty).toBe(true)
+    await model.save()
     expect(calls).toEqual([{ field: 'defaultTeam' }])
     expect(model.getSnapshot().team).toBe(false)
     expect(model.getSnapshot().teamOverridden).toBe(false)
+    expect(model.getSnapshot().teamReset).toBe(false)
+    expect(model.getSnapshot().dirty).toBe(false)
   })
 
   it('不可写时 setTeam 无效', () => {

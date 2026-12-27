@@ -43,12 +43,6 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.sectionHint {
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .list {
   display: flex;
   flex-direction: column;

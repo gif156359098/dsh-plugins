@@ -133,12 +133,14 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
         ready: state.ready,
         writable: state.writable,
         overridden: state.overridden,
+        orderReset: state.orderReset,
         dirty: state.dirty,
         status: state.status,
         committed: state.committed,
         team: state.team,
         committedTeam: state.committedTeam,
         teamOverridden: state.teamOverridden,
+        teamReset: state.teamReset,
         teamDirty: state.teamDirty,
       })}
     >
@@ -167,7 +169,7 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
               <span className={css.label} id="dms-order-title">
                 {t('card.title')}
               </span>
-              {state.overridden && (
+              {state.overridden && !state.orderReset && (
                 <span className={css.badges}>
                   <Tag tone="neutral">{t('card.overridden')}</Tag>
                   <button
@@ -237,7 +239,7 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
           <div className={css.field} data-seat-team-card="">
             <div className={css.head}>
               <span className={css.label}>{t('card.defaultTeam')}</span>
-              {state.teamOverridden && (
+              {state.teamOverridden && !state.teamReset && (
                 <span className={css.badges}>
                   <Tag tone="neutral">{t('card.overridden')}</Tag>
                   <button

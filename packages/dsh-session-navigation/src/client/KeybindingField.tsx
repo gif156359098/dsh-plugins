@@ -6,7 +6,7 @@ import type {
 } from '@deepseek-ai/dsh-client-shortcuts/client'
 
 type ShortcutModifier = ShortcutBinding['modifiers'][number]
-import { Button, ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import styles from './config.module.css'
 
 /** 命令面板命令 id；与 client/index.ts 的 registerShortcut 保持一致。 */
@@ -174,26 +174,28 @@ export function KeybindingField({ shortcuts, t }: KeybindingFieldProps) {
   return (
     <div className={styles.field} data-config-keybinding="">
       <div className={styles.head}>
-        <span className={styles.label}>{t('keybinding.title')}</span>
+        <label className={styles.label} htmlFor="dsn-keybinding-button">
+          {t('keybinding.title')}
+        </label>
         {entry?.modified === true && (
-          <Button
-            variant="ghost"
-            size="sm"
+          <button
+            type="button"
+            className={styles.reset}
             data-config-keybinding-reset=""
             disabled={busy}
             onClick={() => void reset()}
           >
             {t('keybinding.reset')}
-          </Button>
+          </button>
         )}
       </div>
       <div className={styles.control}>
         <button
           ref={buttonRef}
+          id="dsn-keybinding-button"
           type="button"
           className={`${styles.keyField} ${recording ? styles.keyFieldRecording : ''}`}
           data-config-keybinding-button={recording ? 'recording' : 'idle'}
-          aria-label={t('keybinding.record')}
           aria-describedby="dsn-keybinding-hint"
           disabled={busy}
           onClick={() => {

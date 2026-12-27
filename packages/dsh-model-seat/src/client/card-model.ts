@@ -34,21 +34,34 @@ export interface SeatSettingsSnapshotLike {
   value?: unknown
   user?: unknown
   writable: boolean
+  revision?: number
 }
 
+/** 设置值的 JSON 形状（对齐官方 ConfigForm.mutate 的 JsonValue）。 */
+export type SeatSettingsJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | SeatSettingsJsonValue[]
+  | { [key: string]: SeatSettingsJsonValue }
+
+/** 单次 atomic mutate 里的一条路径操作。 */
+export type SeatSettingsOp =
+  { op: 'set'; path: string[]; value: SeatSettingsJsonValue } | { op: 'unset'; path: string[] }
+
 /**
- * 官方 `ConfigForm` 的结构替身（只取本卡片用到的四个成员）。
+ * 官方 `ConfigForm` 的结构替身（只取本卡片用到的成员）。
  *
- * 真身 `ConfigForm<T>` 的 `set`/`unset` 签名与这里同宽，故控制器可以直接传进来；
- * 单测里用手写替身即可，不需要 cordis 与网络。
+ * 真身 `ConfigForm<T>` 的 `mutate` 签名与这里同宽，故控制器可以直接传进来；
+ * 单测里用手写替身即可，不需要 cordis 与网络。保存走一次 revision-fenced
+ * 原子提交，不再逐字段 `set`/`unset`。
  */
 export interface SeatSettingsScopeLike {
   getSnapshot(): SeatSettingsSnapshotLike
   subscribe(listener: () => void): () => void
-  /** 写入单个字段；host 拒绝 resolve false，传输失败 reject。 */
-  set(field: string, value: unknown): Promise<boolean>
-  /** 清除单个字段（回到组合层默认）；语义同 {@link set}。 */
-  unset(field: string): Promise<boolean>
+  /** 一次原子提交；host 拒绝 resolve false，传输失败 reject。 */
+  mutate(ops: readonly SeatSettingsOp[], expectedRevision?: number): Promise<boolean>
 }
 
 /** 卡片状态。 */
@@ -66,12 +79,16 @@ export interface SeatCardSnapshot {
   committed: SeatOrder
   /** 用户层是否存在 order 字段（决定要不要显示「已覆盖 / 恢复默认」）。 */
   overridden: boolean
+  /** 顺序字段已暂存「恢复默认」，等保存时 unset。 */
+  orderReset: boolean
   /** 当前展示的「新会话默认启用团队协作」（暂存优先）。 */
   team: boolean
   /** 已提交的「新会话默认启用团队协作」。 */
   committedTeam: boolean
   /** 用户层是否存在 defaultTeam 字段。 */
   teamOverridden: boolean
+  /** 团队字段已暂存「恢复默认」，等保存时 unset。 */
+  teamReset: boolean
   /** 排列有未保存改动。 */
   orderDirty: boolean
   /** 团队协作者有未保存改动。 */
@@ -93,10 +110,10 @@ export interface SeatCardModel {
   setTeam(enabled: boolean): void
   /** 保存暂存值；成功回干净态，被拒绝或失败落到 error。 */
   save(): Promise<void>
-  /** 清除顺序字段的用户覆盖，回到组合层默认（立即写入，不等保存）。 */
-  resetToDefault(): Promise<void>
-  /** 清除团队协作字段的用户覆盖（立即写入，不等保存）。 */
-  resetTeam(): Promise<void>
+  /** 暂存「清除顺序字段的用户覆盖」，保存时才 unset。 */
+  resetToDefault(): void
+  /** 暂存「清除团队协作字段的用户覆盖」，保存时才 unset。 */
+  resetTeam(): void
   /** 丢弃暂存编辑，回到已提交值。 */
   discard(): void
 }
@@ -126,8 +143,14 @@ export function createSeatCardModel(scope: SeatSettingsScopeLike): SeatCardModel
   const listeners = new Set<() => void>()
   /** 暂存排列；null = 跟随已提交排列。 */
   let stagedOrder: SeatOrder | null = null
+  /** 暂存「清除 order 覆盖」；保存时走 unset。 */
+  let stagedOrderReset = false
   /** 暂存的团队协作默认值；null = 跟随已提交值。 */
   let stagedTeam: boolean | null = null
+  /** 暂存「清除 defaultTeam 覆盖」；保存时走 unset。 */
+  let stagedTeamReset = false
+  /** 首次暂存编辑时的 revision；保存时作为 revision 栅栏。 */
+  let stagedRevision: number | undefined
   let status: SeatCardStatus = 'idle'
   let snapshot: SeatCardSnapshot
 
@@ -136,17 +159,24 @@ export function createSeatCardModel(scope: SeatSettingsScopeLike): SeatCardModel
     const committed = readCommittedOrder(scope)
     const team = readCommittedTeam(scope)
     const user = (current.user ?? {}) as Record<string, unknown>
-    const orderDirty = stagedOrder !== null && !sameOrder(stagedOrder, committed)
-    const teamDirty = stagedTeam !== null && stagedTeam !== team
+    const overridden = Object.hasOwn(user, ORDER_FIELD)
+    const teamOverridden = Object.hasOwn(user, TEAM_FIELD)
+    // 恢复默认是「清除用户覆盖」而不是写默认值：只要用户层有覆盖，它就是一次待保存。
+    const orderReset = stagedOrderReset && overridden
+    const teamReset = stagedTeamReset && teamOverridden
+    const orderDirty = orderReset || (stagedOrder !== null && !sameOrder(stagedOrder, committed))
+    const teamDirty = teamReset || (stagedTeam !== null && stagedTeam !== team)
     return {
       ready: current.status === 'ready',
       writable: current.writable,
-      order: stagedOrder ?? committed,
+      order: orderReset ? [...DEFAULT_ORDER] : (stagedOrder ?? committed),
       committed,
-      overridden: Object.hasOwn(user, ORDER_FIELD),
-      team: stagedTeam ?? team,
+      overridden,
+      orderReset,
+      team: teamReset ? DEFAULT_TEAM_ENABLED : (stagedTeam ?? team),
       committedTeam: team,
-      teamOverridden: Object.hasOwn(user, TEAM_FIELD),
+      teamOverridden,
+      teamReset,
       orderDirty,
       teamDirty,
       dirty: orderDirty || teamDirty,
@@ -164,6 +194,11 @@ export function createSeatCardModel(scope: SeatSettingsScopeLike): SeatCardModel
   /** 可写判定：保存中 / 未就绪 / host 只读时，所有写入口一致地关掉。 */
   const editable = (): boolean => status !== 'saving' && snapshot.ready && snapshot.writable
 
+  /** 首次进入暂存态时记录 revision；之后直到保存/丢弃都沿用同一栅栏。 */
+  const rememberRevision = (): void => {
+    if (stagedRevision === undefined) stagedRevision = scope.getSnapshot().revision
+  }
+
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
@@ -176,7 +211,9 @@ export function createSeatCardModel(scope: SeatSettingsScopeLike): SeatCardModel
     },
     move: (index, delta) => {
       if (!editable()) return
+      rememberRevision()
       stagedOrder = moveOrder(snapshot.order, index, delta)
+      stagedOrderReset = false
       status = 'idle'
       publish()
     },
@@ -184,72 +221,74 @@ export function createSeatCardModel(scope: SeatSettingsScopeLike): SeatCardModel
       if (!editable()) return
       const next = moveToOrder(snapshot.order, from, to)
       if (sameOrder(next, snapshot.order)) return
+      rememberRevision()
       stagedOrder = next
+      stagedOrderReset = false
       status = 'idle'
       publish()
     },
     setTeam: (enabled) => {
       if (!editable()) return
       if (enabled === snapshot.team) return
+      rememberRevision()
       stagedTeam = enabled
+      stagedTeamReset = false
       status = 'idle'
       publish()
     },
     save: async () => {
       if (status === 'saving' || !snapshot.dirty) return
       // 跨 await 前先把要写的值取稳：保存期间输入仍可编辑，懒读会把两代数据混在一起。
-      const writes: { field: string; value: unknown }[] = []
-      if (snapshot.orderDirty) writes.push({ field: ORDER_FIELD, value: [...snapshot.order] })
-      if (snapshot.teamDirty) writes.push({ field: TEAM_FIELD, value: snapshot.team })
-      if (writes.length === 0) return
+      const ops: SeatSettingsOp[] = []
+      if (snapshot.orderReset) ops.push({ op: 'unset', path: [ORDER_FIELD] })
+      else if (snapshot.orderDirty)
+        ops.push({ op: 'set', path: [ORDER_FIELD], value: [...snapshot.order] })
+      if (snapshot.teamReset) ops.push({ op: 'unset', path: [TEAM_FIELD] })
+      else if (snapshot.teamDirty) {
+        ops.push({ op: 'set', path: [TEAM_FIELD], value: snapshot.team })
+      }
+      if (ops.length === 0) return
+      const expectedRevision = stagedRevision
       status = 'saving'
       publish()
       try {
-        // 只写真正改动过的字段：省一次写入，也避免把用户没碰过的字段写成显式覆盖。
-        for (const write of writes) {
-          const accepted = await scope.set(write.field, write.value)
-          if (!accepted) throw new Error('dsh-model-seat: settings write refused')
-        }
+        // 只把真正改动过的字段放进一次原子提交；host 拒绝或传输失败都保留暂存。
+        const accepted = await scope.mutate(ops, expectedRevision)
+        if (!accepted) throw new Error('dsh-model-seat: settings write refused')
         stagedOrder = null
+        stagedOrderReset = false
         stagedTeam = null
+        stagedTeamReset = false
+        stagedRevision = undefined
         status = 'saved'
       } catch {
         status = 'error'
       }
       publish()
     },
-    resetToDefault: async () => {
-      if (status === 'saving') return
-      status = 'saving'
-      publish()
-      try {
-        const accepted = await scope.unset(ORDER_FIELD)
-        if (!accepted) throw new Error('dsh-model-seat: settings clear refused')
-        stagedOrder = null
-        status = 'saved'
-      } catch {
-        status = 'error'
-      }
+    resetToDefault: () => {
+      if (!editable() || !snapshot.overridden) return
+      rememberRevision()
+      stagedOrder = null
+      stagedOrderReset = true
+      status = 'idle'
       publish()
     },
-    resetTeam: async () => {
-      if (status === 'saving') return
-      status = 'saving'
-      publish()
-      try {
-        const accepted = await scope.unset(TEAM_FIELD)
-        if (!accepted) throw new Error('dsh-model-seat: settings clear refused')
-        stagedTeam = null
-        status = 'saved'
-      } catch {
-        status = 'error'
-      }
+    resetTeam: () => {
+      if (!editable() || !snapshot.teamOverridden) return
+      rememberRevision()
+      stagedTeam = null
+      stagedTeamReset = true
+      status = 'idle'
       publish()
     },
     discard: () => {
       if (status === 'saving') return
       stagedOrder = null
+      stagedOrderReset = false
       stagedTeam = null
+      stagedTeamReset = false
+      stagedRevision = undefined
       status = 'idle'
       publish()
     },

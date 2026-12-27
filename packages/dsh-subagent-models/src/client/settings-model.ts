@@ -18,9 +18,12 @@ export type SettingsJsonValue =
 
 /** 官方 ConfigForm 的结构子集（去 cordis 化，便于测试替身）。 */
 export interface SettingsScopeLike {
-  getSnapshot(): { status: string; value?: unknown; writable: boolean }
+  getSnapshot(): { status: string; value?: unknown; writable: boolean; revision?: number }
   subscribe(listener: () => void): () => void
-  mutate(ops: readonly { op: 'set'; path: string[]; value: SettingsJsonValue }[]): Promise<boolean>
+  mutate(
+    ops: readonly { op: 'set'; path: string[]; value: SettingsJsonValue }[],
+    expectedRevision?: number,
+  ): Promise<boolean>
 }
 
 export type SaveStatus = '' | 'saving' | 'saved' | 'error'
@@ -85,6 +88,8 @@ export function createSettingsModel(scope: SettingsScopeLike): SettingsModel {
   let seeded = false
   let previousStatus = scope.getSnapshot().status
   let status: SaveStatus = ''
+  /** 首次暂存编辑时的 revision：保存时作为 revision 栅栏，避免覆盖并发修改。 */
+  let baselineRevision: number | undefined
 
   const snapshot = (): SettingsSnapshot => {
     const s = scope.getSnapshot()
@@ -140,32 +145,54 @@ export function createSettingsModel(scope: SettingsScopeLike): SettingsModel {
       return () => listeners.delete(listener)
     },
     setMode(mode) {
+      if (status === 'saving') return
+      baselineRevision ??= scope.getSnapshot().revision
       staged = { ...staged, mode }
+      status = ''
       publish()
     },
     setAutoSyncGlobal(value) {
+      if (status === 'saving') return
+      baselineRevision ??= scope.getSnapshot().revision
       staged = { ...staged, autoSyncGlobal: value }
+      status = ''
       publish()
     },
     setAutoAlignOnLoad(value) {
+      if (status === 'saving') return
+      baselineRevision ??= scope.getSnapshot().revision
       staged = { ...staged, autoAlignOnLoad: value }
+      status = ''
       publish()
     },
     async save() {
+      if (status === 'saving') return
+      const current = scope.getSnapshot()
+      if (current.status !== 'ready' || current.writable === false) return
+      const committed = readBaseline(current.value)
+      const ops: { op: 'set'; path: string[]; value: SettingsJsonValue }[] = []
+      if (staged.mode !== committed.mode) {
+        ops.push({ op: 'set', path: ['globalSyncMode'], value: staged.mode })
+      }
+      if (staged.autoSyncGlobal !== committed.autoSyncGlobal) {
+        ops.push({ op: 'set', path: ['autoSyncGlobal'], value: staged.autoSyncGlobal })
+      }
+      if (staged.autoAlignOnLoad !== committed.autoAlignOnLoad) {
+        ops.push({ op: 'set', path: ['autoAlignOnLoad'], value: staged.autoAlignOnLoad })
+      }
+      if (ops.length === 0) return
+      const expectedRevision = baselineRevision
       status = 'saving'
       publish()
       let ok = false
       try {
-        ok = await scope.mutate([
-          { op: 'set', path: ['globalSyncMode'], value: staged.mode },
-          { op: 'set', path: ['autoSyncGlobal'], value: staged.autoSyncGlobal },
-          { op: 'set', path: ['autoAlignOnLoad'], value: staged.autoAlignOnLoad },
-        ])
+        ok = await scope.mutate(ops, expectedRevision)
       } catch {
         ok = false
       }
       if (ok) {
         baseline = { ...staged }
+        baselineRevision = undefined
         status = 'saved'
       } else {
         status = 'error'
@@ -173,7 +200,9 @@ export function createSettingsModel(scope: SettingsScopeLike): SettingsModel {
       publish()
     },
     discard() {
+      baseline = readBaseline(scope.getSnapshot().value)
       staged = { ...baseline }
+      baselineRevision = undefined
       status = ''
       publish()
     },

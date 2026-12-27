@@ -277,7 +277,8 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
 3. 字段与控件的样式（token、颜色、发丝线、圆角、字重、表面材质）一律按 skill：`ui-styling.md`、`ui-radius.md`、
    `ui-ux.md`。要点：颜色只用 `--dsw-alias-*`；中性实线边框/分隔线 `0.5px`；圆角用 `--dsw-radius-*`
    （输入框等标准控件 R12 = `--dsw-radius-md`）；正圆/胶囊必须同规则配对 `corner-shape: round`；字重 ≤ 500。
-   以同屏官方页面为准，不要沿用早期抄下来的字段尺寸表。本仓库现行基准：输入框/快捷键框 34px/R12、
+   以同屏官方页面为准，不要沿用早期抄下来的字段尺寸表。本仓库现行基准：输入框 34px 内容盒（外高 36px）、
+   快捷键框 36px 外高/R12、
    标签 13px/500/1.5、提示 12px/1.5；**混排官方 `SettingsValueField` 与自绘字段时**两边 `.field + .field`
    是不同哈希前缀、互不相认，统一在表单容器写 `.form > * + * { border-top: 0.5px solid var(--dsw-alias-border-l2) }`。
 4. 必须保留的交互细节：字段间 `0.5px` `border-top` 分隔、保存按钮 disabled 态（opacity 0.4）、
@@ -290,6 +291,10 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    `failed = status === 'error'`；`onDiscard` 负责丢弃暂存。官方 `blocked = !dirty || invalid || saving`，
    命名空间未就绪时不要在组件里提前 return，交给 `available` 渲染 unavailable 文案。
    **表单不自绘标题/图标/面包屑**——那是页面的职责。
+   **有独立保存入口的数据面不塞进 `SettingsForm` 的 children**：快捷键偏好、标签 store 这类走自己的
+   API/录制/确认 UX 的设置，放在表单下方单独分区，用标题与说明写明「立即生效、不随上方保存提交」；
+   `SettingsForm` 的页脚只负责同一配置命名空间里的暂存字段。样板：`packages/dsh-session-navigation/src/client/ConfigCard.tsx`
+   的 `config.immediateTitle` 分区。
 6. **交互原子一律 import 官方 primitives**（`@deepseek-ai/dsh-client-ui-primitives/client` 值导入；第三方插件
    bundle 运行时能解析它）：组件清单、图标描边（`IconXxxOutlineRegular` 1px / `IconXxxOutlineMedium` 1.3px，
    尺寸走 `size` prop）、`TextShimmer`、以及"动效要挂到官方自有 DOM 节点上时逐字镜像 CSS"的做法见 skill

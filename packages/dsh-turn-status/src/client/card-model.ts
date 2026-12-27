@@ -46,7 +46,7 @@ export interface CardModelSnapshot {
   enabledOverridden: boolean
   phrasesOverridden: boolean
   intervalOverridden: boolean
-  /** True when staged edits diverge from the committed settings. */
+  /** True when staged edits would produce a write (or an invalid draft). */
   dirty: boolean
   status: CardStatus
 }
@@ -58,268 +58,282 @@ export interface CardModel {
   setPhrasesText(value: string): void
   setRefreshIntervalText(value: string): void
   save(): Promise<void>
-  /** Stage defaults for every field (enabled=true, phrases empty, interval 30). */
+  /** Stage clears for every field (fall back to the composition layer). */
   reset(): void
-  /** Stage the default for the enabled field only. */
+  /** Stage a clear for the enabled field only. */
   resetEnabled(): void
-  /** Stage the default for the phrases field only. */
+  /** Stage a clear for the phrases field only. */
   resetPhrases(): void
-  /** Stage the default refresh interval. */
+  /** Stage a clear for the refresh interval field. */
   resetInterval(): void
   /** Drop staged edits and re-read committed settings. */
   discard(): void
 }
 
-/**
- * 设置值的 JSON 形状。0.2.2-rc.5 的 `ConfigForm.mutate` 把 ops 的 value 收窄成
- * `JsonValue`（rc.1 时是 `unknown`），结构替身必须同宽，否则传不进官方 mutate。
- */
+/** 设置值的 JSON 形状（对齐官方 ConfigForm.mutate 的 JsonValue）。 */
 export type SettingsJsonValue =
   string | number | boolean | null | SettingsJsonValue[] | { [key: string]: SettingsJsonValue }
 
+/** 单次 atomic mutate 里的一条路径操作。 */
+export type SettingsPathOp =
+  { op: 'set'; path: string[]; value: SettingsJsonValue } | { op: 'unset'; path: string[] }
+
 /** Structural subset of the official ConfigForm the card model needs (testable without cordis). */
 export interface SettingsScopeLike {
-  getSnapshot(): { status: string; value?: unknown; user?: unknown; writable: boolean }
+  getSnapshot(): {
+    status: string
+    value?: unknown
+    user?: unknown
+    base?: unknown
+    writable: boolean
+    revision?: number
+  }
   subscribe(listener: () => void): () => void
   /**
-   * 0.1.7-alpha.1 的写入面：`ConfigForm.mutate` 一次提交**有序的、单一 revision 栅栏**
-   * 的原子写入（取代旧的逐字段 `set(field, value)`）；host 拒绝时 resolve false，
-   * 传输失败才 reject。
+   * 单次原子写入：所有 op 共享一个 revision 栅栏与恢复读；
+   * host 拒绝时 resolve false，传输失败才 reject。
    */
-  mutate(ops: readonly { op: 'set'; path: string[]; value: SettingsJsonValue }[]): Promise<boolean>
+  mutate(ops: readonly SettingsPathOp[], expectedRevision?: number): Promise<boolean>
 }
 
-interface Baseline {
-  enabled: boolean
-  phrasesText: string
-  refreshIntervalText: string
+type StagedFlag = { kind: 'set'; value: boolean } | { kind: 'clear' }
+type StagedText = { kind: 'set'; text: string } | { kind: 'clear' }
+
+interface ConfigValue {
+  enabled?: boolean
+  phrases?: string[]
+  refreshInterval?: number
+}
+
+function objectOf(value: unknown): ConfigValue {
+  return value !== null && typeof value === 'object' ? (value as ConfigValue) : {}
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index])
 }
 
 /**
  * Staged form over the `dsh-turn-status` settings namespace: edits stay local
- * until save, which writes all three fields in one `mutate`; a rejected or
- * failed write keeps the staged values and reports `error`. Seeding happens only on an actual
- * loading/unavailable -> ready transition — never on a later publish while
- * already ready, which would clobber staged edits (regression-tested).
- * `dirty` compares staged values against the committed baseline (the scope's
- * current value); the baseline refreshes on seed, discard, external publishes
- * and successful saves.
+ * until save, which writes only fields that would actually change in one
+ * revision-fenced `mutate`. A rejected or failed write keeps the staged values
+ * and reports `error`; the next edit clears that failure.
+ *
+ * Fields are read from the scope live; untouched fields follow external
+ * publishes, while staged edits keep their draft values. Reset controls stage
+ * a `clear`, which saves as `unset` only when the user layer actually stores
+ * that field. `dirty` is the official plan: only writes/invalid drafts count,
+ * so editing a value back to the committed one returns clean.
  */
 export function createCardModel(scope: SettingsScopeLike, locale: 'zh' | 'en' = 'zh'): CardModel {
   const builtin = builtinFor(locale)
-  /** 文本对应的有效短语列表（空/内置 → []）。 */
   const effective = (text: string): string[] => effectivePhrases(parsePhrases(text), builtin)
-  /** 文本是否仍在使用内置默认短语。 */
   const usingBuiltin = (text: string): boolean => effective(text).length === 0
   const listeners = new Set<() => void>()
+  let stagedEnabled: StagedFlag | null = null
+  let stagedPhrases: StagedText | null = null
+  let stagedInterval: StagedText | null = null
+  let stagedRevision: number | undefined
+  let status: CardStatus = ''
   let snapshot: CardModelSnapshot
-  let baseline: Baseline
-  let seeded = false
-  let previousStatus = scope.getSnapshot().status
+  let scopeOff: (() => void) | undefined
 
-  const readBaseline = (s: { value?: unknown }): Baseline => {
-    const value = (s.value ?? {}) as {
-      enabled?: boolean
-      phrases?: string[]
-      refreshInterval?: number
+  const stored = (user: ConfigValue, field: keyof ConfigValue): boolean =>
+    Object.hasOwn(user, field)
+
+  const planOf = (
+    s: ReturnType<SettingsScopeLike['getSnapshot']>,
+  ): {
+    ops: SettingsPathOp[]
+    invalid: boolean
+  } => {
+    const value = objectOf(s.value)
+    const user = objectOf(s.user)
+    const ops: SettingsPathOp[] = []
+    let invalid = false
+
+    if (stagedEnabled !== null) {
+      if (stagedEnabled.kind === 'clear') {
+        if (stored(user, 'enabled')) ops.push({ op: 'unset', path: ['enabled'] })
+      } else if (stagedEnabled.value !== (value.enabled ?? true)) {
+        ops.push({ op: 'set', path: ['enabled'], value: stagedEnabled.value })
+      }
     }
-    return {
-      enabled: value.enabled ?? true,
-      phrasesText: (value.phrases ?? []).join('\n'),
-      refreshIntervalText: String(value.refreshInterval ?? DEFAULT_REFRESH_INTERVAL),
+
+    if (stagedPhrases !== null) {
+      if (stagedPhrases.kind === 'clear') {
+        if (stored(user, 'phrases')) ops.push({ op: 'unset', path: ['phrases'] })
+      } else {
+        const next = effective(stagedPhrases.text)
+        const committed = effectivePhrases(
+          Array.isArray(value.phrases) ? value.phrases : [],
+          builtin,
+        )
+        if (!sameList(next, committed)) {
+          ops.push({ op: 'set', path: ['phrases'], value: next })
+        }
+      }
     }
+
+    if (stagedInterval !== null) {
+      if (stagedInterval.kind === 'clear') {
+        if (stored(user, 'refreshInterval')) ops.push({ op: 'unset', path: ['refreshInterval'] })
+      } else {
+        const interval = parseInterval(stagedInterval.text)
+        if (interval === null) invalid = true
+        else if (
+          stagedInterval.text !== String(value.refreshInterval ?? DEFAULT_REFRESH_INTERVAL)
+        ) {
+          ops.push({ op: 'set', path: ['refreshInterval'], value: interval })
+        }
+      }
+    }
+
+    return { ops, invalid }
   }
 
-  const read = (): CardModelSnapshot => {
+  const compute = (): CardModelSnapshot => {
     const s = scope.getSnapshot()
     const ready = s.status === 'ready'
-    const value = (s.value ?? {}) as {
-      enabled?: boolean
-      phrases?: string[]
-      refreshInterval?: number
-    }
-    const user = (s.user ?? {}) as Record<string, unknown>
-    const phrasesText = displayText(value.phrases ?? [], builtin)
+    const value = objectOf(s.value)
+    const base = objectOf(s.base)
+    const user = objectOf(s.user)
+    const enabled =
+      stagedEnabled === null
+        ? (value.enabled ?? true)
+        : stagedEnabled.kind === 'clear'
+          ? (base.enabled ?? true)
+          : stagedEnabled.value
+    const phrasesText =
+      stagedPhrases === null
+        ? displayText(value.phrases ?? [], builtin)
+        : stagedPhrases.kind === 'clear'
+          ? displayText(base.phrases ?? [], builtin)
+          : stagedPhrases.text
+    const refreshIntervalText =
+      stagedInterval === null
+        ? String(value.refreshInterval ?? DEFAULT_REFRESH_INTERVAL)
+        : stagedInterval.kind === 'clear'
+          ? String(base.refreshInterval ?? DEFAULT_REFRESH_INTERVAL)
+          : stagedInterval.text
+    const plan = planOf(s)
     return {
       ready,
       writable: s.writable,
-      enabled: value.enabled ?? true,
+      enabled,
       phrasesText,
       usingBuiltinPhrases: usingBuiltin(phrasesText),
-      refreshIntervalText: String(value.refreshInterval ?? DEFAULT_REFRESH_INTERVAL),
-      refreshIntervalInvalid: false,
-      enabledOverridden: Object.hasOwn(user, 'enabled'),
-      phrasesOverridden: Object.hasOwn(user, 'phrases'),
-      intervalOverridden: Object.hasOwn(user, 'refreshInterval'),
-      dirty: false,
-      status: '',
+      refreshIntervalText,
+      refreshIntervalInvalid: plan.invalid,
+      enabledOverridden:
+        stagedEnabled === null ? stored(user, 'enabled') : stagedEnabled.kind === 'set',
+      phrasesOverridden:
+        stagedPhrases === null ? stored(user, 'phrases') : stagedPhrases.kind === 'set',
+      intervalOverridden:
+        stagedInterval === null ? stored(user, 'refreshInterval') : stagedInterval.kind === 'set',
+      dirty: plan.ops.length > 0 || plan.invalid,
+      status,
     }
   }
 
   const publish = (): void => {
+    snapshot = compute()
     for (const listener of listeners) listener()
   }
 
-  /** Recompute dirty from staged values vs the committed baseline. */
-  const syncDirty = (): void => {
-    const staged = effective(snapshot.phrasesText).join('\n')
-    const committed = effective(baseline.phrasesText).join('\n')
-    snapshot = {
-      ...snapshot,
-      dirty:
-        snapshot.enabled !== baseline.enabled ||
-        staged !== committed ||
-        snapshot.refreshIntervalText !== baseline.refreshIntervalText,
-    }
-  }
+  snapshot = compute()
 
-  snapshot = read()
-  baseline = readBaseline(scope.getSnapshot())
-  syncDirty()
-  // Scope already ready at mount: the initial read is the seed; mark it so a
-  // later publish (save settlement, failure reload) never re-seeds over the
-  // user's staged edits.
-  if (previousStatus === 'ready') seeded = true
+  const stage = (apply: () => void): void => {
+    if (status === 'saving') return
+    if (stagedRevision === undefined) stagedRevision = scope.getSnapshot().revision
+    apply()
+    status = ''
+    publish()
+  }
 
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
       listeners.add(listener)
-      const off = scope.subscribe(() => {
-        const status = scope.getSnapshot().status
-        if (!seeded && previousStatus !== 'ready' && status === 'ready') {
-          seeded = true
-          baseline = readBaseline(scope.getSnapshot())
-          snapshot = { ...read(), status: snapshot.status }
-          syncDirty()
-          publish()
-        }
-        previousStatus = status
-        const s = scope.getSnapshot()
-        snapshot = {
-          ...snapshot,
-          ready: s.status === 'ready',
-          writable: s.writable,
-          enabledOverridden: Object.hasOwn(s.user ?? {}, 'enabled'),
-          phrasesOverridden: Object.hasOwn(s.user ?? {}, 'phrases'),
-          intervalOverridden: Object.hasOwn(s.user ?? {}, 'refreshInterval'),
-        }
-        baseline = readBaseline(s)
-        syncDirty()
-        publish()
-      })
+      if (scopeOff === undefined) {
+        scopeOff = scope.subscribe(publish)
+        snapshot = compute()
+      }
       return () => {
         listeners.delete(listener)
-        off()
+        if (listeners.size === 0 && scopeOff !== undefined) {
+          scopeOff()
+          scopeOff = undefined
+        }
       }
     },
     setEnabled: (value) => {
-      snapshot = { ...snapshot, enabled: value, status: '' }
-      syncDirty()
-      publish()
+      stage(() => {
+        stagedEnabled = { kind: 'set', value }
+      })
     },
     setPhrasesText: (value) => {
-      snapshot = {
-        ...snapshot,
-        phrasesText: value,
-        usingBuiltinPhrases: usingBuiltin(value),
-        status: '',
-      }
-      syncDirty()
-      publish()
+      stage(() => {
+        stagedPhrases = { kind: 'set', text: value }
+      })
     },
     setRefreshIntervalText: (value) => {
-      snapshot = {
-        ...snapshot,
-        refreshIntervalText: value,
-        refreshIntervalInvalid: parseInterval(value) === null,
-        status: '',
-      }
-      syncDirty()
-      publish()
+      stage(() => {
+        stagedInterval = { kind: 'set', text: value }
+      })
     },
     save: async () => {
-      if (snapshot.status === 'saving') return
-      const interval = parseInterval(snapshot.refreshIntervalText)
-      if (interval === null) return // invalid input blocks saving (card disables the button)
-      // Capture the full write set before the first await: inputs stay enabled
-      // during 'saving', so lazy reads across awaits would mix generations
-      // (old enabled + new phrases) if the user edits mid-save.
-      const enabled = snapshot.enabled
-      const phrases = effective(snapshot.phrasesText)
-      snapshot = { ...snapshot, status: 'saving' }
+      if (status === 'saving') return
+      const s = scope.getSnapshot()
+      if (s.status !== 'ready' || !s.writable) return
+      const plan = planOf(s)
+      if (plan.invalid || plan.ops.length === 0) return
+      const ops = plan.ops
+      const expectedRevision = stagedRevision
+      status = 'saving'
       publish()
       try {
-        // 三个字段一次写入：官方 mutate 是单次 revision 栅栏的原子提交，
-        // 拒绝（false）与传输失败（reject）都要落回 error 并保留暂存值。
-        const accepted = await scope.mutate([
-          { op: 'set', path: ['enabled'], value: enabled },
-          { op: 'set', path: ['phrases'], value: phrases },
-          { op: 'set', path: ['refreshInterval'], value: interval },
-        ])
+        const accepted = await scope.mutate(ops, expectedRevision)
         if (!accepted) throw new Error('turn-status: settings write refused')
-        // Normalize the staged text to the parsed form so the card settles
-        // clean (dirty=false); 空/内置 → 显示内置文本。
-        const phrasesText = displayText(phrases, builtin)
-        const refreshIntervalText = String(interval)
-        snapshot = {
-          ...snapshot,
-          enabled,
-          phrasesText,
-          usingBuiltinPhrases: phrases.length === 0,
-          refreshIntervalText,
-          status: 'saved',
-        }
-        baseline = { enabled, phrasesText, refreshIntervalText }
-        syncDirty()
+        stagedEnabled = null
+        stagedPhrases = null
+        stagedInterval = null
+        stagedRevision = undefined
+        status = 'saved'
         publish()
       } catch {
-        snapshot = { ...snapshot, status: 'error' }
+        status = 'error'
         publish()
       }
     },
     reset: () => {
-      snapshot = {
-        ...snapshot,
-        enabled: true,
-        phrasesText: displayText([], builtin),
-        usingBuiltinPhrases: true,
-        refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL),
-        refreshIntervalInvalid: false,
-        status: '',
-      }
-      syncDirty()
-      publish()
+      stage(() => {
+        stagedEnabled = { kind: 'clear' }
+        stagedPhrases = { kind: 'clear' }
+        stagedInterval = { kind: 'clear' }
+      })
     },
     resetEnabled: () => {
-      snapshot = { ...snapshot, enabled: true, status: '' }
-      syncDirty()
-      publish()
+      stage(() => {
+        stagedEnabled = { kind: 'clear' }
+      })
     },
     resetPhrases: () => {
-      snapshot = {
-        ...snapshot,
-        phrasesText: displayText([], builtin),
-        usingBuiltinPhrases: true,
-        status: '',
-      }
-      syncDirty()
-      publish()
+      stage(() => {
+        stagedPhrases = { kind: 'clear' }
+      })
     },
     resetInterval: () => {
-      snapshot = {
-        ...snapshot,
-        refreshIntervalText: String(DEFAULT_REFRESH_INTERVAL),
-        refreshIntervalInvalid: false,
-        status: '',
-      }
-      syncDirty()
-      publish()
+      stage(() => {
+        stagedInterval = { kind: 'clear' }
+      })
     },
     discard: () => {
-      snapshot = { ...read(), status: '' }
-      baseline = readBaseline(scope.getSnapshot())
-      syncDirty()
+      stagedEnabled = null
+      stagedPhrases = null
+      stagedInterval = null
+      stagedRevision = undefined
+      status = ''
       publish()
     },
   }

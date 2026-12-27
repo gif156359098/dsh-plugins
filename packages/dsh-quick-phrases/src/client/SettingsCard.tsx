@@ -18,7 +18,6 @@ import {
   type SettingsFieldSpec,
   type SettingsFormScope,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { ManageDialog } from './ManageDialog.jsx'
 import styles from './settings-card.module.css'
 
@@ -129,11 +128,10 @@ const miningEnabledSpec: SettingsFieldSpec = {
 export interface SettingsCardProps {
   view?: 'summary' | 'page'
   scope: SettingsFormScope<unknown>
-  settings: ConfigForm<unknown>
   t: (key: string) => string
 }
 
-export function SettingsCard({ view, scope, settings, t }: SettingsCardProps) {
+export function SettingsCard({ view, scope, t }: SettingsCardProps) {
   const [manageOpen, setManageOpen] = useState(false)
   const specs = useMemo<SettingsFieldSpec[]>(
     () => [
@@ -283,12 +281,7 @@ export function SettingsCard({ view, scope, settings, t }: SettingsCardProps) {
           />
         </div>
       </SettingsForm>
-      <ManageDialog
-        open={manageOpen}
-        onClose={() => setManageOpen(false)}
-        t={t}
-        settings={settings}
-      />
+      <ManageDialog open={manageOpen} onClose={() => setManageOpen(false)} t={t} />
     </>
   )
 }

@@ -142,11 +142,9 @@ export function apply(ctx: ClientContext): void {
         locale: NS,
         inject: (): {
           scope: ConfigForm<unknown>
-          settings: ConfigForm<unknown>
           t: (key: string) => string
         } => ({
           scope: settings,
-          settings,
           t,
         }),
       },
