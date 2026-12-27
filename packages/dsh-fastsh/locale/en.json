@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "FastSH Tools",
+    "description": "FastSH-powered host tools for DSH with Native and PTC support.",
+    "detail": "docs/DETAIL.md"
+  }
+}

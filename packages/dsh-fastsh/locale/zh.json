@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "FastSH 工具",
+    "description": "基于 FastSH 的 DSH 宿主工具，支持 Native 与 PTC 双模式。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

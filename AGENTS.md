@@ -20,7 +20,7 @@
 - 本仓库是 DSH 插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
 - 依赖对齐运行环境：`@deepseek-ai/*` **0.4.0-rc.1**、cordis ~4.3.0、schemastery ~3.21.0、react/react-dom ^19.3。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
-  品牌类型不兼容），流程：6 个带官方依赖的 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
+  品牌类型不兼容），流程：7 个带官方依赖的 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
   官方自 0.1.5-rc.2 起**客户端 UI 包发布时 dependencies 被整体剥空**（0.2.2-rc.5 实测仍未修复），靠
   `packageExtensions` 复原——**每次升级都要同步版本键，并重扫官方包新增的裸导入**
@@ -330,8 +330,8 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
      而半透明会把 13px 文字压到对比度线以下（要安静就用官方 ghost 按钮自带的 hover 底色）。
 8. **插件图标走 manifest 声明**（`package.json` 顶层 `icon`，相对 manifest 路径）：画布 36×36 网格、官方
    品牌色板、**彩色图标纯填充无描边**、≤256 KiB、`files` 收录、失败回落到官方默认图标等细则见 skill
-   `ui-artwork.md`。本仓库 6 个活跃插件（`dsh-model-seat` / `dsh-session-navigation` /
-   `dsh-subagent-info` / `dsh-quick-phrases` / `dsh-subagent-models` / `dsh-turn-status`）均已配 `packages/*/icon.svg`。
+   `ui-artwork.md`。本仓库 7 个活跃插件（`dsh-model-seat` / `dsh-session-navigation` /
+   `dsh-subagent-info` / `dsh-quick-phrases` / `dsh-subagent-models` / `dsh-turn-status` / `dsh-fastsh`）均已配 `packages/*/icon.svg`。
 9. **插件标题/描述/详情页本地化走包内 `locale/<语言>.json`**（`meta.title` / `meta.description` / `meta.detail`），
    不要写 README；形状、语言文件发现规则与 `meta.detail` 纯 Markdown 约束见 skill `workflow.md §8`、
    `ui-artwork.md §3`。两条硬约束（缺了会**静默失败**）：① `exports` 必须含
@@ -374,7 +374,7 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
 - 带边框的 reset 按钮、硬编码 `#e6e6e6`/`#4d6bfe`/`#fff` 等颜色
 - 自造圆角档位（10px/14px/18px/24px 等局部数值）；**16px 是合法档位**（`--dsw-radius-lg`），
   圆角尺度见 skill `ui-radius.md`
-- 插件共享依赖按官方分区：`engines.dsh` 与 `peerDependencies` 已在 6 个 `package.json` 声明
+- 插件共享依赖按官方分区：`engines.dsh` 与 `peerDependencies` 已在 7 个 `package.json` 声明
   （与 `devDependencies` 同版本，整仓库一起升）
 - 其余样式硬规则（`:hover` 必须包 `@media (hover: hover)`、中性实线边框 `0.5px`、字重 ≤ 500、
   正圆/胶囊配对 `corner-shape: round`、`title` 不作 tooltip）见 skill

@@ -1,0 +1,4 @@
+# dsh-fastsh 组合包：宿主半注册 FastSH 工具，client 半注册配置表单
+- insert:
+    - id: dsh-fastsh
+      name: '@sb156359098/dsh-fastsh'
