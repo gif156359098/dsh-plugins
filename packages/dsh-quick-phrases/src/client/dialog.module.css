@@ -119,7 +119,7 @@
 .failed {
   font-size: 12px;
   line-height: 17px;
-  color: var(--dsw-alias-label-error);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 /* 确认删除 Modal 的正文：与官方确认框同构，长短语可断行。 */

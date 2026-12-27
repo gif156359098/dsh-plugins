@@ -65,8 +65,14 @@ describe('design token 与几何', () => {
         const body = rule[2]
         for (const match of body.matchAll(/border(?:-(?:top|right|bottom|left))?:\s*([\d.]+)px/g)) {
           const width = match[1]
+          const declaration = body.slice(match.index).split(/[;\n}]/)[0]
           if (width === '0.5') continue
-          if (width === '1' && /button|save|primary|dot|ring/i.test(selector)) continue
+          // 官方：dashed 虚线记号与状态色/彩色描边保留 1px；中性实线必须是 0.5px。
+          if (
+            width === '1' &&
+            (declaration.includes('dashed') || /button|save|primary|dot|ring/i.test(selector))
+          )
+            continue
           if (width === '1.5' && /dot|ring/i.test(selector)) continue
           violations.push(`${file} ${selector}: ${width}px`)
         }

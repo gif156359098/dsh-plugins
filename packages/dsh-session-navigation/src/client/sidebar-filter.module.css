@@ -26,6 +26,7 @@
   padding: 0 8px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -35,16 +36,24 @@
   white-space: nowrap;
 }
 
-.chip:hover {
-  background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .chip:hover {
+    background: var(--dsw-alias-bg-layer-3);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
-.chipActive,
-.chipActive:hover {
+.chipActive {
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
   color: var(--dsw-alias-brand-primary);
-  font-weight: 550;
+  font-weight: 500;
+}
+@media (hover: hover) {
+  .chipActive:hover {
+    background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
+    color: var(--dsw-alias-brand-primary);
+    font-weight: 500;
+  }
 }
 
 .count {

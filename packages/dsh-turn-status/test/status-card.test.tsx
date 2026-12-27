@@ -108,12 +108,12 @@ describe('StatusCard AI generate integration', () => {
     })
     ;(host.querySelector('[data-dts-generate]') as HTMLButtonElement).click()
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + dialogStyles.dialog)).toBeTruthy()
+      expect(document.body.querySelector('.' + dialogStyles.dialog)).toBeTruthy()
     })
     await vi.waitFor(() => {
-      expect(host.querySelector('.dts-dialogUse')).toBeTruthy()
+      expect(document.body.querySelector('.dts-dialogUse')).toBeTruthy()
     })
-    ;(host.querySelector('.dts-dialogUse') as HTMLButtonElement).click()
+    ;(document.body.querySelector('.dts-dialogUse') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       const textarea = host.querySelector('#dts-turn-status-phrases') as HTMLTextAreaElement
       expect(textarea.value).toBe(okValue.phrases.join('\n'))

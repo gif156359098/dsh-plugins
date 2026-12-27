@@ -5,7 +5,7 @@
  * 参数类设置（长度上限/阈值/数量上限）仍在侧栏「插件」页的官方 SettingsForm。
  * 保存一次性 PUT /quick-phrases/config；关闭后由面板重新拉取。
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   Button,
   IconPlusOutlineRegular,
@@ -15,6 +15,7 @@ import {
   SegmentedControl,
   Switch,
   Tag,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { MineCandidate, MiningData, Phrase, PhraseAction } from '../data.js'
@@ -45,8 +46,6 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
   const [refreshing, setRefreshing] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<Phrase | null>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const returnFocus = useRef<HTMLElement | null>(null)
 
   const subscribe = useMemo(() => settings.subscribe.bind(settings), [settings])
   const readSettings = useMemo(() => settings.getSnapshot.bind(settings), [settings])
@@ -63,8 +62,6 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
   useEffect(() => {
     setPendingDelete(null)
     if (!open) return
-    returnFocus.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
     setFailed(false)
     setStatus('loading')
     void getConfig().then((result) => {
@@ -78,39 +75,6 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
       setHidden(new Set())
       setStatus('ready')
     })
-  }, [open])
-
-  // 管理弹窗自己的初始聚焦与 Tab 循环（嵌套确认框由官方 useModalLayer 交给顶层 Modal）。
-  useEffect(() => {
-    if (!open) return
-    const root = rootRef.current?.closest('[role="dialog"]') as HTMLElement | null
-    if (root === null) return
-    const initial = root.querySelector<HTMLElement>('[data-modal-autofocus]')
-    if (initial !== null) initial.focus()
-    else rootRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return
-      const focusables = Array.from(
-        root.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((el) => el.offsetParent !== null)
-      if (focusables.length === 0) return
-      const first = focusables[0]!
-      const last = focusables[focusables.length - 1]!
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    root.addEventListener('keydown', onKeyDown)
-    return () => {
-      root.removeEventListener('keydown', onKeyDown)
-      returnFocus.current?.focus()
-    }
   }, [open])
 
   const candidates = useMemo<MineCandidate[]>(
@@ -243,12 +207,7 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
           </>
         }
       >
-        <div
-          ref={rootRef}
-          tabIndex={-1}
-          className={styles.sections}
-          data-quick-phrases-manage-dialog=""
-        >
+        <div className={styles.sections} data-quick-phrases-manage-dialog="">
           <section className={styles.section}>
             <div className={styles.sectionHead}>
               <span className={styles.sectionTitle}>{t('dialog.defaultAction')}</span>
@@ -296,9 +255,9 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
                 {phrases.map((phrase) => (
                   <div className={styles.row} key={phrase.id} data-quick-phrases-phrase="">
                     <div className={styles.rowMain}>
-                      <span className={styles.rowText} title={phrase.text}>
-                        {phrase.text}
-                      </span>
+                      <Tooltip label={phrase.text} onlyWhenClipped portal>
+                        <span className={styles.rowText}>{phrase.text}</span>
+                      </Tooltip>
                       {phrase.action === 'send' && (
                         <span className={styles.rowMeta}>{t('panel.badge.send')}</span>
                       )}
@@ -309,15 +268,16 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
                         label={t('dialog.mine.send')}
                         onChange={(next) => toggleSend(phrase.id, next)}
                       />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={<IconTrashOutlineRegular size={16} />}
-                        aria-label={t('dialog.mine.delete')}
-                        title={t('dialog.mine.delete')}
-                        disabled={saving}
-                        onClick={() => setPendingDelete(phrase)}
-                      />
+                      <Tooltip label={t('dialog.mine.delete')} side="top" portal>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<IconTrashOutlineRegular size={16} />}
+                          aria-label={t('dialog.mine.delete')}
+                          disabled={saving}
+                          onClick={() => setPendingDelete(phrase)}
+                        />
+                      </Tooltip>
                     </div>
                   </div>
                 ))}
@@ -369,9 +329,9 @@ export function ManageDialog({ open, onClose, t, settings }: ManageDialogProps) 
                 {candidates.map((candidate) => (
                   <div className={styles.row} key={candidate.text} data-quick-phrases-candidate="">
                     <div className={styles.rowMain}>
-                      <span className={styles.rowText} title={candidate.text}>
-                        {candidate.text}
-                      </span>
+                      <Tooltip label={candidate.text} onlyWhenClipped portal>
+                        <span className={styles.rowText}>{candidate.text}</span>
+                      </Tooltip>
                       <span className={styles.rowMeta}>
                         {t('dialog.count').replace('{n}', String(candidate.count))}
                       </span>

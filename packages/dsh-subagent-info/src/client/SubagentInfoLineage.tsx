@@ -6,7 +6,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  IconChevronsUpDownOutlineRegular,
+  MenuSurface,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   InjectFace,
   PropsLocale,
@@ -32,23 +35,6 @@ import css from './catalog.module.css'
 export type SubagentInfoLineageProps = PropsRuntime<'conversation.session.header.lineage'> &
   InjectFace<SubagentInfoInjected> &
   PropsLocale<typeof NS>
-
-function SwitcherIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="M5.99951 12.7L8.95546 14.9478C9.40011 15.2859 9.62244 15.455 9.87526 15.488C9.95774 15.4988 10.0413 15.4988 10.1238 15.488C10.3766 15.455 10.5989 15.2859 11.0436 14.9478L13.9995 12.7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M13.9995 7.7417L11.0436 5.49387C10.5989 5.15574 10.3766 4.98668 10.1238 4.95362C10.0413 4.94283 9.95775 4.94283 9.87527 4.95362C9.62245 4.98668 9.40012 5.15574 8.95547 5.49387L5.99952 7.7417"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-    </svg>
-  )
-}
 
 interface SwitcherProps extends Omit<SubagentInfoInjected, 'refreshProjection'> {
   readonly rootSessionId: SessionId
@@ -210,7 +196,7 @@ function Switcher({
         }}
       >
         <span className={css.switcherTitle}>{title}</span>
-        <SwitcherIcon />
+        <IconChevronsUpDownOutlineRegular size={16} />
       </button>
       {shown && (
         <DocumentPortal onKeyDown={dismiss}>

@@ -8,7 +8,7 @@
   height: 17px;
   padding: 0 5px;
   border: 0.5px solid color-mix(in srgb, var(--tag-color) 32%, transparent);
-  border-radius: 5px;
+  border-radius: var(--dsw-radius-xs);
   background: color-mix(in srgb, var(--tag-color) 14%, transparent);
   color: var(--dsw-alias-label-secondary);
   font-size: 10px;
@@ -24,6 +24,7 @@
   height: 4px;
   flex: none;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--tag-color);
 }
 

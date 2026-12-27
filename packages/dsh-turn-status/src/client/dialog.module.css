@@ -1,42 +1,30 @@
-.dialogOverlay {
-  position: fixed;
-  inset: 0;
-  background: var(--dsw-alias-bg-mask-1);
-  backdrop-filter: var(--dsw-mask-blur);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-.dialog {
+/* 官方 Modal 的可滚动消费者（契约见 AGENTS.md 第 11 条）：
+   className 限宽 + max-height:100% + border-box；contentClassName 是唯一滚动区。
+   外壳材质、标题、关闭按钮与页脚均由官方 Modal 提供。 */
+.dialog.dialog {
   box-sizing: border-box;
-  width: min(560px, calc(100vw - 48px));
-  max-height: 70vh;
-  overflow: auto;
-  background: var(--dsw-alias-bg-layer-2);
-  border: none;
-  border-radius: var(--dsw-radius-panel);
-  box-shadow: var(--dsw-elevation-prominent);
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  width: min(560px, 100%);
+  max-height: 100%;
 }
-.dialogTitle {
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-primary);
+
+.dialogContent {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
+
 .dialogLoading {
   font-size: 13px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-secondary);
 }
+
 .dialogHint {
   font-size: 12px;
   line-height: 1.5;
   color: var(--dsw-alias-label-tertiary);
 }
+
 .dialogList {
   margin: 0;
   padding-left: 20px;
@@ -44,30 +32,44 @@
   flex-direction: column;
   gap: 6px;
 }
+
 .dialogItem {
   font-size: 13px;
   line-height: 1.5;
   color: var(--dsw-alias-label-primary);
 }
+
 .dialogSources {
   font-size: 12px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
 }
+
 .dialogSources summary {
   cursor: pointer;
 }
+
 .dialogSources a {
-  color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-link);
+  font-weight: 500;
+  text-decoration: none;
 }
+
+.dialogSources a:focus-visible {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .dialogSources a:hover {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+}
+
 .dialogError {
   font-size: 13px;
   line-height: 1.5;
-  color: var(--dsw-alias-label-error);
-}
-.dialogActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
+  color: var(--dsw-alias-state-error-primary);
 }

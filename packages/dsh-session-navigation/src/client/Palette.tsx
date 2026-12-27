@@ -7,6 +7,14 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import {
+  IconBranchOutlineRegular,
+  IconNewChatOutlineRegular,
+  IconPlusOutlineRegular,
+  IconSearchOutlineRegular,
+  IconWorkspaceTreeOutlineRegular,
+  Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useNavigation, useSource, type NavigationStore } from './store.js'
 import {
   branchPath,
@@ -58,73 +66,6 @@ type PaletteScope = 'all' | 'today' | 'running' | 'branches'
 
 /** 「按族分组」的持久化键：跨会话记住偏好，默认关（保持按时间找会话的既有心智）。 */
 const GROUP_KEY = 'dsh.session-navigation.palette.group'
-
-function IconSearch() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle cx="7" cy="7" r="4.2" stroke="currentColor" strokeWidth="1.2" />
-      <path d="m10.3 10.3 3 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IconMap() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="2" y="2" width="5" height="5" rx="1.1" stroke="currentColor" strokeWidth="1.1" />
-      <rect x="9" y="9" width="5" height="5" rx="1.1" stroke="currentColor" strokeWidth="1.1" />
-      <path
-        d="M7 4.5h2.5A1.5 1.5 0 0 1 11 6v3"
-        stroke="currentColor"
-        strokeWidth="1.1"
-        strokeLinecap="round"
-      />
-      <path
-        d="M4.5 7v3A1.5 1.5 0 0 0 6 11.5h3"
-        stroke="currentColor"
-        strokeWidth="1.1"
-        strokeLinecap="round"
-      />
-    </svg>
-  )
-}
-
-function IconPlus() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IconChat() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M3 3.5h10v7.2H8.2L5.5 13v-2.3H3V3.5Z"
-        stroke="currentColor"
-        strokeWidth="1.1"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-function IconBranch() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle cx="4.5" cy="3.5" r="1.6" stroke="currentColor" strokeWidth="1.1" />
-      <circle cx="4.5" cy="12.5" r="1.6" stroke="currentColor" strokeWidth="1.1" />
-      <circle cx="11.5" cy="6.5" r="1.6" stroke="currentColor" strokeWidth="1.1" />
-      <path
-        d="M4.5 5.1v5.8M4.5 8.2h3.2a2.2 2.2 0 0 0 2.2-2.2v-.8"
-        stroke="currentColor"
-        strokeWidth="1.1"
-        strokeLinecap="round"
-      />
-    </svg>
-  )
-}
 
 function Highlight({ text, query }: { readonly text: string; readonly query: string }) {
   const needle = query.trim()
@@ -300,14 +241,14 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
       title: t('palette.openMap'),
       sub: t('map.subtitle'),
       run: openMap,
-      icon: <IconMap />,
+      icon: <IconWorkspaceTreeOutlineRegular size={12} />,
     },
     {
       key: 'new',
       title: t('palette.newSession'),
       sub: t('palette.hintOpenMap'),
       run: createSession,
-      icon: <IconPlus />,
+      icon: <IconPlusOutlineRegular size={12} />,
     },
   ]
   for (const view of snap.state.views) {
@@ -319,7 +260,7 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
         store.setFilter(view.filters)
         openMap()
       },
-      icon: <IconMap />,
+      icon: <IconWorkspaceTreeOutlineRegular size={12} />,
     })
   }
   for (const command of commands) {
@@ -435,6 +376,7 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
       ) {
         event.preventDefault()
         event.stopPropagation()
+        // SAFETY: 处理器只读 key/preventDefault/stopPropagation，原生事件已满足这三个字段。
         down(event as unknown as KeyboardEvent<HTMLDivElement>)
       }
     }
@@ -464,7 +406,7 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
       >
         <div className={styles.searchRow}>
           <span className={styles.searchIcon}>
-            <IconSearch />
+            <IconSearchOutlineRegular size={15} />
           </span>
           <input
             ref={inputRef}
@@ -510,17 +452,18 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
             >
               {t('palette.quickBranch')}
             </button>
-            <button
-              type="button"
-              className={`${styles.scopeChip} ${grouped ? styles.scopeChipActive : ''} ${scope === 'branches' ? styles.scopeChipLocked : ''}`}
-              data-palette-group={grouped ? 'on' : 'off'}
-              title={t('palette.groupHint')}
-              aria-pressed={grouped}
-              disabled={scope === 'branches'}
-              onClick={() => setGroupByFamily((value) => !value)}
-            >
-              {t('palette.groupFamilies')}
-            </button>
+            <Tooltip label={t('palette.groupHint')} side="top" portal maxWidth={280}>
+              <button
+                type="button"
+                className={`${styles.scopeChip} ${grouped ? styles.scopeChipActive : ''} ${scope === 'branches' ? styles.scopeChipLocked : ''}`}
+                data-palette-group={grouped ? 'on' : 'off'}
+                aria-pressed={grouped}
+                disabled={scope === 'branches'}
+                onClick={() => setGroupByFamily((value) => !value)}
+              >
+                {t('palette.groupFamilies')}
+              </button>
+            </Tooltip>
             <span className={styles.scopeDivider} />
             <span className={styles.scopeLabel}>{t('map.workspaces')}</span>
             <button
@@ -532,20 +475,20 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
               {t('common.all')}
             </button>
             {workspaceOptions.map((workspace) => (
-              <button
-                key={workspace.workspaceId}
-                type="button"
-                className={`${styles.scopeChip} ${workspaceScope === workspace.workspaceId ? styles.scopeChipActive : ''}`}
-                data-palette-workspace={workspace.workspaceId}
-                title={workspace.title}
-                onClick={() =>
-                  setWorkspaceScope(
-                    workspaceScope === workspace.workspaceId ? null : workspace.workspaceId,
-                  )
-                }
-              >
-                {workspace.title}
-              </button>
+              <Tooltip key={workspace.workspaceId} label={workspace.title} onlyWhenClipped portal>
+                <button
+                  type="button"
+                  className={`${styles.scopeChip} ${workspaceScope === workspace.workspaceId ? styles.scopeChipActive : ''}`}
+                  data-palette-workspace={workspace.workspaceId}
+                  onClick={() =>
+                    setWorkspaceScope(
+                      workspaceScope === workspace.workspaceId ? null : workspace.workspaceId,
+                    )
+                  }
+                >
+                  {workspace.title}
+                </button>
+              </Tooltip>
             ))}
           </div>
         </div>
@@ -637,15 +580,19 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
                         <span
                           className={`${styles.itemIcon} ${parentTitle === undefined ? '' : styles.itemIconBranch}`}
                         >
-                          {parentTitle === undefined ? <IconChat /> : <IconBranch />}
+                          {parentTitle === undefined ? (
+                            <IconNewChatOutlineRegular size={12} />
+                          ) : (
+                            <IconBranchOutlineRegular size={12} />
+                          )}
                         </span>
                         <span className={styles.itemMain}>
                           <span className={styles.itemTitle}>
                             <Highlight text={item.row.title} query={snap.paletteQuery} />
                           </span>
-                          <span className={styles.itemSub} title={sub}>
-                            {sub}
-                          </span>
+                          <Tooltip label={sub} onlyWhenClipped portal>
+                            <span className={styles.itemSub}>{sub}</span>
+                          </Tooltip>
                         </span>
                         <span className={styles.itemSide}>
                           {def !== undefined && <TagChip def={def} />}
@@ -679,7 +626,11 @@ export function Palette({ injected }: { injected: PaletteInjected }) {
                         onClick={() => run(item)}
                       >
                         <span className={styles.itemIcon}>
-                          {item.key === 'new' ? <IconPlus /> : <IconMap />}
+                          {item.key === 'new' ? (
+                            <IconPlusOutlineRegular size={12} />
+                          ) : (
+                            <IconWorkspaceTreeOutlineRegular size={12} />
+                          )}
                         </span>
                         <span className={styles.itemMain}>
                           <span className={styles.itemTitle}>{item.title}</span>

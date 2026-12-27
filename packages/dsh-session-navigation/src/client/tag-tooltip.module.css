@@ -27,6 +27,7 @@
   height: 6px;
   flex: none;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--tag-color, var(--dsw-alias-label-tertiary));
 }
 

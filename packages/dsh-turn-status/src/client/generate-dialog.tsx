@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useEffect, useState } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import dialogStyles from './dialog.module.css'
 import { generatePhrasesApi, type GenerateLocale, type GenerateResult } from './generate-api.js'
 
@@ -39,7 +39,6 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [deep, setDeep] = useState(false)
-  const ref = useRef<HTMLDivElement | null>(null)
 
   const generate = async (mode?: 'deep'): Promise<void> => {
     setDeep(mode === 'deep')
@@ -63,15 +62,6 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
     void generate()
   }, [])
 
-  useEffect(() => {
-    ref.current?.focus()
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const interpolate = (key: string): string => t(key).replace('{message}', error?.message ?? '')
 
   const replaceHint =
@@ -79,22 +69,76 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
   const errorText = error !== null ? interpolate(errorKey(error.code)) : null
 
   return (
-    <div
-      className={dialogStyles.dialogOverlay}
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title={t('dialog.title')}
+      closeLabel={t('dialog.close')}
+      className={dialogStyles.dialog}
+      contentClassName={dialogStyles.dialogContent}
+      footer={
+        phase === 'preview' && result !== null ? (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="dts-dialogRegenerate"
+              disabled={busy}
+              onClick={() => void generate()}
+            >
+              {t('dialog.regenerate')}
+            </Button>
+            <Button variant="ghost" size="sm" className="dts-dialogCancel" onClick={onClose}>
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="dts-dialogUse"
+              onClick={() => {
+                onUse(result.phrases)
+                onClose()
+              }}
+            >
+              {t('dialog.use')}
+            </Button>
+          </>
+        ) : phase === 'error' && error !== null ? (
+          <>
+            {error.code === 'deep-search-available' && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-dts-deep-search
+                disabled={busy}
+                onClick={() => void generate('deep')}
+              >
+                {t('dialog.deepSearch')}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="dts-dialogCancel"
+              disabled={busy}
+              onClick={onClose}
+            >
+              {t('dialog.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="dts-dialogRetry"
+              disabled={busy}
+              onClick={() => void generate()}
+            >
+              {t('dialog.retry')}
+            </Button>
+          </>
+        ) : undefined
+      }
     >
-      <div
-        ref={ref}
-        className={dialogStyles.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('dialog.title')}
-        tabIndex={-1}
-      >
-        <div className={dialogStyles.dialogTitle}>{t('dialog.title')}</div>
+      <div data-dts-generate-dialog="">
         {phase === 'loading' && (
           <div role="status" className={dialogStyles.dialogLoading}>
             {t(deep ? 'dialog.deepLoading' : 'dialog.loading')}
@@ -105,7 +149,7 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
             {replaceHint !== null && <div className={dialogStyles.dialogHint}>{replaceHint}</div>}
             <ol className={dialogStyles.dialogList}>
               {result.phrases.map((phrase, i) => (
-                <li key={i} className={dialogStyles.dialogItem}>
+                <li key={`${phrase}-${i}`} className={dialogStyles.dialogItem}>
                   {phrase}
                 </li>
               ))}
@@ -130,72 +174,14 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
                 t('dialog.unsourced')
               )}
             </div>
-            <div className={dialogStyles.dialogActions}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="dts-dialogRegenerate"
-                disabled={busy}
-                onClick={() => void generate()}
-              >
-                {t('dialog.regenerate')}
-              </Button>
-              <Button variant="ghost" size="sm" className="dts-dialogCancel" onClick={onClose}>
-                {t('dialog.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                className="dts-dialogUse"
-                onClick={() => {
-                  onUse(result.phrases)
-                  onClose()
-                }}
-              >
-                {t('dialog.use')}
-              </Button>
-            </div>
           </>
         )}
         {phase === 'error' && error !== null && (
-          <>
-            <div role="status" className={dialogStyles.dialogError}>
-              {errorText}
-            </div>
-            <div className={dialogStyles.dialogActions}>
-              {error.code === 'deep-search-available' && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-dts-deep-search
-                  disabled={busy}
-                  onClick={() => void generate('deep')}
-                >
-                  {t('dialog.deepSearch')}
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="dts-dialogCancel"
-                disabled={busy}
-                onClick={onClose}
-              >
-                {t('dialog.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                className="dts-dialogRetry"
-                disabled={busy}
-                onClick={() => void generate()}
-              >
-                {t('dialog.retry')}
-              </Button>
-            </div>
-          </>
+          <div role="status" className={dialogStyles.dialogError}>
+            {errorText}
+          </div>
         )}
       </div>
-    </div>
+    </Modal>
   )
 }

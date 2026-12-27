@@ -83,7 +83,7 @@
   overflow: hidden;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   /* 固定卡片宽度让 CSS 同时保留触发器左缘与窗口内缩。 */
   --dsh-subagent-menu-width: min(360px, calc(100vw - 32px));
   box-shadow: var(--dsw-elevation-prominent);

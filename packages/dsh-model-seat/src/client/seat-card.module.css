@@ -183,7 +183,7 @@
   left: 0;
   right: 0;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-brand-primary);
 }
 

@@ -1,11 +1,19 @@
 # Agent 规则（供 AI 助手开发/修改本仓库时遵守）
 
-> 优先级：本文件 > 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
+> 优先级：本文件（本仓库硬约束与踩坑结论）> 项目 skill `.dsh/skills/dsh-plugin-guide/`（官方通用规范）> 项目 README。每次改动插件前先通读，尤其「UI 一致性」一节——这是反复犯过的错误。
+> 官方通用规则（hover 包裹、corner-shape、圆角尺度、发丝线、字重、tooltip、响应式、错误与文案等）以该 skill 为准，本文件不重复；两者冲突时以官方规范为准。
 > **规则与取证分离，别把过程塞进每轮上下文**：本文件＝现行规则（始终在上下文，与全局
 > `~/.dsh/AGENTS.md` 共享 65,536 B 预算，写爆会让全局那份被整份丢弃）。
 > 开发过程教训（症状 → 规则的速查表、逐条现场记录）**不随本仓库公开**，保存在维护者的本地
 > 笔记目录中；本文件只写"下次还要照着做"的结论。
 > **新教训**：改变了做法 → 改下面的规则小节；现场细节留在本地笔记，不进本文件。
+
+## 项目 skill：dsh-plugin-guide（官方规范细化）
+
+官方仓库（`deepseek-ai/deepseek-harness` @ `9e7a0955`，2026-12-17）的 UI / 工程 / 流程规范已蒸馏为项目 skill：
+`.dsh/skills/dsh-plugin-guide/`（入口 `SKILL.md`，细则 `references/*.md`）。
+改 UI / 弹窗 / 图标 / 圆角 / 响应式、改 host/client 结构、写错误与文案、或从零写新插件时**先读对应 reference**
+（本文件仍是最高优先级；重叠处 reference 已标注「本项目 AGENTS.md 已有」）。新增规则属官方规范细化 → 放该 skill；属本仓库约定 → 写本文件。
 
 ## 通用
 
@@ -89,7 +97,7 @@
   旧路由却留在进程里成僵尸（现场特征：旧路由仍返回 200、服务端回 unavailable、记账静默停摆）。写法同官方
   （dsh-client-hmr / dsh-host-open-in-app）：`ctx.effect(() => ctx.webServer.register({…}), '<label>')`。
   **两条配套事实**：① **从旧代码热重载到新代码那一次必然撞车**（旧 fiber 的路由清不掉）⇒ 修好也要
-  **重启宿主**才干净生效；② `connection.fetch.register`（input-history 用）不受影响——官方内部已经
+  **重启宿主**才干净生效；② `connection.fetch.register` 不受影响——官方内部已经
   `owner.effect(() => owner.webServer.register(…))` 包好了。钉子 `packages/dsh-turn-status/test/index-registration.test.ts` 的
   「路由注册随 fiber 卸载注销」（拆掉 `ctx.effect` 必红）。
 
@@ -112,6 +120,8 @@
   入口，`isAppendSurfaceEvent` 等从 `/types`（或包根）导入，`foldSurface`/`SessionStore` 值改从 `dsh-session-store`。
 - **0.3.0 标准 props 变化**：`useSessionStatus` 已移除（`GlobalStandardProps` = `useSessions` / `useSessionRetainInfo` /
   `useSessionAccess`）；会话列表的键是品牌化 `SessionId`，行对象用 `SessionSummary & { archived?: boolean }` 表达。
+- **0.4.0 的 Cordis 关联服务键**：`inject` 键名从 `remote.<ns>` 改成 `remote:<ns>`（如 `remote:agentTeams`、
+  `remote:commands`、`remote:models`）；属性访问 `ctx.remote.<ns>` 不变。旧点号目前仍静默兼容，但后续破坏版会移除。
 
 ## 开发环境工具（根目录统一）
 
@@ -250,77 +260,51 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    `@deepseek-ai/dsh-client-ui-plugin-manager/client` 做 **type-only import** 拉入
    `SlotMap['plugins.bundle.config']` 声明（不加则注册处编译失败）。**核查手法：读
    `~/.dsh/profiles/<name>/package.json` 的 `dsh.profile.bundles`——自己的包在不在里面，决定能用哪些 slot。**
-1. **0.4.0-rc.1 起设置外壳一律 import 官方 `SettingsForm`，不得自绘**：
-   `@deepseek-ai/dsh-client-ui-primitives/client` 已直接导出 `SettingsForm`（unavailable / 只读 /
-   失败 / 保存页脚）+ `SettingsValueField`（文本·数字·密钥单行输入）+ `SettingsFormModel`
-   （暂存·脏标记·覆盖标记·校验·保存·失败）+ `Switch` / `Button` / `Tag` / `SegmentedControl`。
-   官方控件只有「文本/数字/密钥」三种字段形态；布尔用 `Switch`，枚举/多行用自绘字段，但**外壳、
-   只读提示、失败提示与保存按钮必须交给 `SettingsForm`**（2026-12-27 五页统一，旧自绘 footer/save 已删）。
-   页面负责标题、图标与面包屑，表单不自绘这些。**表单字段必须 `.volatile()`**——否则官方
-   volatileForm 丢弃整条描述符、设置页恒显示「不可配置」（静默、无异常、typecheck 不报）；
-   读值一律 `.get()` 并兜底 schema 默认。
-2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
-   - **配置表单（0.4.0-rc.1 起的最新基准）**：`packages/dsh-turn-status/src/client/StatusCard.tsx`
-     （官方 SettingsForm + SettingsValueField + Switch + Button + Tag）与其 `card.module.css`
-     （只保留多行字段行几何）；`dsh-session-navigation` 的 ConfigCard/KeybindingField/TagManager
-     是「官方外壳 + 自定义字段 + 行内官方 Button」的完整样板。
+1. **配置表单外壳一律用官方 primitives，不得自绘**：`SettingsForm`（外壳：unavailable / 只读 / 失败 / 保存）+
+   `SettingsValueField`（文本·数字·密钥单行输入）+ `SettingsFormModel`（暂存·脏标记·覆盖标记·校验·保存·失败），
+   从 `@deepseek-ai/dsh-client-ui-primitives/client` 具名导入；**有设置项的插件一律用它，不要自绘外壳与状态机**，
+   也不要手写 readOnly/unavailable 提示或 footer。布尔用 `Switch`，枚举用 `SegmentedControl`，行内动作与
+   主按钮用 `Button`，徽标用 `Tag`。官方控件只有「文本/数字/密钥」三种字段形态，布尔/多行/枚举保留自绘字段行
+   （如 turn-status、session-navigation），但外壳仍交给 `SettingsForm`。表单末尾只有 `[失败提示][保存]`
+   （**无「放弃修改」**，离开即丢弃暂存编辑）。
+   **表单字段必须 `.volatile()`**——否则官方 volatileForm 丢弃整条描述符、设置页恒显示「不可配置」
+   （静默、无异常、typecheck 不报）；读值一律 `.get()` 并兜底 schema 默认。
+2. 已获批准的参考模板（模板本身也必须满足 skill 的样式规则）：
+   - 配置表单：`packages/dsh-turn-status/src/client/card.module.css` + `StatusCard.tsx`；
+     `dsh-session-navigation` 的 ConfigCard/KeybindingField/TagManager 是「官方外壳 + 自定义字段 +
+     行内官方 Button」的完整样板。
    - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`（官方 Modal 的可滚动消费者范式，见下条 11）。
-3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
-   - 表单容器：`.form { flex-direction: column; display: flex }`（**无边框、无底色、无圆角**）
-   - 字段行：`.field { gap: 6px; padding: 12px 0; display: flex }`；字段间发丝线
-     `0.5px solid var(--dsw-alias-border-l2)`。**混排官方 `SettingsValueField` 与自绘字段时**，
-     两边各自的 `.field + .field` 是不同哈希前缀、互不相认，统一在表单容器写
-     `.form > * + * { border-top: 0.5px solid var(--dsw-alias-border-l2) }`。
-   - 输入框：`0.5px solid var(--dsw-alias-border-l4)` + `--dsw-alias-bg-layer-3`、
-     `height: 34px`、`border-radius: var(--dsw-radius-md)`（**12px，旧 8px 基准作废**）；
-     focus-visible 边框 `--dsw-alias-state-business-primary` + `outline: none`；
-     `[aria-invalid=true]` 边框 `--dsw-alias-state-error-primary`
-   - 文字：标签 13px/500/1.5、`--dsw-alias-label-primary`；提示 12px/1.5、
-     `--dsw-alias-label-tertiary`；次要文字 `--dsw-alias-label-secondary`
-   - 强调/焦点：`--dsw-alias-brand-primary`（品牌强调）、官方 focus ring
-     `var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))`；
-     checkbox `accent-color: var(--dsw-alias-button-info-fill)`
-   - 徽标/胶囊：一律官方 `Tag tone="neutral"`（不手绘胶囊）
-   - 主按钮：优先官方 `Button` / `SettingsForm` 的保存按钮；自绘时
-     `background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-3)`、
-     `border: 1px solid transparent`、`border-radius: var(--dsw-radius-md)`、padding 5px 14px、
-     13px/1.5；disabled `opacity: .4`；focus-visible 用上面的 focus ring
-   - 错误：`--dsw-alias-label-error` 只出现在官方 `SettingsForm.failed` 内部；插件自己的
-     CSS/字段校验一律用 `--dsw-alias-state-error-primary`（`dsh-session-navigation` 的
-     `style-guards.test.ts` 甚至禁止其 CSS 出现 `--dsw-alias-label-error`）
+3. 字段与控件的样式（token、颜色、发丝线、圆角、字重、表面材质）一律按 skill：`ui-styling.md`、`ui-radius.md`、
+   `ui-ux.md`。要点：颜色只用 `--dsw-alias-*`；中性实线边框/分隔线 `0.5px`；圆角用 `--dsw-radius-*`
+   （输入框等标准控件 R12 = `--dsw-radius-md`）；正圆/胶囊必须同规则配对 `corner-shape: round`；字重 ≤ 500。
+   以同屏官方页面为准，不要沿用早期抄下来的字段尺寸表。本仓库现行基准：输入框/快捷键框 34px/R12、
+   标签 13px/500/1.5、提示 12px/1.5；**混排官方 `SettingsValueField` 与自绘字段时**两边 `.field + .field`
+   是不同哈希前缀、互不相认，统一在表单容器写 `.form > * + * { border-top: 0.5px solid var(--dsw-alias-border-l2) }`。
 4. 必须保留的交互细节：字段间 `0.5px` `border-top` 分隔、保存按钮 disabled 态（opacity 0.4）、
-   链接式按钮 hover 变 `label-primary`（包进 `@media (hover: hover)`）、focus-visible 焦点环；
-   官方 reset 链接**不随 disabled 改变透明度**，只把 cursor 设回 default。
-5. 配置表单 JSX 结构（0.4.0-rc.1 起）：外层直接用官方 `SettingsForm`（传 labels、state、
-   onSave、onDiscard），children 里放 `<div className={styles.form}>` + 字段行。
-   **没有手绘 readOnly/unavailable `<p>`、没有手绘 footer/save、没有折叠头、没有「未保存」徽标、
-   没有「放弃修改」按钮** —— 这些都由官方 `SettingsForm` 按 props 渲染。state 映射约定：
-   `available = ready`、`writable`、`dirty = dirty && writable`、`invalid = 字段校验`、`saving`、
+   链接式按钮在 `@media (hover: hover)` 下 hover 变 `label-primary`、focus-visible outline；官方 reset 链接
+   不随 disabled 改变透明度，只把 cursor 设回 default。
+5. 配置表单 JSX 结构（0.4.0-rc.1 起）：外层直接 `<SettingsForm labels={...} state={...} onSave onDiscard>`，
+   children 里放 `<div className={styles.form}>` + 字段行。**没有手绘 readOnly/unavailable `<p>`、没有手绘
+   footer/save、没有折叠头、没有「未保存」徽标、没有「放弃修改」按钮** —— 这些都由官方 `SettingsForm` 按 props 渲染。
+   state 映射约定：`available = ready`、`writable`、`dirty = dirty && writable`、`invalid = 字段校验`、`saving`、
    `failed = status === 'error'`；`onDiscard` 负责丢弃暂存。官方 `blocked = !dirty || invalid || saving`，
    命名空间未就绪时不要在组件里提前 return，交给 `available` 渲染 unavailable 文案。
-6. **交互原子一律 import 官方 primitives（不再逐字镜像 CSS）**：`@deepseek-ai/dsh-client-ui-primitives`
-   的运行时组件可直接用，**第三方插件 bundle 在运行时也能解析它**（2026-09-18 真机验证，console 零报错）：
-   `Button`（primary/ghost/outline/toolbar × md36/sm28）、`Input`、`Checkbox`、
-   `Switch`、`Tag`、`StateDot`、`Modal`、`Icon*Outline*`、
-   `TextShimmer`（"运行中"扫光动效；**0.2.0 起签名放宽**为
-   `{ children: ReactNode; active?: boolean; className?; contentClassName? }`，并且**官方 RunningStatus 自己就用它**
-   —— 字符串 children 渲染两层（真实层文本节点 + 扫光层 `data-shimmer-text` 属性），
-   见「稳定 DOM 契约」那条）；
-   自己的 `.module.css` 只写布局 + 必要的几何对齐。**动效要挂到官方自有 DOM 节点上时组件用不上**
-   （它只能渲染自己的 span）——此时逐字镜像它的 CSS，自己写 `data-text-shimmer` 与
-   `--dsh-text-shimmer-spread`。
-   **图标**：用 `IconXxxOutlineRegular`（1px 描边）/ `IconXxxOutlineMedium`（1.3px 描边），**尺寸走 `size` prop**（默认 16）。五个坑：
+   **表单不自绘标题/图标/面包屑**——那是页面的职责。
+6. **交互原子一律 import 官方 primitives**（`@deepseek-ai/dsh-client-ui-primitives/client` 值导入；第三方插件
+   bundle 运行时能解析它）：组件清单、图标描边（`IconXxxOutlineRegular` 1px / `IconXxxOutlineMedium` 1.3px，
+   尺寸走 `size` prop）、`TextShimmer`、以及"动效要挂到官方自有 DOM 节点上时逐字镜像 CSS"的做法见 skill
+   `ui-ux.md` / `ui-icons.md` / `ui-styling.md`。自己的 `.module.css` 只写布局 + 必要的几何对齐。仓库踩过的坑：
    1. **`Input` 的 `className` 落在最外层 wrapper `<span>` 上**（原生 input 在里面）——flex 比例等
       布局写在 wrapper 上；测试里查询也要改成 `.<wrapper> input`。**行内动作按钮的稳定性不要靠类名**：
       用 `data-mcp-*` 之类自有 data 属性做测试/探针钩子（见「浏览器端自动验证」的稳定 DOM 契约）。
-   2. **`Input` wrapper 是 `content-box`**：要贴官方字段的 `height:34px` 必须显式
+   2. **`Input` wrapper 是 `content-box`**：要贴官方字段高度必须显式
       `box-sizing:border-box`（否则比同屏官方字段高 1px）。错误态边框用
       `.inputInvalid.inputInvalid.inputInvalid` 压过官方 `.wrap:focus-within`（错误优先于聚焦）。
-      **primitives 的 Input 是工具条形态**（32px / `bg-layer-1` / 14px），**表单字段要按同屏官方配置表单
-      `fields.module.css` 基准**（34px / `bg-layer-3` / 13px）覆盖几何与底色。
+      **primitives 的 Input 是工具条形态**（32px / `bg-layer-1` / 14px）；**表单字段优先用
+      `SettingsValueField`**，自绘字段按同屏官方配置表单字段的几何与底色对齐（以 skill 与同屏官方页面为准）。
    3. **官方 `Modal` 自 0.3.0-rc.1 起已有 `useModalLayer` 焦点管理**（顶层独占 Esc/Tab、按
       `[data-modal-autofocus]` 初始聚焦、关闭还原触发元素、触发元素已卸载则退回下层弹窗）。**不要**再重写一套
-      焦点陷阱与顶层官方层抢焦点；`busy` 时仍要把 `onClose` 换成 no-op（一处同时禁用 Esc 与遮罩）。
+      焦点陷阱与顶层官方层抢焦点；busy 时仍要把 `onClose` 换成 no-op（一处同时禁用 Esc 与遮罩）。
    4. **vitest 必须 inline 官方 client-ui 包**：它们自带 `.module.css`，externalize 后交给 Node 原生 ESM
       会报 `Unknown file extension ".css"`；inline 收窄到实际用到的包名（见「UI 代码风格统一」末条）。
    5. **`StateDot`/`Tag`/`Switch` 不接受任意透传属性**（签名很窄）：别指望 `data-*` 穿透，
@@ -335,39 +319,20 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
      外边距会把剩余空间**平分**，控件被推到行中间、中间留一条谁也不挨着的空档（实测现场：开关落在行中部，
      开关与动作区之间又空 175px，两处都像排版坏了）；余量一律交给那个 `flex:1` 的身份列独占。
      ② **身份列写成两行**（官方 `rowMain` 是「id + module」）：第二行给一行 `11.5px` 等宽 tertiary 的
-     **端点摘要**（stdio 给命令行、http 给 URL，`text-overflow:ellipsis` + `title` 给全值）——不给这行，
+     **端点摘要**（stdio 给命令行、http 给 URL，`text-overflow:ellipsis` + 官方 `Tooltip onlyWhenClipped` 给全值；不写原生 `title`）——不给这行，
      列表就只剩「一堆名字」，窄信息配宽行必然显空；**URL 里的 userinfo（`https://user:pass@…`）上屏前必须剥掉**。
      ③ **不要自创「悬停淡出动作」**：官方该页只有 `:disabled{opacity:.5}`，没有整组动作淡到 0.6 的写法，
      而半透明会把 13px 文字压到对比度线以下（要安静就用官方 ghost 按钮自带的 hover 底色）。
-8. **插件图标（「插件」页卡片与行首）走 manifest 声明，不写代码**：`package.json` **顶层** `icon` 字段
-   （官方 `DshPackageManifest.icon`），值是**相对 manifest 目录**的路径，扩展名限
-   `.svg/.png/.jpg/.jpeg/.webp`、**≤256 KiB**、realpath 解析后必须仍在包目录内。读取器是官方
-   `dsh-app-boot` 的 `readPluginMeta`/`iconOf`（经 dsh-plugin-manager 的 host 半下发给客户端），
-   产出 **base64 data URL**；客户端用 `<img className="packageImage" width={size}>` 渲染（卡片 36 / 行 30，
-   外层是 48/40px + `border-radius:10px` 的瓦片，`object-fit:contain`）。**缺省或解码失败即回落官方
-   `PluginArtworkDefault`（行首回落 `PluginArtworkSubagent`）**——忘了配不会报错，只是"看着像默认图标"；
-   也别与官方内置图标混为一谈（`PluginArtwork*` 按注册 id 硬编码在客户端 `ITEM_ARTWORK` 表里，第三方拿不到）。
-   三条硬约束：① **同时把图标加进 `files`**，否则 tarball 里根本没有；② 画布按官方 **36×36** 网格
-   （与 `PluginArtwork*` 同格）；③ **`<img>` 里的 SVG 拿不到 `currentColor`、也不跟随页面主题**
-   （DSH 主题不是 `prefers-color-scheme` 驱动）⇒ 颜色必须在 SVG 里定死，用**官方品牌色板**：
-   主形 `#67C7FE → #3F77D8` 蓝色线性渐变，点缀 `#45D9E7` 青 / `#F2AF63` 橙（板来自官方实验包的
-   `icon.svg` 实拍，非臆造）。**彩色图标一律纯填充、无描边**，形制抄那两个官方样例：单渐变整体填充
-   （voice-input）或多色块面 + 渐变（agent-team）。本仓库活跃的 6 个插件（`dsh-model-seat` / `dsh-session-navigation` / `dsh-subagent-info` / `dsh-quick-phrases` /
-   `dsh-subagent-models` / `dsh-turn-status`）已按此补齐（`packages/*/icon.svg`）。
-9. **插件标题与描述的本地化走包内 `locale/<语言>.json`（官方 `readPluginMeta`），不是 README**：形状
-   `{ "meta": { "title": "…", "description": "…" } }`，放 `locale/en.json` + `locale/zh.json`。
-   宿主以 `<包名>/locale/en.json` 为**锚点**、扫**同目录**下所有 `<语言>.json`（文件名须匹配
-   `/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/`），拼成 `{ en: 回退, zh: … }` 交给客户端按当前语言挑
-   （官方 `resolveText`：先 `zh` 后 `en`）。**两条硬约束**：① `exports` 必须有
-   `"./locale/*.json": "./locale/*.json"`——资源解析走 **Node 内部 ESM 解析器**，缺这条会
-   `ERR_PACKAGE_PATH_NOT_EXPORTED`，而该错误被**当作"没有元数据"静默回退**到 `package.json` 的
-   `description`（现象：图标、开关、插件本身都正常，只有文案还是中英混排）；② `files` 必须有
-   `locale/*.json`。`package.json.description` 只写英文（回退 + npm 展示那一条）。缺 `locale/` 时
-   `title` 回退成**包名**、`description` 回退成 manifest 描述。本仓库活跃的 6 个插件（清单见上条 8）已按此补齐，
-   **注意**：官方 `README.i18n.yaml` +
-   `README.zh.md` 是它们仓库内的**文档双语配对记录**（供 `verify-translation-pairing` 脚本用），
-   与插件页显示的文案无关——别照着那个做。
-   **插件「详情」页同样由 `locale/<lang>.json` 的 `meta.detail` 指向包内 Markdown**（如 `docs/DETAIL.md` / `docs/DETAIL.zh.md`）：渲染完整 GFM，**可多张相对图片 + 分节说明**（官方"零或一张图"只是建议、非硬限制）；相对图片按「文档所在目录」解析（png/jpg/jpeg/gif/webp/avif/svg），而**原始 HTML（`<picture>`/`<img>`）一律被丢弃** ⇒ 详情文档只写纯 Markdown，别用 `<picture>` 做双主题。`files` 必须含 `docs`。
+8. **插件图标走 manifest 声明**（`package.json` 顶层 `icon`，相对 manifest 路径）：画布 36×36 网格、官方
+   品牌色板、**彩色图标纯填充无描边**、≤256 KiB、`files` 收录、失败回落到官方默认图标等细则见 skill
+   `ui-artwork.md`。本仓库 6 个活跃插件（`dsh-model-seat` / `dsh-session-navigation` /
+   `dsh-subagent-info` / `dsh-quick-phrases` / `dsh-subagent-models` / `dsh-turn-status`）均已配 `packages/*/icon.svg`。
+9. **插件标题/描述/详情页本地化走包内 `locale/<语言>.json`**（`meta.title` / `meta.description` / `meta.detail`），
+   不要写 README；形状、语言文件发现规则与 `meta.detail` 纯 Markdown 约束见 skill `workflow.md §8`、
+   `ui-artwork.md §3`。两条硬约束（缺了会**静默失败**）：① `exports` 必须含
+   `"./locale/*.json": "./locale/*.json"`——否则 `ERR_PACKAGE_PATH_NOT_EXPORTED` 被当成"没有元数据"
+   回退到 `package.json.description`（现象：图标、开关、插件都正常，只有文案中英混排）；
+   ② `files` 必须含 `locale/*.json` 与 `docs`；`package.json.description` 只写英文。
 10. **全屏 overlay（`shell.overlay` 槽）必须让出官方 Desktop 的窗口 chrome**：Windows 桌面壳走
     `titleBarOverlay`（高 40px），preload 在 `<html>` 上打 `data-windows-titlebar` 并把
     `--dsh-windows-titlebar-height` 设成 40px；这 40px 里浮着 preload 注入的 Desktop 菜单条
@@ -387,8 +352,6 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
     点名的做法（参考实现 = `RiskConfirmation.module.css`）是
     `className`（限宽 + `max-height: 100%`）+ `contentClassName`（`min-height: 0; overflow-y: auto;
 overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条常驻卡片底部，不随内容滚走）。
-    第三方插件用 `className` 覆盖宽度时必须**叠双类名提权**（如 `.dialog.dialog { width: min(560px, 100%) }`）：
-    官方 `.dialog` 与消费者类同为单类选择器时，插件 CSS 注入顺序不保证稳定，会退回官方的 380px。
     三条硬约束：① **`className` 里必须显式 `box-sizing: border-box`** —— 官方 `.dialog` 自带
     `padding: 0 0 24px` 且 DSH 没有全局 reset（官方 `Input` 的 wrapper 也是 content-box），
     content-box 下 `max-height: 100%` 只压内容盒、24px 下内边距加在外面 ⇒ 卡片比 `.root` 内边距盒
@@ -396,14 +359,21 @@ overscroll-behavior: contain`，唯一滚动区）+ `footer` 属性（动作条�
     `@supports (height: 100dvh) { max-height: calc(100dvh - 48px) }`**：它漏掉桌面壳顶部 40px
     窗口 chrome，而 `max-height: 100%` 相对 `.root` 内边距盒解析、已经把 clearance 算进去了。
     ③ 官方 `Modal` 的 `useModalLayer` 负责顶层焦点（Esc/Tab、`[data-modal-autofocus]` 初始焦点、关闭还原
-    触发元素，已卸载则退回下层弹窗）⇒ 嵌套确认框可直接用第二个官方 `Modal`；busy 时仍要自己把 `onClose`
-    换成 no-op。自建 probe 断言几何/滚动、嵌套焦点与列表行排版。
+    触发元素，已卸载则退回下层弹窗）⇒ **不要重复自绘焦点陷阱**；busy 时仍要自己把 `onClose` 换成 no-op。
+    自建 probe 断言几何/滚动与列表行排版。
 
 ### 禁止（旧风格，已废弃）
 
-- `--dsw-alias-border-l1`、`--dsw-alias-bg-card`、`--dsw-alias-accent-solid`、
-  `--dsw-alias-badge-bg`、`--dsw-alias-state-*`、`--dsw-font-*` 等旧 token
-- 16px/10px 圆角、带边框的 reset 按钮、硬编码 `#e6e6e6`/`#4d6bfe`/`#fff` 等颜色
+- 旧 token：`--dsw-alias-border-l1`、`--dsw-alias-bg-card`、`--dsw-alias-accent-solid`、
+  `--dsw-alias-badge-bg`、`--dsw-font-*` 等（`--dsw-alias-state-*` 是现行语义 token，不在禁用之列）
+- 带边框的 reset 按钮、硬编码 `#e6e6e6`/`#4d6bfe`/`#fff` 等颜色
+- 自造圆角档位（10px/14px/18px/24px 等局部数值）；**16px 是合法档位**（`--dsw-radius-lg`），
+  圆角尺度见 skill `ui-radius.md`
+- 插件共享依赖按官方分区：`engines.dsh` 与 `peerDependencies` 已在 6 个 `package.json` 声明
+  （与 `devDependencies` 同版本，整仓库一起升）
+- 其余样式硬规则（`:hover` 必须包 `@media (hover: hover)`、中性实线边框 `0.5px`、字重 ≤ 500、
+  正圆/胶囊配对 `corner-shape: round`、`title` 不作 tooltip）见 skill
+  `ui-styling.md` / `ui-ux.md` / `ui-icons.md` / `ui-responsive.md`
 
 ## 教训记录
 

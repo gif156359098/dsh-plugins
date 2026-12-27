@@ -20,6 +20,7 @@ import {
 import {
   IconCheckOutlineRegular,
   IconSlidersTwoOutlineRegular,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { effortIndex, type SeatT, type SeatTier, type SelectOutcome } from './types.js'
@@ -387,119 +388,131 @@ function EffortSliderView({ efforts, valueId, locked, tier, commit, t }: EffortS
   const stateText = t('effort.count', { index: activeIndex + 1, total: efforts.length })
 
   return (
-    <div
-      className={rootClass}
-      data-dsh-model-seat-effort=""
-      data-seat-tier={tier}
-      data-seat-state={stage}
-      data-locked={locked ? '' : undefined}
-      title={locked ? t('effort.locked') : undefined}
-      onPointerEnter={onEnter}
-      onPointerLeave={onLeave}
-      onFocus={() => setFocusOpen(true)}
-      onBlur={() => setFocusOpen(false)}
+    <Tooltip
+      label={t('effort.locked')}
+      disabled={!locked}
+      side="top"
+      delayMs={200}
+      maxWidth={280}
+      portal
     >
-      {tier === 'compact' ? (
-        <>
-          <button
-            ref={compactRef}
-            type="button"
-            className={css.compact}
-            data-seat-effort-compact=""
-            aria-haspopup="listbox"
-            aria-expanded={listOpen}
-            aria-label={t('effort.label')}
-            aria-disabled={locked || busy}
-            disabled={locked}
-            onClick={toggleList}
-          >
-            <IconSlidersTwoOutlineRegular size={14} aria-hidden="true" />
-          </button>
-          {popover}
-        </>
-      ) : (
-        <>
-          <div className={css.rail}>
-            <div
-              ref={trackRef}
-              className={css.track}
-              role="slider"
-              aria-orientation="horizontal"
-              aria-label={t('effort.label')}
-              aria-valuemin={0}
-              aria-valuemax={lastIndex}
-              aria-valuenow={activeIndex}
-              aria-valuetext={activeName}
-              aria-disabled={locked || busy}
-              tabIndex={locked || busy ? -1 : 0}
-              data-seat-effort-track=""
-              onKeyDown={onKeyDown}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerCancel}
-            >
-              <span className={css.trackBase} aria-hidden="true" />
-              <span className={css.trackFill} style={{ width: travel(ratio) }} aria-hidden="true" />
-              {efforts.map((effort, index) => (
-                <span
-                  key={effort.id}
-                  className={index === activeIndex ? `${css.tick} ${css.tickCurrent}` : css.tick}
-                  style={{ left: travel(index / lastIndex) }}
-                  aria-hidden="true"
-                />
-              ))}
-              {dragging && preview !== null && preview !== committedIndex && (
-                <span
-                  className={css.ghost}
-                  style={{ left: travel(committedIndex / lastIndex) }}
-                  aria-hidden="true"
-                />
-              )}
-              <span className={css.thumb} style={{ left: travel(ratio) }} aria-hidden="true" />
-            </div>
-            {popover}
-          </div>
-          <span className={css.count} data-seat-effort-count="">
-            {stateText}
-          </span>
-        </>
-      )}
-      {tier === 'compact' && listOpen && (
-        <div
-          ref={listRef}
-          className={css.list}
-          data-seat-effort-list=""
-          role="listbox"
-          aria-label={t('effort.label')}
-          onKeyDown={onListKeyDown}
-        >
-          {efforts.map((effort, index) => (
+      <div
+        className={rootClass}
+        data-dsh-model-seat-effort=""
+        data-seat-tier={tier}
+        data-seat-state={stage}
+        data-locked={locked ? '' : undefined}
+        onPointerEnter={onEnter}
+        onPointerLeave={onLeave}
+        onFocus={() => setFocusOpen(true)}
+        onBlur={() => setFocusOpen(false)}
+      >
+        {tier === 'compact' ? (
+          <>
             <button
-              key={effort.id}
+              ref={compactRef}
               type="button"
-              role="option"
-              aria-selected={index === activeIndex}
-              className={
-                index === activeIndex
-                  ? `${css.listOption} ${css.listOptionCurrent}`
-                  : css.listOption
-              }
-              data-seat-effort-option={effort.id}
-              onClick={() => choose(index)}
+              className={css.compact}
+              data-seat-effort-compact=""
+              aria-haspopup="listbox"
+              aria-expanded={listOpen}
+              aria-label={t('effort.label')}
+              aria-disabled={locked || busy}
+              disabled={locked}
+              onClick={toggleList}
             >
-              <span className={css.listOptionName}>{effort.name}</span>
-              {index === activeIndex && (
-                <IconCheckOutlineRegular
-                  size={12}
-                  aria-hidden="true"
-                  className={css.listOptionCheck}
-                />
-              )}
+              <IconSlidersTwoOutlineRegular size={14} aria-hidden="true" />
             </button>
-          ))}
-        </div>
-      )}
-    </div>
+            {popover}
+          </>
+        ) : (
+          <>
+            <div className={css.rail}>
+              <div
+                ref={trackRef}
+                className={css.track}
+                role="slider"
+                aria-orientation="horizontal"
+                aria-label={t('effort.label')}
+                aria-valuemin={0}
+                aria-valuemax={lastIndex}
+                aria-valuenow={activeIndex}
+                aria-valuetext={activeName}
+                aria-disabled={locked || busy}
+                tabIndex={locked || busy ? -1 : 0}
+                data-seat-effort-track=""
+                onKeyDown={onKeyDown}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerCancel}
+              >
+                <span className={css.trackBase} aria-hidden="true" />
+                <span
+                  className={css.trackFill}
+                  style={{ width: travel(ratio) }}
+                  aria-hidden="true"
+                />
+                {efforts.map((effort, index) => (
+                  <span
+                    key={effort.id}
+                    className={index === activeIndex ? `${css.tick} ${css.tickCurrent}` : css.tick}
+                    style={{ left: travel(index / lastIndex) }}
+                    aria-hidden="true"
+                  />
+                ))}
+                {dragging && preview !== null && preview !== committedIndex && (
+                  <span
+                    className={css.ghost}
+                    style={{ left: travel(committedIndex / lastIndex) }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={css.thumb} style={{ left: travel(ratio) }} aria-hidden="true" />
+              </div>
+              {popover}
+            </div>
+            <span className={css.count} data-seat-effort-count="">
+              {stateText}
+            </span>
+          </>
+        )}
+        {tier === 'compact' && listOpen && (
+          <div
+            ref={listRef}
+            className={css.list}
+            data-seat-effort-list=""
+            role="listbox"
+            aria-label={t('effort.label')}
+            onKeyDown={onListKeyDown}
+          >
+            {efforts.map((effort, index) => (
+              <button
+                key={effort.id}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                className={
+                  index === activeIndex
+                    ? `${css.listOption} ${css.listOptionCurrent}`
+                    : css.listOption
+                }
+                data-seat-effort-option={effort.id}
+                onClick={() => choose(index)}
+              >
+                <span className={css.listOptionName}>{effort.name}</span>
+                {index === activeIndex && (
+                  <IconCheckOutlineRegular
+                    size={12}
+                    aria-hidden="true"
+                    className={css.listOptionCheck}
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </Tooltip>
   )
 }

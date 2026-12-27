@@ -142,7 +142,6 @@ function TeamSwitchView(props: TeamSwitchProps & { enabled: boolean }) {
             checked={enabled}
             label={t('team.label')}
             disabled={locked || pending}
-            title={locked ? t('team.locked') : undefined}
             onChange={onChange}
           />
         </span>

@@ -15,7 +15,11 @@
  * 子节点增删，因此不会出现「角标出现/消失时图标横跳」的观感（2026-11-30 真机反馈）。
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button,
+  IconAgentPresetOutlineRegular,
+  Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { describeSession, type SyncState } from './config-api.js'
@@ -105,25 +109,26 @@ export function SyncIcon({
         : t('icon.globalDiff')
 
   return (
-    <Button
-      variant="toolbar"
-      className={styles.trigger}
-      aria-label={t('icon.label')}
-      title={title}
-      data-subagent-models-icon=""
-      // 角标由 CSS 伪元素渲染：只切换这个属性，子节点结构不变。
-      data-diff={state.sessionNeedsSync ? 'session' : 'global'}
-      onClick={() => {
-        // 目标交互：点击 = 手敲 `/` 打开官方命令面板，再用上下键选命令执行。
-        // 这样官方按 trigger span 收尾，草稿里不会残留任何命令文本。
-        focusComposerIfIdle()
-        const span = inputActions.captureInsertion()
-        if (openCommandPanel?.(span) === true) return
-        // 降级：宿主没有 inputTriggers（或会话未 retain）时退回插入命令文本。
-        inputActions.insertText('/subagent-models', span)
-      }}
-    >
-      <IconAgentPresetOutlineRegular size={16} />
-    </Button>
+    <Tooltip label={title} side="top" delayMs={300} maxWidth={280} portal>
+      <Button
+        variant="toolbar"
+        className={styles.trigger}
+        aria-label={t('icon.label')}
+        data-subagent-models-icon=""
+        // 角标由 CSS 伪元素渲染：只切换这个属性，子节点结构不变。
+        data-diff={state.sessionNeedsSync ? 'session' : 'global'}
+        onClick={() => {
+          // 目标交互：点击 = 手敲 `/` 打开官方命令面板，再用上下键选命令执行。
+          // 这样官方按 trigger span 收尾，草稿里不会残留任何命令文本。
+          focusComposerIfIdle()
+          const span = inputActions.captureInsertion()
+          if (openCommandPanel?.(span) === true) return
+          // 降级：宿主没有 inputTriggers（或会话未 retain）时退回插入命令文本。
+          inputActions.insertText('/subagent-models', span)
+        }}
+      >
+        <IconAgentPresetOutlineRegular size={16} />
+      </Button>
+    </Tooltip>
   )
 }
