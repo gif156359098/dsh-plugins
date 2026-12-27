@@ -7,7 +7,7 @@ DSH tools plugin powered by [FastSH](https://github.com/QwinkleTee/fastsh), regi
 - Shell: `fastsh_run`, `fastsh_batch` (parallel + DAG), `fastsh_session`
 - Files: read-only `fastfs_read` / `fastfs_grep` / `fastfs_glob` / `fastfs_stat`, write `fastfs_write` / `fastfs_edit` / `fastfs_patch`
 - Results: `result_put` / `result_get` / `result_page` / `result_release` (per-session isolation)
-- Discovery: `fastsh_discover` (core tools always loaded; others loaded on demand)
+- Discovery: `fastsh_discover` (all 15 tools registered by default; an on-demand mode keeps only 5 core tools and loads the rest through discovery)
 
 ## Settings
 
@@ -15,6 +15,9 @@ Plugin settings live on the `@sb156359098/dsh-fastsh` bundle page in the Plugins
 
 - `persistent` (default on): keep a resident `fastsh.exe` process; when off, each call starts `fastsh.exe` and shuts it down after the call completes.
 - `fastshPath`: advanced override forcing a specific `fastsh.exe` (leave empty to use the bundled/upgraded FastSH).
+- `discoveryMode`: `eager` (default, registers all 15 tools at startup) or `on-demand` (only 5 core tools are resident; the rest are loaded through `fastsh_discover`).
+- `timeoutMs`: default per-call timeout in milliseconds.
+- `replaceOfficialTools` (default off): when on, FastSH is healthy, and the agent runs in PTC mode, hides the 8 equivalent official tools (`pwsh`, `bash`, `read`, `write`, `edit`, `apply_patch`, `grep`, `glob`) per agent and rewrites their official guidance in memory to prefer the FastSH tools. `read_image`, `web_*`, `subagent`, `todo_write`, `skill`, and all other official or third-party tools are preserved. Turning the switch off, an unhealthy FastSH, native mode, or disabling/uninstalling the plugin restores the official tools and original guidance automatically, without modifying official presets or files.
 
 ## Bundled FastSH and standalone upgrades
 

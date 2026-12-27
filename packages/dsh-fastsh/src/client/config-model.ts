@@ -4,15 +4,18 @@ export interface FastshConfig {
   readonly persistent?: boolean
   readonly fastshPath?: string
   readonly discoveryMode?: string
+  readonly replaceOfficialTools?: boolean
   readonly timeoutMs?: number
 }
 
-export type FastshField = 'persistent' | 'fastshPath' | 'discoveryMode' | 'timeoutMs'
+export type FastshField =
+  'persistent' | 'fastshPath' | 'discoveryMode' | 'replaceOfficialTools' | 'timeoutMs'
 export type ConfigStatus = '' | 'saving' | 'saved' | 'error'
 
 export const DEFAULT_PERSISTENT = true
 export const DEFAULT_FASTSH_PATH = ''
-export const DEFAULT_DISCOVERY_MODE: DiscoveryMode = 'on-demand'
+export const DEFAULT_DISCOVERY_MODE: DiscoveryMode = 'eager'
+export const DEFAULT_REPLACE_OFFICIAL_TOOLS = false
 export const DEFAULT_TIMEOUT_MS = 60000
 export const MIN_TIMEOUT_MS = 1000
 export const MAX_TIMEOUT_MS = 1800000
@@ -43,6 +46,7 @@ export interface FastshConfigValues {
   persistent: boolean
   fastshPath: string
   discoveryMode: DiscoveryMode
+  replaceOfficialTools: boolean
   timeoutMs: number
 }
 
@@ -63,12 +67,19 @@ export interface FastshConfigModel {
   setPersistent(value: boolean): void
   setText(field: 'fastshPath' | 'timeoutMs', text: string): void
   setDiscoveryMode(value: DiscoveryMode): void
+  setReplaceOfficialTools(value: boolean): void
   reset(field: FastshField): void
   save(): Promise<void>
   discard(): void
 }
 
-const FIELDS: readonly FastshField[] = ['persistent', 'fastshPath', 'discoveryMode', 'timeoutMs']
+const FIELDS: readonly FastshField[] = [
+  'persistent',
+  'fastshPath',
+  'discoveryMode',
+  'replaceOfficialTools',
+  'timeoutMs',
+]
 
 const CLEAR = Symbol('clear')
 
@@ -87,7 +98,14 @@ function readPath(value: FastshConfig): string {
 }
 
 function readMode(value: FastshConfig): DiscoveryMode {
-  return value.discoveryMode === 'eager' ? 'eager' : DEFAULT_DISCOVERY_MODE
+  if (value.discoveryMode === 'on-demand' || value.discoveryMode === 'eager') {
+    return value.discoveryMode
+  }
+  return DEFAULT_DISCOVERY_MODE
+}
+
+function readReplaceOfficialTools(value: FastshConfig): boolean {
+  return value.replaceOfficialTools === true
 }
 
 function readTimeout(value: FastshConfig): number {
@@ -132,8 +150,10 @@ export function createConfigModel(scope: SettingsScopeLike): FastshConfigModel {
         continue
       }
       if (next === undefined) continue
-      if (field === 'persistent') {
-        if (typeof next === 'boolean' && next !== readPersistent(value)) {
+      if (field === 'persistent' || field === 'replaceOfficialTools') {
+        const current =
+          field === 'persistent' ? readPersistent(value) : readReplaceOfficialTools(value)
+        if (typeof next === 'boolean' && next !== current) {
           ops.push({ op: 'set', path: [field], value: next })
         }
       } else if (field === 'fastshPath') {
@@ -172,6 +192,7 @@ export function createConfigModel(scope: SettingsScopeLike): FastshConfigModel {
       return next as T
     }
     const persistent = pick<boolean>('persistent', readPersistent)
+    const replaceOfficialTools = pick<boolean>('replaceOfficialTools', readReplaceOfficialTools)
     const fastshPathStaged = staged.get('fastshPath')
     const fastshPath =
       typeof fastshPathStaged === 'string'
@@ -191,7 +212,7 @@ export function createConfigModel(scope: SettingsScopeLike): FastshConfigModel {
     return {
       ready: s.status === 'ready',
       writable: s.writable,
-      values: { persistent, fastshPath, discoveryMode, timeoutMs },
+      values: { persistent, fastshPath, discoveryMode, replaceOfficialTools, timeoutMs },
       texts: { fastshPath, timeoutMs: timeoutText },
       overridden,
       invalid: { timeoutMs: parseTimeout(timeoutText) === undefined },
@@ -234,6 +255,7 @@ export function createConfigModel(scope: SettingsScopeLike): FastshConfigModel {
     setPersistent: (value) => stage('persistent', value),
     setText: (field, text) => stage(field, text),
     setDiscoveryMode: (value) => stage('discoveryMode', value),
+    setReplaceOfficialTools: (value) => stage('replaceOfficialTools', value),
     reset: (field) => {
       const s = scope.getSnapshot()
       if (stored(objectOf(s.user), field)) stage(field, CLEAR)

@@ -11,6 +11,7 @@ function configOf(
   overrides: {
     persistent?: boolean
     discoveryMode?: string
+    replaceOfficialTools?: boolean
     timeoutMs?: number
     fastshPath?: string
   } = {},
@@ -18,7 +19,8 @@ function configOf(
   return {
     persistent: field(overrides.persistent ?? true),
     fastshPath: field(overrides.fastshPath ?? ''),
-    discoveryMode: field(overrides.discoveryMode ?? 'on-demand'),
+    discoveryMode: field(overrides.discoveryMode ?? 'eager'),
+    replaceOfficialTools: field(overrides.replaceOfficialTools ?? false),
     timeoutMs: field(overrides.timeoutMs ?? 60000),
   }
 }
@@ -31,27 +33,27 @@ describe('host 入口', () => {
     expect(Config).toBeDefined()
   })
 
-  it('默认 on-demand：只全局注册 5 个核心工具', () => {
+  it('默认 eager：启动时全局注册全部工具', () => {
     const host = createFakeHostCtx()
     apply(host.ctx, configOf())
-    expect([...host.global.keys()].sort()).toEqual([...CORE_TOOLS].sort())
-    expect(host.global.size).toBe(5)
-    for (const name of ON_DEMAND_TOOLS) expect(host.global.has(name)).toBe(false)
-    host.dispose()
-  })
-
-  it('eager：启动时全局注册全部工具', () => {
-    const host = createFakeHostCtx()
-    apply(host.ctx, configOf({ discoveryMode: 'eager' }))
     const expected = [...CORE_TOOLS, ...ON_DEMAND_TOOLS].sort()
     expect([...host.global.keys()].sort()).toEqual(expected)
     expect(host.global.size).toBe(15)
     host.dispose()
   })
 
+  it('on-demand：只全局注册 5 个核心工具', () => {
+    const host = createFakeHostCtx()
+    apply(host.ctx, configOf({ discoveryMode: 'on-demand' }))
+    expect([...host.global.keys()].sort()).toEqual([...CORE_TOOLS].sort())
+    expect(host.global.size).toBe(5)
+    for (const name of ON_DEMAND_TOOLS) expect(host.global.has(name)).toBe(false)
+    host.dispose()
+  })
+
   it('每个工具注册都挂在 ctx.effect 上，卸载时全部注销', () => {
     const host = createFakeHostCtx()
-    apply(host.ctx, configOf({ discoveryMode: 'eager' }))
+    apply(host.ctx, configOf())
     // 15 个工具注册 effect + 1 个 runtime 清理 effect
     expect(host.effects).toBe(16)
     host.dispose()
@@ -60,7 +62,7 @@ describe('host 入口', () => {
 
   it('订阅 agent/disposed（global）并在 agent 销毁时释放其按需 scope', async () => {
     const host = createFakeHostCtx()
-    apply(host.ctx, configOf())
+    apply(host.ctx, configOf({ discoveryMode: 'on-demand' }))
     const subscription = host.events.find((event) => event.name === 'agent/disposed')
     expect(subscription).toBeDefined()
     expect(subscription?.options).toEqual({ global: true })
@@ -87,7 +89,7 @@ describe('host 入口', () => {
 
   it('插件卸载时同时释放按需 scope', async () => {
     const host = createFakeHostCtx()
-    apply(host.ctx, configOf())
+    apply(host.ctx, configOf({ discoveryMode: 'on-demand' }))
     const discover = host.global.get('fastsh_discover')!
     const execute = discover.execute as unknown as (
       a: unknown,

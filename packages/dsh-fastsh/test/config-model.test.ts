@@ -25,11 +25,18 @@ function createFakeScope(
     value: initial.value ?? {
       persistent: true,
       fastshPath: '',
-      discoveryMode: 'on-demand',
+      discoveryMode: 'eager',
+      replaceOfficialTools: false,
       timeoutMs: 60000,
     },
     user: initial.user ?? {},
-    base: { persistent: true, fastshPath: '', discoveryMode: 'on-demand', timeoutMs: 60000 },
+    base: {
+      persistent: true,
+      fastshPath: '',
+      discoveryMode: 'eager',
+      replaceOfficialTools: false,
+      timeoutMs: 60000,
+    },
     writable: initial.writable ?? true,
     revision: initial.revision ?? 7,
   }
@@ -83,7 +90,8 @@ describe('createConfigModel', () => {
     expect(snap.values).toEqual({
       persistent: true,
       fastshPath: '',
-      discoveryMode: 'on-demand',
+      discoveryMode: 'eager',
+      replaceOfficialTools: false,
       timeoutMs: 60000,
     })
     expect(snap.texts).toEqual({ fastshPath: '', timeoutMs: '60000' })
@@ -133,21 +141,27 @@ describe('createConfigModel', () => {
   it('discoveryMode 与 fastshPath 暂存并提交', async () => {
     const scope = createFakeScope()
     const model = createConfigModel(scope)
-    model.setDiscoveryMode('eager')
+    model.setDiscoveryMode('on-demand')
     model.setText('fastshPath', 'C:\\tools\\fastsh.exe')
-    expect(model.getSnapshot().values.discoveryMode).toBe('eager')
+    expect(model.getSnapshot().values.discoveryMode).toBe('on-demand')
     expect(model.getSnapshot().texts.fastshPath).toBe('C:\\tools\\fastsh.exe')
     await model.save()
     expect(scope.ops[0].ops).toEqual([
       { op: 'set', path: ['fastshPath'], value: 'C:\\tools\\fastsh.exe' },
-      { op: 'set', path: ['discoveryMode'], value: 'eager' },
+      { op: 'set', path: ['discoveryMode'], value: 'on-demand' },
     ])
   })
 
   it('reset 已覆盖字段生成 unset，未覆盖字段仅清暂存', async () => {
     const scope = createFakeScope({
       user: { timeoutMs: 5000 },
-      value: { persistent: true, fastshPath: '', discoveryMode: 'on-demand', timeoutMs: 5000 },
+      value: {
+        persistent: true,
+        fastshPath: '',
+        discoveryMode: 'eager',
+        replaceOfficialTools: false,
+        timeoutMs: 5000,
+      },
     })
     const model = createConfigModel(scope)
     expect(model.getSnapshot().overridden.timeoutMs).toBe(true)
@@ -162,6 +176,17 @@ describe('createConfigModel', () => {
     model2.reset('fastshPath')
     expect(model2.getSnapshot().texts.fastshPath).toBe('')
     expect(model2.getSnapshot().dirty).toBe(false)
+  })
+
+  it('replaceOfficialTools 开关暂存并提交 set 操作', async () => {
+    const scope = createFakeScope()
+    const model = createConfigModel(scope)
+    model.setReplaceOfficialTools(true)
+    expect(model.getSnapshot().values.replaceOfficialTools).toBe(true)
+    expect(model.getSnapshot().dirty).toBe(true)
+    await model.save()
+    expect(scope.ops[0].ops).toEqual([{ op: 'set', path: ['replaceOfficialTools'], value: true }])
+    expect(model.getSnapshot().dirty).toBe(false)
   })
 
   it('mutate 被拒绝时保留暂存并报 error；discard 丢弃暂存', async () => {

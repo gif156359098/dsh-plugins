@@ -21,11 +21,18 @@ function createFakeScope(options: FakeScopeOptions = {}) {
     value: options.value ?? {
       persistent: true,
       fastshPath: '',
-      discoveryMode: 'on-demand',
+      discoveryMode: 'eager',
+      replaceOfficialTools: false,
       timeoutMs: 60000,
     },
     user: options.user ?? {},
-    base: { persistent: true, fastshPath: '', discoveryMode: 'on-demand', timeoutMs: 60000 },
+    base: {
+      persistent: true,
+      fastshPath: '',
+      discoveryMode: 'eager',
+      replaceOfficialTools: false,
+      timeoutMs: 60000,
+    },
     writable: options.writable ?? true,
     revision: options.revision ?? 7,
   }
@@ -101,13 +108,14 @@ afterEach(() => {
 })
 
 describe('ConfigCard', () => {
-  it('渲染四个配置项与默认值', async () => {
+  it('渲染五个配置项与默认值', async () => {
     const scope = createFakeScope()
     const host = renderCard(scope)
     await waitForForm(host)
-    const toggle = host.querySelector('[role="switch"]') as HTMLButtonElement
-    expect(toggle).toBeTruthy()
-    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    const toggles = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
+    expect(toggles).toHaveLength(2)
+    expect(toggles[0].getAttribute('aria-checked')).toBe('true')
+    expect(toggles[1].getAttribute('aria-checked')).toBe('false')
     expect((host.querySelector('#dsh-fastsh-path') as HTMLInputElement).value).toBe('')
     expect((host.querySelector('#dsh-fastsh-timeout') as HTMLInputElement).value).toBe('60000')
     const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
@@ -115,9 +123,27 @@ describe('ConfigCard', () => {
       'config.discoveryModeOnDemand',
       'config.discoveryModeEager',
     ])
-    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
-    expect(tabs[1].getAttribute('aria-selected')).toBe('false')
+    expect(tabs[0].getAttribute('aria-selected')).toBe('false')
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true')
     expect(saveButton(host)?.disabled).toBe(true)
+  })
+
+  it('开启替换官方同类工具后保存 set 操作', async () => {
+    const scope = createFakeScope({ revision: 12 })
+    const host = renderCard(scope)
+    await waitForForm(host)
+    const toggles = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
+    toggles[1].click()
+    await vi.waitFor(() => {
+      expect(toggles[1].getAttribute('aria-checked')).toBe('true')
+      expect(saveButton(host)?.disabled).toBe(false)
+    })
+    saveButton(host)!.click()
+    await vi.waitFor(() => {
+      expect(scope.ops).toHaveLength(1)
+    })
+    expect(scope.ops[0].revision).toBe(12)
+    expect(scope.ops[0].ops).toEqual([{ op: 'set', path: ['replaceOfficialTools'], value: true }])
   })
 
   it('切换常驻开关后 dirty，保存提交单个 set 操作并带 revision', async () => {
@@ -150,12 +176,12 @@ describe('ConfigCard', () => {
     await vi.waitFor(() => {
       expect(saveButton(host)?.disabled).toBe(false)
     })
-    ;(host.querySelector('#dsh-fastsh-discovery-mode-eager') as HTMLButtonElement).click()
+    ;(host.querySelector('#dsh-fastsh-discovery-mode-on-demand') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       expect(
-        (host.querySelector('#dsh-fastsh-discovery-mode-eager') as HTMLButtonElement).getAttribute(
-          'aria-selected',
-        ),
+        (
+          host.querySelector('#dsh-fastsh-discovery-mode-on-demand') as HTMLButtonElement
+        ).getAttribute('aria-selected'),
       ).toBe('true')
     })
     saveButton(host)!.click()
@@ -164,7 +190,7 @@ describe('ConfigCard', () => {
     })
     expect(scope.ops[0].ops).toEqual([
       { op: 'set', path: ['fastshPath'], value: 'C:\\tools\\fastsh.exe' },
-      { op: 'set', path: ['discoveryMode'], value: 'eager' },
+      { op: 'set', path: ['discoveryMode'], value: 'on-demand' },
     ])
   })
 
@@ -196,10 +222,12 @@ describe('ConfigCard', () => {
     const host = renderCard(scope)
     await waitForForm(host)
     expect(host.textContent).toContain('config.readOnly')
-    expect((host.querySelector('[role="switch"]') as HTMLButtonElement).disabled).toBe(true)
+    const switches = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
+    expect(switches).toHaveLength(2)
+    for (const toggle of switches) expect(toggle.disabled).toBe(true)
     expect((host.querySelector('#dsh-fastsh-path') as HTMLInputElement).disabled).toBe(true)
     expect(
-      (host.querySelector('#dsh-fastsh-discovery-mode-eager') as HTMLButtonElement).disabled,
+      (host.querySelector('#dsh-fastsh-discovery-mode-on-demand') as HTMLButtonElement).disabled,
     ).toBe(true)
     expect(saveButton(host)?.disabled).toBe(true)
   })

@@ -191,7 +191,8 @@ export function createMockRuntime(options: MockRuntimeOptions): MockRuntime {
       return {
         persistent: options.persistent !== false,
         fastshPath: '',
-        discoveryMode: 'on-demand' as const,
+        discoveryMode: 'eager' as const,
+        replaceOfficialTools: false,
         timeoutMs: options.timeoutMs ?? 60000,
       }
     },

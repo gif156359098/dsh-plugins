@@ -7,7 +7,7 @@
 - Shell：`fastsh_run`、`fastsh_batch`（并行 + DAG）、`fastsh_session`
 - 文件：只读 `fastfs_read` / `fastfs_grep` / `fastfs_glob` / `fastfs_stat`，写入 `fastfs_write` / `fastfs_edit` / `fastfs_patch`
 - 结果：`result_put` / `result_get` / `result_page` / `result_release`（按会话隔离）
-- 发现：`fastsh_discover`（核心工具常驻，其余按需加载）
+- 发现：`fastsh_discover`（默认 15 个工具全部注册；可切换为按需模式，仅常驻 5 个核心工具）
 
 ## 配置
 
@@ -15,6 +15,9 @@
 
 - `persistent`（默认开启）：常驻 `fastsh.exe` 进程；关闭时每次调用启动 `fastsh.exe`，执行完成后自动关闭。
 - `fastshPath`：高级覆盖，强制使用指定 `fastsh.exe`（留空时使用内置/已升级的 FastSH）。
+- `discoveryMode`：`eager`（默认，启动时注册全部 15 个工具）或 `on-demand`（仅常驻 5 个核心工具，其余通过 `fastsh_discover` 按需加载）。
+- `timeoutMs`：单次调用默认超时（毫秒）。
+- `replaceOfficialTools`（默认关闭）：开启后在 FastSH 健康且处于 PTC 模式时，按 agent 隐藏已被完整替代的 8 个官方同类工具（`pwsh`、`bash`、`read`、`write`、`edit`、`apply_patch`、`grep`、`glob`），并在内存中改写官方工具引导语为优先使用 FastSH 工具；`read_image`、`web_*`、`subagent`、`todo_write`、`skill` 等其它官方与第三方工具全部保留。关闭开关、FastSH 不可用、native 模式或插件卸载/禁用时自动恢复官方工具与原文，无需修改官方预设或文件。
 
 ## 内置 FastSH 与独立升级
 

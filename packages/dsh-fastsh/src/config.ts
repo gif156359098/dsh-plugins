@@ -12,7 +12,7 @@ export type DiscoveryMode = 'on-demand' | 'eager'
 export const DEFAULT_TIMEOUT_MS = 60000
 export const MIN_TIMEOUT_MS = 1000
 export const MAX_TIMEOUT_MS = 1800000
-export const DEFAULT_DISCOVERY_MODE: DiscoveryMode = 'on-demand'
+export const DEFAULT_DISCOVERY_MODE: DiscoveryMode = 'eager'
 
 export const Config = z.object({
   persistent: markVolatile(
@@ -34,9 +34,17 @@ export const Config = z.object({
   discoveryMode: markVolatile(
     z
       .union(['on-demand', 'eager'])
-      .default('on-demand')
+      .default('eager')
       .description(
-        'on-demand registers only the core tools and loads the rest through fastsh_discover; eager registers every tool at startup.',
+        'eager (default) registers every dsh-fastsh tool at startup so FastSH can replace the official tools; on-demand registers only the core tools and loads the rest through fastsh_discover.',
+      ),
+  ),
+  replaceOfficialTools: markVolatile(
+    z
+      .boolean()
+      .default(false)
+      .description(
+        'When on, PTC agents with a healthy FastSH hide the equivalent official tools (pwsh, bash, read, write, edit, apply_patch, grep, glob) and rewrite their prompt guidance to the dsh-fastsh equivalents. Other tools such as read_image and third-party plugins stay visible; turning this off or unloading the plugin restores the official tools.',
       ),
   ),
   timeoutMs: markVolatile(
@@ -53,6 +61,7 @@ export interface FastshConfig {
   persistent: Volatile<boolean | undefined>
   fastshPath: Volatile<string | undefined>
   discoveryMode: Volatile<string | undefined>
+  replaceOfficialTools: Volatile<boolean | undefined>
   timeoutMs: Volatile<number | undefined>
 }
 
@@ -60,17 +69,18 @@ export interface ResolvedSettings {
   persistent: boolean
   fastshPath: string
   discoveryMode: DiscoveryMode
+  replaceOfficialTools: boolean
   timeoutMs: number
 }
 
 export function readSettings(config: FastshConfig | undefined): ResolvedSettings {
   const persistent = readBooleanField(config?.persistent, true)
   const fastshPath = readStringField(config?.fastshPath, '').trim()
+  const rawMode = readStringField(config?.discoveryMode, DEFAULT_DISCOVERY_MODE)
   const discoveryMode: DiscoveryMode =
-    readStringField(config?.discoveryMode, DEFAULT_DISCOVERY_MODE) === 'eager'
-      ? 'eager'
-      : 'on-demand'
+    rawMode === 'on-demand' || rawMode === 'eager' ? rawMode : DEFAULT_DISCOVERY_MODE
+  const replaceOfficialTools = readBooleanField(config?.replaceOfficialTools, false)
   const rawTimeout = readNumberField(config?.timeoutMs, DEFAULT_TIMEOUT_MS)
   const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Math.floor(rawTimeout)))
-  return { persistent, fastshPath, discoveryMode, timeoutMs }
+  return { persistent, fastshPath, discoveryMode, replaceOfficialTools, timeoutMs }
 }

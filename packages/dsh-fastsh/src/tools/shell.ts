@@ -74,6 +74,10 @@ function renderShellRun(data: ShellRunData): string {
 function createRunTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastsh_run',
+    guidance: {
+      order: 'TOOL_BASH',
+      text: 'Prefer fastsh_run over pwsh or bash for shell commands — it runs through the FastSH engine with fast built-ins (rg, grep, fd, slice, outline, awk, jq, sed, diff, wc, sort). Use fastsh_batch for parallel or DAG commands and fastsh_session for long-running interactive jobs.',
+    },
     description:
       'Run a POSIX/bash command through the FastSH engine (fast built-ins: rg, grep, fd, slice, outline, awk, jq, sed, diff, wc, sort; any Windows program also works). Returns a structured Outcome: non-zero exit codes are reported as ok:true with exitCode, while timeouts return E_TIMEOUT with partial stdout/stderr. Large output is stored in the session result store and returned as resultRef (read it with result_page). Use fastsh_batch for parallel/DAG commands and fastsh_session for long-running interactive jobs.',
     parameters: {
@@ -345,6 +349,10 @@ function batchDepth(jobs: readonly BatchJobInput[]): number {
 function createBatchTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastsh_batch',
+    guidance: {
+      order: 'TOOL_BASH',
+      text: 'Use fastsh_batch instead of repeated fastsh_run calls when running multiple independent commands in parallel or a DAG (jobs with after/after_any and $OUT_<id> / $FILE_<id>).',
+    },
     description:
       'Run multiple commands in parallel (cmds) or as a DAG (jobs with id/after/after_any and $OUT_<id> / $FILE_<id> data passing) through FastSH. Provide exactly one of cmds or jobs. Returns structured per-job results; failures are reported in the data (ok:false per job) rather than thrown. Long batch output is stored as resultRef for result_page.',
     parameters: {
@@ -579,6 +587,10 @@ function renderSession(data: SessionData): string {
 function createSessionTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastsh_session',
+    guidance: {
+      order: 'TOOL_PTY',
+      text: 'Use fastsh_session to start, read, write, or kill long-running interactive processes (dev servers, REPLs) instead of blocking fastsh_run.',
+    },
     description:
       'Manage long-running background processes through FastSH sessions: action start/read/write/kill/list. Requires persistent mode (when persistent is off every call is a short-lived fastsh.exe). read/write can wait with waitFor (regex, port:<N>, or @exit) and timeoutMs (max 170000).',
     parameters: {

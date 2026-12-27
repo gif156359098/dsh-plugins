@@ -17,9 +17,12 @@ export const zh = {
     '留空则优先使用内置或已升级的 FastSH（2.0.1 及以上）；填写后强制使用该 fastsh.exe。',
   'config.discoveryMode': '工具发现模式',
   'config.discoveryModeHint':
-    '按需模式只注册核心工具，其余工具由 fastsh_discover 加载；全部注册模式在启动时注册所有工具（重启插件后生效）。',
+    '默认全部注册：启动时注册所有 FastSH 工具，便于与官方工具竞争或被替换；按需模式只注册核心工具，其余由 fastsh_discover 加载（重启插件后生效）。',
   'config.discoveryModeOnDemand': '按需加载',
   'config.discoveryModeEager': '全部注册',
+  'config.replaceOfficialTools': '替换官方同类工具',
+  'config.replaceOfficialToolsHint':
+    '开启后，对 PTC 模式且 FastSH 可用的会话，隐藏官方 pwsh/bash/read/write/edit/apply_patch/grep/glob 并在内存中把其提示词改写为 FastSH 对应工具；保留 read_image、web、subagent 等其它工具与第三方插件工具。关闭开关或卸载插件后自动恢复官方工具。',
   'config.timeoutMs': '默认超时（毫秒）',
   'config.timeoutMsHint': '命令默认超时时间，范围 1000–1800000 毫秒。',
   'config.timeoutMsInvalid': '需为 1000–1800000 的整数',
@@ -84,9 +87,12 @@ export const en = {
     'Leave empty to prefer the bundled or upgraded FastSH (2.0.1 or newer); set a path to force that fastsh.exe.',
   'config.discoveryMode': 'Tool discovery mode',
   'config.discoveryModeHint':
-    'On-demand registers only the core tools and loads the rest through fastsh_discover; eager registers every tool at startup (takes effect after the plugin reloads).',
+    'Eager (default) registers every FastSH tool at startup so it can compete with or replace the official tools; on-demand registers only the core tools and loads the rest through fastsh_discover (takes effect after the plugin reloads).',
   'config.discoveryModeOnDemand': 'On demand',
   'config.discoveryModeEager': 'Eager',
+  'config.replaceOfficialTools': 'Replace equivalent official tools',
+  'config.replaceOfficialToolsHint':
+    'When on, PTC sessions with a healthy FastSH hide the official pwsh/bash/read/write/edit/apply_patch/grep/glob tools and rewrite their prompt guidance in memory to the dsh-fastsh equivalents. Other tools such as read_image, web, subagent, and third-party plugin tools stay visible. Turning the switch off or unloading the plugin restores the official tools.',
   'config.timeoutMs': 'Default timeout (ms)',
   'config.timeoutMsHint': 'Default command timeout, from 1000 to 1800000 milliseconds.',
   'config.timeoutMsInvalid': 'Must be an integer between 1000 and 1800000',

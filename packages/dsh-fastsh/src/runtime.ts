@@ -74,6 +74,8 @@ export class FastshRuntime {
   readonly engine: EngineManager
   private readonly pool: WorkerPool
   private readonly versionCache = new Map<string, string>()
+  private healthCache: { at: number; ok: boolean } | undefined
+  private healthInFlight: Promise<boolean> | undefined
   private disposed = false
 
   constructor(
@@ -98,6 +100,7 @@ export class FastshRuntime {
   async drainWorkers(): Promise<void> {
     await this.pool.drain()
     this.versionCache.clear()
+    this.healthCache = undefined
     this.currentVersion = undefined
   }
 
@@ -141,6 +144,35 @@ export class FastshRuntime {
     this.versionCache.set(exePath, output)
     this.currentVersion = output
     return exePath
+  }
+
+  /**
+   * 健康检查（供官方工具替换门控用）：解析并校验 fastsh.exe 存在且版本兼容。
+   * 结果短暂缓存并合并并发探测，避免每次 prompt 组装/agent 步骤都拉起 --version。
+   */
+  async isHealthy(): Promise<boolean> {
+    if (this.disposed) return false
+    const now = Date.now()
+    if (this.healthCache !== undefined && now - this.healthCache.at < 5000) {
+      return this.healthCache.ok
+    }
+    if (this.healthInFlight !== undefined) return this.healthInFlight
+    const probe = (async (): Promise<boolean> => {
+      try {
+        await this.resolveExe()
+        return true
+      } catch {
+        return false
+      }
+    })()
+    this.healthInFlight = probe
+    try {
+      const ok = await probe
+      if (!this.disposed) this.healthCache = { at: Date.now(), ok }
+      return ok
+    } finally {
+      if (this.healthInFlight === probe) this.healthInFlight = undefined
+    }
   }
 
   async execInfo(exec: ToolRunContext): Promise<ExecInfo> {
@@ -255,6 +287,7 @@ export class FastshRuntime {
   async close(): Promise<void> {
     if (this.disposed) return
     this.disposed = true
+    this.healthCache = undefined
     await this.pool.closeAll()
     this.results.dispose()
   }

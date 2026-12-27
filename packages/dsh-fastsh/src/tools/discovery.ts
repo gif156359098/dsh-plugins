@@ -107,6 +107,10 @@ export function createDiscovery(
 
   const tool = defineTool({
     name: 'fastsh_discover',
+    guidance: {
+      order: 'TOOL_BASH',
+      text: 'When a dsh-fastsh tool you need is not in the SDK, call fastsh_discover with group names (shell_session, fs_search, fs_write, result_full) or tool names to load it for this agent from the next model step.',
+    },
     description:
       'Discover and load additional dsh-fastsh tools for this agent on demand. Pass one or more targets: a group name (' +
       GROUP_NAMES.map((name) => `'${name}' (${TOOL_GROUPS[name].join(', ')})`).join(', ') +

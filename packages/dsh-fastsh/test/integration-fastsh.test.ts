@@ -25,6 +25,7 @@ function configOf(options: { persistent?: boolean; fastshPath: string }): Fastsh
     persistent: field(options.persistent ?? true),
     fastshPath: field(options.fastshPath),
     discoveryMode: field('eager'),
+    replaceOfficialTools: field(false),
     timeoutMs: field(30000),
   }
 }

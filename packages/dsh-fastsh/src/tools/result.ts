@@ -79,6 +79,10 @@ function renderRelease(data: ResultReleaseData): string {
 export function createResultPutTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'result_put',
+    guidance: {
+      order: 'TOOL_READ',
+      text: 'Use result_put to store large text and get a res_<hex> handle; page it with result_page instead of keeping it inline in context.',
+    },
     description:
       'Store text in the session-scoped result store and return a res_<hex> handle. Large outputs (logs, command results, search dumps) can be put here and paged later with result_page instead of keeping them inline in context. TTL 30 minutes, LRU 128 MB per session.',
     parameters: {
@@ -123,6 +127,10 @@ export function createResultGetTool(rt: FastshRuntime): ToolDefinition {
 export function createResultPageTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'result_page',
+    guidance: {
+      order: 'TOOL_READ',
+      text: 'Use result_page to read large outputs returned as resultRef handles (or res_<hex> handles), paging with offsetLine/limitLines/filterRegex/maxBytes instead of re-running the command.',
+    },
     description:
       'Page through a stored result by line offset. Supports limitLines, filterRegex (keep lines matching a regex; matchCount reports total matches) and maxBytes (cap page size). Returns text, nextOffsetLine and hasMore.',
     parameters: {

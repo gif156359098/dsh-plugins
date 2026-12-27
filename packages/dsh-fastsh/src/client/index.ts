@@ -20,6 +20,7 @@ export function apply(ctx: ClientContext): void {
     persistent?: boolean
     fastshPath?: string
     discoveryMode?: string
+    replaceOfficialTools?: boolean
     timeoutMs?: number
   }>(SETTINGS_NAMESPACE)
 

@@ -127,6 +127,10 @@ function renderRead(data: ReadData): string {
 function createReadTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastfs_read',
+    guidance: {
+      order: 'TOOL_READ',
+      text: 'Prefer fastfs_read over read or shell commands like cat, sed, head, or tail to inspect text files; use startLine/endLine/maxLines and outline for large files.',
+    },
     description:
       'Read a file inside the workspace through FastSH slice (line-numbered ranges) or outline (symbol outline). Returns structured lines with total line count and the file sha256 etag usable as expectedEtag for fastfs_edit/fastfs_patch/fastfs_write.',
     parameters: {
@@ -300,6 +304,10 @@ function renderGrep(data: GrepData): string {
 function createGrepTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastfs_grep',
+    guidance: {
+      order: 'TOOL_GREP',
+      text: 'Prefer fastfs_grep over grep, rg, or shell grep to search file contents.',
+    },
     description:
       'Search file contents with the FastSH built-in ripgrep. Returns structured matches {file, line, text}. Supports case-insensitive and fixed-string search, a glob filter, and a result cap.',
     parameters: {
@@ -390,6 +398,10 @@ function renderGlob(data: GlobData): string {
 function createGlobTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastfs_glob',
+    guidance: {
+      order: 'TOOL_GLOB',
+      text: 'Prefer fastfs_glob over glob or shell find to discover files by path pattern.',
+    },
     description:
       'Find files by glob pattern with the FastSH built-in fd. Returns structured file paths relative to the session cwd (or absolute when outside it).',
     parameters: {
@@ -486,6 +498,10 @@ function renderStat(data: StatData): string {
 function createStatTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastfs_stat',
+    guidance: {
+      order: 'TOOL_READ',
+      text: 'Use fastfs_stat to inspect file or directory metadata and sha256 etags instead of shell commands.',
+    },
     description:
       'Stat a path inside the workspace (Node fs): existence, kind, size, mtime, symlink flag and sha256 etag for regular files.',
     parameters: {
@@ -705,6 +721,10 @@ function applyEdits(
 function createWriteTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastfs_write',
+    guidance: {
+      order: 'TOOL_WRITE',
+      text: 'Prefer fastfs_write over write or shell redirection to create or replace files; read an existing file before overwriting and pass expectedEtag to detect concurrent changes.',
+    },
     description:
       'Create or overwrite a file inside the workspace with an atomic write (temp file + rename). Pass expectedEtag from fastfs_read/fastfs_stat to fail with E_ETAG_CONFLICT when the file changed. Set dryRun to validate without writing. Blocked in read-only sandbox mode.',
     parameters: {
@@ -747,6 +767,10 @@ function createWriteTool(rt: FastshRuntime): ToolDefinition {
 function createEditTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastfs_edit',
+    guidance: {
+      order: 'TOOL_EDIT',
+      text: 'Prefer fastfs_edit over edit or sed for targeted text replacements; read the file before editing unless you just created or edited it in this session.',
+    },
     description:
       'Apply exact-text edits to an existing file (atomic write). Each edit must match exactly once unless replaceAll is true; otherwise E_PATCH_MISMATCH is returned and nothing is written. Supports expectedEtag and dryRun. Blocked in read-only sandbox mode.',
     parameters: {
@@ -798,6 +822,10 @@ function createEditTool(rt: FastshRuntime): ToolDefinition {
 function createPatchTool(rt: FastshRuntime): ToolDefinition {
   return defineTool({
     name: 'fastfs_patch',
+    guidance: {
+      order: 'TOOL_APPLY_PATCH',
+      text: 'Prefer fastfs_patch over apply_patch or separate fastfs_edit calls for changes across files or separated regions; use dryRun to validate first.',
+    },
     description:
       'Apply an all-or-nothing multi-file patch: each entry sets full content, applies exact-text edits, or deletes a file. Every file is validated first (etag lock, edit matches, path guard); if any entry fails nothing is written. dryRun reports the planned actions without touching disk. Blocked in read-only sandbox mode.',
     parameters: {

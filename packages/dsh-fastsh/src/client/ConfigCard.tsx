@@ -21,7 +21,7 @@ export interface ConfigCardProps {
 }
 
 /**
- * dsh-fastsh 配置表单：常驻开关、fastsh.exe 路径、工具发现模式、默认超时。
+ * dsh-fastsh 配置表单：常驻开关、fastsh.exe 路径、工具发现模式、替换官方同类工具、默认超时。
  * 外壳交给官方 SettingsForm；布尔用 Switch，枚举用 SegmentedControl，
  * 文本/数字字段用 SettingsValueField；只有点保存才写入，离开页面即丢弃暂存编辑。
  */
@@ -138,6 +138,37 @@ export function ConfigCard({ view, scope, t }: ConfigCardProps) {
             </div>
             <p className={styles.hint} id="dsh-fastsh-discovery-mode-hint">
               {t('config.discoveryModeHint')}
+            </p>
+          </div>
+
+          <div className={styles.field}>
+            <div className={styles.head}>
+              <span className={styles.label}>{t('config.replaceOfficialTools')}</span>
+              {state.overridden.replaceOfficialTools && (
+                <span className={styles.badges}>
+                  <Tag tone="neutral">{t('config.overridden')}</Tag>
+                  <button
+                    type="button"
+                    className={styles.reset}
+                    disabled={disabled}
+                    onClick={() => model.reset('replaceOfficialTools')}
+                  >
+                    {t('config.reset')}
+                  </button>
+                </span>
+              )}
+            </div>
+            <div className={styles.control}>
+              <Switch
+                checked={state.values.replaceOfficialTools}
+                label={t('config.replaceOfficialTools')}
+                describedBy="dsh-fastsh-replace-official-tools-hint"
+                disabled={disabled}
+                onChange={model.setReplaceOfficialTools}
+              />
+            </div>
+            <p className={styles.hint} id="dsh-fastsh-replace-official-tools-hint">
+              {t('config.replaceOfficialToolsHint')}
             </p>
           </div>
 
