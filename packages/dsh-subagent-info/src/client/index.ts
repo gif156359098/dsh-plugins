@@ -40,7 +40,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
 /**
  * 依赖的客户端服务。标准 props 里的 useSessions 提供树与切换器渲染用的会话列表，
- * remote.models 提供模型目录（友好模型名与推理等级名）。
+ * remote:models 提供模型目录（友好模型名与推理等级名）。
  */
 export const inject = [
   'sessions',
@@ -49,7 +49,7 @@ export const inject = [
   'locale',
   'sidebarRight',
   'remote',
-  'remote.models',
+  'remote:models',
 ]
 
 /** 右侧边栏里子智能体会话标签页的资源地址前缀（官方 SUBAGENT_CHAT_ADDRESS）。 */

@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type FormEvent } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { MAX_CUSTOM_TAGS, TAG_COLORS, TAG_LABEL_MAX, type TagDef } from './model.js'
 import { tagErrorText } from './tag-error.js'
 import { useNavigation, type NavigationStore } from './store.js'
@@ -64,7 +65,7 @@ export function TagManager({ store, t }: TagManagerProps) {
 
   return (
     <div className={styles.field} data-config-tags="">
-      <div className={styles.sectionHead}>
+      <div className={styles.head}>
         <span className={styles.label}>{t('tag.manageTitle')}</span>
         <span className={styles.tagCount}>
           {custom.length}/{MAX_CUSTOM_TAGS}
@@ -115,22 +116,24 @@ export function TagManager({ store, t }: TagManagerProps) {
                     ))}
                   </div>
                   <div className={styles.tagEditorActions}>
-                    <button
-                      className={styles.smallSave}
+                    <Button
+                      variant="primary"
+                      size="sm"
                       type="submit"
                       data-tag-save=""
                       disabled={disabled}
                     >
                       {busy === def.id ? t('tag.saving') : t('tag.save')}
-                    </button>
-                    <button
-                      className={styles.linkButton}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       type="button"
                       disabled={disabled}
                       onClick={() => setEditingId(null)}
                     >
                       {t('common.cancel')}
-                    </button>
+                    </Button>
                   </div>
                 </form>
               ) : (
@@ -141,47 +144,53 @@ export function TagManager({ store, t }: TagManagerProps) {
                   />
                   <span className={styles.tagName}>{def.label}</span>
                   <div className={styles.tagActions}>
-                    <button
-                      className={styles.linkButton}
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       type="button"
                       data-tag-edit=""
                       disabled={disabled}
                       onClick={() => startEdit(def)}
                     >
                       {t('tag.rename')}
-                    </button>
-                    <button
-                      className={styles.dangerLink}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={styles.danger}
                       type="button"
                       data-tag-delete=""
                       disabled={disabled}
                       onClick={() => setConfirmId(confirmId === def.id ? null : def.id)}
                     >
                       {t('tag.delete')}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
               {confirmId === def.id && editingId !== def.id && (
                 <div className={styles.confirmRow} data-tag-confirm={def.id}>
                   <span>{t('tag.deleteHint')}</span>
-                  <button
-                    className={styles.dangerLink}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={styles.danger}
                     type="button"
                     data-tag-confirm-delete=""
                     disabled={disabled}
                     onClick={() => void remove(def.id)}
                   >
                     {busy === def.id ? t('tag.deleting') : t('tag.deleteConfirm')}
-                  </button>
-                  <button
-                    className={styles.linkButton}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     type="button"
                     disabled={disabled}
                     onClick={() => setConfirmId(null)}
                   >
                     {t('common.cancel')}
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>

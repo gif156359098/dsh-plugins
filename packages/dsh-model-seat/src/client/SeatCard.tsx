@@ -25,6 +25,9 @@ import {
   IconDragHandleOutlineRegular,
   IconSlidersTwoOutlineRegular,
   IconUsersOutlineRegular,
+  SettingsForm,
+  Switch,
+  Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSeatCardModel } from './card-model.js'
 import type { SeatItem } from './order.js'
@@ -69,14 +72,6 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
   const [drag, setDrag] = useState<DragState | null>(null)
   // 组合包配置只被索取 page 视图；summary 由页面自绘的标题承担，这里保持无输出。
   if (view === 'summary') return null
-  // 命名空间未就绪（host 未加载/未启用）：官方以 unavailable 文案占位，不渲染无人接收的字段。
-  if (!state.ready) {
-    return (
-      <p className={css.unavailable} role="status">
-        {t('card.unavailable')}
-      </p>
-    )
-  }
   const saving = state.status === 'saving'
   // 保存期间锁住所有写入口：官方 ConfigForm 按 revision 栅栏排队，但连拖会让
   // 「最后一次」与按钮语义不一致（按钮已 disabled 时不该再排新写入）。
@@ -133,7 +128,6 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
 
   return (
     <div
-      className={css.form}
       data-seat-order-card=""
       data-seat-order-state={JSON.stringify({
         ready: state.ready,
@@ -148,129 +142,128 @@ export function SeatCard({ view, scope, t }: SeatCardProps) {
         teamDirty: state.teamDirty,
       })}
     >
-      {!state.writable && (
-        <p className={css.readOnly} role="status">
-          {t('card.readOnly')}
-        </p>
-      )}
-      <div className={css.field}>
-        <div className={css.head}>
-          <span className={css.label} id="dms-order-title">
-            {t('card.title')}
-          </span>
-          {state.overridden && (
-            <span className={css.badges}>
-              <span className={css.badge}>{t('card.overridden')}</span>
-              <button
-                type="button"
-                className={css.reset}
-                data-seat-order-reset=""
-                disabled={!editable}
-                onClick={() => void model.resetToDefault()}
-              >
-                {t('card.reset')}
-              </button>
-            </span>
-          )}
-        </div>
-        <p className={css.hint}>{t('card.hint')}</p>
-        <div className={css.rows} role="group" aria-labelledby="dms-order-title" ref={rowsRef}>
-          {state.order.map((item, index) => {
-            const Icon = ITEM_ICON[item]
-            const name = t(`card.item.${item}`)
-            const dragging = drag !== null && drag.from === index
-            // 落位线画在「松手后会被挤开的那一侧」：向上拖画在目标行上沿，向下拖画在下沿。
-            const lineAbove = drag !== null && drag.over < drag.from && index === drag.over
-            const lineBelow = drag !== null && drag.over > drag.from && index === drag.over
-            const rowClass = [
-              css.row,
-              dragging ? css.dragging : '',
-              lineAbove ? css.lineAbove : '',
-              lineBelow ? css.lineBelow : '',
-            ]
-              .filter(Boolean)
-              .join(' ')
-            return (
-              <div
-                className={rowClass}
-                data-seat-order-item={item}
-                data-seat-order-dragging={dragging ? '' : undefined}
-                key={item}
-              >
-                <button
-                  type="button"
-                  className={css.handle}
-                  data-seat-order-handle=""
-                  aria-label={t('card.dragHandle', { name })}
-                  disabled={!editable}
-                  onPointerDown={(event) => startDrag(event, index)}
-                  onPointerMove={moveDrag}
-                  onPointerUp={endDrag}
-                  onPointerCancel={endDrag}
-                  onKeyDown={(event) => onHandleKeyDown(event, index)}
-                >
-                  <IconDragHandleOutlineRegular size={16} />
-                </button>
-                <Icon size={16} className={css.icon} />
-                <span className={css.name} data-seat-order-name="">
-                  {name}
+      <SettingsForm
+        labels={{
+          unavailable: t('card.unavailable'),
+          readOnly: t('card.readOnly'),
+          saveFailed: t('card.saveFailed'),
+          save: t('card.save'),
+          saving: t('card.saving'),
+        }}
+        state={{
+          available: state.ready,
+          writable: state.writable,
+          dirty: state.dirty && state.writable,
+          invalid: false,
+          saving,
+          failed: state.status === 'error',
+        }}
+        onSave={() => void model.save()}
+        onDiscard={model.discard}
+      >
+        <div className={css.form}>
+          <div className={css.field}>
+            <div className={css.head}>
+              <span className={css.label} id="dms-order-title">
+                {t('card.title')}
+              </span>
+              {state.overridden && (
+                <span className={css.badges}>
+                  <Tag tone="neutral">{t('card.overridden')}</Tag>
+                  <button
+                    type="button"
+                    className={css.reset}
+                    data-seat-order-reset=""
+                    disabled={!editable}
+                    onClick={() => void model.resetToDefault()}
+                  >
+                    {t('card.reset')}
+                  </button>
                 </span>
-                <span className={css.position} data-seat-order-position="">
-                  {dragging && drag !== null
-                    ? t('card.dragging', { index: drag.over + 1 })
-                    : t('card.position', { index: index + 1 })}
+              )}
+            </div>
+            <p className={css.hint}>{t('card.hint')}</p>
+            <div className={css.rows} role="group" aria-labelledby="dms-order-title" ref={rowsRef}>
+              {state.order.map((item, index) => {
+                const Icon = ITEM_ICON[item]
+                const name = t(`card.item.${item}`)
+                const dragging = drag !== null && drag.from === index
+                // 落位线画在「松手后会被挤开的那一侧」：向上拖画在目标行上沿，向下拖画在下沿。
+                const lineAbove = drag !== null && drag.over < drag.from && index === drag.over
+                const lineBelow = drag !== null && drag.over > drag.from && index === drag.over
+                const rowClass = [
+                  css.row,
+                  dragging ? css.dragging : '',
+                  lineAbove ? css.lineAbove : '',
+                  lineBelow ? css.lineBelow : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+                return (
+                  <div
+                    className={rowClass}
+                    data-seat-order-item={item}
+                    data-seat-order-dragging={dragging ? '' : undefined}
+                    key={item}
+                  >
+                    <button
+                      type="button"
+                      className={css.handle}
+                      data-seat-order-handle=""
+                      aria-label={t('card.dragHandle', { name })}
+                      disabled={!editable}
+                      onPointerDown={(event) => startDrag(event, index)}
+                      onPointerMove={moveDrag}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onKeyDown={(event) => onHandleKeyDown(event, index)}
+                    >
+                      <IconDragHandleOutlineRegular size={16} />
+                    </button>
+                    <Icon size={16} className={css.icon} />
+                    <span className={css.name} data-seat-order-name="">
+                      {name}
+                    </span>
+                    <span className={css.position} data-seat-order-position="">
+                      {dragging && drag !== null
+                        ? t('card.dragging', { index: drag.over + 1 })
+                        : t('card.position', { index: index + 1 })}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+          <div className={css.field} data-seat-team-card="">
+            <div className={css.head}>
+              <span className={css.label}>{t('card.defaultTeam')}</span>
+              {state.teamOverridden && (
+                <span className={css.badges}>
+                  <Tag tone="neutral">{t('card.overridden')}</Tag>
+                  <button
+                    type="button"
+                    className={css.reset}
+                    data-seat-team-reset=""
+                    disabled={!editable}
+                    onClick={() => void model.resetTeam()}
+                  >
+                    {t('card.reset')}
+                  </button>
                 </span>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-      <div className={css.field} data-seat-team-card="">
-        <div className={css.head}>
-          <label className={css.checkRow} htmlFor="dms-default-team">
-            <input
-              id="dms-default-team"
-              type="checkbox"
-              data-seat-team-enabled={state.team ? 'true' : 'false'}
-              checked={state.team}
-              disabled={!editable}
-              onChange={(event) => model.setTeam(event.target.checked)}
-            />
-            {t('card.defaultTeam')}
-          </label>
-          {state.teamOverridden && (
-            <span className={css.badges}>
-              <span className={css.badge}>{t('card.overridden')}</span>
-              <button
-                type="button"
-                className={css.reset}
-                data-seat-team-reset=""
+              )}
+            </div>
+            <div className={css.control} data-seat-team-enabled={state.team ? 'true' : 'false'}>
+              <Switch
+                checked={state.team}
+                label={t('card.defaultTeam')}
                 disabled={!editable}
-                onClick={() => void model.resetTeam()}
-              >
-                {t('card.reset')}
-              </button>
-            </span>
-          )}
+                onChange={model.setTeam}
+              />
+            </div>
+            <p className={css.hint}>{t('card.defaultTeamHint')}</p>
+          </div>
         </div>
-        <p className={css.hint}>{t('card.defaultTeamHint')}</p>
-      </div>
-      <div className={css.footer}>
-        {state.status === 'error' && (
-          <p className={css.failed} role="status">
-            {t('card.saveFailed')}
-          </p>
-        )}
-        <button
-          type="button"
-          className={css.save}
-          data-seat-order-save=""
-          disabled={!state.dirty || saving}
-          onClick={() => void model.save()}
-        >
-          {saving ? t('card.saving') : t('card.save')}
-        </button>
-      </div>
+      </SettingsForm>
     </div>
   )
 }

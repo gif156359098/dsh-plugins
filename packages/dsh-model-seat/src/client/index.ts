@@ -87,16 +87,16 @@ export function apply(ctx: ClientContext): void {
   }
   syncOrder()
   ctx.effect(() => form.subscribe(syncOrder), 'dsh-model-seat: order sync')
-  /** 官方团队协作远端面；只有 `remote.agentTeams` 这一层 inject 激活后才有值。 */
+  /** 官方团队协作远端面；只有 `remote:agentTeams` 这一层 inject 激活后才有值。 */
   let teamRemote: { agentTeams?: AgentTeamsRemote } | undefined
   // sessions / remote 也必须在这一个 inject 作用域里解析：本包 manifest 没有声明
   // @deepseek-ai/dsh-api-session-controller 的加载顺序，根 ctx 不会自带 sessions。
   ctx.inject(['slots', 'modelDirectories', 'sessions', 'remote'], (scope) => {
-    // `remote.agentTeams` 是**嵌套服务名**：cordis 按点号名独立注入，只注入 `remote`
+    // `remote:agentTeams` 是**关联服务名**：cordis 按冒号关联名独立注入，只注入 `remote`
     // 会在读取 `scope.remote.agentTeams` 时抛
-    // `cannot get property "remote.agentTeams" without inject`（2026-11-29 真机事故）。
+    // `cannot get property "remote:agentTeams" without inject`（2026-11-29 真机事故）。
     // 单独一层 inject：官方没装 agent-team 时这层不激活，座椅与开关照常渲染（开关的投影也来自官方）。
-    scope.inject(['remote.agentTeams'], (teamScope) => {
+    scope.inject(['remote:agentTeams'], (teamScope) => {
       teamRemote = teamScope.remote as { agentTeams?: AgentTeamsRemote }
       return () => {
         teamRemote = undefined
@@ -169,14 +169,14 @@ export function apply(ctx: ClientContext): void {
    * （官方 /file、/model 同款）。检测也在这里做：官方已有客户端贡献 → register 抛
    * duplicate 被吞掉让位；官方 host 命令 → 拉会话目录三通道判定后让位。
    *
-   * 单独一层 inject：commandUi / remote.commands 缺失只让命令缺席，座位照常渲染。
+   * 单独一层 inject：commandUi / remote:commands 缺失只让命令缺席，座位照常渲染。
    */
   ctx.inject(
-    ['commandUi', 'sessions', 'modelDirectories', 'remote', 'remote.commands'],
+    ['commandUi', 'sessions', 'modelDirectories', 'remote', 'remote:commands'],
     (scope) => {
-      // remote.agentTeams 是嵌套服务名，必须单独注入才能读 scope.remote.agentTeams。
+      // remote:agentTeams 是关联服务名，必须单独注入才能读 scope.remote.agentTeams。
       let agentTeams: AgentTeamsRemoteLike | undefined
-      scope.inject(['remote.agentTeams'], (teamScope) => {
+      scope.inject(['remote:agentTeams'], (teamScope) => {
         agentTeams = (teamScope.remote as unknown as { agentTeams?: AgentTeamsRemoteLike })
           .agentTeams
         return () => {

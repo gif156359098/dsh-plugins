@@ -1,8 +1,8 @@
 /*
  * 配置卡片：控件顺序（官方配置表单同构）。
  *
- * 无卡片外壳、字段行之间 0.5px hairline、页脚只有 [失败提示][保存]——
- * 官方契约是「只有保存才写入，离开页面即丢弃暂存编辑」，所以没有「放弃修改」。
+ * 无卡片外壳；字段行之间 0.5px hairline；外层与页脚由官方 SettingsForm 承担
+ * （只有保存才写入，离开页面即丢弃暂存编辑）。
  * 颜色、圆角、焦点环一律走官方 token（--dsw-alias-* / --dsw-radius* /
  * --dsw-focus* / --dsw-elevation*），不写任何硬编码色。
  */
@@ -12,12 +12,9 @@
   flex-direction: column;
 }
 
-.readOnly,
-.unavailable {
-  margin: 0 0 12px;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 1.5;
+/* SettingsForm 外壳只提供页脚，字段间发丝线由这份表单自己画。 */
+.form > * + * {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .field {
@@ -48,17 +45,6 @@
   gap: 8px;
 }
 
-.badge {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-secondary);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 17px;
-  white-space: nowrap;
-}
-
 .reset {
   padding: 0;
   border: none;
@@ -70,17 +56,19 @@
   cursor: pointer;
 }
 
-.reset:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .reset:hover:not(:disabled) {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .reset:disabled {
-  opacity: 0.4;
   cursor: default;
 }
 
 .reset:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline: var(--dsw-focus-ring-width) solid
+    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
 
@@ -91,31 +79,12 @@
   line-height: 1.5;
 }
 
-/* 布尔字段行（官方同构）：整行是可点击的 label，复选框 + 字段名。
-   几何与 token 照 dsh-turn-status 配置卡片里的同一个类。 */
-.checkRow {
+/* 布尔字段的控制行：官方 Switch 自己带高宽，这里只对齐字段行的间距。 */
+.control {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  margin: 0;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  cursor: pointer;
-}
-
-.checkRow input {
-  margin: 0;
-  accent-color: var(--dsw-alias-button-info-fill);
-  cursor: pointer;
-}
-
-.checkRow input:disabled {
-  opacity: 0.6;
-  cursor: default;
+  min-height: 34px;
 }
 
 /* 行列表：一行一个控件，行间 hairline 分隔（官方字段行的同一套几何）。 */
@@ -179,9 +148,11 @@
   touch-action: none;
 }
 
-.handle:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .handle:hover:not(:disabled) {
+    background: var(--dsw-alias-bg-module-platform);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .handle:active:not(:disabled) {
@@ -194,7 +165,8 @@
 }
 
 .handle:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline: var(--dsw-focus-ring-width) solid
+    var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
 
@@ -221,43 +193,4 @@
 
 .lineBelow::after {
   bottom: -1px;
-}
-
-.footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 16px;
-}
-
-.failed {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--dsw-alias-label-error);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.save {
-  appearance: none;
-  font: inherit;
-  cursor: pointer;
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
-  border: 0.5px solid transparent;
-  border-radius: 8px;
-  padding: 5px 14px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.save:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.save:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
-  outline-offset: 1px;
 }

@@ -6,7 +6,7 @@ import type {
 } from '@deepseek-ai/dsh-client-shortcuts/client'
 
 type ShortcutModifier = ShortcutBinding['modifiers'][number]
-import { ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import styles from './config.module.css'
 
 /** 命令面板命令 id；与 client/index.ts 的 registerShortcut 保持一致。 */
@@ -173,48 +173,49 @@ export function KeybindingField({ shortcuts, t }: KeybindingFieldProps) {
 
   return (
     <div className={styles.field} data-config-keybinding="">
-      <div className={styles.inlineRow}>
-        <div className={styles.inlineText}>
-          <span className={styles.label}>{t('keybinding.title')}</span>
-          <span className={styles.hint}>{t('keybinding.hint')}</span>
-        </div>
-        <div className={styles.inlineControl}>
-          {entry?.modified === true && (
-            <button
-              type="button"
-              className={styles.resetLink}
-              data-config-keybinding-reset=""
-              disabled={busy}
-              onClick={() => void reset()}
-            >
-              {t('keybinding.reset')}
-            </button>
-          )}
-          <button
-            ref={buttonRef}
-            type="button"
-            className={`${styles.keyField} ${recording ? styles.keyFieldRecording : ''}`}
-            data-config-keybinding-button={recording ? 'recording' : 'idle'}
-            aria-label={t('keybinding.record')}
+      <div className={styles.head}>
+        <span className={styles.label}>{t('keybinding.title')}</span>
+        {entry?.modified === true && (
+          <Button
+            variant="ghost"
+            size="sm"
+            data-config-keybinding-reset=""
             disabled={busy}
-            onClick={() => {
-              if (recording || busy) return
-              setError(null)
-              setHeld([])
-              setRecording(true)
-            }}
+            onClick={() => void reset()}
           >
-            {recording ? (
-              <span className={styles.keyRecording}>{t('keybinding.press')}</span>
-            ) : rawKeys.length === 0 ? (
-              <span className={styles.keyPlaceholder}>{t('keybinding.unbound')}</span>
-            ) : (
-              <ShortcutKeys keys={rawKeys} variant="plain" />
-            )}
-            {heldCaps.length > 0 && <ShortcutKeys keys={heldCaps} variant="plain" />}
-          </button>
-        </div>
+            {t('keybinding.reset')}
+          </Button>
+        )}
       </div>
+      <div className={styles.control}>
+        <button
+          ref={buttonRef}
+          type="button"
+          className={`${styles.keyField} ${recording ? styles.keyFieldRecording : ''}`}
+          data-config-keybinding-button={recording ? 'recording' : 'idle'}
+          aria-label={t('keybinding.record')}
+          aria-describedby="dsn-keybinding-hint"
+          disabled={busy}
+          onClick={() => {
+            if (recording || busy) return
+            setError(null)
+            setHeld([])
+            setRecording(true)
+          }}
+        >
+          {recording ? (
+            <span className={styles.keyRecording}>{t('keybinding.press')}</span>
+          ) : rawKeys.length === 0 ? (
+            <span className={styles.keyPlaceholder}>{t('keybinding.unbound')}</span>
+          ) : (
+            <ShortcutKeys keys={rawKeys} variant="plain" />
+          )}
+          {heldCaps.length > 0 && <ShortcutKeys keys={heldCaps} variant="plain" />}
+        </button>
+      </div>
+      <p className={styles.hint} id="dsn-keybinding-hint">
+        {t('keybinding.hint')}
+      </p>
       {error !== null && (
         <p className={styles.failed} role="status">
           {error}

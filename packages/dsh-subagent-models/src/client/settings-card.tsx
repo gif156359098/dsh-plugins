@@ -1,12 +1,13 @@
 /**
  * 插件设置表单（侧栏「插件」页 · `plugins.bundle.config`）。
  *
- * 形态照官方 PluginConfigForm：无卡片外壳、字段间 0.5px 分隔、footer 只有「保存」，
- * 没有「未保存」徽标与「放弃修改」按钮（官方契约：离开页面即丢弃暂存）。
- * 字段控件官方只提供文本/数字/密钥三种，枚举与布尔需自绘字段行，但外壳口径不变。
+ * 外壳与页脚直接使用官方 SettingsForm；字段行几何照官方 fields（13px/500 标签、
+ * 12px/1.5 提示、字段间 0.5px 发丝线）。官方控件没有单选/多行形态，这两类保留
+ * 自绘字段，但布尔一律使用官方 Switch。
  */
 import { useMemo, useSyncExternalStore } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { SettingsForm, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSettingsModel, type SettingsScopeLike } from './settings-model.js'
 import styles from './settings-card.module.css'
 
@@ -23,99 +24,87 @@ export function SettingsCard({ view, scope, t }: SettingsCardProps) {
   const model = useMemo(() => createSettingsModel(scope as unknown as SettingsScopeLike), [scope])
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot)
   if (view === 'summary') return null
-  if (!state.ready) {
-    return (
-      <p className={styles.unavailable} role="status">
-        {t('card.unavailable')}
-      </p>
-    )
-  }
-  const disabled = !state.writable || state.status === 'saving'
+  const saving = state.status === 'saving'
+  const disabled = !state.writable || saving
   return (
-    <div className={styles.form}>
-      {!state.writable && (
-        <p className={styles.readOnly} role="status">
-          {t('card.readOnly')}
-        </p>
-      )}
+    <SettingsForm
+      labels={{
+        unavailable: t('card.unavailable'),
+        readOnly: t('card.readOnly'),
+        saveFailed: t('card.saveFailed'),
+        save: t('card.save'),
+        saving: t('card.saving'),
+      }}
+      state={{
+        available: state.ready,
+        writable: state.writable,
+        dirty: state.dirty && state.writable,
+        invalid: false,
+        saving,
+        failed: state.status === 'error',
+      }}
+      onSave={() => void model.save()}
+      onDiscard={model.discard}
+    >
+      <div className={styles.form}>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('card.mode.label')}</span>
+          <div className={styles.radios} role="radiogroup" aria-label={t('card.mode.label')}>
+            <label className={styles.checkRow}>
+              <input
+                type="radio"
+                name="dsm-global-sync-mode"
+                checked={state.mode === 'add'}
+                disabled={disabled}
+                onChange={() => model.setMode('add')}
+              />
+              <span className={styles.radioText}>
+                <span>{t('card.mode.add')}</span>
+                <span className={styles.hint}>{t('card.mode.addHint')}</span>
+              </span>
+            </label>
+            <label className={styles.checkRow}>
+              <input
+                type="radio"
+                name="dsm-global-sync-mode"
+                checked={state.mode === 'full'}
+                disabled={disabled}
+                onChange={() => model.setMode('full')}
+              />
+              <span className={styles.radioText}>
+                <span>{t('card.mode.full')}</span>
+                <span className={styles.hint}>{t('card.mode.fullHint')}</span>
+              </span>
+            </label>
+          </div>
+        </div>
 
-      <div className={styles.field}>
-        <span className={styles.label}>{t('card.mode.label')}</span>
-        <div className={styles.radios} role="radiogroup" aria-label={t('card.mode.label')}>
-          <label className={styles.checkRow}>
-            <input
-              type="radio"
-              name="dsm-global-sync-mode"
-              checked={state.mode === 'add'}
+        <div className={styles.field}>
+          <span className={styles.label}>{t('card.autoSync.label')}</span>
+          <div className={styles.control}>
+            <Switch
+              checked={state.autoSyncGlobal}
+              label={t('card.autoSync.label')}
               disabled={disabled}
-              onChange={() => model.setMode('add')}
+              onChange={model.setAutoSyncGlobal}
             />
-            <span className={styles.radioText}>
-              <span>{t('card.mode.add')}</span>
-              <span className={styles.hint}>{t('card.mode.addHint')}</span>
-            </span>
-          </label>
-          <label className={styles.checkRow}>
-            <input
-              type="radio"
-              name="dsm-global-sync-mode"
-              checked={state.mode === 'full'}
+          </div>
+          <p className={styles.hint}>{t('card.autoSync.hint')}</p>
+        </div>
+
+        <div className={styles.field}>
+          <span className={styles.label}>{t('card.autoAlign.label')}</span>
+          <div className={styles.control}>
+            <Switch
+              checked={state.autoAlignOnLoad}
+              label={t('card.autoAlign.label')}
               disabled={disabled}
-              onChange={() => model.setMode('full')}
+              onChange={model.setAutoAlignOnLoad}
             />
-            <span className={styles.radioText}>
-              <span>{t('card.mode.full')}</span>
-              <span className={styles.hint}>{t('card.mode.fullHint')}</span>
-            </span>
-          </label>
+          </div>
+          <p className={styles.hint}>{t('card.autoAlign.hint')}</p>
         </div>
       </div>
-
-      <div className={styles.field}>
-        <label className={styles.checkRow}>
-          <input
-            type="checkbox"
-            checked={state.autoSyncGlobal}
-            disabled={disabled}
-            onChange={(e) => model.setAutoSyncGlobal(e.target.checked)}
-          />
-          <span className={styles.radioText}>
-            <span>{t('card.autoSync.label')}</span>
-            <span className={styles.hint}>{t('card.autoSync.hint')}</span>
-          </span>
-        </label>
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.checkRow}>
-          <input
-            type="checkbox"
-            checked={state.autoAlignOnLoad}
-            disabled={disabled}
-            onChange={(e) => model.setAutoAlignOnLoad(e.target.checked)}
-          />
-          <span className={styles.radioText}>
-            <span>{t('card.autoAlign.label')}</span>
-            <span className={styles.hint}>{t('card.autoAlign.hint')}</span>
-          </span>
-        </label>
-      </div>
-
-      <div className={styles.footer}>
-        {state.status === 'error' && (
-          <p className={styles.failed} role="status">
-            {t('card.saveFailed')}
-          </p>
-        )}
-        <button
-          type="button"
-          className={styles.save}
-          disabled={!state.dirty || disabled}
-          onClick={() => void model.save()}
-        >
-          {state.status === 'saving' ? t('card.saving') : t('card.save')}
-        </button>
-      </div>
-    </div>
+    </SettingsForm>
   )
 }

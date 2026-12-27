@@ -1,8 +1,14 @@
-/* 官方 SettingsForm 的字段行布局（0.1.6-alpha.2 基准）：
+/* 官方 SettingsForm / fields 的字段行布局：
    无卡片外壳、字段间 0.5px hairline。控件本身来自官方 primitives。 */
 .form {
   display: flex;
   flex-direction: column;
+}
+
+/* 自定义字段与官方 SettingsValueField 混排时，两边各自的 `.field + .field`
+   选择器互不相认（CSS Modules 哈希类名不同），统一由表单容器负责字段间发丝线。 */
+.form > * + * {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .field {
@@ -12,19 +18,16 @@
   padding: 12px 0;
 }
 
-.field + .field {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
-}
-
 .label {
   font-size: 13px;
-  line-height: 20px;
+  font-weight: 500;
+  line-height: 1.5;
   color: var(--dsw-alias-label-primary);
 }
 
 .hint {
   font-size: 12px;
-  line-height: 17px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-tertiary);
 }
 

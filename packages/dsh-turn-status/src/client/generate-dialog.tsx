@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import styles from './card.module.css'
 import dialogStyles from './dialog.module.css'
 import { generatePhrasesApi, type GenerateLocale, type GenerateResult } from './generate-api.js'
 
@@ -132,31 +131,29 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
               )}
             </div>
             <div className={dialogStyles.dialogActions}>
-              <button
-                type="button"
-                className={styles.discard + ' dts-dialogRegenerate'}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="dts-dialogRegenerate"
                 disabled={busy}
                 onClick={() => void generate()}
               >
                 {t('dialog.regenerate')}
-              </button>
-              <button
-                type="button"
-                className={styles.discard + ' dts-dialogCancel'}
-                onClick={onClose}
-              >
+              </Button>
+              <Button variant="ghost" size="sm" className="dts-dialogCancel" onClick={onClose}>
                 {t('dialog.cancel')}
-              </button>
-              <button
-                type="button"
-                className={styles.save + ' dts-dialogUse'}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                className="dts-dialogUse"
                 onClick={() => {
                   onUse(result.phrases)
                   onClose()
                 }}
               >
                 {t('dialog.use')}
-              </button>
+              </Button>
             </div>
           </>
         )}
@@ -177,22 +174,24 @@ export function GenerateDialog({ locale, t, existingCount, onUse, onClose }: Gen
                   {t('dialog.deepSearch')}
                 </Button>
               )}
-              <button
-                type="button"
-                className={styles.discard + ' dts-dialogCancel'}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="dts-dialogCancel"
                 disabled={busy}
                 onClick={onClose}
               >
                 {t('dialog.cancel')}
-              </button>
-              <button
-                type="button"
-                className={styles.save + ' dts-dialogRetry'}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                className="dts-dialogRetry"
                 disabled={busy}
                 onClick={() => void generate()}
               >
                 {t('dialog.retry')}
-              </button>
+              </Button>
             </div>
           </>
         )}

@@ -10,7 +10,7 @@
 ## 通用
 
 - 本仓库是 DSH 插件 monorepo：每个插件双面包（host `src/index.ts` + 浏览器 `src/client/`）。
-- 依赖对齐运行环境：`@deepseek-ai/*` **0.3.0-rc.1**、cordis ~4.2.0、schemastery ~3.20.0、react/react-dom ^19.3。
+- 依赖对齐运行环境：`@deepseek-ai/*` **0.4.0-rc.1**、cordis ~4.3.0、schemastery ~3.21.0、react/react-dom ^19.3。
   **升级必须整仓库一起升**（只升一个包会让 pnpm 把其他包的 peer 也解析到新版 ⇒ 两份 `dsh-session`、
   品牌类型不兼容），流程：6 个带官方依赖的 `package.json` + `pnpm-workspace.yaml` 的 `packageExtensions`
   版本键 + 本文件版本行 → 根 `pnpm install` → `pnpm typecheck` / `build`。
@@ -250,48 +250,54 @@ key: '<包名>', locale: NS, inject: () => face }, Component))`，并从
    `@deepseek-ai/dsh-client-ui-plugin-manager/client` 做 **type-only import** 拉入
    `SlotMap['plugins.bundle.config']` 声明（不加则注册处编译失败）。**核查手法：读
    `~/.dsh/profiles/<name>/package.json` 的 `dsh.profile.bundles`——自己的包在不在里面，决定能用哪些 slot。**
-1. 官方样式来源（**0.3.0-rc.1 起 `ui-settings-plugins` 已随设置页重构下架**，表单与 `fields` 样式搬进
-   `@deepseek-ai/dsh-client-ui-plugin-manager` 的 `lib/client.js` 编译产物）；官方组件运行时只导出类型、不可 import，
-   做法是**逐字镜像其 CSS**（结构与 token 一致），以 `.module.css` + 构建期哈希 scoping 承载。
-   现行形态（0.1.6-alpha.2 起）：**无卡片外壳**、页脚只有 `[失败提示][保存]`（**无「放弃修改」**）；
-   字段分隔线与输入框边框 `0.5px`（`--dsw-alias-border-l2` / `-l4`）、错误色
-   `--dsw-alias-state-error-primary`、新增 `helpButton`/`help`。本仓库四个插件的配置表单已全部同构。
-   **0.1.7-alpha.1 起官方把设置表单做成了 primitives**：`SettingsForm`（外壳：unavailable / 只读 /
-   失败 / 保存）+ `SettingsValueField`（文本·数字·密钥单行输入）+ `SettingsFormModel`（暂存·脏标记·
-   覆盖标记·校验·保存·失败），均从 `@deepseek-ai/dsh-client-ui-primitives` 具名导出。
-   **有设置项的插件一律优先用它们，不要自绘外壳与状态机**；官方控件只有「文本/数字/密钥」三种形态，
-   布尔开关/多行列表官方没有（此时保留自绘字段行，如 turn-status），但外壳仍交给 `SettingsForm`。
-   **表单字段必须 `.volatile()`**——否则官方 volatileForm 丢弃整条描述符、设置页恒显示「不可配置」
-   （静默、无异常、typecheck 不报）；读值一律 `.get()` 并兜底 schema 默认。
+1. **0.4.0-rc.1 起设置外壳一律 import 官方 `SettingsForm`，不得自绘**：
+   `@deepseek-ai/dsh-client-ui-primitives/client` 已直接导出 `SettingsForm`（unavailable / 只读 /
+   失败 / 保存页脚）+ `SettingsValueField`（文本·数字·密钥单行输入）+ `SettingsFormModel`
+   （暂存·脏标记·覆盖标记·校验·保存·失败）+ `Switch` / `Button` / `Tag` / `SegmentedControl`。
+   官方控件只有「文本/数字/密钥」三种字段形态；布尔用 `Switch`，枚举/多行用自绘字段，但**外壳、
+   只读提示、失败提示与保存按钮必须交给 `SettingsForm`**（2026-12-27 五页统一，旧自绘 footer/save 已删）。
+   页面负责标题、图标与面包屑，表单不自绘这些。**表单字段必须 `.volatile()`**——否则官方
+   volatileForm 丢弃整条描述符、设置页恒显示「不可配置」（静默、无异常、typecheck 不报）；
+   读值一律 `.get()` 并兜底 schema 默认。
 2. 已获批准的参考模板（照抄即可，官方同构哈希类名）：
-   - **配置表单（0.1.6-alpha.2 起的最新基准）**：`packages/dsh-turn-status/src/client/card.module.css` +
-     `StatusCard.tsx`。
+   - **配置表单（0.4.0-rc.1 起的最新基准）**：`packages/dsh-turn-status/src/client/StatusCard.tsx`
+     （官方 SettingsForm + SettingsValueField + Switch + Button + Tag）与其 `card.module.css`
+     （只保留多行字段行几何）；`dsh-session-navigation` 的 ConfigCard/KeybindingField/TagManager
+     是「官方外壳 + 自定义字段 + 行内官方 Button」的完整样板。
    - 弹窗类：`dsh-turn-status` 的 `dialog.module.css` + `generate-dialog.tsx`（官方 Modal 的可滚动消费者范式，见下条 11）。
 3. 必须使用的官方 design token（禁止硬编码 hex、禁止旧 token）：
    - 表单容器：`.form { flex-direction: column; display: flex }`（**无边框、无底色、无圆角**）
-   - 字段行：`.field { gap: 6px; padding: 12px 0; display: flex }`；`.field + .field` 用
-     `0.5px solid var(--dsw-alias-border-l2)` 分隔；footer 用 `padding-top: 16px`
+   - 字段行：`.field { gap: 6px; padding: 12px 0; display: flex }`；字段间发丝线
+     `0.5px solid var(--dsw-alias-border-l2)`。**混排官方 `SettingsValueField` 与自绘字段时**，
+     两边各自的 `.field + .field` 是不同哈希前缀、互不相认，统一在表单容器写
+     `.form > * + * { border-top: 0.5px solid var(--dsw-alias-border-l2) }`。
    - 输入框：`0.5px solid var(--dsw-alias-border-l4)` + `--dsw-alias-bg-layer-3`、
-     `height: 34px`、`border-radius: 8px`；focus-visible 边框 `--dsw-alias-brand-primary`
-   - 文字：`--dsw-alias-label-primary`（标题/正文）、`--dsw-alias-label-secondary`、
-     `--dsw-alias-label-tertiary`（描述/提示）
-   - 强调/焦点：`--dsw-alias-brand-primary`（focus-visible outline）、checkbox `accent-color:
-var(--dsw-alias-button-info-fill)`
-   - 徽标/胶囊：`--dsw-alias-bg-module-platform` + `--dsw-alias-label-secondary`、
-     `border-radius: 999px`、11px/500/17px
-   - 主按钮：`background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-3)`、
-     `border: 1px solid transparent`、`border-radius: 8px`、padding 5px 14px、13px/1.5；
-     次要/链接式按钮（如「恢复默认」）透明无边框 + `--dsw-alias-label-secondary`
-   - 错误：保存失败 `--dsw-alias-label-error`（`PluginConfigForm.failed`）、字段校验
-     `--dsw-alias-state-error-primary`（`fields.invalid`）
+     `height: 34px`、`border-radius: var(--dsw-radius-md)`（**12px，旧 8px 基准作废**）；
+     focus-visible 边框 `--dsw-alias-state-business-primary` + `outline: none`；
+     `[aria-invalid=true]` 边框 `--dsw-alias-state-error-primary`
+   - 文字：标签 13px/500/1.5、`--dsw-alias-label-primary`；提示 12px/1.5、
+     `--dsw-alias-label-tertiary`；次要文字 `--dsw-alias-label-secondary`
+   - 强调/焦点：`--dsw-alias-brand-primary`（品牌强调）、官方 focus ring
+     `var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))`；
+     checkbox `accent-color: var(--dsw-alias-button-info-fill)`
+   - 徽标/胶囊：一律官方 `Tag tone="neutral"`（不手绘胶囊）
+   - 主按钮：优先官方 `Button` / `SettingsForm` 的保存按钮；自绘时
+     `background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-3)`、
+     `border: 1px solid transparent`、`border-radius: var(--dsw-radius-md)`、padding 5px 14px、
+     13px/1.5；disabled `opacity: .4`；focus-visible 用上面的 focus ring
+   - 错误：`--dsw-alias-label-error` 只出现在官方 `SettingsForm.failed` 内部；插件自己的
+     CSS/字段校验一律用 `--dsw-alias-state-error-primary`（`dsh-session-navigation` 的
+     `style-guards.test.ts` 甚至禁止其 CSS 出现 `--dsw-alias-label-error`）
 4. 必须保留的交互细节：字段间 `0.5px` `border-top` 分隔、保存按钮 disabled 态（opacity 0.4）、
-   链接式按钮 hover 变 `label-primary`、focus-visible outline。
-5. 配置表单 JSX 结构（官方 PluginConfigForm 同构）：`<div class="*-form">` + **可选**的 readOnly
-   提示（`<p role="status">`）+ 字段行 + footer（失败提示 `<p role="status">` + 主按钮 `.save`）。
-   **没有折叠头、没有 chevron、没有「未保存」徽标、没有「放弃修改」按钮** —— 官方契约是「只有保存才写入；
-   离开页面即丢弃全部暂存编辑」，故模型随组件挂载/卸载生灭，`.save` 的 disabled 条件是
-   `!dirty || invalid || saving`。命名空间未就绪时渲染 `unavailable` 文案（`<p role="status">`）
-   而不是静默不渲染。**表单不自绘标题/图标/面包屑**——那是页面的职责。
+   链接式按钮 hover 变 `label-primary`（包进 `@media (hover: hover)`）、focus-visible 焦点环；
+   官方 reset 链接**不随 disabled 改变透明度**，只把 cursor 设回 default。
+5. 配置表单 JSX 结构（0.4.0-rc.1 起）：外层直接用官方 `SettingsForm`（传 labels、state、
+   onSave、onDiscard），children 里放 `<div className={styles.form}>` + 字段行。
+   **没有手绘 readOnly/unavailable `<p>`、没有手绘 footer/save、没有折叠头、没有「未保存」徽标、
+   没有「放弃修改」按钮** —— 这些都由官方 `SettingsForm` 按 props 渲染。state 映射约定：
+   `available = ready`、`writable`、`dirty = dirty && writable`、`invalid = 字段校验`、`saving`、
+   `failed = status === 'error'`；`onDiscard` 负责丢弃暂存。官方 `blocked = !dirty || invalid || saving`，
+   命名空间未就绪时不要在组件里提前 return，交给 `available` 渲染 unavailable 文案。
 6. **交互原子一律 import 官方 primitives（不再逐字镜像 CSS）**：`@deepseek-ai/dsh-client-ui-primitives`
    的运行时组件可直接用，**第三方插件 bundle 在运行时也能解析它**（2026-09-18 真机验证，console 零报错）：
    `Button`（primary/ghost/outline/toolbar × md36/sm28）、`Input`、`Checkbox`、

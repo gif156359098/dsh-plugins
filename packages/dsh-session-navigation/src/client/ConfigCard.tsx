@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
+import { SettingsForm, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { KeybindingField } from './KeybindingField.js'
 import { TagManager } from './TagManager.js'
 import type { NavigationStore } from './store.js'
@@ -50,13 +51,6 @@ export function ConfigCard({ view, scope, store, shortcuts, t }: ConfigCardProps
   }, [snap.value, dirty])
 
   if (view === 'summary') return null
-  if (snap.status !== 'ready') {
-    return (
-      <p className={styles.unavailable} role="status">
-        {t('config.unavailable')}
-      </p>
-    )
-  }
 
   const set = (field: keyof Draft, checked: boolean): void => {
     setDraft((current) => ({ ...current, [field]: checked }))
@@ -82,75 +76,82 @@ export function ConfigCard({ view, scope, store, shortcuts, t }: ConfigCardProps
     }
   }
 
+  const discard = (): void => {
+    setDraft(draftOf(snap.value))
+    setDirty(false)
+    setFailed(false)
+  }
+
+  const disabled = !snap.writable || saving
   return (
-    <div className={styles.form}>
-      {!snap.writable && (
-        <p className={styles.readOnly} role="status">
-          {t('config.readOnly')}
-        </p>
-      )}
-      <div className={styles.field}>
-        <label className={styles.checkRow} htmlFor="dsn-auto-classify">
-          <input
-            id="dsn-auto-classify"
-            type="checkbox"
-            checked={draft.autoClassify}
-            disabled={!snap.writable || saving}
-            onChange={(event) => set('autoClassify', event.target.checked)}
-          />
-          <span>
-            <span className={styles.label}>{t('config.autoClassify')}</span>
-            <span className={styles.hint}>{t('config.autoClassifyHint')}</span>
-          </span>
-        </label>
-      </div>
-      <div className={styles.field}>
-        <label className={styles.checkRow} htmlFor="dsn-show-tags">
-          <input
-            id="dsn-show-tags"
-            type="checkbox"
-            checked={draft.showTags}
-            disabled={!snap.writable || saving}
-            onChange={(event) => set('showTags', event.target.checked)}
-          />
-          <span>
-            <span className={styles.label}>{t('config.showTags')}</span>
-            <span className={styles.hint}>{t('config.showTagsHint')}</span>
-          </span>
-        </label>
-      </div>
-      <div className={styles.field}>
-        <label className={styles.checkRow} htmlFor="dsn-show-row-menu">
-          <input
-            id="dsn-show-row-menu"
-            type="checkbox"
-            checked={draft.showRowMenu}
-            disabled={!snap.writable || saving}
-            onChange={(event) => set('showRowMenu', event.target.checked)}
-          />
-          <span>
-            <span className={styles.label}>{t('config.showRowMenu')}</span>
-            <span className={styles.hint}>{t('config.showRowMenuHint')}</span>
-          </span>
-        </label>
-      </div>
-      {shortcuts !== undefined && <KeybindingField shortcuts={shortcuts} t={t} />}
-      <TagManager store={store} t={t} />
-      <div className={styles.footer}>
-        {failed && (
-          <p className={styles.failed} role="status">
-            {t('config.saveFailed')}
+    <SettingsForm
+      labels={{
+        unavailable: t('config.unavailable'),
+        readOnly: t('config.readOnly'),
+        saveFailed: t('config.saveFailed'),
+        save: t('config.save'),
+        saving: t('config.saving'),
+      }}
+      state={{
+        available: snap.status === 'ready',
+        writable: snap.writable,
+        dirty: dirty && snap.writable,
+        invalid: false,
+        saving,
+        failed,
+      }}
+      onSave={() => void save()}
+      onDiscard={discard}
+    >
+      <div className={styles.form}>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('config.autoClassify')}</span>
+          <div className={styles.control}>
+            <Switch
+              checked={draft.autoClassify}
+              label={t('config.autoClassify')}
+              describedBy="dsn-auto-classify-hint"
+              disabled={disabled}
+              onChange={(checked) => set('autoClassify', checked)}
+            />
+          </div>
+          <p className={styles.hint} id="dsn-auto-classify-hint">
+            {t('config.autoClassifyHint')}
           </p>
-        )}
-        <button
-          type="button"
-          className={styles.save}
-          disabled={!dirty || !snap.writable || saving}
-          onClick={() => void save()}
-        >
-          {saving ? t('config.saving') : t('config.save')}
-        </button>
+        </div>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('config.showTags')}</span>
+          <div className={styles.control}>
+            <Switch
+              checked={draft.showTags}
+              label={t('config.showTags')}
+              describedBy="dsn-show-tags-hint"
+              disabled={disabled}
+              onChange={(checked) => set('showTags', checked)}
+            />
+          </div>
+          <p className={styles.hint} id="dsn-show-tags-hint">
+            {t('config.showTagsHint')}
+          </p>
+        </div>
+        <div className={styles.field}>
+          <span className={styles.label}>{t('config.showRowMenu')}</span>
+          <div className={styles.control}>
+            <Switch
+              checked={draft.showRowMenu}
+              label={t('config.showRowMenu')}
+              describedBy="dsn-show-row-menu-hint"
+              disabled={disabled}
+              onChange={(checked) => set('showRowMenu', checked)}
+            />
+          </div>
+          <p className={styles.hint} id="dsn-show-row-menu-hint">
+            {t('config.showRowMenuHint')}
+          </p>
+        </div>
+        {shortcuts !== undefined && <KeybindingField shortcuts={shortcuts} t={t} />}
+        <TagManager store={store} t={t} />
       </div>
-    </div>
+    </SettingsForm>
   )
 }

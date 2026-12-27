@@ -59,6 +59,12 @@ async function waitForCard(host: HTMLElement): Promise<void> {
   })
 }
 
+function saveButton(host: HTMLElement): HTMLButtonElement | undefined {
+  return Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+    ['card.save', 'card.saving'].includes((button.textContent ?? '').trim()),
+  )
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -67,23 +73,23 @@ afterEach(() => {
 // / 二次 commit 各落在不同事件循环相位，裸 setTimeout settle 断言异步转换
 // 不可靠（shuffle 不稳）；所有（可能）异步转换一律用 vi.waitFor 驱动。
 describe('StatusCard AI generate integration', () => {
-  it('渲染 ✨ AI 生成 按钮（只读时禁用）', async () => {
+  it('渲染 AI 生成按钮（只读时禁用）', async () => {
     const a = renderCard()
     await waitForCard(a.host)
     // 0.1.6-alpha.2：设置入口改为专属标签页，卡片默认展开（点击 header 会收起）
     await vi.waitFor(() => {
-      expect(a.host.querySelector('.' + styles.gen)).toBeTruthy()
+      expect(a.host.querySelector('[data-dts-generate]')).toBeTruthy()
     })
-    const btn = a.host.querySelector('.' + styles.gen) as HTMLButtonElement
+    const btn = a.host.querySelector('[data-dts-generate]') as HTMLButtonElement
     expect(btn.disabled).toBe(false)
     a.root.unmount()
     a.host.remove()
     const b = renderCard({ writable: false })
     await waitForCard(b.host)
     await vi.waitFor(() => {
-      expect(b.host.querySelector('.' + styles.gen)).toBeTruthy()
+      expect(b.host.querySelector('[data-dts-generate]')).toBeTruthy()
     })
-    expect((b.host.querySelector('.' + styles.gen) as HTMLButtonElement).disabled).toBe(true)
+    expect((b.host.querySelector('[data-dts-generate]') as HTMLButtonElement).disabled).toBe(true)
     b.root.unmount()
     b.host.remove()
   })
@@ -98,9 +104,9 @@ describe('StatusCard AI generate integration', () => {
     const { host, root } = renderCard()
     await waitForCard(host)
     await vi.waitFor(() => {
-      expect(host.querySelector('.' + styles.gen)).toBeTruthy()
+      expect(host.querySelector('[data-dts-generate]')).toBeTruthy()
     })
-    ;(host.querySelector('.' + styles.gen) as HTMLButtonElement).click()
+    ;(host.querySelector('[data-dts-generate]') as HTMLButtonElement).click()
     await vi.waitFor(() => {
       expect(host.querySelector('.' + dialogStyles.dialog)).toBeTruthy()
     })
@@ -113,7 +119,9 @@ describe('StatusCard AI generate integration', () => {
       expect(textarea.value).toBe(okValue.phrases.join('\n'))
       // 表单的 dirty 是内部 model 的状态，外部拿不到该实例；其 DOM 表现是
       // 保存按钮解除禁用（官方 blocked = !dirty || invalid || saving）——语义不变。
-      expect((host.querySelector('.' + styles.save) as HTMLButtonElement).disabled).toBe(false)
+      const save = saveButton(host)
+      expect(save).toBeTruthy()
+      expect(save!.disabled).toBe(false)
       expect(host.querySelector('.' + dialogStyles.dialog)).toBeNull()
       expect((host.querySelector('.' + styles.hint) as HTMLElement).textContent).toBe(
         'card.phrasesHint',
