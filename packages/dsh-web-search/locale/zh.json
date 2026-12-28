@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "网页搜索与获取（多后端）",
+    "description": "让官方网页搜索与获取接入 Exa、Tavily、TinyFish、Jina、Firecrawl、Brave 等第三方后端，支持免 Key 默认后端、额度识别与自动故障切换。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

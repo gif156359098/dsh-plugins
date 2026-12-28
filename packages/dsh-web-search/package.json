@@ -1,0 +1,100 @@
+{
+  "name": "@sb156359098/dsh-web-search",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "locale/*.json",
+    "lib",
+    "!lib/.css-src",
+    "docs",
+    "src",
+    "cordis.patch.yml",
+    "icon.svg"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepare": "node scripts/build.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-client-locale": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-web": "0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "~3.21.0",
+    "@types/node": "^22",
+    "@types/react": "~19.3",
+    "@types/react-dom": "~19.3",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.0.0",
+    "lightningcss": "^1.33.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.12"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-client-locale": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-web": "0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "~3.21.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "description": "Plug official web_search and web_fetch into multiple third-party search/fetch backends (Exa, Tavily, TinyFish, Jina, Firecrawl, Brave) with keyless defaults, quota tracking and automatic failover.",
+  "engines": {
+    "dsh": ">=0.4.0-rc.1 <0.5.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gif156359098/dsh-plugins.git",
+    "directory": "packages/dsh-web-search"
+  },
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "author": "sb156359098",
+  "homepage": "https://github.com/gif156359098/dsh-plugins/tree/main/packages/dsh-web-search#readme",
+  "bugs": {
+    "url": "https://github.com/gif156359098/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "web-search",
+    "mcp",
+    "exa",
+    "tavily"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

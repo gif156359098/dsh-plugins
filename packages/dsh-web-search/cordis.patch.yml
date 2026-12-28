@@ -1,0 +1,7 @@
+- id: web
+  config:
+    searchProvider: dsh-web-search
+    fetchProvider: dsh-web-search
+- insert:
+    - id: dsh-web-search
+      name: '@sb156359098/dsh-web-search'

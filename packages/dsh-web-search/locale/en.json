@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Web Search & Fetch (Multi-backend)",
+    "description": "Connect the official web search and fetch tools to Exa, Tavily, TinyFish, Jina, Firecrawl and Brave, with keyless defaults, quota tracking and automatic failover.",
+    "detail": "docs/DETAIL.md"
+  }
+}
