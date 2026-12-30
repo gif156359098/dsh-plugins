@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "系统提示词注入",
+    "description": "无侵入地向 Agent 预设追加自定义系统提示词，可按预设与模型限定生效范围。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

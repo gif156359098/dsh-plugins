@@ -1,0 +1,116 @@
+/* dsh-system-prompt-inject
+   官方 SettingsForm 外壳 + 同构字段行；只保留官方 fields 没有的多行文本、
+   预设列表与字段行几何，token / 圆角 / 发丝线沿用官方设置页基准。 */
+
+.form {
+  flex-direction: column;
+  display: flex;
+}
+.form > * + * {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.field {
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  display: flex;
+}
+.head {
+  align-items: center;
+  gap: 8px;
+  display: flex;
+}
+.label {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.badges {
+  align-items: center;
+  gap: 8px;
+  display: inline-flex;
+  flex: none;
+}
+.hint {
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* 自有控件：官方 fields 无多行文本，沿用同一套 token、圆角与焦点基准。 */
+.textarea {
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-bg-layer-3);
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  border-radius: var(--dsw-radius-md);
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 96px;
+  resize: vertical;
+}
+.textarea:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: none;
+}
+.textarea:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+.models {
+  min-height: 64px;
+}
+.presetList {
+  display: flex;
+  flex-direction: column;
+}
+.presetRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  min-height: 34px;
+  box-sizing: border-box;
+}
+.presetRow + .presetRow {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.presetMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.presetName {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.presetMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.presetNote {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}

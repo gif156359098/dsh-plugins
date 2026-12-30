@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "System Prompt Inject",
+    "description": "Append custom system prompt text to Agent presets without modifying official prompts; scope it by preset and model.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-system-prompt-inject
+      name: '@sb156359098/dsh-system-prompt-inject'
