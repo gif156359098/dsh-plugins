@@ -113,8 +113,7 @@ export function selectLatestCompatible(releases: readonly GithubRelease[]): Rele
   )
   const latestCompatible = compatibleReleases[0] ?? null
   const latestStableAny = latestStable === undefined ? null : formatSemver(latestStable.version)
-  const requiresPluginUpgrade =
-    latestStable !== undefined && latestStable.version[0] >= 3 && latestCompatible !== null
+  const requiresPluginUpgrade = latestStable !== undefined && latestStable.version[0] >= 3
   return { latestCompatible, compatibleReleases, latestStableAny, requiresPluginUpgrade }
 }
 

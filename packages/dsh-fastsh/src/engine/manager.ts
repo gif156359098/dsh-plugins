@@ -461,10 +461,14 @@ export class EngineManager {
     const hash = createHash('sha256')
     let size = 0
     const out = createWriteStream(dest)
+    // 顶层监听写流错误，并让所有等待点立即失败，避免未捕获 error 事件崩溃进程。
+    const streamFailure = new Promise<never>((_, reject) => {
+      out.on('error', (error: Error) => reject(error))
+    })
     const reader = response.body.getReader()
     try {
       for (;;) {
-        const { done, value } = await reader.read()
+        const { done, value } = await Promise.race([reader.read(), streamFailure])
         if (done) break
         const buf = Buffer.from(value)
         size += buf.byteLength
@@ -476,19 +480,28 @@ export class EngineManager {
         }
         hash.update(buf)
         if (!out.write(buf)) {
-          await new Promise<void>((resolveDrain, rejectDrain) => {
-            out.once('drain', resolveDrain)
-            out.once('error', rejectDrain)
-          })
+          await Promise.race([
+            new Promise<void>((resolveDrain) => {
+              out.once('drain', resolveDrain)
+            }),
+            streamFailure,
+          ])
         }
         options.onProgress?.(size, total)
       }
-      await new Promise<void>((resolveEnd, rejectEnd) => {
-        out.end((error?: Error | null) => (error ? rejectEnd(error) : resolveEnd()))
-      })
+      await Promise.race([
+        new Promise<void>((resolveEnd, rejectEnd) => {
+          out.end((error?: Error | null) => (error ? rejectEnd(error) : resolveEnd()))
+        }),
+        streamFailure,
+      ])
     } catch (error) {
       out.destroy()
-      rmSync(dest, { force: true })
+      try {
+        rmSync(dest, { force: true })
+      } catch {
+        // 目标可能是目录等非普通文件，清理失败时保留原始下载错误
+      }
       if (error instanceof EngineError) throw error
       if (
         error instanceof Error &&
@@ -540,6 +553,7 @@ export class EngineManager {
   private async switchToManaged(
     version: string,
     record: { sha256: string; source: string; installedAt: string },
+    skipBeforeSwitch = false,
   ): Promise<void> {
     const state = this.loadState()
     const previousActive = state.active?.version
@@ -554,7 +568,7 @@ export class EngineManager {
     } else {
       state.history = state.history.filter((entry) => entry !== version).slice(0, 1)
     }
-    await this.options.onBeforeSwitch?.()
+    if (!skipBeforeSwitch) await this.options.onBeforeSwitch?.()
     this.pruneState(state)
     writeEngineStateAtomic(this.currentJsonPath, state)
     this.versionByPath.clear()
@@ -640,15 +654,21 @@ export class EngineManager {
             `fastsh ${target.version} failed validation: ${error instanceof Error ? error.message : String(error)}`,
           )
         }
+        // 覆盖目标可执行文件前先释放当前 worker，避免 Windows 上文件被占用（EBUSY）。
+        await this.options.onBeforeSwitch?.()
         rmSync(finalPath, { force: true })
         renameSync(tmpPath, finalPath)
         this.operation = { ...(this.operation as EngineOperation), phase: 'switching' }
         const installedAt = this.now()
-        await this.switchToManaged(target.version, {
-          sha256: received,
-          source: target.assetUrl,
-          installedAt,
-        })
+        await this.switchToManaged(
+          target.version,
+          {
+            sha256: received,
+            source: target.assetUrl,
+            installedAt,
+          },
+          true,
+        )
         this.operation = { ...(this.operation as EngineOperation), phase: 'done' }
       })
     } catch (error) {

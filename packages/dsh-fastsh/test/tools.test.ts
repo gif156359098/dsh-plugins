@@ -275,4 +275,51 @@ describe('fastsh_session', () => {
       'E_SANDBOX_READ_ONLY',
     )
   })
+
+  it('非只读模式下 write 的高危 input 仍走审批，普通文本不触发审批', async () => {
+    const cwd = makeTempDir('dsh-fastsh-sess-')
+    const denied = createMockRuntime({ cwd })
+    expect(
+      errorCode(
+        await run(toolOf(createShellTools(denied), 'fastsh_session'), {
+          action: 'write',
+          sessionId: 's1',
+          input: 'rm -rf build\n',
+        }),
+      ),
+    ).toBe('E_APPROVAL_UNAVAILABLE')
+    expect(denied.approvals).toHaveLength(1)
+    expect(denied.calls).toHaveLength(0)
+
+    const allowed = createMockRuntime({ cwd, approval: 'allowed-once' })
+    allowed.setHandler(() => ({
+      text: 'ok\n[0ms · session s1 · wrote 13 bytes]',
+      isError: false,
+      raw: '',
+    }))
+    const data = okData(
+      await run(toolOf(createShellTools(allowed), 'fastsh_session'), {
+        action: 'write',
+        sessionId: 's1',
+        input: 'rm -rf build\n',
+      }),
+    )
+    expect(data.action).toBe('write')
+    expect(allowed.approvals).toHaveLength(1)
+    expect(allowed.calls[0].args.input).toBe('rm -rf build\n')
+
+    const plain = createMockRuntime({ cwd })
+    plain.setHandler(() => ({
+      text: 'ok\n[0ms · session s1 · wrote 6 bytes]',
+      isError: false,
+      raw: '',
+    }))
+    await run(toolOf(createShellTools(plain), 'fastsh_session'), {
+      action: 'write',
+      sessionId: 's1',
+      input: 'hello\n',
+    })
+    expect(plain.approvals).toHaveLength(0)
+    expect(plain.calls).toHaveLength(1)
+  })
 })

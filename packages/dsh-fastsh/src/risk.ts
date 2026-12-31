@@ -8,12 +8,10 @@ export interface RiskAssessment {
 }
 
 const HIGH_RISK_PATTERNS: readonly { pattern: RegExp; reason: string }[] = [
-  { pattern: /\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+/, reason: 'recursive/forced rm' },
   {
-    pattern: /\brm\s+-[a-zA-Z]*r[a-zA-Z]*f|\brm\s+-[a-zA-Z]*f[a-zA-Z]*r/,
+    pattern: /\brm\b[^\n;|&]*\s(?:-[a-zA-Z]*[rRf][a-zA-Z]*|--(?:recursive|force))(?=\s|$)/,
     reason: 'recursive/forced rm',
   },
-  { pattern: /\brm\s+-[a-zA-Z]*r/, reason: 'recursive rm' },
   { pattern: /\b(rd|rmdir)\s+\/s\b/i, reason: 'recursive directory removal' },
   { pattern: /\bdel\s+\/[a-z]*[fsq]/i, reason: 'forced del' },
   {
@@ -28,7 +26,8 @@ const HIGH_RISK_PATTERNS: readonly { pattern: RegExp; reason: string }[] = [
     reason: 'system or registry modification',
   },
   {
-    pattern: /\bgit\s+(push\s+(--force|-f)|reset\s+--hard|clean\s+-[a-zA-Z]*f)/i,
+    pattern:
+      /\bgit\s+(?:push\b[^\n;|&]*\s(?:--force(?:-with-lease)?(?:=\S+)?|-f)(?=\s|$)|reset\s+--hard|clean\s+-[a-zA-Z]*f)/i,
     reason: 'destructive git operation',
   },
   {

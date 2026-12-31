@@ -58,21 +58,28 @@ const EXTERNAL = ['@deepseek-ai/*']
 const libDir = join(ROOT, 'lib')
 mkdirSync(libDir, { recursive: true })
 
-const res = spawnSync(
-  ESBUILD,
-  [
-    join(ROOT, 'src/index.ts'),
-    '--bundle',
-    '--platform=node',
-    '--format=esm',
-    '--target=node20',
-    ...EXTERNAL.flatMap((entry) => ['--external:' + entry]),
-    '--sourcemap',
-    '--outfile=' + join(libDir, 'index.js'),
-    '--log-level=info',
-  ],
-  { stdio: 'inherit' },
-)
-if (res.error) throw res.error
-if (res.status !== 0) process.exit(res.status ?? 1)
-console.log('built lib/index.js')
+// index.js 是插件公开入口；detect.js 供 scripts/verify-niu.mjs 在构建后直接复用探测逻辑。
+const entries = [
+  ['src/index.ts', 'lib/index.js'],
+  ['src/detect.ts', 'lib/detect.js'],
+]
+for (const [input, output] of entries) {
+  const res = spawnSync(
+    ESBUILD,
+    [
+      join(ROOT, input),
+      '--bundle',
+      '--platform=node',
+      '--format=esm',
+      '--target=node20',
+      ...EXTERNAL.flatMap((entry) => ['--external:' + entry]),
+      '--sourcemap',
+      '--outfile=' + join(ROOT, output),
+      '--log-level=info',
+    ],
+    { stdio: 'inherit' },
+  )
+  if (res.error) throw res.error
+  if (res.status !== 0) process.exit(res.status ?? 1)
+  console.log(`built ${output}`)
+}

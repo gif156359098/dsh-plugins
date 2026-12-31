@@ -30,7 +30,8 @@ import type {
 } from '@deepseek-ai/dsh-shell'
 import { NiuConfigSchema, type NiuConfig } from './config.js'
 import { buildChildPath, detectNiu, readEnvValue, withPath } from './detect.js'
-import { dllInitHint, isDllInitFailure } from './diagnostics.js'
+import { DLL_INIT_HINT_MARKER, dllInitHint, isDllInitFailure } from './diagnostics.js'
+import { readBooleanField, readStringArrayField, readStringField } from './volatile-field.js'
 
 /** 启动版本探针的超时上限：只用于健康检查，避免 niu 卡死拖住插件激活。 */
 const VERSION_PROBE_TIMEOUT_MS = 5_000
@@ -39,6 +40,13 @@ export interface NiuHealth {
   ok: boolean
   version?: string
   error?: string
+}
+
+interface NiuDetection {
+  /** 本次探测读取到的 niuPath（去除首尾空白），作为运行期缓存键。 */
+  key: string
+  executable: string
+  companionDirs: readonly string[]
 }
 
 interface ConfinedFacts {
@@ -56,7 +64,7 @@ function classifyDenial(result: ShellRunResult, signatures: readonly string[]): 
 
 function appendDllHint(result: ShellRunResult): ShellRunResult {
   if (!isDllInitFailure(result.exitCode, result.stderr.text)) return result
-  if (result.stderr.text.includes('STATUS_DLL_INIT_FAILED (0xC0000142) was reported')) return result
+  if (result.stderr.text.includes(DLL_INIT_HINT_MARKER)) return result
   const separator = result.stderr.text.length > 0 && !result.stderr.text.endsWith('\n') ? '\n' : ''
   return {
     ...result,
@@ -66,7 +74,7 @@ function appendDllHint(result: ShellRunResult): ShellRunResult {
 
 function detailWithDllHint(detail: string, exitCode: number | null, stderr: string): string {
   if (!isDllInitFailure(exitCode, stderr, detail)) return detail
-  if (detail.includes('STATUS_DLL_INIT_FAILED (0xC0000142) was reported')) return detail
+  if (detail.includes(DLL_INIT_HINT_MARKER)) return detail
   return detail + (detail.endsWith('\n') ? '' : '\n') + dllInitHint()
 }
 
@@ -76,8 +84,7 @@ export class NiuSandboxExecutor extends LocalBashExecutor {
   static Config = NiuConfigSchema
 
   private readonly mode: SandboxMode
-  private readonly niuExecutable: string
-  private readonly companionDirs: readonly string[]
+  private detection: NiuDetection
   private readonly processFacts = new Map<ShellProcess, ConfinedFacts>()
   private detectedVersion: string | undefined
 
@@ -86,20 +93,44 @@ export class NiuSandboxExecutor extends LocalBashExecutor {
     readonly config: NiuConfig,
   ) {
     // 先完成探测再注册服务：找不到 niu 时构造失败，不会留下半注册的 ctx.shell。
+    const initialKey = readStringField(config?.niuPath, '').trim()
     const detected = detectNiu({
-      niuPath: config.niuPath.get(),
+      niuPath: initialKey,
       env: process.env,
       platform: process.platform,
     })
     super(ctx, config)
     // 显式读取 defaultMode，保证 dsh-permission-presets 永远看到非 undefined 的 sandboxMode。
     this.mode = ctx.sandboxPolicy.defaultMode
-    this.niuExecutable = detected.path
-    this.companionDirs = detected.companionDirs
+    this.detection = {
+      key: initialKey,
+      executable: detected.path,
+      companionDirs: detected.companionDirs,
+    }
+  }
+
+  /**
+   * 以当前读取到的 niuPath 为缓存键解析探测结果：
+   * niuPath 未变时复用缓存，运行期被配置热更新后重新调用 detectNiu()。
+   */
+  private currentDetection(): NiuDetection {
+    const key = readStringField(this.config?.niuPath, '').trim()
+    if (this.detection.key === key) return this.detection
+    const detected = detectNiu({
+      niuPath: key,
+      env: process.env,
+      platform: process.platform,
+    })
+    this.detection = {
+      key,
+      executable: detected.path,
+      companionDirs: detected.companionDirs,
+    }
+    return this.detection
   }
 
   override get program(): ShellProgram {
-    return { dialect: 'bash', executable: this.niuExecutable }
+    return { dialect: 'bash', executable: this.currentDetection().executable }
   }
 
   override get sandboxMode(): SandboxMode {
@@ -111,18 +142,19 @@ export class NiuSandboxExecutor extends LocalBashExecutor {
     return this.detectedVersion
   }
 
-  /** 已解析的 niu 可执行文件绝对路径。 */
+  /** 已解析的 niu 可执行文件绝对路径（按当前 niuPath 解析，可能随热更新变化）。 */
   get executablePath(): string {
-    return this.niuExecutable
+    return this.currentDetection().executable
   }
 
   override resolve(request: ShellExecRequest): ShellExecSpec {
     const base = super.resolve(request)
-    const extraEntries = this.config.extraPathEntries.get() ?? []
+    const detection = this.currentDetection()
+    const extraEntries = readStringArrayField(this.config.extraPathEntries, [])
     const basePath = readEnvValue(base.env, 'PATH') ?? readEnvValue(process.env, 'PATH') ?? ''
     const childPath = buildChildPath({
-      executable: this.niuExecutable,
-      companionDirs: this.companionDirs,
+      executable: detection.executable,
+      companionDirs: detection.companionDirs,
       extraEntries,
       basePath,
       platform: process.platform,
@@ -136,7 +168,7 @@ export class NiuSandboxExecutor extends LocalBashExecutor {
 
   /** --ec 是 Niubash 面向 LLM/agent 的官方推荐通道；需要兼容旧版时可关闭。 */
   private commandArgv(command: string): string[] {
-    const encoded = this.config.encodedCommand.get() ?? true
+    const encoded = readBooleanField(this.config.encodedCommand, true)
     if (!encoded) return ['-c', command]
     return ['--ec', Buffer.from(command, 'utf8').toString('base64')]
   }
@@ -149,7 +181,7 @@ export class NiuSandboxExecutor extends LocalBashExecutor {
       )
     }
     const { mode } = policy
-    const argv = [this.niuExecutable, ...this.commandArgv(spec.command)]
+    const argv = [this.currentDetection().executable, ...this.commandArgv(spec.command)]
     if (mode === 'danger-full-access') {
       return NiuSandboxExecutor.decorateResult(await this.executeArgv(spec, argv), (result) => ({
         ...result,
@@ -222,12 +254,12 @@ export class NiuSandboxExecutor extends LocalBashExecutor {
     if (health.ok) {
       this.log(
         'info',
-        `[dsh-shell-niu] ready: ${health.version ?? 'Niubash'} (${this.niuExecutable})`,
+        `[dsh-shell-niu] ready: ${health.version ?? 'Niubash'} (${this.executablePath})`,
       )
     } else {
       this.log(
         'warn',
-        `[dsh-shell-niu] startup health check failed for ${this.niuExecutable}: ${health.error ?? 'unknown error'}`,
+        `[dsh-shell-niu] startup health check failed for ${this.executablePath}: ${health.error ?? 'unknown error'}`,
       )
     }
   }
@@ -239,7 +271,7 @@ export class NiuSandboxExecutor extends LocalBashExecutor {
       if (policy === undefined) {
         return { ok: false, error: 'resolve() did not produce a sandbox policy' }
       }
-      const argv = [this.niuExecutable, '--version']
+      const argv = [this.executablePath, '--version']
       let spawnArgv = argv
       let confined: ConfinedArgv | undefined
       if (policy.mode !== 'danger-full-access') {

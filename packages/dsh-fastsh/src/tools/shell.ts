@@ -666,6 +666,7 @@ function createSessionTool(rt: FastshRuntime): ToolDefinition {
               'the workspace is read-only; writing to a session is not allowed',
             )
           }
+          await enforceRisk(rt, exec, info, 'fastsh_session', [args.input])
           requestArgs.input = args.input
         }
       }

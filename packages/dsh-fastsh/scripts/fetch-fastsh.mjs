@@ -75,15 +75,26 @@ async function downloadVerified(url, dest, options) {
     const hash = createHash('sha256')
     let size = 0
     const out = createWriteStream(tmp)
+    const streamFailure = new Promise((_, reject) => {
+      out.on('error', (error) => reject(error))
+    })
+    const reader = res.body.getReader()
     try {
-      for await (const chunk of res.body) {
-        const buf = Buffer.from(chunk)
+      for (;;) {
+        const { done, value } = await Promise.race([reader.read(), streamFailure])
+        if (done) break
+        const buf = Buffer.from(value)
         size += buf.byteLength
         if (size > maxBytes) throw new Error(`download exceeds ${maxBytes} bytes: ${url}`)
         hash.update(buf)
-        if (!out.write(buf)) await new Promise((r) => out.once('drain', r))
+        if (!out.write(buf)) {
+          await Promise.race([new Promise((r) => out.once('drain', r)), streamFailure])
+        }
       }
-      await new Promise((r, j) => out.end((err) => (err ? j(err) : r(undefined))))
+      await Promise.race([
+        new Promise((r, j) => out.end((err) => (err ? j(err) : r(undefined)))),
+        streamFailure,
+      ])
     } catch (error) {
       out.destroy()
       throw error

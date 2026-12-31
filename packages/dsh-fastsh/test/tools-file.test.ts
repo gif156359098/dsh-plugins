@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -54,8 +54,8 @@ function setup(): { cwd: string; rt: MockRuntime; tools: ToolDefinition[] } {
 }
 
 describe('fastfs_read', () => {
-  it('按行范围读取并返回行号、总数、etag 与截断标记', async () => {
-    const { tools } = setup()
+  it('按行范围读取并返回行号、总数、etag 与截断标记，不调用 FastSH 二次读盘', async () => {
+    const { tools, rt } = setup()
     const data = okData(
       await run(toolOf(tools, 'fastfs_read'), { path: 'a.txt', startLine: 2, maxLines: 2 }),
     )
@@ -70,6 +70,21 @@ describe('fastfs_read', () => {
     expect(data.truncated).toBe(true)
     expect(String(data.etag)).toHaveLength(64)
     expect(data.outline).toBeNull()
+    expect(rt.calls).toHaveLength(0)
+  })
+
+  it('范围超过文件末尾时按实际行数返回且 truncated=false', async () => {
+    const { tools, rt } = setup()
+    const data = okData(
+      await run(toolOf(tools, 'fastfs_read'), { path: 'a.txt', startLine: 3, maxLines: 10 }),
+    )
+    expect(data.lines).toEqual([
+      { line: 3, text: 'gamma' },
+      { line: 4, text: 'delta' },
+    ])
+    expect(data.endLine).toBe(4)
+    expect(data.truncated).toBe(false)
+    expect(rt.calls).toHaveLength(0)
   })
 
   it('默认读取全部内容时 truncated=false', async () => {
@@ -145,6 +160,21 @@ describe('fastfs_grep / fastfs_glob / fastfs_stat', () => {
     const missing = okData(await run(tool, { path: 'nope.txt' }))
     expect(missing.exists).toBe(false)
     expect(missing.etag).toBeNull()
+  })
+
+  it('stat 对超过哈希上限的大文件跳过 etag', async () => {
+    const { cwd, tools } = setup()
+    try {
+      const big = path.join(cwd, 'big.bin')
+      writeFileSync(big, '')
+      truncateSync(big, 64 * 1024 * 1024 + 1)
+      const data = okData(await run(toolOf(tools, 'fastfs_stat'), { path: 'big.bin' }))
+      expect(data.kind).toBe('file')
+      expect(data.size).toBe(64 * 1024 * 1024 + 1)
+      expect(data.etag).toBeNull()
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 })
 

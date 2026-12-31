@@ -7,7 +7,7 @@ import {
   Switch,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { createConfigModel, type DiscoveryMode } from './config-model.js'
+import { createConfigModel } from './config-model.js'
 import { EngineSection } from './EngineSection.js'
 import styles from './config.module.css'
 
@@ -130,9 +130,7 @@ export function ConfigCard({ view, scope, t }: ConfigCardProps) {
                 label={t('config.discoveryMode')}
                 disabled={disabled}
                 onChange={(next) =>
-                  model.setDiscoveryMode(
-                    next === 'eager' ? 'eager' : ('on-demand' as DiscoveryMode),
-                  )
+                  model.setDiscoveryMode(next === 'eager' ? 'eager' : 'on-demand')
                 }
               />
             </div>
@@ -194,7 +192,7 @@ export function ConfigCard({ view, scope, t }: ConfigCardProps) {
                 checked={state.values.preserveOfficialBash}
                 label={t('config.preserveOfficialBash')}
                 describedBy="dsh-fastsh-preserve-official-bash-hint"
-                disabled={disabled}
+                disabled={disabled || !state.values.replaceOfficialTools}
                 onChange={model.setPreserveOfficialBash}
               />
             </div>

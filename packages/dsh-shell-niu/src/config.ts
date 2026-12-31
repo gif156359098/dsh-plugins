@@ -1,6 +1,7 @@
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Config as LocalConfig } from '@deepseek-ai/dsh-bash-local'
+import { markVolatile } from './volatile-field.js'
 
 /** 配置：沿用官方 bash-local 的执行预算，并增加 Niubash 探测与命令传输选项。 */
 export interface NiuConfig extends LocalConfig {
@@ -13,34 +14,34 @@ export interface NiuConfig extends LocalConfig {
 }
 
 export const NiuConfigSchema = z.object({
-  cwd: z.string().volatile(),
-  timeoutMs: z.number().default(120_000).volatile(),
-  maxTimeoutMs: z.number().default(600_000).volatile(),
-  maxOutputBytes: z.number().default(64_000).volatile(),
-  maxSpillBytes: z
-    .number()
-    .default(64 * 1024 * 1024)
-    .volatile(),
-  graceMs: z.number().default(3_000).volatile(),
-  niuPath: z
-    .string()
-    .default('')
-    .description(
-      'Path to niu.exe (Windows) or niu (POSIX). Leave empty to search PATH and common Niubash install locations.',
-    )
-    .volatile(),
-  extraPathEntries: z
-    .array(z.string())
-    .default([])
-    .description(
-      'Extra directories prepended to the child PATH so Niubash companion tools (WinuxCmd, niu-git) resolve reliably.',
-    )
-    .volatile(),
-  encodedCommand: z
-    .boolean()
-    .default(true)
-    .description(
-      'Pass commands through Niubash --ec (UTF-8 base64) instead of -c; avoids host shell quoting and newline corruption.',
-    )
-    .volatile(),
+  cwd: markVolatile(z.string()),
+  timeoutMs: markVolatile(z.number().default(120_000)),
+  maxTimeoutMs: markVolatile(z.number().default(600_000)),
+  maxOutputBytes: markVolatile(z.number().default(64_000)),
+  maxSpillBytes: markVolatile(z.number().default(64 * 1024 * 1024)),
+  graceMs: markVolatile(z.number().default(3_000)),
+  niuPath: markVolatile(
+    z
+      .string()
+      .default('')
+      .description(
+        'Path to niu.exe (Windows) or niu (POSIX). Leave empty to search PATH and common Niubash install locations.',
+      ),
+  ),
+  extraPathEntries: markVolatile(
+    z
+      .array(z.string())
+      .default([])
+      .description(
+        'Extra directories prepended to the child PATH so Niubash companion tools (WinuxCmd, niu-git) resolve reliably.',
+      ),
+  ),
+  encodedCommand: markVolatile(
+    z
+      .boolean()
+      .default(true)
+      .description(
+        'Pass commands through Niubash --ec (UTF-8 base64) instead of -c; avoids host shell quoting and newline corruption.',
+      ),
+  ),
 })

@@ -115,6 +115,8 @@ describe('官方工具替换映射', () => {
     for (const name of OFFICIAL_TOOL_NAMES) {
       expect(OFFICIAL_GUIDANCE_REWRITES[name]).toMatch(/fast/i)
     }
+    expect(OFFICIAL_GUIDANCE_REWRITES.read).toContain('startLine, endLine, and maxLines')
+    expect(OFFICIAL_GUIDANCE_REWRITES.read).not.toMatch(/\boffset\b|\blimit\b/)
   })
 })
 

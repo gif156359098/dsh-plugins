@@ -18,6 +18,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { NiuConfig } from '../src/config.js'
+import { NiuNotFoundError } from '../src/detect.js'
 import { NiuSandboxExecutor } from '../src/executor.js'
 
 let root: string
@@ -247,6 +248,104 @@ describe('resolve', () => {
     expect(entries).toContain(root)
     expect(entries).toContain(companionBin)
     expect(entries.indexOf(root)).toBeLessThan(entries.indexOf(companionBin))
+  })
+})
+
+describe('旧版 schemastery 配置降级读取', () => {
+  it('niuPath / extraPathEntries / encodedCommand 为裸值时仍可探测、组装 PATH 与执行', async () => {
+    const harness = makeHarness()
+    const extra = process.platform === 'win32' ? 'C:/extra-tools' : '/extra-tools'
+    const config = makeConfig()
+    // 模拟旧版 schemastery 不产出 Volatile 包装：字段直接是裸值。
+    config.niuPath = niuPath as unknown as NiuConfig['niuPath']
+    config.extraPathEntries = [extra] as unknown as NiuConfig['extraPathEntries']
+    config.encodedCommand = false as unknown as NiuConfig['encodedCommand']
+    const executor = new NiuSandboxExecutor(harness.ctx, config)
+    expect(executor.executablePath).toBe(niuPath)
+    const spec = executor.resolve({ command: 'echo hi' })
+    const env = spec.env ?? {}
+    const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH')
+    const entries = (env[pathKey as string] ?? '').split(delimiter)
+    expect(entries[0]).toBe(extra)
+    const execution = await executor.execute(spec)
+    await execution.result()
+    expect(harness.confineCalls[0]?.argv).toEqual([niuPath, '-c', 'echo hi'])
+  })
+})
+
+describe('niuPath 运行期热更新', () => {
+  it('niuPath 未变时复用探测缓存', () => {
+    const base = mkdtempSync(join(tmpdir(), 'dsh-shell-niu-cache-'))
+    try {
+      const exe = join(base, process.platform === 'win32' ? 'niu.exe' : 'niu')
+      writeFileSync(exe, 'fake niu')
+      const harness = makeHarness()
+      const executor = new NiuSandboxExecutor(harness.ctx, makeConfig({ niuPath: exe }))
+      expect(executor.executablePath).toBe(exe)
+      // 原文件被移走，但 niuPath 未变，应继续命中缓存而不是重新探测。
+      rmSync(exe)
+      expect(executor.executablePath).toBe(exe)
+      expect(executor.program.executable).toBe(exe)
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  it('运行期修改 niuPath 后重新探测并更新 program、PATH 伴随目录与执行 argv', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'dsh-shell-niu-hot-'))
+    try {
+      const firstDir = join(base, 'first')
+      const first = join(firstDir, process.platform === 'win32' ? 'niu.exe' : 'niu')
+      const secondRoot = join(base, 'second')
+      const second = join(secondRoot, process.platform === 'win32' ? 'niu.exe' : 'niu')
+      const secondCompanion = join(secondRoot, 'winuxcmd', 'bin')
+      mkdirSync(secondCompanion, { recursive: true })
+      mkdirSync(firstDir, { recursive: true })
+      writeFileSync(first, 'fake niu 1')
+      writeFileSync(second, 'fake niu 2')
+      const harness = makeHarness()
+      let current = first
+      const config = makeConfig()
+      config.niuPath = { get: () => current } as unknown as NiuConfig['niuPath']
+      const executor = new NiuSandboxExecutor(harness.ctx, config)
+      expect(executor.program.executable).toBe(first)
+
+      current = second
+      expect(executor.program.executable).toBe(second)
+      expect(executor.executablePath).toBe(second)
+      const spec = executor.resolve({ command: 'echo hi' })
+      const env = spec.env ?? {}
+      const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH')
+      const entries = (env[pathKey as string] ?? '').split(delimiter)
+      expect(entries).toContain(secondRoot)
+      expect(entries).toContain(secondCompanion)
+      expect(entries).not.toContain(firstDir)
+      const execution = await executor.execute(spec)
+      await execution.result()
+      expect(harness.confineCalls[0]?.argv.slice(0, 2)).toEqual([second, '--ec'])
+      expect(harness.spawnCalls[0]?.argv[1]).toBe(second)
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  it('运行期切到不存在的 niuPath 时下次解析抛错，切回有效路径后恢复', () => {
+    const base = mkdtempSync(join(tmpdir(), 'dsh-shell-niu-bad-'))
+    try {
+      const exe = join(base, process.platform === 'win32' ? 'niu.exe' : 'niu')
+      writeFileSync(exe, 'fake niu')
+      const harness = makeHarness()
+      let current = exe
+      const config = makeConfig()
+      config.niuPath = { get: () => current } as unknown as NiuConfig['niuPath']
+      const executor = new NiuSandboxExecutor(harness.ctx, config)
+      current = join(base, 'missing', 'niu.exe')
+      expect(() => executor.executablePath).toThrow(NiuNotFoundError)
+      current = exe
+      expect(executor.executablePath).toBe(exe)
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 })
 

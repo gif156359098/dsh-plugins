@@ -198,7 +198,6 @@ export function registerEngineRoutes(ctx: Context, engine: EngineManager): void 
         sendMethodNotAllowed(res, 'POST')
         return
       }
-      if (!requireJson(req, res)) return
       try {
         const body = await readJsonObject(req, res)
         if (body === undefined) return

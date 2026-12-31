@@ -290,6 +290,52 @@ describe('EngineManager upgrade and rollback', () => {
     expect(manager.resolveExecutable('')).toMatchObject({ source: 'managed', version: '2.0.4' })
   })
 
+  it('reports a write-stream open failure as E_NETWORK without an uncaught error', async () => {
+    const fixture = createFixture()
+    const { manager, fetchFixture } = createManager(fixture)
+    const bytes = bytesFor('2.0.4')
+    fetchFixture.releases = [releasePayload('2.0.4', bytes)]
+    fetchFixture.downloads.set(`https://dl.test/v2.0.4/${FASTSH_X64_ASSET}`, bytes)
+    const blockingDir = path.join(
+      fixture.dataDir,
+      'versions',
+      '2.0.4',
+      'fastsh.exe.download-' + process.pid,
+    )
+    mkdirSync(blockingDir, { recursive: true })
+    await expect(manager.upgrade('2.0.4')).rejects.toMatchObject({
+      code: 'E_NETWORK',
+      message: expect.stringContaining('FastSH download failed'),
+    })
+    expect((await manager.status()).active).toMatchObject({ version: '2.0.3', source: 'bundled' })
+    expect(existsSync(path.join(fixture.dataDir, 'versions', '2.0.4', 'fastsh.exe'))).toBe(false)
+  })
+
+  it('calls onBeforeSwitch before overwriting an existing managed binary', async () => {
+    const fixture = createFixture()
+    const bytesA = bytesFor('2.0.4')
+    const bytesB = new TextEncoder().encode('exe-2.0.4-rebuilt')
+    const installed = path.join(fixture.dataDir, 'versions', '2.0.4', 'fastsh.exe')
+    const snapshots: string[] = []
+    const onBeforeSwitch = vi.fn(async () => {
+      snapshots.push(existsSync(installed) ? readFileSync(installed).toString('utf8') : 'missing')
+    })
+    const { manager, fetchFixture } = createManager(fixture, { onBeforeSwitch })
+    fetchFixture.releases = [releasePayload('2.0.4', bytesA)]
+    fetchFixture.downloads.set(`https://dl.test/v2.0.4/${FASTSH_X64_ASSET}`, bytesA)
+    await manager.upgrade('2.0.4')
+    await manager.use('bundled')
+    onBeforeSwitch.mockClear()
+    snapshots.length = 0
+    fetchFixture.releases = [releasePayload('2.0.4', bytesB)]
+    fetchFixture.downloads.set(`https://dl.test/v2.0.4/${FASTSH_X64_ASSET}`, bytesB)
+    const status = await manager.upgrade('2.0.4')
+    expect(onBeforeSwitch).toHaveBeenCalledTimes(1)
+    expect(snapshots).toEqual([Buffer.from(bytesA).toString('utf8')])
+    expect(readFileSync(installed)).toEqual(Buffer.from(bytesB))
+    expect(status.active).toMatchObject({ version: '2.0.4', source: 'managed' })
+  })
+
   it('uses SHA256SUMS.txt when the asset has no digest', async () => {
     const fixture = createFixture()
     const { manager, fetchFixture } = createManager(fixture)

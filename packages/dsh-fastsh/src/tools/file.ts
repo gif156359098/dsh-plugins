@@ -9,6 +9,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { open } from 'node:fs/promises'
 import path from 'node:path'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { guardPath, type PathPolicy } from '../path-guard.js'
@@ -21,11 +22,36 @@ import { required, runFastshBuiltin, shellQuote, withOutcome } from './common.js
 const MAX_READ_LINES = 2000
 const MAX_GREP_RESULTS = 1000
 const MAX_GLOB_RESULTS = 1000
-const SLICE_HEADER = /^==> .*:(\d+)-(\d+) \(of (\d+)(, past EOF)?\) <==$/
-const NUMBERED_LINE = /^(\d+): ?(.*)$/
+const MAX_STAT_HASH_BYTES = 64 * 1024 * 1024
 
 function sha256(content: string | Buffer): string {
   return createHash('sha256').update(content).digest('hex')
+}
+
+function splitLines(text: string): string[] {
+  if (text === '') return []
+  const lines = text.split('\n')
+  if (text.endsWith('\n')) lines.pop()
+  return lines
+}
+
+async function sha256File(filePath: string, limitBytes: number): Promise<string | null> {
+  const handle = await open(filePath, 'r')
+  try {
+    const hash = createHash('sha256')
+    const buffer = Buffer.allocUnsafe(64 * 1024)
+    let total = 0
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null)
+      if (bytesRead === 0) break
+      total += bytesRead
+      if (total > limitBytes) return null
+      hash.update(buffer.subarray(0, bytesRead))
+    }
+    return hash.digest('hex')
+  } finally {
+    await handle.close()
+  }
 }
 
 function countLines(text: string): number {
@@ -132,7 +158,7 @@ function createReadTool(rt: FastshRuntime): ToolDefinition {
       text: 'Prefer fastfs_read over read or shell commands like cat, sed, head, or tail to inspect text files; use startLine/endLine/maxLines and outline for large files.',
     },
     description:
-      'Read a file inside the workspace through FastSH slice (line-numbered ranges) or outline (symbol outline). Returns structured lines with total line count and the file sha256 etag usable as expectedEtag for fastfs_edit/fastfs_patch/fastfs_write.',
+      'Read a file inside the workspace as line-numbered ranges or an outline (symbol outline). Returns structured lines with total line count and the file sha256 etag usable as expectedEtag for fastfs_edit/fastfs_patch/fastfs_write.',
     parameters: {
       path: {
         type: 'string',
@@ -170,7 +196,8 @@ function createReadTool(rt: FastshRuntime): ToolDefinition {
         throw new ToolError('E_INVALID_ARGS', `path is a directory: ${args.path}`)
       const buffer = readFileSync(absolute)
       const text = buffer.toString('utf8')
-      const totalLines = countLines(text)
+      const allLines = splitLines(text)
+      const totalLines = allLines.length
       const etag = sha256(buffer)
       const shownPath = displayPath(info, absolute)
       if (args.outline === true) {
@@ -212,53 +239,30 @@ function createReadTool(rt: FastshRuntime): ToolDefinition {
           outline: null,
         } satisfies ReadData
       }
-      const parsed = await runFastshBuiltin(
-        rt,
-        info,
-        `slice ${shellQuote(absolute)}:${startLine}-${endLine}`,
-        { signal: exec.signal },
-      )
-      if (parsed.exitCode !== 0) {
-        const detail = parsed.stderr.trim() || parsed.stdout.trim()
-        if (/os error 2|找不到|no such file/i.test(detail)) throw fileNotFound(args.path, detail)
-        throw new ToolError('E_INTERNAL', `fastsh slice failed: ${detail.slice(0, 400)}`)
+      if (startLine > totalLines) {
+        return {
+          path: shownPath,
+          startLine,
+          endLine,
+          totalLines,
+          lines: [],
+          truncated: false,
+          etag,
+          outline: null,
+        } satisfies ReadData
       }
-      const outLines = parsed.stdout.split('\n')
-      const headerIndex = outLines.findIndex((line) => SLICE_HEADER.test(line.trim()))
-      if (headerIndex < 0) {
-        if (outLines.join('').trim() === '' && startLine > totalLines) {
-          return {
-            path: shownPath,
-            startLine,
-            endLine,
-            totalLines,
-            lines: [],
-            truncated: false,
-            etag,
-            outline: null,
-          } satisfies ReadData
-        }
-        throw new ToolError('E_SHELL_PARSE_ERROR', 'could not parse fastsh slice header')
-      }
-      const headerMatch = SLICE_HEADER.exec(outLines[headerIndex].trim())
-      const reportedTotal = headerMatch !== null ? Number(headerMatch[3]) : totalLines
-      const pastEof = headerMatch !== null && headerMatch[4] !== undefined
+      const lastLine = Math.min(endLine, totalLines)
       const lines: ReadLine[] = []
-      for (const raw of outLines.slice(headerIndex + 1)) {
-        if (raw === '') continue
-        const match = NUMBERED_LINE.exec(raw)
-        if (match === null) continue
-        lines.push({ line: Number(match[1]), text: match[2] })
+      for (let line = startLine; line <= lastLine; line++) {
+        lines.push({ line, text: allLines[line - 1] ?? '' })
       }
-      const lastLine = lines.length > 0 ? lines[lines.length - 1].line : startLine - 1
-      const truncated = !pastEof && lastLine < reportedTotal
       return {
         path: shownPath,
         startLine,
-        endLine: lines.length > 0 ? lastLine : endLine,
-        totalLines: reportedTotal,
+        endLine: lastLine,
+        totalLines,
         lines,
-        truncated,
+        truncated: lastLine < totalLines,
         etag,
         outline: null,
       } satisfies ReadData
@@ -535,7 +539,10 @@ function createStatTool(rt: FastshRuntime): ToolDefinition {
       }
       const stat = statSync(guarded.absolute)
       const kind = stat.isDirectory() ? 'directory' : stat.isFile() ? 'file' : 'other'
-      const etag = stat.isFile() ? sha256(readFileSync(guarded.absolute)) : null
+      const etag =
+        stat.isFile() && stat.size <= MAX_STAT_HASH_BYTES
+          ? await sha256File(guarded.absolute, MAX_STAT_HASH_BYTES)
+          : null
       return {
         path: shown,
         exists: true,

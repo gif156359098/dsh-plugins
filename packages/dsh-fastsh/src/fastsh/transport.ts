@@ -41,8 +41,15 @@ interface Pending {
   cleanup?: () => void
 }
 
-function buildEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...extra }
+const SENSITIVE_ENV_NAME = /KEY|SECRET|TOKEN|PASSWORD/i
+
+/** 构造子进程环境：剔除敏感变量与 FASTSH_ROOT，并写入固定的遥测开关。 */
+export function buildEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries({ ...process.env, ...extra })) {
+    if (value === undefined || SENSITIVE_ENV_NAME.test(key)) continue
+    env[key] = value
+  }
   delete env.FASTSH_ROOT
   env.FASTSH_NO_METRICS = '1'
   env.FASTSH_ANTIGRAVITY_CALL_LIMIT_MS = '0'
@@ -398,20 +405,38 @@ export class PersistentTransport implements FastshTransport {
   }
 }
 
+/** 短命传输层依赖的进程句柄（测试可注入替身）。 */
+export interface FastshProcessLike {
+  readonly alive: boolean
+  readonly pid: number | undefined
+  ensureStarted(): Promise<void>
+  request(method: string, params: unknown, options?: TransportCallOptions): Promise<unknown>
+  close(): Promise<void>
+}
+
 /** 非常驻模式：每次调用启动一个短命 fastsh.exe mcp 进程，完成后关闭。 */
 export class ShortLivedTransport implements FastshTransport {
   readonly persistent = false
-  private current: JsonRpcProcess | undefined
-  private pidValue: number | undefined
+  private readonly active = new Set<FastshProcessLike>()
 
-  constructor(private readonly options: TransportOptions) {}
+  constructor(
+    private readonly options: TransportOptions,
+    private readonly createProcess: (options: TransportOptions) => FastshProcessLike = (options) =>
+      new JsonRpcProcess(options),
+  ) {}
 
   get alive(): boolean {
-    return this.current !== undefined && this.current.alive
+    for (const proc of this.active) {
+      if (proc.alive) return true
+    }
+    return false
   }
 
   get pid(): number | undefined {
-    return this.pidValue
+    for (const proc of this.active) {
+      if (proc.pid !== undefined) return proc.pid
+    }
+    return undefined
   }
 
   async callTool(
@@ -419,23 +444,21 @@ export class ShortLivedTransport implements FastshTransport {
     args: Record<string, unknown>,
     options?: TransportCallOptions,
   ): Promise<FastshCallResult> {
-    const proc = new JsonRpcProcess(this.options)
-    this.current = proc
+    const proc = this.createProcess(this.options)
+    this.active.add(proc)
     try {
       await proc.ensureStarted()
-      this.pidValue = proc.pid
       const result = await proc.request('tools/call', { name, arguments: args }, options)
       return normalizeCallResult(result)
     } finally {
-      await proc.close()
-      if (this.current === proc) this.current = undefined
-      this.pidValue = undefined
+      // close() 已把全部活跃进程移出集合并关闭；这里只关闭仍归本次调用所有的进程，避免重复 close。
+      if (this.active.delete(proc)) await proc.close()
     }
   }
 
   async close(): Promise<void> {
-    const proc = this.current
-    this.current = undefined
-    await proc?.close()
+    const procs = [...this.active]
+    this.active.clear()
+    await Promise.all(procs.map((proc) => proc.close()))
   }
 }

@@ -250,6 +250,53 @@ describe('EngineSection', () => {
     expect(button(host, 'check')!.disabled).toBe(true)
   })
 
+  it('discards a late poll response after runAction has applied the latest status', async () => {
+    const initial = makeStatus({ latest: makeLatest('2.0.4'), updateAvailable: true })
+    const stale = makeStatus({ latest: makeLatest('2.0.4'), updateAvailable: true })
+    const upgraded = makeStatus({
+      active: {
+        version: '2.0.4',
+        source: 'managed',
+        path: 'C:/data/versions/2.0.4/fastsh.exe',
+        sha256: 'abc',
+      },
+      managed: [
+        { version: '2.0.4', sha256: 'abc', installedAt: 'now', active: true, previous: false },
+      ],
+      latest: makeLatest('2.0.4'),
+      updateAvailable: false,
+    })
+    let resolveCheck!: (result: EngineApiResult<EngineStatus>) => void
+    const checkPromise = new Promise<EngineApiResult<EngineStatus>>((resolve) => {
+      resolveCheck = resolve
+    })
+    let resolvePoll!: (result: EngineApiResult<EngineStatus>) => void
+    const pollPromise = new Promise<EngineApiResult<EngineStatus>>((resolve) => {
+      resolvePoll = resolve
+    })
+    let statusCalls = 0
+    const api: EngineApi = {
+      status: () => {
+        statusCalls += 1
+        return statusCalls === 1 ? Promise.resolve({ ok: true, data: initial }) : pollPromise
+      },
+      checkUpdate: () => checkPromise,
+      upgrade: async () => ({ ok: true, data: upgraded }),
+      use: async () => ({ ok: true, data: upgraded }),
+    }
+    const host = renderSection(api)
+    await vi.waitFor(() => expect(button(host, 'check')).toBeTruthy())
+    button(host, 'check')!.click()
+    await vi.waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(2), { timeout: 2000 })
+    resolveCheck({ ok: true, data: upgraded })
+    await vi.waitFor(() => expect(host.textContent).toContain('C:/data/versions/2.0.4/fastsh.exe'))
+    expect(statusCalls).toBe(2)
+    resolvePoll({ ok: true, data: stale })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(host.textContent).toContain('C:/data/versions/2.0.4/fastsh.exe')
+    expect(host.textContent).not.toContain('C:/pkg/vendor/fastsh/win32-x64/fastsh.exe')
+  })
+
   it('surfaces load and action errors', async () => {
     const { api } = createFakeApi({
       status: { ok: false, error: { code: 'E_NETWORK', message: 'route unavailable' } },

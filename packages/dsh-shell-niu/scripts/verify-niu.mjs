@@ -2,7 +2,7 @@
 // 真正受 DSH ctx.sandbox / Windows ACL 约束的执行仍需在 DSH Profile 中验证（脚本末尾会列出）。
 import { spawnSync } from 'node:child_process'
 import { delimiter } from 'node:path'
-import { buildChildPath, detectNiu, readEnvValue } from '../lib/index.js'
+import { buildChildPath, detectNiu, readEnvValue, withPath } from '../lib/detect.js'
 
 function argValue(name) {
   const index = process.argv.indexOf(name)
@@ -27,7 +27,7 @@ const childPath = buildChildPath({
   basePath: readEnvValue(process.env, 'PATH') ?? '',
   platform: process.platform,
 })
-const env = { ...process.env, PATH: childPath }
+const env = withPath(process.env, childPath, process.platform)
 
 function run(label, argv) {
   console.log(

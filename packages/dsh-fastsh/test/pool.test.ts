@@ -184,4 +184,59 @@ describe('WorkerPool.acquire', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('并发 acquire 同一 key 时合并 in-flight 创建，只建一个 worker', async () => {
+    const root = tempDir('dsh-fastsh-pool-')
+    try {
+      let release!: (exe: string) => void
+      const resolveExe = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            release = resolve
+          }),
+      )
+      const { pool, created } = setup({ resolveExe })
+      const first = pool.acquire({ workspaceRoot: root, mode: 'workspace-write' })
+      const second = pool.acquire({ workspaceRoot: root, mode: 'workspace-write' })
+      await vi.waitFor(() => expect(resolveExe).toHaveBeenCalledTimes(1))
+      expect(created).toHaveLength(0)
+      release('C:\\tools\\fastsh.exe')
+      const [a, b] = await Promise.all([first, second])
+      expect(a).toBe(b)
+      expect(resolveExe).toHaveBeenCalledTimes(1)
+      expect(created).toHaveLength(1)
+      await pool.closeAll()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('resolveExe 期间 closeAll 后关闭新建 worker 并拒绝，不写入池', async () => {
+    const root = tempDir('dsh-fastsh-pool-')
+    try {
+      let release!: (exe: string) => void
+      const resolveExe = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            release = resolve
+          }),
+      )
+      const { pool, created } = setup({ resolveExe })
+      const pending = pool.acquire({ workspaceRoot: root, mode: 'workspace-write' })
+      await pool.closeAll()
+      release('C:\\tools\\fastsh.exe')
+      await expect(pending).rejects.toMatchObject({
+        code: 'E_WORKER_UNAVAILABLE',
+        retryable: true,
+      })
+      expect(created).toHaveLength(1)
+      expect(created[0].close).toHaveBeenCalledTimes(1)
+      await expect(
+        pool.acquire({ workspaceRoot: root, mode: 'workspace-write' }),
+      ).rejects.toMatchObject({ code: 'E_WORKER_UNAVAILABLE' })
+      expect(created).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

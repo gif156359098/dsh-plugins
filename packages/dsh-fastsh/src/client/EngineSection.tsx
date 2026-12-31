@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { EngineSource, EngineStatus } from '../engine/manager.js'
 import { engineApi, type EngineApi, type EngineApiResult } from './engine-api.js'
@@ -69,11 +69,25 @@ export function EngineSection({ t, api = engineApi }: EngineSectionProps) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingKind>(null)
+  const mountedRef = useRef(true)
+  const generationRef = useRef(0)
+  const requestSeqRef = useRef(0)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
+    const generation = generationRef.current
+    const seq = ++requestSeqRef.current
     void api.status().then((result) => {
-      if (cancelled) return
+      if (cancelled || generation !== generationRef.current || seq !== requestSeqRef.current) {
+        return
+      }
       if (result.ok) {
         setStatus(result.data)
         setLoadError(null)
@@ -91,12 +105,20 @@ export function EngineSection({ t, api = engineApi }: EngineSectionProps) {
   // 升级/检查进行中轮询宿主状态，展示下载与校验进度。
   useEffect(() => {
     if (!busy) return
+    let cancelled = false
     const timer = setInterval(() => {
+      const generation = generationRef.current
+      const seq = ++requestSeqRef.current
       void api.status().then((result) => {
+        if (cancelled) return
+        if (generation !== generationRef.current || seq !== requestSeqRef.current) return
         if (result.ok) setStatus(result.data)
       })
     }, 700)
-    return () => clearInterval(timer)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
   }, [busy, api])
 
   const runAction = useCallback(
@@ -105,9 +127,13 @@ export function EngineSection({ t, api = engineApi }: EngineSectionProps) {
       call: () => Promise<EngineApiResult<EngineStatus>>,
     ) => {
       if (busy) return
+      // 新操作作废此前发出的状态读取；完成时再递增一次，防止在途轮询覆盖操作结果。
+      const generation = ++generationRef.current
       setPending(kind)
       setActionError(null)
       const result = await call()
+      if (!mountedRef.current || generation !== generationRef.current) return
+      generationRef.current += 1
       if (result.ok) {
         setStatus(result.data)
         setLoadError(null)

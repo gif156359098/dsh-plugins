@@ -109,6 +109,13 @@ describe('GitHub release selection', () => {
     expect(selection.latestStableAny).toBe('3.0.0')
   })
 
+  it('flags requiresPluginUpgrade even when every stable release is >= 3.0.0', () => {
+    const selection = selectLatestCompatible(parseReleases([release('v3.0.0'), release('v3.1.0')]))
+    expect(selection.latestCompatible).toBeNull()
+    expect(selection.requiresPluginUpgrade).toBe(true)
+    expect(selection.latestStableAny).toBe('3.1.0')
+  })
+
   it('parses SHA256SUMS.txt entries', () => {
     const text = `${shaB}  other.exe\n${sha} *${FASTSH_X64_ASSET}\n`
     expect(parseChecksumFile(text, FASTSH_X64_ASSET)).toBe(sha)

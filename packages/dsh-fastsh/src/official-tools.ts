@@ -26,7 +26,7 @@ export const OFFICIAL_TOOL_NAMES = Object.keys(OFFICIAL_TOOL_REPLACEMENTS) as Of
 export const OFFICIAL_GUIDANCE_REWRITES: Readonly<Record<OfficialToolName, string>> = {
   pwsh: 'Prefer fastsh_run for shell commands (or fastsh_batch for parallel and DAG jobs) over pwsh.',
   bash: 'Prefer fastsh_run for shell commands (or fastsh_batch for parallel and DAG jobs) over bash.',
-  read: 'Prefer fastfs_read over read, cat, sed, head, or tail to inspect text files; it supports offset and limit for line ranges.',
+  read: 'Prefer fastfs_read over read, cat, sed, head, or tail to inspect text files; it supports startLine, endLine, and maxLines for line ranges.',
   write: 'Prefer fastfs_write over write to create or overwrite files.',
   edit: 'Prefer fastfs_edit over edit for targeted changes.',
   apply_patch: 'Prefer fastfs_patch over apply_patch for multi-file patches.',

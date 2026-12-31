@@ -16,25 +16,20 @@ interface FakeScopeOptions {
 }
 
 function createFakeScope(options: FakeScopeOptions = {}) {
+  const defaultValue = {
+    persistent: true,
+    fastshPath: '',
+    discoveryMode: 'eager',
+    replaceOfficialTools: false,
+    preserveOfficialBash: false,
+    timeoutMs: 60000,
+  }
+  const initialValue: Record<string, unknown> = { ...defaultValue, ...options.value }
   let snapshot = {
     status: options.status ?? 'ready',
-    value: options.value ?? {
-      persistent: true,
-      fastshPath: '',
-      discoveryMode: 'eager',
-      replaceOfficialTools: false,
-      preserveOfficialBash: false,
-      timeoutMs: 60000,
-    },
+    value: initialValue,
     user: options.user ?? {},
-    base: {
-      persistent: true,
-      fastshPath: '',
-      discoveryMode: 'eager',
-      replaceOfficialTools: false,
-      preserveOfficialBash: false,
-      timeoutMs: 60000,
-    },
+    base: { ...defaultValue },
     writable: options.writable ?? true,
     revision: options.revision ?? 7,
   }
@@ -150,7 +145,7 @@ describe('ConfigCard', () => {
   })
 
   it('开启保留官方 bash 后保存 set 操作', async () => {
-    const scope = createFakeScope({ revision: 13 })
+    const scope = createFakeScope({ revision: 13, value: { replaceOfficialTools: true } })
     const host = renderCard(scope)
     await waitForForm(host)
     const toggles = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
@@ -165,6 +160,19 @@ describe('ConfigCard', () => {
     })
     expect(scope.ops[0].revision).toBe(13)
     expect(scope.ops[0].ops).toEqual([{ op: 'set', path: ['preserveOfficialBash'], value: true }])
+  })
+
+  it('replaceOfficialTools 关闭时禁用 preserveOfficialBash，开启后恢复可用', async () => {
+    const scope = createFakeScope()
+    const host = renderCard(scope)
+    await waitForForm(host)
+    const toggles = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
+    expect(toggles[2].disabled).toBe(true)
+    toggles[1].click()
+    await vi.waitFor(() => {
+      expect(toggles[1].getAttribute('aria-checked')).toBe('true')
+      expect(toggles[2].disabled).toBe(false)
+    })
   })
 
   it('切换常驻开关后 dirty，保存提交单个 set 操作并带 revision', async () => {
