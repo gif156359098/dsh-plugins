@@ -11,8 +11,15 @@ describe('classifyCommand', () => {
       'git status',
       'node --version',
       'sed -n 1,5p a.txt',
+      'sed -n "1,5p" a.txt',
       'slice a.txt:1-3',
       'fd -g *.ts .',
+      'rg "foo|bar" src',
+      'echo "a > b"',
+      'ls | wc -l',
+      'env',
+      'env -0',
+      'git log --oneline',
     ]) {
       expect(classifyCommand(cmd).level, cmd).toBe('read')
     }
@@ -29,6 +36,22 @@ describe('classifyCommand', () => {
       'node -e console.log(1)',
       'awk {print} a.txt',
       'curl -o out.txt http://x',
+      'echo x>a.txt',
+      'echo hi>>out.txt',
+      'sort -o out in',
+      'sort --output=out in',
+      'sort --compress-program=sh in',
+      'sed -n "w out" in',
+      'sed -n "1p;w out" in',
+      'git log --output=out.txt',
+      'env node -e 1',
+      'env -i node -e 1',
+      'uniq in.txt out.txt',
+      'rg --pre sh foo',
+      'fd -X rm',
+      'ls | perl -e 1',
+      'ls & touch a.txt',
+      'echo $HOME',
     ]) {
       expect(classifyCommand(cmd).level, cmd).toBe('write')
     }

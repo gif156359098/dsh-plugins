@@ -27,6 +27,7 @@ function createFakeScope(
       fastshPath: '',
       discoveryMode: 'eager',
       replaceOfficialTools: false,
+      preserveOfficialBash: false,
       timeoutMs: 60000,
     },
     user: initial.user ?? {},
@@ -35,6 +36,7 @@ function createFakeScope(
       fastshPath: '',
       discoveryMode: 'eager',
       replaceOfficialTools: false,
+      preserveOfficialBash: false,
       timeoutMs: 60000,
     },
     writable: initial.writable ?? true,
@@ -92,6 +94,7 @@ describe('createConfigModel', () => {
       fastshPath: '',
       discoveryMode: 'eager',
       replaceOfficialTools: false,
+      preserveOfficialBash: false,
       timeoutMs: 60000,
     })
     expect(snap.texts).toEqual({ fastshPath: '', timeoutMs: '60000' })
@@ -160,6 +163,7 @@ describe('createConfigModel', () => {
         fastshPath: '',
         discoveryMode: 'eager',
         replaceOfficialTools: false,
+        preserveOfficialBash: false,
         timeoutMs: 5000,
       },
     })
@@ -186,6 +190,17 @@ describe('createConfigModel', () => {
     expect(model.getSnapshot().dirty).toBe(true)
     await model.save()
     expect(scope.ops[0].ops).toEqual([{ op: 'set', path: ['replaceOfficialTools'], value: true }])
+    expect(model.getSnapshot().dirty).toBe(false)
+  })
+
+  it('preserveOfficialBash 开关暂存并提交 set 操作', async () => {
+    const scope = createFakeScope()
+    const model = createConfigModel(scope)
+    model.setPreserveOfficialBash(true)
+    expect(model.getSnapshot().values.preserveOfficialBash).toBe(true)
+    expect(model.getSnapshot().dirty).toBe(true)
+    await model.save()
+    expect(scope.ops[0].ops).toEqual([{ op: 'set', path: ['preserveOfficialBash'], value: true }])
     expect(model.getSnapshot().dirty).toBe(false)
   })
 

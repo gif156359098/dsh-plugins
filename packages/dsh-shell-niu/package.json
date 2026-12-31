@@ -1,0 +1,89 @@
+{
+  "name": "@sb156359098/dsh-shell-niu",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "locale/*.json",
+    "lib",
+    "!lib/.css-src",
+    "docs",
+    "src",
+    "scripts/verify-niu.mjs",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "README.en.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepare": "node scripts/build.mjs",
+    "verify:niu": "node scripts/verify-niu.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "icon": "./icon.svg",
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-bash-local": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-sandbox": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-sandbox-policy": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-shell": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-subprocess": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-timeout": "0.4.0-rc.2",
+    "@deepseek-ai/schemastery": "~3.21.0",
+    "@types/node": "^22",
+    "@types/semver": "^7.5.8",
+    "esbuild": "^0.25.0",
+    "semver": "^7.8.5",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.12"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-bash-local": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-sandbox": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-sandbox-policy": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-shell": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-subprocess": "0.4.0-rc.2",
+    "@deepseek-ai/schemastery": "~3.21.0"
+  },
+  "description": "Niubash (niu.exe) based sandboxed bash executor provider for DeepSeek Harness.",
+  "engines": {
+    "dsh": ">=0.4.0-rc.1 <0.4.1-0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gif156359098/dsh-plugins.git",
+    "directory": "packages/dsh-shell-niu"
+  },
+  "license": "MIT",
+  "author": "sb156359098",
+  "homepage": "https://github.com/gif156359098/dsh-plugins/tree/main/packages/dsh-shell-niu#readme",
+  "bugs": {
+    "url": "https://github.com/gif156359098/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "niubash",
+    "niux",
+    "shell",
+    "bash"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

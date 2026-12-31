@@ -92,12 +92,13 @@ function createTestAgent() {
   }
 }
 
-function settingsOf(replaceOfficialTools: boolean): ResolvedSettings {
+function settingsOf(replaceOfficialTools: boolean, preserveOfficialBash = false): ResolvedSettings {
   return {
     persistent: true,
     fastshPath: '',
     discoveryMode: 'eager',
     replaceOfficialTools,
+    preserveOfficialBash,
     timeoutMs: 60000,
   }
 }
@@ -175,6 +176,22 @@ describe('createOfficialToolOverrides 工具隐藏', () => {
     expect(activeDeny().sort()).toEqual([...OFFICIAL_TOOL_NAMES].sort())
     controller.dispose()
     expect(activeDeny()).toEqual([])
+  })
+
+  it('preserveOfficialBash 开启时保留官方 bash，其余工具仍替换', async () => {
+    const host = createTestHost()
+    const { agent, activeDeny } = createTestAgent()
+    const controller = createOfficialToolOverrides(
+      host.ctx as never,
+      { isHealthy: async () => true },
+      () => settingsOf(true, true),
+    )
+    await host.listener('agent/pre-step')({ agent }, async () => 'next')
+    expect(activeDeny().sort()).toEqual(
+      [...OFFICIAL_TOOL_NAMES].filter((name) => name !== 'bash').sort(),
+    )
+    expect(controller.isMasked(agent)).not.toContain('bash')
+    controller.dispose()
   })
 
   it('只隐藏有可见 FastSH 替代工具的官方工具（on-demand 仅核心工具可见时）', async () => {
@@ -258,6 +275,31 @@ describe('createOfficialToolOverrides 工具隐藏', () => {
 })
 
 describe('createOfficialToolOverrides 提示词改写', () => {
+  it('preserveOfficialBash 开启时保留 bash guidance，其它被替换工具仍改写', async () => {
+    const host = createTestHost()
+    const { agent } = createTestAgent()
+    const controller = createOfficialToolOverrides(
+      host.ctx as never,
+      { isHealthy: async () => true },
+      () => settingsOf(true, true),
+    )
+    const assemble = host.listener('system-prompt/assemble')
+    const assembly = {
+      sections: [
+        { name: 'tool:bash', text: 'Use bash.', order: 1009 },
+        { name: 'tool:pwsh', text: 'Use pwsh.', order: 1010 },
+        { name: 'tool:read', text: 'Use read.', order: 1100 },
+      ],
+      contexts: [],
+      variables: {},
+    }
+    const out = (await assemble(assembly, { agent }, async () => assembly)) as typeof assembly
+    expect(out.sections[0].text).toBe('Use bash.')
+    expect(out.sections[1].text).toBe(OFFICIAL_GUIDANCE_REWRITES.pwsh)
+    expect(out.sections[2].text).toBe(OFFICIAL_GUIDANCE_REWRITES.read)
+    controller.dispose()
+  })
+
   it('开关开启 + PTC + 健康时在内存中改写官方 guidance；关闭/非 PTC/不健康时保持原文', async () => {
     let settings = settingsOf(true)
     let healthy = true

@@ -12,6 +12,7 @@ function configOf(
     persistent?: boolean
     discoveryMode?: string
     replaceOfficialTools?: boolean
+    preserveOfficialBash?: boolean
     timeoutMs?: number
     fastshPath?: string
   } = {},
@@ -21,6 +22,7 @@ function configOf(
     fastshPath: field(overrides.fastshPath ?? ''),
     discoveryMode: field(overrides.discoveryMode ?? 'eager'),
     replaceOfficialTools: field(overrides.replaceOfficialTools ?? false),
+    preserveOfficialBash: field(overrides.preserveOfficialBash ?? false),
     timeoutMs: field(overrides.timeoutMs ?? 60000),
   }
 }

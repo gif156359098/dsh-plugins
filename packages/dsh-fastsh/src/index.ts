@@ -25,6 +25,7 @@ interface EventsLike {
  * - 注册 FastSH 执行工具（fastsh_run / fastsh_batch / fastsh_session）、只读与写入文件工具、结果引用工具；
  * - eager（默认）模式下启动即全局注册全部工具；on-demand 模式下只全局注册核心工具，其余由 fastsh_discover 按 agent scope 懒加载；
  * - replaceOfficialTools 开启时，在 PTC + FastSH 健康的 agent 上隐藏官方同类工具并改写其 guidance（内存中，可随开关/卸载恢复）；
+ * - preserveOfficialBash 开启时保留官方 bash 及其 guidance，便于与 Niubash 等带沙箱的执行器共存；
  * - 所有注册都挂在 fiber effect 上，插件卸载时自动注销并关闭常驻 fastsh.exe 与结果存储。
  */
 export function apply(ctx: Context, config?: FastshConfig): void {

@@ -76,7 +76,7 @@ function createRunTool(rt: FastshRuntime): ToolDefinition {
     name: 'fastsh_run',
     guidance: {
       order: 'TOOL_BASH',
-      text: 'Prefer fastsh_run over pwsh or bash for shell commands — it runs through the FastSH engine with fast built-ins (rg, grep, fd, slice, outline, awk, jq, sed, diff, wc, sort). Use fastsh_batch for parallel or DAG commands and fastsh_session for long-running interactive jobs.',
+      text: 'Use fastsh_run for fast, low-latency shell commands and FastSH built-ins (rg, grep, fd, slice, outline, awk, jq, sed, diff, wc, sort). Use fastsh_batch for parallel or DAG commands and fastsh_session for long-running interactive jobs. For POSIX pipelines, git, background jobs, or commands that need OS-level sandbox confinement, prefer the available official bash tool when present.',
     },
     description:
       'Run a POSIX/bash command through the FastSH engine (fast built-ins: rg, grep, fd, slice, outline, awk, jq, sed, diff, wc, sort; any Windows program also works). Returns a structured Outcome: non-zero exit codes are reported as ok:true with exitCode, while timeouts return E_TIMEOUT with partial stdout/stderr. Large output is stored in the session result store and returned as resultRef (read it with result_page). Use fastsh_batch for parallel/DAG commands and fastsh_session for long-running interactive jobs.',

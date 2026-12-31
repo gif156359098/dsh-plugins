@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Niubash Shell 沙箱执行器",
+    "description": "以 Niubash (niu.exe) 为官方 bash 工具提供受 ctx.sandbox 约束的 Shell 执行器。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

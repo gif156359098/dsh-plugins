@@ -26,6 +26,7 @@ function configOf(options: { persistent?: boolean; fastshPath: string }): Fastsh
     fastshPath: field(options.fastshPath),
     discoveryMode: field('eager'),
     replaceOfficialTools: field(false),
+    preserveOfficialBash: field(false),
     timeoutMs: field(30000),
   }
 }
@@ -55,7 +56,9 @@ describe.skipIf(exePath === undefined)('真实 fastsh.exe 集成', () => {
   beforeAll(() => {
     cwd = mkdtempSync(path.join(os.tmpdir(), 'dsh-fastsh-int-'))
     writeFileSync(path.join(cwd, 'sample.txt'), 'alpha\nbeta\ngamma\n')
-    host = createFakeHostCtx()
+    host = createFakeHostCtx({
+      sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
+    })
     apply(host.ctx, configOf({ fastshPath: exePath as string }))
     exec = {
       agent: { id: 'session-int', session: { id: 'session-int', header: { cwd } } },
@@ -135,7 +138,9 @@ describe.skipIf(exePath === undefined)('真实 fastsh.exe 集成', () => {
 describe.skipIf(exePath === undefined)('真实 fastsh.exe 非常驻模式', () => {
   it('persistent=false 时每次调用独立进程，会话工具不可用', async () => {
     const cwd = mkdtempSync(path.join(os.tmpdir(), 'dsh-fastsh-int-short-'))
-    const host = createFakeHostCtx()
+    const host = createFakeHostCtx({
+      sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
+    })
     try {
       apply(host.ctx, configOf({ persistent: false, fastshPath: exePath as string }))
       const exec = {

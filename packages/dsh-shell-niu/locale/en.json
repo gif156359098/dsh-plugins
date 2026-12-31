@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Niubash Shell Sandbox Executor",
+    "description": "Provides the official bash tool with a Niubash (niu.exe) backed ctx.shell executor under DSH ctx.sandbox confinement.",
+    "detail": "docs/DETAIL.md"
+  }
+}

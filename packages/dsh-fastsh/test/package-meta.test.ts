@@ -74,7 +74,7 @@ describe('package.json 元信息', () => {
   it('description 只写英文；engines / dsh 元数据正确', () => {
     expect(pkg.description).not.toMatch(/[\u4e00-\u9fff]/)
     expect(pkg.description.length).toBeGreaterThan(10)
-    expect(pkg.engines.dsh).toBe('>=0.4.0-rc.1 <0.5.0')
+    expect(pkg.engines.dsh).toBe('>=0.4.0-rc.1 <0.4.1-0')
     expect(pkg.dsh.bundle.patch).toBe('./cordis.patch.yml')
     expect(pkg.dsh.client.platform).toBe('web')
     expect(pkg.icon).toBe('./icon.svg')

@@ -89,6 +89,20 @@ describe('fastsh_run', () => {
     expect(rt.calls).toHaveLength(0)
   })
 
+  it('read-only 模式即使用户可批准高危命令也不得绕过', async () => {
+    const rt = createMockRuntime({
+      cwd: makeTempDir('dsh-fastsh-run-'),
+      mode: 'read-only',
+      approval: 'allowed-once',
+    })
+    const tool = toolOf(createShellTools(rt), 'fastsh_run')
+    expect(errorCode(await run(tool, { cmd: 'rm -rf build' }))).toBe('E_SANDBOX_READ_ONLY')
+    expect(errorCode(await run(tool, { cmd: 'echo x>a.txt' }))).toBe('E_SANDBOX_READ_ONLY')
+    expect(errorCode(await run(tool, { cmd: 'sort -o out in' }))).toBe('E_SANDBOX_READ_ONLY')
+    expect(rt.approvals).toHaveLength(0)
+    expect(rt.calls).toHaveLength(0)
+  })
+
   it('审批通过后允许执行高危命令；拒绝返回 E_APPROVAL_REJECTED', async () => {
     const cwd = makeTempDir('dsh-fastsh-run-')
     const allowed = createMockRuntime({ cwd, approval: 'allowed-once' })

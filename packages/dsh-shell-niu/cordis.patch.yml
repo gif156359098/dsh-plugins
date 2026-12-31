@@ -1,0 +1,4 @@
+# dsh-shell-niu：以外部安装的 Niubash (niu.exe) 提供 DSH 标准 ctx.shell
+- insert:
+    - id: shell-niu
+      name: '@sb156359098/dsh-shell-niu'

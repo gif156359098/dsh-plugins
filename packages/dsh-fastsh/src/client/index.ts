@@ -21,6 +21,7 @@ export function apply(ctx: ClientContext): void {
     fastshPath?: string
     discoveryMode?: string
     replaceOfficialTools?: boolean
+    preserveOfficialBash?: boolean
     timeoutMs?: number
   }>(SETTINGS_NAMESPACE)
 

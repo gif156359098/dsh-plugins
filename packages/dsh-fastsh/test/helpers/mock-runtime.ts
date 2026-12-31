@@ -193,6 +193,7 @@ export function createMockRuntime(options: MockRuntimeOptions): MockRuntime {
         fastshPath: '',
         discoveryMode: 'eager' as const,
         replaceOfficialTools: false,
+        preserveOfficialBash: false,
         timeoutMs: options.timeoutMs ?? 60000,
       }
     },

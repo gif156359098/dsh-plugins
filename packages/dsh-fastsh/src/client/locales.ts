@@ -22,7 +22,10 @@ export const zh = {
   'config.discoveryModeEager': '全部注册',
   'config.replaceOfficialTools': '替换官方同类工具',
   'config.replaceOfficialToolsHint':
-    '开启后，对 PTC 模式且 FastSH 可用的会话，隐藏官方 pwsh/bash/read/write/edit/apply_patch/grep/glob 并在内存中把其提示词改写为 FastSH 对应工具；保留 read_image、web、subagent 等其它工具与第三方插件工具。关闭开关或卸载插件后自动恢复官方工具。',
+    '开启后，对 PTC 模式且 FastSH 可用的会话，隐藏官方 pwsh/bash/read/write/edit/apply_patch/grep/glob 并在内存中把其提示词改写为 FastSH 对应工具；若同时开启下方“保留官方 bash”，则不隐藏 bash 也不改写其提示词。保留 read_image、web、subagent 等其它工具与第三方插件工具。关闭开关或卸载插件后自动恢复官方工具。',
+  'config.preserveOfficialBash': '保留官方 bash',
+  'config.preserveOfficialBashHint':
+    '仅在开启“替换官方同类工具”时生效：保留官方 bash 工具且不改写其提示词，其余同类工具仍按 FastSH 替换。适用于 bash 由 Niubash 等带操作系统沙箱的执行器提供、需要与 fastsh_run 共存的场景。',
   'config.timeoutMs': '默认超时（毫秒）',
   'config.timeoutMsHint': '命令默认超时时间，范围 1000–1800000 毫秒。',
   'config.timeoutMsInvalid': '需为 1000–1800000 的整数',
@@ -92,7 +95,10 @@ export const en = {
   'config.discoveryModeEager': 'Eager',
   'config.replaceOfficialTools': 'Replace equivalent official tools',
   'config.replaceOfficialToolsHint':
-    'When on, PTC sessions with a healthy FastSH hide the official pwsh/bash/read/write/edit/apply_patch/grep/glob tools and rewrite their prompt guidance in memory to the dsh-fastsh equivalents. Other tools such as read_image, web, subagent, and third-party plugin tools stay visible. Turning the switch off or unloading the plugin restores the official tools.',
+    'When on, PTC sessions with a healthy FastSH hide the official pwsh/bash/read/write/edit/apply_patch/grep/glob tools and rewrite their prompt guidance in memory to the dsh-fastsh equivalents. If “Keep official bash” is also on, bash stays visible and its guidance is left untouched. Other tools such as read_image, web, subagent, and third-party plugin tools stay visible. Turning the switch off or unloading the plugin restores the official tools.',
+  'config.preserveOfficialBash': 'Keep official bash',
+  'config.preserveOfficialBashHint':
+    'Only applies when “Replace equivalent official tools” is on: keep the official bash tool and its prompt guidance instead of hiding or rewriting them, while the other equivalent tools are still replaced by FastSH. Use this when bash is backed by an OS-sandboxed executor such as Niubash and should coexist with fastsh_run.',
   'config.timeoutMs': 'Default timeout (ms)',
   'config.timeoutMsHint': 'Default command timeout, from 1000 to 1800000 milliseconds.',
   'config.timeoutMsInvalid': 'Must be an integer between 1000 and 1800000',

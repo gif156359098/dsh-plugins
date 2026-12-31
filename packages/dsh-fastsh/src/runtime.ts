@@ -59,7 +59,8 @@ function serviceOf<T>(ctx: Context, name: string): T | undefined {
 }
 
 function normalizeMode(mode: unknown): SandboxMode {
-  return mode === 'read-only' || mode === 'danger-full-access' ? mode : 'workspace-write'
+  // fail-closed：只有显式声明可写模式才放行；缺失或未知值一律按只读处理。
+  return mode === 'workspace-write' || mode === 'danger-full-access' ? mode : 'read-only'
 }
 
 export function clampTimeout(value: number | undefined, fallback: number): number {
@@ -76,6 +77,7 @@ export class FastshRuntime {
   private readonly versionCache = new Map<string, string>()
   private healthCache: { at: number; ok: boolean } | undefined
   private healthInFlight: Promise<boolean> | undefined
+  private readonly policyWarnings = new Set<string>()
   private disposed = false
 
   constructor(
@@ -175,6 +177,15 @@ export class FastshRuntime {
     }
   }
 
+  private warnPolicyFallback(sessionId: string, reason: string): void {
+    if (this.policyWarnings.has(sessionId)) return
+    this.policyWarnings.add(sessionId)
+    const message = `[dsh-fastsh] sandbox policy unavailable or invalid (${reason}); failing closed to read-only for session ${sessionId}`
+    const logger = (this.ctx as unknown as { logger?: { warn(message: string): void } }).logger
+    if (typeof logger?.warn === 'function') logger.warn(message)
+    else console.warn(message)
+  }
+
   async execInfo(exec: ToolRunContext): Promise<ExecInfo> {
     const agent = (exec as unknown as { agent?: AgentLike }).agent
     const session = agent?.session
@@ -192,25 +203,41 @@ export class FastshRuntime {
     }
     if (cwd === undefined || cwd === '') cwd = process.cwd()
     const sandboxPolicy = serviceOf<SandboxPolicyService>(this.ctx, 'sandboxPolicy')
-    let resolved: ResolvedPolicy = {}
-    if (sandboxPolicy !== undefined) {
+    let resolved: ResolvedPolicy | undefined
+    let fallbackReason: string | undefined
+    if (sandboxPolicy === undefined) {
+      fallbackReason = 'sandboxPolicy service is unavailable'
+    } else {
       try {
         const value = await Promise.resolve(sandboxPolicy.resolve({ session }))
-        if (value !== null && typeof value === 'object') resolved = value as ResolvedPolicy
-      } catch {
-        resolved = {}
+        if (value !== null && typeof value === 'object') {
+          resolved = value as ResolvedPolicy
+          if (
+            resolved.mode !== 'read-only' &&
+            resolved.mode !== 'workspace-write' &&
+            resolved.mode !== 'danger-full-access'
+          ) {
+            fallbackReason = 'sandboxPolicy.resolve() returned no valid mode'
+          }
+        } else {
+          fallbackReason = 'sandboxPolicy.resolve() returned no policy'
+        }
+      } catch (error) {
+        fallbackReason = `sandboxPolicy.resolve() failed: ${error instanceof Error ? error.message : String(error)}`
       }
     }
-    const mode = normalizeMode(resolved.mode)
+    if (fallbackReason !== undefined) this.warnPolicyFallback(sessionId, fallbackReason)
+    const mode = normalizeMode(resolved?.mode)
     const workspaceRoot =
-      resolved.workspaceRoot !== undefined && resolved.workspaceRoot !== ''
+      typeof resolved?.workspaceRoot === 'string' && resolved.workspaceRoot !== ''
         ? resolved.workspaceRoot
         : cwd
-    const additionalWritableRoots = Array.isArray(resolved.additionalWritableRoots)
-      ? resolved.additionalWritableRoots.filter(
-          (entry): entry is string => typeof entry === 'string' && entry !== '',
-        )
-      : []
+    const additionalWritableRoots =
+      resolved !== undefined && Array.isArray(resolved.additionalWritableRoots)
+        ? resolved.additionalWritableRoots.filter(
+            (entry): entry is string => typeof entry === 'string' && entry !== '',
+          )
+        : []
     return { sessionId, cwd, workspaceRoot, mode, additionalWritableRoots }
   }
 
@@ -287,6 +314,7 @@ export class FastshRuntime {
   async close(): Promise<void> {
     if (this.disposed) return
     this.disposed = true
+    this.policyWarnings.clear()
     this.healthCache = undefined
     await this.pool.closeAll()
     this.results.dispose()

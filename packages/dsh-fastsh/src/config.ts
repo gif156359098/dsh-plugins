@@ -47,6 +47,14 @@ export const Config = z.object({
         'When on, PTC agents with a healthy FastSH hide the equivalent official tools (pwsh, bash, read, write, edit, apply_patch, grep, glob) and rewrite their prompt guidance to the dsh-fastsh equivalents. Other tools such as read_image and third-party plugins stay visible; turning this off or unloading the plugin restores the official tools.',
       ),
   ),
+  preserveOfficialBash: markVolatile(
+    z
+      .boolean()
+      .default(false)
+      .description(
+        'When replaceOfficialTools is on, keep the official bash tool and its prompt guidance instead of hiding or rewriting them. Use this when bash is backed by an OS-sandboxed executor such as Niubash and should coexist with fastsh_run. Default off keeps the existing all-tools replacement behavior.',
+      ),
+  ),
   timeoutMs: markVolatile(
     z
       .natural()
@@ -62,6 +70,7 @@ export interface FastshConfig {
   fastshPath: Volatile<string | undefined>
   discoveryMode: Volatile<string | undefined>
   replaceOfficialTools: Volatile<boolean | undefined>
+  preserveOfficialBash: Volatile<boolean | undefined>
   timeoutMs: Volatile<number | undefined>
 }
 
@@ -70,6 +79,7 @@ export interface ResolvedSettings {
   fastshPath: string
   discoveryMode: DiscoveryMode
   replaceOfficialTools: boolean
+  preserveOfficialBash: boolean
   timeoutMs: number
 }
 
@@ -80,7 +90,15 @@ export function readSettings(config: FastshConfig | undefined): ResolvedSettings
   const discoveryMode: DiscoveryMode =
     rawMode === 'on-demand' || rawMode === 'eager' ? rawMode : DEFAULT_DISCOVERY_MODE
   const replaceOfficialTools = readBooleanField(config?.replaceOfficialTools, false)
+  const preserveOfficialBash = readBooleanField(config?.preserveOfficialBash, false)
   const rawTimeout = readNumberField(config?.timeoutMs, DEFAULT_TIMEOUT_MS)
   const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Math.floor(rawTimeout)))
-  return { persistent, fastshPath, discoveryMode, replaceOfficialTools, timeoutMs }
+  return {
+    persistent,
+    fastshPath,
+    discoveryMode,
+    replaceOfficialTools,
+    preserveOfficialBash,
+    timeoutMs,
+  }
 }

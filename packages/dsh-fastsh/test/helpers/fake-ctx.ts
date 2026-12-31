@@ -20,9 +20,9 @@ export interface FakeHostCtx {
  * - ctx.effect 立即执行并收集 disposer；
  * - ctx.tools.register 记录全局注册；
  * - ctx.plugin 模拟 createScope 的 scope fiber（extend 后带独立 tools.register）；
- * - ctx.on 记录事件订阅；ctx.get 返回 undefined（无可选服务）。
+ * - ctx.on 记录事件订阅；ctx.get 返回调用方提供的可选服务（缺省无可选服务）。
  */
-export function createFakeHostCtx(): FakeHostCtx {
+export function createFakeHostCtx(services: Record<string, unknown> = {}): FakeHostCtx {
   const global = new Map<string, ToolDefinition>()
   const scopes: FakeScopeRecord[] = []
   const events: FakeHostCtx['events'] = []
@@ -75,8 +75,8 @@ export function createFakeHostCtx(): FakeHostCtx {
       events.push({ name, listener, options })
       return () => {}
     },
-    get() {
-      return undefined
+    get(name: string) {
+      return services[name]
     },
   }
   host.ctx = raw as unknown as Context

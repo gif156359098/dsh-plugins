@@ -218,6 +218,7 @@ export function createOfficialToolOverrides(
     if (!isPtcScope(ctx, agent)) return []
     const replaced: OfficialToolName[] = []
     for (const official of OFFICIAL_TOOL_NAMES) {
+      if (official === 'bash' && settings.preserveOfficialBash) continue
       const replacements = OFFICIAL_TOOL_REPLACEMENTS[official]
       if (replacements.some((name) => isToolVisible(ctx, agent, name))) replaced.push(official)
     }

@@ -30,10 +30,11 @@ dsh plugin --profile desktop add @sb156359098/dsh-turn-status
 | [`@sb156359098/dsh-subagent-info`](https://www.npmjs.com/package/@sb156359098/dsh-subagent-info)               | 子智能体信息：在环境面板 / 顶部浮窗 / 只读底栏显示模型与推理等级                      | [文档](./packages/dsh-subagent-info/README.md)        |
 | [`@sb156359098/dsh-subagent-models`](https://www.npmjs.com/package/@sb156359098/dsh-subagent-models)           | 子代理模型：让旧会话的子代理模型列表跟上最新配置                                      | [文档](./packages/dsh-subagent-models/README.md)      |
 | [`@sb156359098/dsh-fastsh`](https://www.npmjs.com/package/@sb156359098/dsh-fastsh)                             | FastSH 工具：常驻 Shell / 批量 / 只读文件 / 结果引用，支持按需发现                    | [文档](./packages/dsh-fastsh/README.md)               |
+| [`@sb156359098/dsh-shell-niu`](https://www.npmjs.com/package/@sb156359098/dsh-shell-niu)                       | Niubash Shell Provider：用 `niu.exe` 提供受 `ctx.sandbox` 约束的官方 `bash` 执行器    | [文档](./packages/dsh-shell-niu/README.md)            |
 | [`@sb156359098/dsh-web-search`](https://www.npmjs.com/package/@sb156359098/dsh-web-search)                     | 网页搜索与获取：无侵入替换官方 `web_search` / `web_fetch` 后端，多后端自动切换        | [文档](./packages/dsh-web-search/README.md)           |
 | [`@sb156359098/dsh-system-prompt-inject`](https://www.npmjs.com/package/@sb156359098/dsh-system-prompt-inject) | 系统提示词注入：无侵入地向 Agent 预设追加自定义系统提示词，可按预设与模型限定生效范围 | [文档](./packages/dsh-system-prompt-inject/README.md) |
 
-每个包都是**双面包**：host 侧（`src/index.ts`，node ESM，注册设置 / 路由 / 服务）+ 浏览器侧（`src/client/`，构建后经 `/plugins/<id>/client.js` 运行时加载）。依赖对齐运行环境：`@deepseek-ai/*` **0.4.0-rc.1**、cordis ~4.3.0、schemastery ~3.21.0、react/react-dom ^19.3。
+带 UI 的包都是**双面包**：host 侧（`src/index.ts`，node ESM，注册设置 / 路由 / 服务）+ 浏览器侧（`src/client/`，构建后经 `/plugins/<id>/client.js` 运行时加载）；`dsh-shell-niu` 是 host-only 的 `ctx.shell` Provider（无 client）。依赖对齐运行环境：`@deepseek-ai/*` **0.4.0-rc.2**、cordis ~4.3.0、schemastery ~3.21.0、react/react-dom ^19.3。
 
 ## 开发
 

@@ -23,6 +23,7 @@ function createFakeScope(options: FakeScopeOptions = {}) {
       fastshPath: '',
       discoveryMode: 'eager',
       replaceOfficialTools: false,
+      preserveOfficialBash: false,
       timeoutMs: 60000,
     },
     user: options.user ?? {},
@@ -31,6 +32,7 @@ function createFakeScope(options: FakeScopeOptions = {}) {
       fastshPath: '',
       discoveryMode: 'eager',
       replaceOfficialTools: false,
+      preserveOfficialBash: false,
       timeoutMs: 60000,
     },
     writable: options.writable ?? true,
@@ -108,14 +110,15 @@ afterEach(() => {
 })
 
 describe('ConfigCard', () => {
-  it('渲染五个配置项与默认值', async () => {
+  it('渲染六个配置项与默认值', async () => {
     const scope = createFakeScope()
     const host = renderCard(scope)
     await waitForForm(host)
     const toggles = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
-    expect(toggles).toHaveLength(2)
+    expect(toggles).toHaveLength(3)
     expect(toggles[0].getAttribute('aria-checked')).toBe('true')
     expect(toggles[1].getAttribute('aria-checked')).toBe('false')
+    expect(toggles[2].getAttribute('aria-checked')).toBe('false')
     expect((host.querySelector('#dsh-fastsh-path') as HTMLInputElement).value).toBe('')
     expect((host.querySelector('#dsh-fastsh-timeout') as HTMLInputElement).value).toBe('60000')
     const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
@@ -144,6 +147,24 @@ describe('ConfigCard', () => {
     })
     expect(scope.ops[0].revision).toBe(12)
     expect(scope.ops[0].ops).toEqual([{ op: 'set', path: ['replaceOfficialTools'], value: true }])
+  })
+
+  it('开启保留官方 bash 后保存 set 操作', async () => {
+    const scope = createFakeScope({ revision: 13 })
+    const host = renderCard(scope)
+    await waitForForm(host)
+    const toggles = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
+    toggles[2].click()
+    await vi.waitFor(() => {
+      expect(toggles[2].getAttribute('aria-checked')).toBe('true')
+      expect(saveButton(host)?.disabled).toBe(false)
+    })
+    saveButton(host)!.click()
+    await vi.waitFor(() => {
+      expect(scope.ops).toHaveLength(1)
+    })
+    expect(scope.ops[0].revision).toBe(13)
+    expect(scope.ops[0].ops).toEqual([{ op: 'set', path: ['preserveOfficialBash'], value: true }])
   })
 
   it('切换常驻开关后 dirty，保存提交单个 set 操作并带 revision', async () => {
@@ -223,7 +244,7 @@ describe('ConfigCard', () => {
     await waitForForm(host)
     expect(host.textContent).toContain('config.readOnly')
     const switches = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="switch"]'))
-    expect(switches).toHaveLength(2)
+    expect(switches).toHaveLength(3)
     for (const toggle of switches) expect(toggle.disabled).toBe(true)
     expect((host.querySelector('#dsh-fastsh-path') as HTMLInputElement).disabled).toBe(true)
     expect(

@@ -11,12 +11,13 @@ import {
 const field = <T>(value: T) => ({ get: () => value }) as never
 
 describe('readSettings', () => {
-  it('缺省值：persistent=true, discoveryMode=eager, replaceOfficialTools=false, timeoutMs=60000, fastshPath 空', () => {
+  it('缺省值：persistent=true, discoveryMode=eager, replaceOfficialTools=false, preserveOfficialBash=false, timeoutMs=60000, fastshPath 空', () => {
     expect(readSettings(undefined)).toEqual({
       persistent: true,
       fastshPath: '',
       discoveryMode: DEFAULT_DISCOVERY_MODE,
       replaceOfficialTools: false,
+      preserveOfficialBash: false,
       timeoutMs: DEFAULT_TIMEOUT_MS,
     })
     expect(DEFAULT_DISCOVERY_MODE).toBe('eager')
@@ -28,6 +29,7 @@ describe('readSettings', () => {
       fastshPath: field('  C:\\tools\\fastsh.exe  '),
       discoveryMode: field('on-demand'),
       replaceOfficialTools: field(true),
+      preserveOfficialBash: field(true),
       timeoutMs: field(5000),
     })
     expect(settings).toEqual({
@@ -35,6 +37,7 @@ describe('readSettings', () => {
       fastshPath: 'C:\\tools\\fastsh.exe',
       discoveryMode: 'on-demand',
       replaceOfficialTools: true,
+      preserveOfficialBash: true,
       timeoutMs: 5000,
     })
   })
@@ -45,6 +48,7 @@ describe('readSettings', () => {
       fastshPath: field(undefined),
       discoveryMode: field('weird'),
       replaceOfficialTools: field(undefined),
+      preserveOfficialBash: field(undefined),
       timeoutMs: field(10),
     })
     expect(settings.discoveryMode).toBe('eager')
@@ -55,6 +59,7 @@ describe('readSettings', () => {
         fastshPath: field(''),
         discoveryMode: field('eager'),
         replaceOfficialTools: field(undefined),
+        preserveOfficialBash: field(undefined),
         timeoutMs: field(99999999),
       }).timeoutMs,
     ).toBe(MAX_TIMEOUT_MS)
@@ -66,10 +71,12 @@ describe('readSettings', () => {
       timeoutMs: { get(): number }
       discoveryMode: { get(): string }
       replaceOfficialTools: { get(): boolean }
+      preserveOfficialBash: { get(): boolean }
     }
     expect(resolved.persistent.get()).toBe(true)
     expect(resolved.timeoutMs.get()).toBe(DEFAULT_TIMEOUT_MS)
     expect(resolved.discoveryMode.get()).toBe('eager')
     expect(resolved.replaceOfficialTools.get()).toBe(false)
+    expect(resolved.preserveOfficialBash.get()).toBe(false)
   })
 })

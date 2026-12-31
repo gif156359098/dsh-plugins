@@ -90,11 +90,9 @@ const READ_ONLY_COMMANDS = new Set([
   'seq',
   'printf',
   'id',
-  'uname',
   'slice',
   'outline',
   'compact',
-  'wc',
   'file',
   'ps',
   'tasklist',
@@ -116,14 +114,16 @@ const READ_ONLY_COMMANDS = new Set([
 ])
 
 const MUTATING_FLAG_PATTERNS: readonly RegExp[] = [
-  /(^|\s)>(?!>)/, // 单重定向
-  />>/, // 追加重定向
   /\btee\b/,
   /\bsed\b[^\n]*\s-i\b/,
   /\bsed\b[^\n]*--in-place\b/,
   /\bawk\b[^\n]*\bsystem\s*\(/,
-  /\bfind\b[^\n]*-(delete|exec|execdir|ok|fprint|fls)\b/,
-  /\bfd\b[^\n]*(-x|--exec)\b/,
+  /\bfind\b[^\n]*-(delete|exec|execdir|ok|fprint|fprintf|fls)\b/,
+  /\bfd\b[^\n]*\s(?:-x\b|-X\b|--exec(?:-batch)?\b)/,
+  /\brg\b[^\n]*\s--pre(?:=|\s|$)/,
+  /\bsort\b[^\n]*\s(?:-o\S*|--output(?:=|\s|$)|--compress-program(?:=|\s|$))/,
+  /\bgit\b[^\n]*(?:--output(?:=|\s|$)|--ext-diff\b|--textconv\b)/,
+  /\bdate\b[^\n]*\s(?:-s\b|--set(?:=|\s|$))/,
   /\bxargs\b/,
   /\btouch\b/,
   /\bmkdir\b/,
@@ -138,19 +138,178 @@ const MUTATING_FLAG_PATTERNS: readonly RegExp[] = [
   /\bgit\s+(commit|add|rm|mv|checkout|switch|merge|rebase|stash|tag|branch\s+-[dDmM]|config|init|clone|pull|fetch|apply|am|restore|reset)/,
 ]
 
-const SUBSTITUTION_PATTERNS: readonly RegExp[] = [
-  /`/,
-  /\$\(/,
-  /\$\{/,
-  /<\s*\(/,
-  /\|\s*(sh|bash|node|python|iex)\b/,
-]
+const SED_ADDRESS = '(?:\\d+|\\$|\\/(?:\\\\.|[^/\\\\])*\\/)'
+const SAFE_SED_SCRIPT = new RegExp(
+  `^(?:\\s*(?:${SED_ADDRESS}(?:\\s*,\\s*${SED_ADDRESS})?)?\\s*[pqd=ln]\\s*;?)*$`,
+)
 
+/** 把命令行拆成 shell token（去引号，仅用于参数检查）。 */
+function splitTokens(segment: string): string[] {
+  const tokens: string[] = []
+  let current = ''
+  let quote: '"' | "'" | null = null
+  let started = false
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i]
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null
+      } else if (quote === '"' && ch === '\\' && i + 1 < segment.length) {
+        current += segment[++i]
+      } else {
+        current += ch
+      }
+      started = true
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      started = true
+      continue
+    }
+    if (ch === '\\' && i + 1 < segment.length) {
+      current += segment[++i]
+      started = true
+      continue
+    }
+    if (/\s/.test(ch)) {
+      if (started) {
+        tokens.push(current)
+        current = ''
+        started = false
+      }
+      continue
+    }
+    current += ch
+    started = true
+  }
+  if (started) tokens.push(current)
+  return tokens
+}
+
+/** 按未加引号的 shell 控制符切段；引号内的 | ; & 不切。 */
 function splitSegments(command: string): string[] {
-  return command
-    .split(/&&|\|\||;|\n/)
-    .map((part) => part.trim())
-    .filter((part) => part !== '')
+  const segments: string[] = []
+  let current = ''
+  let quote: '"' | "'" | null = null
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]
+    if (quote !== null) {
+      current += ch
+      if (quote === '"' && ch === '\\' && i + 1 < command.length) {
+        current += command[++i]
+        continue
+      }
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === '\\' && i + 1 < command.length) {
+      current += ch + command[++i]
+      continue
+    }
+    if (ch === ';' || ch === '\n') {
+      segments.push(current)
+      current = ''
+      continue
+    }
+    if (ch === '&') {
+      if (command[i + 1] === '&') {
+        segments.push(current)
+        current = ''
+        i++
+        continue
+      }
+      const prev = i > 0 ? command[i - 1] : ''
+      if (command[i + 1] === '>' || prev === '>') {
+        current += ch
+        continue
+      }
+      segments.push(current)
+      current = ''
+      continue
+    }
+    if (ch === '|') {
+      segments.push(current)
+      current = ''
+      if (command[i + 1] === '|') i++
+      continue
+    }
+    current += ch
+  }
+  segments.push(current)
+  return segments.map((segment) => segment.trim()).filter((segment) => segment !== '')
+}
+
+/** 未在单引号内的变量/命令替换与反引号无法静态证明只读。 */
+function hasUnsafeSubstitution(command: string): boolean {
+  let quote: '"' | "'" | null = null
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]
+    if (quote === "'") {
+      if (ch === "'") quote = null
+      continue
+    }
+    if (quote === '"') {
+      if (ch === '\\') {
+        i++
+        continue
+      }
+      if (ch === '"') {
+        quote = null
+        continue
+      }
+    } else if (ch === "'" || ch === '"') {
+      quote = ch
+      continue
+    }
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === '`') return true
+    if (ch === '$') {
+      const next = command[i + 1]
+      if (next !== undefined && (next === '(' || next === '{' || /[A-Za-z0-9_]/.test(next))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+/** 引号外的单重/追加重定向（文件描述符复制 >& 除外）视为写操作。 */
+function hasUnquotedRedirection(command: string): boolean {
+  let quote: '"' | "'" | null = null
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]
+    if (quote === "'") {
+      if (ch === "'") quote = null
+      continue
+    }
+    if (quote === '"') {
+      if (ch === '\\') {
+        i++
+        continue
+      }
+      if (ch === '"') quote = null
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      continue
+    }
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === '>' && command[i + 1] !== '&') return true
+  }
+  return false
 }
 
 function firstWord(segment: string): string {
@@ -161,6 +320,10 @@ function firstWord(segment: string): string {
   return base.replace(/\.(exe|cmd|bat|ps1)$/i, '')
 }
 
+function isSafeSedScript(script: string): boolean {
+  return script.trim() !== '' && SAFE_SED_SCRIPT.test(script)
+}
+
 /** 判断命令风险等级：只读白名单命中才允许 read-only 模式执行。 */
 export function classifyCommand(command: string): RiskAssessment {
   const text = command.trim()
@@ -168,10 +331,11 @@ export function classifyCommand(command: string): RiskAssessment {
   for (const { pattern, reason } of HIGH_RISK_PATTERNS) {
     if (pattern.test(text)) return { level: 'high', reason }
   }
-  // 含命令替换/管道到解释器：无法静态判定为只读，降级为 write
-  for (const pattern of SUBSTITUTION_PATTERNS) {
-    if (pattern.test(text))
-      return { level: 'write', reason: 'command contains substitution or pipe to interpreter' }
+  if (hasUnsafeSubstitution(text) || /<\(/.test(text)) {
+    return { level: 'write', reason: 'command contains substitution or process substitution' }
+  }
+  if (hasUnquotedRedirection(text)) {
+    return { level: 'write', reason: 'command redirects output' }
   }
   for (const pattern of MUTATING_FLAG_PATTERNS) {
     if (pattern.test(text))
@@ -181,6 +345,20 @@ export function classifyCommand(command: string): RiskAssessment {
   for (const segment of segments) {
     const head = firstWord(segment)
     if (head === '') return { level: 'write', reason: 'unparseable command' }
+    const tokens = splitTokens(segment)
+    if (head === 'env') {
+      if (!tokens.slice(1).every((token) => token === '-0' || token === '--null')) {
+        return { level: 'write', reason: 'env with arguments may execute another command' }
+      }
+      continue
+    }
+    if (head === 'uniq') {
+      const operands = tokens.slice(1).filter((token) => !token.startsWith('-'))
+      if (operands.length > 1) {
+        return { level: 'write', reason: 'uniq may write its second file operand' }
+      }
+      continue
+    }
     if (
       head === 'node' ||
       head === 'pnpm' ||
@@ -188,22 +366,32 @@ export function classifyCommand(command: string): RiskAssessment {
       head === 'git' ||
       head === 'fastsh'
     ) {
-      // 仅允许 --version / -v / status / log / diff / show / branch 查询形态
-      const rest = segment.slice(segment.indexOf(head) + head.length).trim()
+      const rest = tokens.slice(1).join(' ')
       const allowed =
         /^(--version|-v|--help|-h)$/.test(rest) ||
         (head === 'git' && /^(status|log|diff|show|rev-parse|ls-files|blame)\b/.test(rest))
       if (!allowed) return { level: 'write', reason: `command "${head}" is not proven read-only` }
       continue
     }
-    if (head === 'sed' || head === 'awk') {
-      if (!/\bsed\b[^\n]*\s-n\b/.test(segment) && head === 'sed') {
-        // 无 -i 的 sed 只输出到 stdout，但可能用 w 命令写文件；保守按 write
+    if (head === 'sed') {
+      const args = tokens.slice(1)
+      if (!args.includes('-n')) {
         return { level: 'write', reason: 'sed without -n is not proven read-only' }
       }
-      if (head === 'awk') return { level: 'write', reason: 'awk is not proven read-only' }
+      if (args.some((arg) => /^(-i|--in-place|-f|--file|-e|--expression)/.test(arg))) {
+        return { level: 'write', reason: 'sed option is not proven read-only' }
+      }
+      const scriptIndex = args.findIndex((arg) => !arg.startsWith('-'))
+      if (scriptIndex === -1) return { level: 'write', reason: 'sed script is missing' }
+      if (!isSafeSedScript(args[scriptIndex])) {
+        return { level: 'write', reason: 'sed script is not proven read-only' }
+      }
+      if (args.slice(scriptIndex + 1).some((arg) => arg.startsWith('-'))) {
+        return { level: 'write', reason: 'sed option after script is not proven read-only' }
+      }
       continue
     }
+    if (head === 'awk') return { level: 'write', reason: 'awk is not proven read-only' }
     if (!READ_ONLY_COMMANDS.has(head)) {
       return { level: 'write', reason: `command "${head}" is not in the read-only whitelist` }
     }
